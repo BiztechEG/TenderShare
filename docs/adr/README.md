@@ -1,0 +1,16 @@
+# Decisions (ADR)
+
+One file per decision. Format: [../conventions.md](../conventions.md) §4. New decision: `/devflow:decision`, or copy [000-template.md](000-template.md).
+
+| ADR | Title | Status | Date |
+|---|---|---|---|
+| [ADR-001](001-record-decisions.md) | Record decisions as ADRs | accepted | 2026-11-23 |
+| [ADR-002](002-node-typescript-stack.md) | Node.js and TypeScript, running on the admin's Windows machine | accepted | 2026-11-23 |
+| [ADR-003](003-standalone-program-one-site-api.md) | A standalone program fed by one API contract in both site systems | accepted | 2026-11-23 |
+| [ADR-004](004-delivery-github-squash.md) | GitHub, squash merge, no coverage minimum | accepted | 2026-11-23 |
+| [ADR-005](005-entity-name-setting.md) | The entity name in posts is a setting, real name by default | accepted | 2026-11-24 |
+| [ADR-006](006-instagram-image-via-unpublished-facebook-photo.md) | Instagram takes its image from an unpublished Facebook photo | accepted | 2026-11-24 |
+| [ADR-007](007-paid-teaser-fields-hidden-by-the-site.md) | Paid-tender teaser posts, with the hidden fields removed by the site itself | accepted | 2026-11-24 |
+| [ADR-008](008-daily-archive-post-and-second-endpoint.md) | A daily archive post, fed by a second read-only endpoint | accepted | 2026-11-24 |
+| [ADR-009](009-runtime-and-tools.md) | Started at logon by Task Scheduler; grammY, Vitest, croner and better-sqlite3 | accepted | 2026-11-24 |
+| [ADR-010](010-local-board-fastify-htmx.md) | The approval board is a local Fastify app with server-rendered HTML and htmx | accepted | 2026-11-24 |

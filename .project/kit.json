@@ -1,0 +1,17 @@
+{
+  "kit": "devflow",
+  "version": "0.5.2",
+  "files": {
+    "tools/board/board-client.js": "088c31b284ad6ec5",
+    "tools/board/board.css": "814c5a1d58259964",
+    "tools/board/build-board.cmd": "b8490b18abc224af",
+    "tools/board/build-board.mjs": "576aa4e5bae5c0e9",
+    "tools/board/i18n.mjs": "a0c2591c75266b70",
+    "tools/checks/run-checks.mjs": "bc5cc7e2c3b4e29a",
+    "tools/review/keep-awake.ps1": "8fc130dcdc36c030",
+    "tools/review/prompt.md": "2548ad31d38910d6",
+    "tools/review/prompt.mjs": "184feb27313c0954",
+    "tools/review/run-review.sh": "ec95c0b746f1319b",
+    "tools/review/usage.mjs": "d1b4eecaac7f8d3a"
+  }
+}

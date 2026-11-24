@@ -1,0 +1,70 @@
+# Requirements
+
+Every requirement of TenderShare with a stable ID. Format: [conventions.md](conventions.md) §3.
+
+- IDs never change and are never reused. A dropped requirement keeps its row with status `dropped`.
+- Every requirement has a card with the same ID on the board (`docs/board/cards/`).
+- `Type`: `feature`, `change`, `bug`, `data-fix`, `question`. `Status`: `agreed`, `pending`, `dropped`.
+
+## Sources
+
+| Code | Source | Date |
+|---|---|---|
+| S1 | Kickoff conversation | 2026-11-23 |
+| S2 | [Publishing specification (claude.ai artifact)](https://claude.ai/artifact/8v6mb88XiBUqEABBkXDEKG), adapted by [specs/tendershare-plan.md](specs/tendershare-plan.md) | 2026-11-23 |
+| S3 | Conversation with the supervisor: paid-tender teasers and the daily archive post | 2026-11-24 |
+
+## SRC · Site data API
+
+| ID | Requirement | Type | Source | Status |
+|---|---|---|---|---|
+| SRC-01 | The old site (`Laravel6`) serves `GET /api/social/tenders` as [specs/api-contract.md](specs/api-contract.md) defines: active, not expired tenders added since a date, free ones by default and paid ones (public fields only) on request, read only, behind a secret key | feature | S1, S3 | agreed |
+| SRC-02 | The new site (`TenderEgypt`) serves the same endpoint with an identical answer (only `meta.system` differs) and documents it in its OpenAPI file | feature | S1 | agreed |
+| SRC-03 | A contract check asks both systems the same question and reports every field that differs | feature | S1 | agreed |
+| SRC-05 | The old site serves `GET /api/social/archive?date=`: the day's archive date, tender count, top sectors with counts, and public link, read only, behind the same key (ADR-008) | feature | S3 | agreed |
+| SRC-06 | The new site serves the same archive endpoint with an identical answer, and old archive links keep working after the cutover | feature | S3 | agreed |
+| SRC-04 | Every day at 07:00 Cairo time the program fetches candidate tenders from `SITE_API_URL`; when the site does not answer it retries, then alerts the admin | feature | S1, S2 | agreed |
+
+## CNT · Post content
+
+| ID | Requirement | Type | Source | Status |
+|---|---|---|---|---|
+| CNT-01 | Selection: free tenders published in the last 48 hours, deadline at least 5 days away, never posted before; mixed sectors, highest deposit first; counts per platform in the settings (3 for Facebook and Instagram, 3 to 5 for Telegram) | feature | S2 | agreed |
+| CNT-02 | The caption follows the approved template; a line whose value is unknown is dropped, never written as "غير محدد"; the "who is it for" line and hashtags come from a fixed map per sector; a Telegram version without hashtags | feature | S2 | agreed |
+| CNT-03 | The feed design (1080×1350) is a fixed HTML template rendered to PNG in the approved style; every number and date comes from the API; a long title shrinks to at most two lines | feature | S2 | agreed |
+| CNT-04 | A library of 3 to 5 AI-generated images per main sector, made once and kept in the project; the program rotates them so an image does not repeat back to back | feature | S1, S2 | agreed |
+| CNT-05 | Does a post name the issuing entity, or say "جهة كبيرة"? Answer: a setting, real name by default (ADR-005) | question | S2 | agreed |
+| CNT-06 | What happens on a day with fewer free tenders than the daily count: post fewer, or reach back to older ones? Answer: post fewer | question | S1 | agreed |
+| CNT-07 | Paid-tender teasers: a share of each day's posts (1 in 3 to start, a setting) shows a paid tender with only its public fields (title, type, sector, city, dates, link), a lock badge and a call to subscribe; the site API never sends the entity, deposit, booklet or details of a paid tender (ADR-007) | feature | S3 | agreed |
+| CNT-08 | Daily archive post: once the site's archive of the day exists, a fixed-template post (no generated image) with the date, the number of tenders, the top sectors and the archive link goes for approval on Telegram and is published once approved; no post below a minimum count (ADR-008) | feature | S3 | agreed |
+
+## APR · Approval
+
+| ID | Requirement | Type | Source | Status |
+|---|---|---|---|---|
+| APR-01 | A board on localhost shows posts by state (waiting, approved, published, failed); the admin edits the caption, time and platforms, approves, rejects, regenerates the image or swaps the tender | feature | S1, S2 | agreed |
+| APR-02 | A Telegram approval bot sends each prepared post with approve, reject and swap buttons, and answers only the chat IDs in the settings | feature | S2 | agreed |
+| APR-03 | Nothing is published without approval; a post not approved 30 minutes before its time is not published and the admin is alerted | feature | S1, S2 | agreed |
+| APR-04 | A kill switch on the board and in the settings stops all publishing at once | feature | S2 | agreed |
+
+## PUB · Publishing
+
+| ID | Requirement | Type | Source | Status |
+|---|---|---|---|---|
+| PUB-01 | Approved posts go to the Telegram channel through the Bot API at the set times (10:00, 14:30, 20:00 by default), plus a 09:00 "مناقصات النهارده" message with 3 to 5 tenders | feature | S2 | agreed |
+| PUB-02 | Approved posts go to the Facebook page through the Graph API, scheduled inside Facebook | feature | S2 | agreed |
+| PUB-03 | Approved posts go to the Instagram business account through the Graph API | feature | S2 | agreed |
+| PUB-04 | Approved posts go to the LinkedIn company page through a saved browser profile the admin logged in once; a daily limit in the settings (1 to start) | feature | S1 | agreed |
+| PUB-05 | Approved posts go to the WhatsApp channel through WhatsApp Web in the same way | feature | S1 | agreed |
+| PUB-06 | Every publisher retries twice with a wait, then marks the post failed and alerts the admin (with a screenshot for browser publishers); a post is never published twice | feature | S2 | agreed |
+| PUB-07 | When the machine was off, a post more than one hour past its time is not published late; it goes back to the board for a new time | feature | S1 | agreed |
+| PUB-08 | How does Instagram get the image at a public URL: an unpublished Facebook photo (proposed) or an upload endpoint in both sites? Answer: an unpublished Facebook photo (ADR-006) | question | S1 | agreed |
+
+## EXT · Later
+
+| ID | Requirement | Type | Source | Status |
+|---|---|---|---|---|
+| EXT-01 | Story design (1080×1920) and story publishing | feature | S2 | agreed |
+| EXT-02 | A weekly report to the admin on Telegram: posts and clicks per platform and sector | feature | S2 | agreed |
+| EXT-03 | Click tracking: `/s/{id}` records the platform a visitor came from, in both site systems | feature | S2 | agreed |
+| EXT-04 | Educational posts from a fixed content library | feature | S2 | agreed |

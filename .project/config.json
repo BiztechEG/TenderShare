@@ -1,0 +1,25 @@
+{
+  "name": "TenderShare",
+  "replyLanguage": "ar-eg",
+  "preset": "none",
+  "modules": [],
+  "reviewer": {
+    "tool": "codex"
+  },
+  "delivery": {
+    "host": "github",
+    "merge": "squash",
+    "checks": [
+      "node tools/board/build-board.mjs --check"
+    ],
+    "coverage": null
+  },
+  "board": {
+    "layers": {
+      "docs": "Documentation and design",
+      "ui": "User interface",
+      "core": "Business logic and data",
+      "infra": "Operations and quality"
+    }
+  }
+}
