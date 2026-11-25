@@ -14,9 +14,11 @@ description: Requirements from docs/requirements.md, CNT module. Selection, capt
 - [ ] Highest deposit first, then known entities (free posts; paid teasers take the site's order, CNT-07)
 - [ ] The counts per platform are settings (3 for Facebook and Instagram, 3 to 5 for Telegram)
 - [ ] On a day with fewer candidates than the count, fewer posts go out; the 48-hour window is never widened (CNT-06)
+- [ ] Tender types that are not an open call are skipped; a setting lists them (to start: `استدراك`, `نتيجة`). Assumption, to confirm with the supervisor
 
 #### Log
 - 2026-11-23 [created]
+- 2026-11-24 [note] Found while building SRC-01: the old site's types include `استدراك` (amendment, 80 a month) and `نتيجة` (result, 23 a month), which are not calls for bids; the API returns `type` and selection skips them
 
 ## CNT-02 · Caption from the approved template
 > status: todo | priority: P0 | layer: core | size: S | phase: 3 | depends: CNT-01

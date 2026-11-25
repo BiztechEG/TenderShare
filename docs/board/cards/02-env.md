@@ -32,3 +32,20 @@ The supervisor chooses where the repository lives (GitHub private, Azure DevOps,
 #### Log
 - 2026-11-23 [created]
 - 2026-11-23 [decision] github, squash merge, no coverage minimum (ADR-004)
+
+## ENV-03 · The old site's tests can build a fresh database
+> status: done | priority: P0 | layer: infra | size: S | phase: 2
+
+Found while testing SRC-01: in `I:\wamp64\www\Laravel6` no migration creates `user_cases` (the table was made by hand on the server), so `migrate:fresh` stops at `2026_02_15_191000_create_follow_up_classifications_table.php` and every test that uses `RefreshDatabase` fails, the project's own tests included. Fixed on the SRC-01 branch there, in its own commit.
+
+- [x] That migration alters `user_cases` only when the table exists (the pattern `2025_10_13_215935_add_performance_indexes.php` already uses), and its `down()` names the right table
+- [x] On the server nothing changes: the migration has already run there
+- [x] `php artisan test` builds the test database from the migrations
+
+#### Log
+- 2026-11-24 [created]
+- 2026-11-24 [start] Old site worktree `I:\wamp64\www\Laravel6-social`, branch `SRC-01-social-tenders-api`
+- 2026-11-24 [note] With the fix the whole suite runs: 35 pass, 55 fail for reasons that were already there and are outside this card (columns missing from migrations such as `plans.free_plan` and `telegrams.gen`, classes such as `App\Services\Tenders\TargetDateResolver` that do not exist on this branch)
+- 2026-11-24 [done] `database/migrations/2026_02_15_191000_create_follow_up_classifications_table.php` alters `user_cases` only when it exists; `down()` used the wrong name `usercases`. Test: in `I:\wamp64\www\Laravel6-social`, `php artisan test --filter=SocialTendersApiTest` builds the test database and passes
+- 2026-11-24 [fix] RV2-05: `up()` and `down()` tried with and without `user_cases` on the local test database `tenderegypt_testing` (all four paths work, the database left as migrated). No automated test: in MySQL every schema change commits the test's transaction, and this PHP has no SQLite. The fresh-database path (no `user_cases`) runs on every `RefreshDatabase` test
+- 2026-11-25 [approved] The supervisor approved the merge of branch `SRC-07-import-sectors` (one local pull request for SRC-01, SRC-05, ENV-03, SRC-02, SRC-06, SRC-07). The code is on the old site's branch `SRC-01-social-tenders-api`

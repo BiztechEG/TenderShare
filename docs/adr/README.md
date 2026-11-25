@@ -14,3 +14,4 @@ One file per decision. Format: [../conventions.md](../conventions.md) §4. New d
 | [ADR-008](008-daily-archive-post-and-second-endpoint.md) | A daily archive post, fed by a second read-only endpoint | accepted | 2026-11-24 |
 | [ADR-009](009-runtime-and-tools.md) | Started at logon by Task Scheduler; grammY, Vitest, croner and better-sqlite3 | accepted | 2026-11-24 |
 | [ADR-010](010-local-board-fastify-htmx.md) | The approval board is a local Fastify app with server-rendered HTML and htmx | accepted | 2026-11-24 |
+| [ADR-011](011-new-site-category-sectors.md) | One copier category under computers on the new site; two known sector differences | accepted | 2026-11-24 |

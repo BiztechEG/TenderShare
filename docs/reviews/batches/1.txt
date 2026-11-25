@@ -1,0 +1,5 @@
+Card ENV-01 (project skeleton) with ADR-009 (runtime and tools) and ADR-010 (local board). The work is on branch ENV-01-skeleton, which is NOT checked out: read it with `git diff main...ENV-01-skeleton` and `git show ENV-01-skeleton:<path>` (CLAUDE.md, docs/testing.md and README.md as of that branch).
+Files: package.json, tsconfig.json, vitest.config.ts, .env.example, .gitignore, .project/config.json, src/main.ts, src/config.ts, src/log.ts, src/board/server.ts, test/*.test.ts, scripts/task-install.ps1, scripts/task-remove.ps1, README.md "Run it", CLAUDE.md "Code conventions" and "Commands", docs/testing.md sections 1 and 4, docs/board/cards/02-env.md (ENV-01).
+Check especially: settings validation and error paths in src/config.ts and src/main.ts; that the board binds to loopback only; the Windows Task Scheduler scripts (logon trigger plus a 5-minute repeating trigger with IgnoreNew, conhost --headless, stopping the node process on removal); README steps a new machine follows as written.
+Skip: package-lock.json, node_modules, tools/ (kit files).
+Run no builds or tests.

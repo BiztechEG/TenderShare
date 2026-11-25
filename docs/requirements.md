@@ -13,6 +13,7 @@ Every requirement of TenderShare with a stable ID. Format: [conventions.md](conv
 | S1 | Kickoff conversation | 2026-11-23 |
 | S2 | [Publishing specification (claude.ai artifact)](https://claude.ai/artifact/8v6mb88XiBUqEABBkXDEKG), adapted by [specs/tendershare-plan.md](specs/tendershare-plan.md) | 2026-11-23 |
 | S3 | Conversation with the supervisor: paid-tender teasers and the daily archive post | 2026-11-24 |
+| S4 | Supervisor's decision on the import differences found by the SRC-02 and SRC-06 comparisons | 2026-11-24 |
 
 ## SRC · Site data API
 
@@ -23,6 +24,7 @@ Every requirement of TenderShare with a stable ID. Format: [conventions.md](conv
 | SRC-03 | A contract check asks both systems the same question and reports every field that differs | feature | S1 | agreed |
 | SRC-05 | The old site serves `GET /api/social/archive?date=`: the day's archive date, tender count, top sectors with counts, and public link, read only, behind the same key (ADR-008) | feature | S3 | agreed |
 | SRC-06 | The new site serves the same archive endpoint with an identical answer, and old archive links keep working after the cutover | feature | S3 | agreed |
+| SRC-07 | The new site's legacy import keeps the old tenders in their old sectors as far as the new site allows (ADR-011): the copier category the old site has in two sectors sits under computers, where most of its tenders were; the rest is a known, accepted difference | bug | S4 | agreed |
 | SRC-04 | Every day at 07:00 Cairo time the program fetches candidate tenders from `SITE_API_URL`; when the site does not answer it retries, then alerts the admin | feature | S1, S2 | agreed |
 
 ## CNT · Post content

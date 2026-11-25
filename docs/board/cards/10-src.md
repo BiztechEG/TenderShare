@@ -7,71 +7,120 @@ description: Requirements from docs/requirements.md, SRC module. The endpoint is
 ---
 
 ## SRC-01 · The old site serves GET /api/social/tenders
-> status: todo | priority: P0 | layer: core | size: M | phase: 2 | depends: ARC-01
+> status: done | priority: P0 | layer: core | size: M | phase: 2
 
 Built in `I:\wamp64\www\Laravel6` on its own branch, following [specs/api-contract.md](../../specs/api-contract.md). The secret check follows the existing `gcs.secret` middleware.
 
-- [ ] Answers only active, not expired tenders whose add date is between `since` and today (never a future add date), at most `limit`
-- [ ] `access=free` (default): free tenders (`free = 1`), newest first; `access=paid`: paid tenders, highest deposit first, with `entity`, `deposit`, `document_price` and `details` always `null` (ADR-007)
-- [ ] Every key of the contract is present; unknown values are `null`; a zero deposit or booklet price is `null`
-- [ ] `public_url` is the site's `/s/{id}` link
-- [ ] Without the key, or with a wrong one, the answer is `401`; the endpoint writes nothing
-- [ ] Feature tests in the old project cover the cases of the contract's check list, including no hidden field in a paid item
+- [x] Answers only active, not expired tenders whose add date is between `since` and today (never a future add date), at most `limit`
+- [x] `access=free` (default): free tenders (`free = 1`), newest first; `access=paid`: paid tenders, highest deposit first, with `entity`, `deposit`, `document_price` and `details` always `null` (ADR-007)
+- [x] Every key of the contract is present; unknown values are `null`; a zero deposit or booklet price is `null`
+- [x] `public_url` is the site's `/s/{id}` link
+- [x] Without the key, or with a wrong one, the answer is `401`; the endpoint writes nothing
+- [x] Feature tests in the old project cover the cases of the contract's check list, including no hidden field in a paid item
 
 #### Log
 - 2026-11-23 [created]
 - 2026-11-24 [note] Contract extended with `access=paid` for CNT-07 (ADR-007)
+- 2026-11-24 [start] Started before ARC-01 at the supervisor's request (the contract is agreed). Old site: worktree `I:\wamp64\www\Laravel6-social`, branch `SRC-01-social-tenders-api` from `002-gcs-tender-sync`
+- 2026-11-24 [issue] The old site's tests could not build a fresh database (`user_cases` has no migration); fixed as ENV-03 on the same branch
+- 2026-11-24 [done] `GET /api/social/tenders` in the old site: `access=free|paid`, paid items with `entity`, `deposit`, `document_price`, `details` always `null`, paid ordered by deposit; `401` without the key, `422` on a bad query, 30 requests a minute, read only. Files (worktree `I:\wamp64\www\Laravel6-social`): `app/Http/Controllers/Api/SocialTendersController.php`, `app/Http/Middleware/VerifySocialSecret.php`, `app/Http/Kernel.php`, `config/services.php`, `routes/api.php`, `.env.example`, `tests/Feature/SocialTendersApiTest.php`. Test: `php artisan test --filter=SocialTendersApiTest` (10 pass); by hand, set `SOCIAL_API_SECRET` and call `/api/social/tenders?since=<2 days ago>` with `Authorization: Bearer <secret>`, then add `&access=paid`. Tried over HTTP against the local copy `aws_tender_live_2026_10_31`
+- 2026-11-24 [note] While building SRC-05: one-line fields now collapse inner runs of spaces (real sector names have double spaces); contract field rules updated, test extended
+- 2026-11-24 [fix] RV2-01: the 30-a-minute limit has its own counter (`throttle:30,1,social`), so other API requests from the same address no longer use it up; test for the 31st request, the next minute and the isolation
+- 2026-11-24 [fix] RV2-06: paid means `free = 0` only, as the contract says (`tenders.free` is `NOT NULL`, so the `NULL` branch never matched anything)
+- 2026-11-25 [note] `depends: ARC-01` removed at the supervisor's decision: the endpoint rests on the agreed contract and ADR-003, not on the architecture overview, and it was started before ARC-01 at the supervisor's request
+- 2026-11-25 [approved] The supervisor approved the merge of branch `SRC-07-import-sectors` (one local pull request for SRC-01, SRC-05, ENV-03, SRC-02, SRC-06, SRC-07). The code is on the old site's branch `SRC-01-social-tenders-api`
 
 ## SRC-02 · The new site serves the same endpoint
-> status: todo | priority: P0 | layer: core | size: M | phase: 2 | depends: SRC-01
+> status: done | priority: P0 | layer: core | size: M | phase: 2 | depends: SRC-01
 
 Built in `F:\Biztech\Projects\Tender\TenderEgypt` on its own branch, the same answer as SRC-01.
 
-- [ ] Same filter on the new tables (`is_free`, `scopePublished()`, `due_date`), same `access` rules, order and limit
-- [ ] The answer matches SRC-01 key for key; only `meta.system` is `new`
-- [ ] `public_url` is `https://tenderegypt.com/s/{id}` with the id the old link used
-- [ ] `TenderEGApi.openapi.yaml` documents it in the same commit, as that project's `CLAUDE.md` requires
-- [ ] Feature tests in the new project cover the same cases
+- [x] Same filter on the new tables (`is_free`, `scopePublished()`, `due_date`), same `access` rules, order and limit
+- [x] The answer matches SRC-01 key for key; only `meta.system` is `new`
+- [x] `public_url` is `https://tenderegypt.com/s/{id}` with the id the old link used
+- [x] `TenderEGApi.openapi.yaml` documents it in the same commit, as that project's `CLAUDE.md` requires
+- [x] Feature tests in the new project cover the same cases
 
 #### Log
 - 2026-11-23 [created]
+- 2026-11-24 [start] New site: worktree `F:\Biztech\Projects\Tender\TenderEgypt-social`, branch `SRC-02-social-tenders-api` from `main` (f6672155); TenderShare branch `SRC-02-new-site-endpoint`
+- 2026-11-24 [issue] The new site's `BlockAutomatedApiClients` answers `403` to a program's User-Agent (`node-fetch`, `undici`, …), which TenderShare is. `api/social/*` added to `tender_guard.blocked_agents_except`; the secret guards the path
+- 2026-11-24 [note] Compared with SRC-01 on the same data (old copy `aws_tender_live_2026_10_31`, its import `tender_trial_2026_11_03`, "now" fixed at 2026-10-31 10:00, `since=2026-10-29`): free 48 and paid 200 items, same ids, same order, every field the same except `sector` on 2 paid items. Cause in the new site's import, not the endpoint: `MasterDataImport::categoryMap()` matches categories by name, so the old category 694 "توريد وصيانة ماكينات تصوير" (sector "اجهزة حاساب و برمجيات") became the same-named category of "كتب و ادوات مكتبية": 4,960 tenders, 67 of them open. SRC-03 will show it; the fix belongs to the new site's import
+- 2026-11-24 [done] `GET /api/social/tenders` in the new site, the same answer as SRC-01 with `meta.system: new`: `scopePublished()`, `is_free` flag only (not age), `due_date` today or later, `tender_date` from `since` to today; Arabic text else English; amounts as integers when whole; `public_url` from `tenderShortUrl()`; `401` without the key, `422` on a bad query, 30 a minute in its own bucket, read only; documented in `TenderEGApi.openapi.yaml` (new `socialSecret` scheme, folder "Social posting"). Files (worktree `F:\Biztech\Projects\Tender\TenderEgypt-social`, branch `SRC-02-social-tenders-api`): `app/Http/Controllers/Api/SocialTendersController.php`, `app/Http/Middleware/VerifySocialSecret.php`, `bootstrap/app.php`, `config/services.php`, `config/tender_guard.php`, `routes/api.php`, `.env.example`, `TenderEGApi.openapi.yaml`, `tests/Feature/Api/SocialTendersApiTest.php`. Test: `php artisan test --filter=SocialTendersApiTest` (13 pass), also `BlockAutomatedApiClientsTest` and `LegacyLinkResolveTest` (26 pass); `python -m openapi_spec_validator TenderEGApi.openapi.yaml` OK; route list vs spec: only the two excluded callback routes differ. By hand: set `SOCIAL_API_SECRET`, call `/api/social/tenders?since=<2 days ago>` with `Authorization: Bearer <secret>`, then `&access=paid`
+- 2026-11-24 [fix] RV3-02, RV3-04: the query string itself is validated (a body sent with the GET is ignored), and `401` and `422` have the old site's bodies (`{message: "unauthorized"}`, `{message: "invalid query", errors}`); tests for both. Branch `SRC-06-social-archive-api`, which holds SRC-02 too
+- 2026-11-25 [approved] The supervisor approved the merge of branch `SRC-07-import-sectors` (one local pull request for SRC-01, SRC-05, ENV-03, SRC-02, SRC-06, SRC-07). The code stays on the new site's branch `SRC-06-social-archive-api`, not pushed or merged, by the supervisor's choice
+
 
 ## SRC-05 · The old site serves GET /api/social/archive
-> status: todo | priority: P1 | layer: core | size: S | phase: 2 | depends: SRC-01
+> status: done | priority: P1 | layer: core | size: S | phase: 2 | depends: SRC-01
 
 Built in `I:\wamp64\www\Laravel6` with SRC-01's secret check, following [specs/api-contract.md](../../specs/api-contract.md) (ADR-008). Reads the `archives` row of the date.
 
-- [ ] `?date=YYYY-MM-DD` answers the day's archive, or `404` when the archive of that date does not exist yet
-- [ ] `tender_count` and the sector counts are counted from the day's active tenders, not copied from a stored total
-- [ ] `public_url` is the site's archive link of that day
-- [ ] Without the key the answer is `401`; the endpoint writes nothing; feature tests cover these cases
+- [x] `?date=YYYY-MM-DD` answers the day's archive, or `404` when the archive of that date does not exist yet
+- [x] `tender_count` and the sector counts are counted from the day's active tenders, not copied from a stored total
+- [x] `public_url` is the site's archive link of that day
+- [x] Without the key the answer is `401`; the endpoint writes nothing; feature tests cover these cases
 
 #### Log
 - 2026-11-24 [created]
+- 2026-11-24 [start] Old site worktree `I:\wamp64\www\Laravel6-social`, same branch as SRC-01 (`SRC-01-social-tenders-api`)
+- 2026-11-24 [done] `GET /api/social/archive?date=` in the old site: `404` until the day's `archives` row exists, `tender_count` and the top 5 sectors counted from the day's active tenders (free and paid), `public_url` the `/archive/{slug}` page; same key, limit and read-only rule as SRC-01. Files (worktree `I:\wamp64\www\Laravel6-social`): `app/Http/Controllers/Api/SocialArchiveController.php`, `routes/api.php`, `.env.example`, `tests/Feature/SocialArchiveApiTest.php`. Test: `php artisan test --filter=SocialArchiveApiTest` (8 pass); by hand, `/api/social/archive?date=<today>` with `Authorization: Bearer <secret>` (`404` before the day's send order, then the counts). Over HTTP against `aws_tender_live_2026_10_31`: 2026-10-30 gave 251 tenders and 2026-10-31 gave 168, the same as the stored totals
+- 2026-11-24 [fix] RV2-02: the total and the sector counts come from one query (the total is the sum of every sector's count, a tender without a sector included), so a sector can never exceed the total; sector names that differ only in spaces are merged; a tie is ordered by name in code point order, written in the contract. Tests: 10 pass
+- 2026-11-25 [approved] The supervisor approved the merge of branch `SRC-07-import-sectors` (one local pull request for SRC-01, SRC-05, ENV-03, SRC-02, SRC-06, SRC-07). The code is on the old site's branch `SRC-01-social-tenders-api`
 
 ## SRC-06 · The new site serves the same archive endpoint
-> status: todo | priority: P1 | layer: core | size: S | phase: 2 | depends: SRC-05, SRC-02
+> status: done | priority: P1 | layer: core | size: S | phase: 2 | depends: SRC-05, SRC-02
 
 Built in `F:\Biztech\Projects\Tender\TenderEgypt` from `TenderArchive`, the same answer as SRC-05.
 
-- [ ] The answer matches SRC-05 key for key for the same date; only `meta.system` differs; `public_url` is the new front end's `/archive/{year}/{month}/{day}`
-- [ ] Old archive links (`/archive/{slug}`) reach the same day after the cutover (a redirect in the new system or its front end); on the cutover checklist next to FE-38
-- [ ] `TenderEGApi.openapi.yaml` documents it in the same commit; feature tests cover the same cases
+- [x] The answer matches SRC-05 key for key for the same date; only `meta.system` differs; `public_url` is the new front end's `/ar/archive/{yyyy}/{mm}/{dd}`
+- [x] The new site resolves an old archive link (`/archive/{slug}`) to the same day: `GET api/legacy/resolve?type=day` answers this `public_url`'s path (a test ties the two). The visitor's 301 is FE-38 in the new front end, not built yet; it blocks the cutover on the new site's runbook, and FE-38's own check opens an old `/archive/{slug}` link on the trial server
+- [x] `TenderEGApi.openapi.yaml` documents it in the same commit; feature tests cover the same cases
 
 Assumption: `public_url` is allowed to differ between the two systems for the archive, since the pages differ; the contract check compares every other field.
 
 #### Log
 - 2026-11-24 [created]
+- 2026-11-24 [start] Branches `SRC-06-new-site-archive` here and `SRC-06-social-archive-api` in the new site (worktree `F:\Biztech\Projects\Tender\TenderEgypt-social`, from `SRC-02-social-tenders-api`)
+- 2026-11-24 [note] The new site's archive page lists the published tenders whose `archive_id` is the day's archive, not the tenders of a date; the import put every old tender in the archive of its `add_date`, so counting by `archive_id` gives the old site's "active, added that day". Old `/archive/{slug}` links: `GET api/legacy/resolve?type=day` already answers `archive/{yyyy}/{mm}/{dd}`, and FE-38 (the website's 301) is on the new site's cutover runbook; a test ties the resolver's path to this `public_url`
+- 2026-11-24 [note] Compared with SRC-05 on the same data (old copy `aws_tender_live_2026_10_31`, its import `tender_trial_2026_11_03`, 51 archive days: the last 30, 20 random back to 2019, and 2024-12-31, which has two archive rows; plus one day with no archive): the same status on all 52, the same `tender_count` on all 51, `sectors` the same on 22 and different on 29. Over all 2,852 days by SQL only three sector keys differ, all from the new site's import: the category merge of the SRC-02 note (4,947 published tenders move from "اجهزة حاساب و برمجيات" to "كتب و ادوات مكتبية"), and 93 old tenders with no category (`cat_id` 0 or 14) that the import gave its fallback category "غير مصنف" (id 375), which sits under "اجهزة حاساب و برمجيات", where the old site counts them under no sector. Both fixes belong to the new site's import; SRC-03 will show them
+- 2026-11-24 [done] `GET /api/social/archive` in the new site, the same answer as SRC-05 with `meta.system: new`: the day's `TenderArchive` (lowest id), `404` until it exists; `tender_count` and the top five `sectors` from one grouped query over its published tenders (Arabic sector name else English, spaces collapsed, names that differ in spaces merged, ties in code point order); `public_url` `frontendUrl('ar', 'archive/{yyyy}/{mm}/{dd}')`; the same key, throttle bucket and guard exception as SRC-02; documented in `TenderEGApi.openapi.yaml`. Files (worktree `F:\Biztech\Projects\Tender\TenderEgypt-social`, branch `SRC-06-social-archive-api`): `app/Http/Controllers/Api/SocialArchiveController.php`, `routes/api.php`, `TenderEGApi.openapi.yaml`, `tests/Feature/Api/SocialArchiveApiTest.php`. Test: `php artisan test --filter=SocialArchiveApiTest` (11 pass), with `SocialTendersApiTest`, `LegacyLinkResolveTest` and `BlockAutomatedApiClientsTest` 50 pass; `python -m openapi_spec_validator TenderEGApi.openapi.yaml` OK. By hand: `/api/social/archive?date=<a day with an archive>` with `Authorization: Bearer <secret>`, then a day without one (`404`)
+- 2026-11-24 [fix] RV3-02, RV3-04: as on SRC-02, and the `404` body is the old site's (`{message: "no archive for this date yet"}`). RV3-05: the old-link criterion now says what is done (the resolver, tested) and what is not (FE-38's 301, a cutover blocker on the new site's runbook)
+- 2026-11-25 [approved] The supervisor approved the merge of branch `SRC-07-import-sectors` (one local pull request for SRC-01, SRC-05, ENV-03, SRC-02, SRC-06, SRC-07). The code stays on the new site's branch `SRC-06-social-archive-api`, not pushed or merged, by the supervisor's choice
+
+
+## SRC-07 · The new site's import keeps the old sectors
+> status: done | priority: P1 | layer: core | size: S | phase: 2 | depends: SRC-06
+
+Fixed in `F:\Biztech\Projects\Tender\TenderEgypt` (`app/Services/LegacyImport`) before the cutover. Found by the SRC-02 and SRC-06 comparisons (their log notes). Scope set by ADR-011: the new site requires unique category names and a sector for every category, so the old sectors cannot all be kept.
+
+- [x] The one category "توريد وصيانة ماكينات تصوير" sits under "اجهزة حاساب و برمجيات" after the import, the sector of old category 694 (`legacy.category_sector_from`), and stays there when the import runs again
+- [x] The 301 tenders of old category 695 and the 93 with no old category are left as they are, a known difference (ADR-011)
+- [x] The import's own tests cover the move; a failing test came first
+- [x] On the local copies: a dry run of the `master` step moves exactly one category, and a SQL comparison of every archive day's sector counts, with the move applied, leaves only the differences ADR-011 accepts
+
+#### Log
+- 2026-11-24 [created] The supervisor chose a card for both import differences
+- 2026-11-24 [start] Branches `SRC-07-import-sectors` here and `SRC-07-import-category-sectors` in the new site (worktree `F:\Biztech\Projects\Tender\TenderEgypt-social`, from `main`)
+- 2026-11-24 [issue] Matching categories by name and sector cannot work: the new site has a unique index on `category_name_ar` (and on `category_name_en` and the slugs), so one name cannot sit in two sectors; and `tenders.category_id` and `categories.sector_id` are `NOT NULL`, so a tender cannot be left with no sector. The first attempt was reverted, and the supervisor decided the scope (ADR-011)
+- 2026-11-24 [decision] ADR-011: the copier category goes under computers, where 4,949 of its 5,250 old tenders were; the 301 of old category 695 and the 93 with no category are accepted differences, which SRC-03 allows
+- 2026-11-24 [note] The scratchpad's worktree autoloader was behind Composer's, so `artisan` in the worktree loaded classes that also exist in the main checkout from the main checkout. It now goes in front. The earlier SRC-02 and SRC-06 comparisons are not affected: their controllers and middleware exist only in the worktree, and their routes, config and `bootstrap/app.php` are read from the worktree's base path
+- 2026-11-24 [done] `config/legacy.php` `category_sector_from` lists old category 694; `MasterDataImport::categorySectors()` gives the matching new category that old category's sector (listed in the report as `category_sector_set`, or `category_sector_not_set` when the category or sector is not found), after the categories are checked. `docs/plans/legacy-migration-plan.md` says so. Files (worktree `F:\Biztech\Projects\Tender\TenderEgypt-social`, branch `SRC-07-import-category-sectors`): `app/Services/LegacyImport/MasterDataImport.php`, `config/legacy.php`, `tests/Feature/Console/LegacyImportTest.php`, `docs/plans/legacy-migration-plan.md`. Test: `php artisan test --filter=LegacyImportTest` (with `LegacyLinkResolveTest`, 57 pass; the new test fails without the change). On the local copies: `legacy:import --only=master --dry-run` reports `category_sector_set: 1`; the SQL comparison over 2,852 days with the move applied leaves 301 tenders of old category 695 (last day 2026-10-16) and the 93 with no category (last day 2026-10-01), down from 4,947 + 93. The trial import was not run again, so `/api/social/*` on `tender_trial_2026_11_03` still shows the old merge until the next trial import
+- 2026-11-24 [fix] RV3-01: on a target whose seed lacks a name the old site has twice, `checkCategories()` tried to add it twice and broke the unique index before `categorySectors()` ran. It now adds each name once; test `test_a_name_only_the_old_site_has_in_two_sectors_is_added_once_in_the_listed_ones_sector` (failed with `Duplicate entry` first). Not on the real data: its seed has the copier category
+- 2026-11-25 [approved] The supervisor approved the merge of branch `SRC-07-import-sectors` (one local pull request for SRC-01, SRC-05, ENV-03, SRC-02, SRC-06, SRC-07). The code stays on the new site's branch `SRC-07-import-category-sectors`, not pushed or merged, by the supervisor's choice
 
 ## SRC-03 · Contract check between the two systems
 > status: todo | priority: P1 | layer: core, infra | size: S | phase: 2 | depends: SRC-02, ENV-01
 
 - [ ] `npm run contract:check` asks both systems with the same `since` (both `access` values) and the same archive date, and lists every tender and field that differs
-- [ ] It exits non-zero on any difference except `meta.system`
+- [ ] It exits non-zero on any difference except `meta.system`, `meta.generated_at` (checked only as a Cairo ISO 8601 time), the archive's `public_url` (each system's own archive page, checked by opening it) and the two import differences ADR-011 accepts, exactly as below
+- [ ] Tenders: on one tender, only `category` "توريد وصيانة ماكينات تصوير" with `sector` "كتب و ادوات مكتبية" (old) and "اجهزة حاساب و برمجيات" (new), or `category` and `sector` `null` (old) with "غير مصنف" and "اجهزة حاساب و برمجيات" (new)
+- [ ] Archive: dates after 2026-10-16 (the last day an affected tender was added) match exactly. Up to it, `tender_count` matches; every other sector listed in both answers has the same count; "كتب و ادوات مكتبية" may only be lower on the new site and "اجهزة حاساب و برمجيات" only higher; a sector listed in only one answer has a count no higher than the other answer's fifth
 - [ ] It opens one `public_url` on each system and reports when the link does not reach a tender page
 
 #### Log
 - 2026-11-23 [created]
+- 2026-11-24 [note] RV3-03: ADR-011's allowances written as checkable rules (the tender field pairs; archive dates up to 2026-10-16 only, with what may move), since the archive answer lists only the top 5 sectors
 
 ## SRC-04 · Daily fetch at 07:00
 > status: todo | priority: P0 | layer: core | size: S | phase: 3 | depends: SRC-01, ENV-01
