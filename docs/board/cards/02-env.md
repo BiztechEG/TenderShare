@@ -33,7 +33,7 @@ description: Development environment, solution skeleton, build, tests and CI.
 - 2026-11-25 [approved] The supervisor approved the merge of branch `ENV-01-skeleton`
 
 ## ENV-02 · Remote repository and CI
-> status: todo | priority: P1 | layer: infra | size: S | phase: 0
+> status: in-progress | priority: P1 | layer: infra | size: S | phase: 0
 
 The supervisor chooses where the repository lives (GitHub private, Azure DevOps, self-hosted Gitea or Forgejo, or local only), records it as an ADR and sets `.project/config.json` → `delivery.host` (`github`, `gitea`, `azure`, `local`). Pull requests follow `docs/process.md` §6.
 
@@ -44,6 +44,9 @@ The supervisor chooses where the repository lives (GitHub private, Azure DevOps,
 #### Log
 - 2026-11-23 [created]
 - 2026-11-23 [decision] github, squash merge, no coverage minimum (ADR-004)
+- 2026-11-25 [start] Branch `ENV-02-remote-ci`
+- 2026-11-25 [decision] CI on GitHub Actions, on Windows with Node 22, running `delivery.checks` (ADR-012)
+- 2026-11-25 [note] The supervisor created the private repository `BiztechEG/TenderShare`; `main` pushed as `origin`
 
 ## ENV-03 · The old site's tests can build a fresh database
 > status: done | priority: P0 | layer: infra | size: S | phase: 2
