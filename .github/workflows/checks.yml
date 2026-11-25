@@ -1,0 +1,29 @@
+# The checks of .project/config.json -> delivery.checks, on every pull request to main and every push to it (ADR-012).
+name: checks
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    # The program runs only on the admin's Windows machine (ADR-002), and its path rules are Windows rules.
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: node tools/checks/run-checks.mjs
