@@ -1,6 +1,10 @@
 # Generated
 docs/board/board.html
 
+# Dependencies and the program's local data (database, images, browser profiles, logs)
+node_modules/
+data/
+
 # Review run logs
 tools/review/logs/
 
@@ -9,6 +13,7 @@ client-files/
 *.bak
 *.zip
 .env
+.claude/settings.local.json
 *.pfx
 
 # Editors and OS

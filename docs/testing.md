@@ -4,7 +4,11 @@ What gets tested in TenderShare, with which tools, and what must pass before a p
 
 ## 1. Test levels and tools
 
-- Not chosen yet: card ARC-02 records the test tools; fill this list then.
+- **Unit and integration tests:** Vitest (ADR-009), files in `test/*.test.ts`, run with `npm test`. Each `describe` or test name starts with the requirement or card ID (`CNT-05 entity name setting`).
+- **HTTP routes of the board:** Fastify's `inject` in Vitest, no real port.
+- **Type check:** `npm run typecheck` (`tsc`, strict); it is a check like the tests.
+- **Site API:** tests use recorded answers shaped like [specs/api-contract.md](specs/api-contract.md), never the live site. The live comparison of both systems is `npm run contract:check` (SRC-03).
+- **Rendered images and browser publishers:** Playwright; image tests compare the text put into the template with the API values, not pixels.
 
 ## 2. What must be tested
 
@@ -25,6 +29,8 @@ What gets tested in TenderShare, with which tools, and what must pass before a p
 `node tools/checks/run-checks.mjs` runs these in order from `.project/config.json` → `delivery.checks`, stops at the first failure, and exits 1 when one fails:
 
 1. `node tools/board/build-board.mjs --check`
+2. `npm run typecheck`
+3. `npm test`
 
 - **Coverage:** No minimum: coverage is a hint, not a gate. Section 2 says what must be tested.
 - `/devflow:pr open` runs the checks before the pull request is opened, and `/devflow:pr merge` runs them again on the branch brought up to date with `main`. A failing check is fixed, never skipped.

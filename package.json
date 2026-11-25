@@ -1,0 +1,24 @@
+{
+  "name": "tendershare",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Prepares tender posts from the tenderegypt.com API, sends them for approval and publishes the approved ones.",
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "start": "node src/main.ts",
+    "typecheck": "tsc",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.5",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.1"
+  },
+  "dependencies": {
+    "fastify": "^5.12.8"
+  }
+}

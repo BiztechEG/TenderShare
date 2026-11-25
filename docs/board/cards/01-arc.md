@@ -19,7 +19,7 @@ Starts from [specs/tendershare-plan.md](../../specs/tendershare-plan.md), ADR-00
 - 2026-11-23 [created]
 
 ## ARC-02 · Choose the stack
-> status: review | priority: P0 | layer: docs | size: S | phase: 0
+> status: done | priority: P0 | layer: docs | size: S | phase: 0
 
 The supervisor chooses the language, framework, data store and test tools; each choice is an ADR and goes into `CLAUDE.md` → Stack, Code conventions and Commands.
 
@@ -30,3 +30,4 @@ The supervisor chooses the language, framework, data store and test tools; each 
 #### Log
 - 2026-11-23 [created]
 - 2026-11-23 [decision] Node.js and TypeScript on the admin's Windows machine, SQLite, Playwright (ADR-002); board framework, Telegram library, scheduler, test runner and service install left to ENV-01
+- 2026-11-25 [approved] The supervisor approved the stack (ADR-002, with ADR-009 and ADR-010 from ENV-01)

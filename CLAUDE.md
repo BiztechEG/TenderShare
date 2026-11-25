@@ -76,11 +76,19 @@ Format of every file: `docs/conventions.md`.
 
 - Keep it simple: no extra layers, patterns or packages without a reason recorded in an ADR.
 - Comment only non-obvious logic.
+- TypeScript runs directly on Node (type stripping, Node >= 22.18); `tsc` only checks. Use erasable syntax only (no `enum`, no `namespace`, no constructor parameter properties) and import local files with their `.ts` extension.
+- `strict` and the unused-code checks are on in `tsconfig.json`; a type error fails the checks.
+- Settings come from `.env` through `src/config.ts`; a new setting goes there, in `.env.example` and in its test.
+- Times are Cairo time: `src/main.ts` sets `TZ` before anything else.
 - Tests as `docs/testing.md` says: every rule of a requirement, with the requirement ID in the test name or attribute; every bug gets a failing test first.
 - Never commit secrets or client data. Client files and backups live outside the repo or in ignored folders.
 
 ## Commands
 
+- Install: `npm install`; settings: copy `.env.example` to `.env`
+- Run: `npm start` (board on `http://127.0.0.1:4300`, `/health` answers)
+- Type check: `npm run typecheck`; tests: `npm test` (`npm run test:watch` while working)
+- Start at logon: `powershell -ExecutionPolicy Bypass -File scripts	ask-install.ps1 -StartNow`; remove: `scripts	ask-remove.ps1`
 - Board: `node tools/board/build-board.mjs` (prints the next card; `--check` validates only)
 - Checks before a pull request and a merge: `node tools/checks/run-checks.mjs` (`--list` shows them; they live in `.project/config.json` → `delivery.checks`)
 - Review batch: `/devflow:review` (runs `bash tools/review/run-review.sh <n…>`; Codex usage: `node tools/review/usage.mjs`)

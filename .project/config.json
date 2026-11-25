@@ -10,7 +10,9 @@
     "host": "github",
     "merge": "squash",
     "checks": [
-      "node tools/board/build-board.mjs --check"
+      "node tools/board/build-board.mjs --check",
+      "npm run typecheck",
+      "npm test"
     ],
     "coverage": null
   },

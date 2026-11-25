@@ -7,18 +7,30 @@ description: Development environment, solution skeleton, build, tests and CI.
 ---
 
 ## ENV-01 · Development environment and solution skeleton
-> status: todo | priority: P0 | layer: infra | size: M | phase: 0 | depends: ARC-02
+> status: done | priority: P0 | layer: infra | size: M | phase: 0 | depends: ARC-02
 
-- [ ] The tools ADR-002 left open are chosen and recorded as an ADR: board web framework, Telegram library, scheduler, test runner, Windows service install
-- [ ] `CLAUDE.md` Code conventions and Commands filled; build and test commands in `delivery.checks`; `docs/testing.md` section 1 filled
-- [ ] The project builds and its (empty) test suite runs with the commands in `CLAUDE.md`
-- [ ] A new machine can be set up from `README.md` alone: tool versions, build, test and run steps, and the local URL, followed as written
-- [ ] Shared build settings in one place; warnings that matter are errors
+- [x] The tools ADR-002 left open are chosen and recorded as an ADR: board web framework, Telegram library, scheduler, test runner, Windows service install
+- [x] `CLAUDE.md` Code conventions and Commands filled; build and test commands in `delivery.checks`; `docs/testing.md` section 1 filled
+- [x] The project builds and its (empty) test suite runs with the commands in `CLAUDE.md`
+- [x] A new machine can be set up from `README.md` alone: tool versions, build, test and run steps, and the local URL, followed as written
+- [x] Shared build settings in one place; warnings that matter are errors
 
 #### Log
 - 2026-11-23 [created]
 - 2026-11-23 [note] Two criteria moved here from ARC-02
 - 2026-11-24 [decision] Start at logon by Task Scheduler; grammY, Vitest, croner, better-sqlite3 (ADR-009). The board framework waits on the supervisor: a local board, or inside the site's admin panel
+- 2026-11-24 [decision] Local board with Fastify and htmx, not inside the site's admin panel (ADR-010)
+- 2026-11-24 [start] Branch `ENV-01-skeleton`
+- 2026-11-24 [issue] Task Scheduler's restart-on-failure did not restart the program after it was killed (it covers only a failed start). Fixed with a second trigger that repeats every 5 minutes with `IgnoreNew`
+- 2026-11-24 [issue] Stopping the task ended conhost but left node running; `task-remove.ps1` now stops the node process too
+- 2026-11-24 [done] Skeleton: TypeScript run directly by Node 22.18+ (tsc checks only, strict), Vitest, settings from `.env` (`src/config.ts`), daily log files, Fastify board on 127.0.0.1 with `/health`, Task Scheduler install/remove scripts; ADR-009, ADR-010. Files: `package.json`, `tsconfig.json`, `vitest.config.ts`, `src/`, `test/`, `scripts/`, `.env.example`, `README.md`, `CLAUDE.md`, `docs/testing.md`, `.project/config.json`, `.gitignore`. Test: `npm install`, `node tools/checks/run-checks.mjs` (3 checks pass); copy `.env.example` to `.env`, set any `SOCIAL_API_SECRET`, `npm start`, open http://127.0.0.1:4300/health; `scripts\task-install.ps1 -StartNow` then the same URL with no window, kill node.exe and it is back within 5 minutes, `scripts\task-remove.ps1` stops it. README followed as written in a fresh copy
+- 2026-11-24 [fix] RV1-01: `task-remove.ps1` disables the task before stopping it, so the 5-minute repeat cannot start a new copy meanwhile
+- 2026-11-24 [fix] RV1-02: `DATA_DIR` inside the project must be `data/` or below it (the only ignored folder); outside the project is allowed; tests
+- 2026-11-24 [fix] RV1-03: `SITE_API_URL` is parsed with `new URL()` (http or https, a host); tests for a bad port, a broken host, another scheme
+- 2026-11-24 [fix] RV1-04: a settings error at startup is also written to `data/logs/` (run hidden there is no console)
+- 2026-11-24 [fix] RV1-05, RV1-06: README: before `npm start` by hand run `task-remove.ps1` (stopping the task leaves node running and the repeat restarts it), and the admin's machine installs a release tag. Also fixed: the script paths in README and in this card had a tab where a backslash and t were meant
+- 2026-11-25 [note] Run `npm test` from `I:\` with a capital drive letter: from `i:\` Vitest loads itself twice and every suite fails before it starts (`Cannot read properties of undefined (reading 'config')`)
+- 2026-11-25 [approved] The supervisor approved the merge of branch `ENV-01-skeleton`
 
 ## ENV-02 · Remote repository and CI
 > status: todo | priority: P1 | layer: infra | size: S | phase: 0
