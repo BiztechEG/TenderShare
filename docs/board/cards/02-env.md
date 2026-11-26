@@ -33,13 +33,13 @@ description: Development environment, solution skeleton, build, tests and CI.
 - 2026-11-25 [approved] The supervisor approved the merge of branch `ENV-01-skeleton`
 
 ## ENV-02 · Remote repository and CI
-> status: in-progress | priority: P1 | layer: infra | size: S | phase: 0
+> status: done | priority: P1 | layer: infra | size: S | phase: 0
 
 The supervisor chooses where the repository lives (GitHub private, Azure DevOps, self-hosted Gitea or Forgejo, or local only), records it as an ADR and sets `.project/config.json` → `delivery.host` (`github`, `gitea`, `azure`, `local`). Pull requests follow `docs/process.md` §6.
 
 - [x] Remote chosen, recorded as an ADR and set in `delivery.host` (ADR-004)
-- [ ] CI runs the same checks as `delivery.checks` on every pull request (not needed when local only)
-- [ ] `main` is protected: merge only through a reviewed pull request whose checks pass (not needed when local only)
+- [x] CI runs the same checks as `delivery.checks` on every pull request (not needed when local only)
+- [x] `main` is protected: merge only through a reviewed pull request whose checks pass (not needed when local only). Kept by hand: GitHub Free does not enforce rulesets on a private repository (ADR-013)
 
 #### Log
 - 2026-11-23 [created]
@@ -47,6 +47,11 @@ The supervisor chooses where the repository lives (GitHub private, Azure DevOps,
 - 2026-11-25 [start] Branch `ENV-02-remote-ci`
 - 2026-11-25 [decision] CI on GitHub Actions, on Windows with Node 22, running `delivery.checks` (ADR-012)
 - 2026-11-25 [note] The supervisor created the private repository `BiztechEG/TenderShare`; `main` pushed as `origin`
+- 2026-11-25 [note] Pull request #1 (the workflow and ADR-012): the `checks` job ran green on GitHub, and the supervisor merged it with a merge commit (`89899eb`), not a squash, before this card was closed
+- 2026-11-25 [issue] The supervisor's ruleset for `main` is not enforced: GitHub Free does not enforce rulesets on a private repository. Kept by hand; the repository's merge button set to squash only (ADR-013)
+- 2026-11-25 [done] Repository `BiztechEG/TenderShare` (private) with CI: `.github/workflows/checks.yml` runs `npm ci` and `node tools/checks/run-checks.mjs` on Windows with Node 22 on every pull request to `main` and every push to it (ADR-012); the rule for `main` kept by hand (ADR-013). Files: `.github/workflows/checks.yml`, `docs/adr/012-ci-github-actions-windows.md`, `docs/adr/013-main-rule-not-enforced-on-free-plan.md`, `docs/adr/README.md`, `docs/testing.md`. Test: open a pull request to `main`; the `checks` job runs and must be green (it was on pull request #1). By hand (ADR-013): the pull request's merge button offers only "Squash and merge"; a throwaway branch with a failing test, opened as a pull request, turns `checks` red and is closed unmerged, branch deleted; before any merge, `checks` is green on the pull request's last commit and the card has its `[approved]` line
+- 2026-11-25 [fix] RV4-01: the test above gained the manual steps for the `main` rule; a green pull request alone does not test it
+- 2026-11-26 [approved] The supervisor approved ENV-02 and ADR-013; branch `ENV-02-main-rule` goes to `main` as a squash merge once its `checks` job is green
 
 ## ENV-03 · The old site's tests can build a fresh database
 > status: done | priority: P0 | layer: infra | size: S | phase: 2

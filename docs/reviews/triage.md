@@ -9,6 +9,7 @@
 | 1 | ENV-01 (branch `ENV-01-skeleton`) | Codex | triaged: 6 accepted and fixed |
 | 2 | SRC-01, SRC-05, ENV-03 (old site worktree `I:\wamp64\www\Laravel6-social`, cards, contract) | Codex | triaged: 6 accepted and fixed |
 | 3 | SRC-02, SRC-06, SRC-07 (new site worktree, branches `SRC-06-social-archive-api` and `SRC-07-import-category-sectors`; ADR-011, cards, contract) | Codex | triaged: 5 accepted and fixed |
+| 4 | ENV-02 (pull request #1, already merged, and branch `ENV-02-main-rule`; ADR-012, ADR-013) | Codex | triaged: 1 accepted and fixed |
 
 <!-- One section per batch:
 
@@ -57,3 +58,11 @@ Code fixes in the new site, not committed yet: API on branch `SRC-06-social-arch
 | RV3-03 | accepted and fixed | ADR-011 stays as decided; SRC-03's criteria and the contract now state the allowances as checkable rules: the exact tender field pairs, and for the archive only dates up to 2026-10-16 (the last day an affected tender was added), with `tender_count` equal, other sectors equal where both list them, the two sectors moving one way only, and a sector listed on one side no higher than the other side's fifth |
 | RV3-04 | accepted and fixed | `401`, `404` and `422` bodies are the old site's (no `success`; `422` is `{message: "invalid query", errors}` from the controller, not the global handler). `TenderEGApi.openapi.yaml` says so. Tests assert the bodies |
 | RV3-05 | accepted and fixed | SRC-06's criterion reworded to what is done: the resolver answers the day's path (tested); the visitor's 301 is FE-38, not built, a cutover blocker on the new site's runbook, whose own check opens an old `/archive/{slug}` link |
+
+## Batch 4: ENV-02
+
+Fixes on branch `ENV-02-main-rule`, not committed yet.
+
+| Finding | Verdict | What was done |
+|---|---|---|
+| RV4-01 | accepted and fixed | A green pull request alone does not test the `main` criterion. The card's test now has manual steps: the merge button offers only "Squash and merge"; a throwaway pull request with a failing test turns `checks` red and is closed unmerged; before a merge, `checks` is green on the last commit and the card has its `[approved]` line |

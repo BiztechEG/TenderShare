@@ -34,7 +34,7 @@ What gets tested in TenderShare, with which tools, and what must pass before a p
 
 - **Coverage:** No minimum: coverage is a hint, not a gate. Section 2 says what must be tested.
 - `/devflow:pr open` runs the checks before the pull request is opened, and `/devflow:pr merge` runs them again on the branch brought up to date with `main`. A failing check is fixed, never skipped.
-- CI runs the same list on every pull request to `main` and every push to it: `.github/workflows/checks.yml` (job `checks`, Windows, Node 22; ADR-012). Branch protection on `main` requires that job to pass.
+- CI runs the same list on every pull request to `main` and every push to it: `.github/workflows/checks.yml` (job `checks`, Windows, Node 22; ADR-012). `main` takes changes only through a pull request merged (squash) with that job green; GitHub Free does not enforce this on a private repository, so it is kept by hand (ADR-013).
 - Adding a check (lint, format, a second test project) means adding it to `delivery.checks` and to this list.
 
 ## 5. Manual testing
