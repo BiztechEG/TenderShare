@@ -12,6 +12,7 @@
 | 4 | ENV-02 (pull request #1, already merged, and branch `ENV-02-main-rule`; ADR-012, ADR-013) | Codex | triaged: 1 accepted and fixed |
 | 5 | ARC-01 (branch `ARC-01-overview`, uncommitted; overview, ADR-014, ENV-04) | Codex | triaged: 13 accepted and fixed, 2 supervisor decisions (ADR-015, ADR-016) |
 | 6 | ARC-01 re-review of the batch 5 fixes (branch `ARC-01-overview`, uncommitted) | Codex | triaged: 5 accepted and fixed |
+| 7 | PM-02 (branch `PM-02-plan`, uncommitted; plan, phases, PM-03) | Codex | triaged: 5 accepted and fixed |
 
 <!-- One section per batch:
 
@@ -102,3 +103,15 @@ Fixes on branch `ARC-01-overview`, not committed yet. ADR-014 and ADR-016 are ed
 | RV6-03 | accepted and fixed | ADR-016 and overview §2: the kill switch is checked again before every retry; a waiting retry is dropped and the target goes back to `approved`; a request already sent finishes and its answer is recorded. APR-04 criterion and test |
 | RV6-04 | accepted and fixed | ADR-016 and overview §3: sending a failed or unknown target again needs a new time (a new revision) and a new approval; an archive post only until the end of its day. PUB-06 criterion and tests |
 | RV6-05 | accepted and fixed | APR-03 card: the 30-minute deadline is for `free`, `paid` and `digest`; an archive post is published when approved until the end of its day (ADR-008); tests before and after the end of the day |
+
+## Batch 7: PM-02
+
+Fixes on branch `PM-02-plan`, not committed yet.
+
+| Finding | Verdict | What was done |
+|---|---|---|
+| RV7-01 | accepted and fixed | A `BACKUP_DIR` on the PC's own disk does not cover a lost machine. The plan's input and risk, and PM-03's criteria, now need it off the machine (a cloud-synced folder or a drive kept apart), with one copy opened from there and passing `PRAGMA integrity_check` |
+| RV7-02 | accepted and fixed | PM-03 now depends on every phase 4 card (PUB-02 to PUB-07, ENV-04, EXT-03; PUB-01 through them), so the release cannot start before phase 4's gate |
+| RV7-03 | accepted and fixed | The new system's trial copy still has the old category merge (SRC-07's log). SRC-03 gains a first criterion: the trial import run again with SRC-07's fix, with the supervisor's agreement, and checked; the plan lists it as a wait and as the supervisor's input for phase 2 |
+| RV7-04 | accepted and fixed | Phase 3's gate (plan and `_phases.md`) covers the archive post when the archive appears, with approval recorded and nothing published. CNT-08 says an approved archive post is due at once and is published by the phase 4 publishers; PUB-01 gains the criterion |
+| RV7-05 | accepted and fixed | The skipped tender types (CNT-01's assumption) are a phase 3 input in the plan, confirmed before CNT-01 starts; CNT-01's criterion says so |

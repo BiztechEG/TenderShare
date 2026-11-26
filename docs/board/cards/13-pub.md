@@ -12,6 +12,7 @@ description: Requirements from docs/requirements.md, PUB module. Telegram first,
 Needs the bot added as an admin of the channel with posting rights only.
 
 - [ ] Approved posts go out with `sendPhoto` at the set times (10:00, 14:30, 20:00 by default, in the settings)
+- [ ] An approved archive post (CNT-08) goes out at once, not at a set time
 - [ ] A 09:00 "مناقصات النهارده" message with 3 to 5 tenders and their links, a `digest` post that goes through the same approval (APR-03)
 - [ ] A test post on a private test channel before the real one
 

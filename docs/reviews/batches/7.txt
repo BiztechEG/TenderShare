@@ -1,0 +1,6 @@
+Card PM-02 (work plan and estimate), with the new card PM-03. Small docs-only batch.
+Read the uncommitted working tree on branch PM-02-plan: `git diff HEAD` (docs/plan.md, docs/board/cards/_phases.md, docs/board/cards/00-pm.md).
+Read it against: the cards in docs/board/cards/ (status, size, phase, depends), docs/requirements.md, docs/architecture/overview.md, docs/specs/tendershare-plan.md (Arabic; its "محتاجين منك" table and its phase numbers), ADR-006, ADR-009, ADR-013, ADR-014, ADR-016.
+Check especially: deliverables and gates that contradict the cards, ADRs or overview; a card or requirement missing from a phase; arithmetic of the points, card counts and day ranges; assumptions that do not hold; a supervisor input missing or in the wrong phase; risks without a real action, or a known risk missing; whether PM-03's criteria can be checked.
+Skip: node_modules, package-lock.json, tools/, docs/reviews/.
+Never open .env. Run no builds or tests.
