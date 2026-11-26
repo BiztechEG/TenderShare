@@ -35,18 +35,30 @@ Assumptions, to confirm with the supervisor:
 - 2026-11-26 [note] `depends: SRC-04` removed: the selection needs only the contract's tender shape (`src/tenders/site/tender.ts`), not the fetch; it is the 07:00 prepare step that will call it on the fetched tenders
 
 ## CNT-02 · Caption from the approved template
-> status: todo | priority: P0 | layer: core | size: S | phase: 3 | depends: CNT-01
+> status: review | priority: P0 | layer: core | size: S | phase: 3 | depends: CNT-01
 
 The template is in the original specification, section 5, and does not change without the supervisor's approval.
 
-- [ ] A line whose value is `null` is dropped; "غير محدد" never appears
-- [ ] The "who is it for" line and hashtags come from a fixed map per sector
-- [ ] A Telegram version with the same content, without hashtags
-- [ ] The entity line follows `ENTITY_NAME_MODE` (`real` by default, `generic` = "جهة كبيرة"); a `null` entity uses the generic wording (ADR-005)
-- [ ] A test proves every number and date in the caption equals the API value
+- [x] A line whose value is `null` is dropped; "غير محدد" never appears
+- [x] The "who is it for" line and hashtags come from a fixed map per sector
+- [x] A Telegram version with the same content, without hashtags
+- [x] The entity line follows `ENTITY_NAME_MODE` (`real` by default, `generic` = "جهة كبيرة"); a `null` entity uses the generic wording (ADR-005)
+- [x] A test proves every number and date in the caption equals the API value
+
+Assumptions, waiting for the supervisor:
+- The wording of the sector map (`src/tenders/content/sectors.ts`, 39 sectors) is a draft for approval
+- The sector is written as the site names it (for example "اجهزة حاساب و برمجيات"), spelling included
+- The "short link" is the API's `public_url` (`/s/{id}`), the same on Telegram
+- Amounts with Western digits and thousands commas, then the API's currency; the deadline as "الخميس 10 ديسمبر 2026"
+- The caption with hashtags goes to Facebook, Instagram, LinkedIn and WhatsApp; only Telegram drops them
 
 #### Log
 - 2026-11-23 [created]
+- 2026-11-26 [start] Branch `CNT-02-caption`, on top of `CNT-01-selection` (not merged yet). The template is section 5 of the publishing specification (source S2). The sector names for the map were read from the live database with the read-only user: 39 sectors
+- 2026-11-26 [done] `buildCaption(tender, entityNameMode)` in `src/tenders/content/caption.ts` writes the template's lines in order and drops a line, or its part, when the API has no value; empty or "غير محدد" counts as no value. `src/tenders/content/sectors.ts` holds the "who is it for" line and hashtag of the 39 live sectors. The result has `feed` and `telegram` (no hashtag line). Test: `npm test`, `test/caption.test.ts` (23 tests, `CNT-02` and `CNT-05`), including every number and date against the API values and the weekday and month names against `Intl` for Egyptian Arabic
+- 2026-11-26 [fix] RV10-01: amounts are written exactly as the API sends them, never rounded
+- 2026-11-26 [fix] RV10-03: the number test compares every number in order, Arabic-Indic digits included
+- 2026-11-26 [decision] ADR-018: with no type the opening sentence says "طارحة عملية لـ…" (RV10-02, the supervisor)
 
 ## CNT-03 · Feed design rendered from HTML
 > status: todo | priority: P0 | layer: core, ui | size: M | phase: 3 | depends: CNT-02, CNT-04

@@ -21,3 +21,4 @@ One file per decision. Format: [../conventions.md](../conventions.md) §4. New d
 | [ADR-015](015-facebook-published-at-its-time-by-the-program.md) | Facebook posts are published at their time by the program, not scheduled inside Facebook | accepted | 2026-11-26 |
 | [ADR-016](016-retry-policy-per-publisher.md) | Retries per publisher; an unknown result is never retried by itself | accepted | 2026-11-26 |
 | [ADR-017](017-engine-and-tender-idea-apart.md) | The core engine and the tender idea kept apart in one repository | accepted | 2026-11-26 |
+| [ADR-018](018-caption-with-no-type-says-operation.md) | A caption with no tender type says "عملية" | accepted | 2026-11-26 |
