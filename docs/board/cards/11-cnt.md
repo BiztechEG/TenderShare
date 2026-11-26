@@ -14,7 +14,7 @@ description: Requirements from docs/requirements.md, CNT module. Selection, capt
 - [ ] Highest deposit first, then known entities (free posts; paid teasers take the site's order, CNT-07)
 - [ ] The counts per platform are settings (3 for Facebook and Instagram, 3 to 5 for Telegram)
 - [ ] On a day with fewer candidates than the count, fewer posts go out; the 48-hour window is never widened (CNT-06)
-- [ ] Tender types that are not an open call are skipped; a setting lists them (to start: `استدراك`, `نتيجة`). Assumption, to confirm with the supervisor
+- [ ] Tender types that are not an open call are skipped; a setting lists them (to start: `استدراك`, `نتيجة`). Assumption, to confirm with the supervisor before this card starts (docs/plan.md, what the supervisor provides)
 
 #### Log
 - 2026-11-23 [created]
@@ -111,7 +111,7 @@ Decided with the supervisor on 2026-11-24 (ADR-008). Measured: the old site's ar
 - [ ] From 08:00 to 15:00 (settings) the program asks `GET /api/social/archive?date=<today>` every 30 minutes until the archive exists
 - [ ] A fixed HTML template (no generated image) rendered to PNG: the date, the number of tenders, the top 3 sectors with their counts, and the site's strip; a caption from a fixed template with the archive link
 - [ ] Every number and the date come from the endpoint; a test proves it
-- [ ] The post goes for approval on Telegram at once and to the board; it is published on the chosen platforms as soon as it is approved; not approved by the end of the day, it is dropped
+- [ ] The post goes for approval on Telegram at once and to the board; once approved it is due at once on the chosen platforms (published by the phase 4 publishers, PUB-01 first); not approved by the end of the day, it is dropped
 - [ ] Below a minimum count (a setting, 50 to start) no post is made that day
 - [ ] A day's archive is posted at most once
 

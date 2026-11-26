@@ -112,6 +112,7 @@ Fixed in `F:\Biztech\Projects\Tender\TenderEgypt` (`app/Services/LegacyImport`) 
 ## SRC-03 · Contract check between the two systems
 > status: todo | priority: P1 | layer: core, infra | size: S | phase: 2 | depends: SRC-02, ENV-01
 
+- [ ] Before the comparison the new system's trial import is run again with SRC-07's fix, with the supervisor's agreement, and the copier category is checked to sit under "اجهزة حاساب و برمجيات" there
 - [ ] `npm run contract:check` asks both systems with the same `since` (both `access` values) and the same archive date, and lists every tender and field that differs
 - [ ] It exits non-zero on any difference except `meta.system`, `meta.generated_at` (checked only as a Cairo ISO 8601 time), the archive's `public_url` (each system's own archive page, checked by opening it) and the two import differences ADR-011 accepts, exactly as below
 - [ ] Tenders: on one tender, only `category` "توريد وصيانة ماكينات تصوير" with `sector` "كتب و ادوات مكتبية" (old) and "اجهزة حاساب و برمجيات" (new), or `category` and `sector` `null` (old) with "غير مصنف" and "اجهزة حاساب و برمجيات" (new)

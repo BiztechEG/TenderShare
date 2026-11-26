@@ -13,16 +13,16 @@ that phase waits for, and it opens the phase only when it is `done`.
 > goal: Main design choices recorded as ADRs and architecture notes; the supervisor approves them.
 
 ## 2 · Site API
-> goal: `GET /api/social/tenders` live in the old system, the same in the new one, and the contract check passing.
+> goal: `GET /api/social/tenders` and `GET /api/social/archive` live in the old system, the same in the new one, and the contract check passing.
 
 ## 3 · Prepare and approve
-> goal: Every morning the next day's posts (caption and design) appear on the board and on Telegram for approval; nothing is published yet.
+> goal: Every morning the day's posts (caption and design), and the archive post once the day's archive appears, are on the board and on Telegram for approval; nothing is published yet.
 
 ## 4 · Publish
-> goal: Approved posts go out on time to Telegram, Facebook, Instagram, the LinkedIn page and the WhatsApp channel; failures alert, nothing is posted twice.
+> goal: Approved posts go out on time to Telegram, Facebook, Instagram, the LinkedIn page and the WhatsApp channel; failures alert, nothing is posted twice; click tracking in both sites.
 
 ## 5 · Release
-> goal: A tagged release running as a service on the admin's machine; CHANGELOG and docs up to date.
+> goal: A tagged release started at logon on the admin's machine (ADR-009); CHANGELOG and docs up to date.
 
 ## 6 · Later
-> goal: Stories, weekly report, click tracking and educational posts.
+> goal: Stories, weekly report and educational posts.
