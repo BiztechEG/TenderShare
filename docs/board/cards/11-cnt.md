@@ -7,7 +7,7 @@ description: Requirements from docs/requirements.md, CNT module. Selection, capt
 ---
 
 ## CNT-01 · Selecting the day's tenders
-> status: done | priority: P0 | layer: core | size: M | phase: 3 | depends: SRC-04
+> status: done | priority: P0 | layer: core | size: M | phase: 3
 
 - [x] Only tenders published in the last 48 hours, with a deadline at least 5 days away, never posted before
 - [x] Sectors are mixed: no two posts of the same sector on one day when another is available, and a sector that has to repeat never comes twice in a row while another is left
@@ -32,6 +32,7 @@ Assumptions, to confirm with the supervisor:
 - 2026-11-26 [done] `selectTenders` in `src/tenders/content/select.ts`: free tenders published today or the two days before, deadline at least 5 days away, not posted, type not skipped; ranked by deposit, known entity, newest; sectors mixed; each platform gets its count of the best posts and the digest its size; fewer posts on a short day. Settings `POSTS_PER_DAY_<PLATFORM>` (0 to 10), `TELEGRAM_DIGEST_SIZE` (3 to 5), `SKIPPED_TENDER_TYPES`. The tender shape of the contract in `src/tenders/site/tender.ts`, the platform list in `src/engine/platforms.ts`. Running it at 07:00 on fetched tenders and the posted IDs is SRC-04's and APR-01's. Files: `src/tenders/content/select.ts`, `src/tenders/site/tender.ts`, `src/engine/platforms.ts`, `src/config.ts`, `.env.example`, `test/select.test.ts`, `test/fixtures/tenders.ts`, `test/config.test.ts`. Test: `npm test` (`CNT-01` and `CNT-06` tests)
 - 2026-11-26 [fix] RV9-01 to RV9-03 (batch 9): a repeated sector is never the one just picked while another is left; tests for currencies, a 0 deposit, full ties, a count above the digest size and every count 0
 - 2026-11-26 [approved] The supervisor approved the selection; the assumptions above stay listed until they are confirmed or changed. Branch `CNT-01-selection` goes to `main` as a squash merge once its `checks` job is green
+- 2026-11-26 [note] `depends: SRC-04` removed: the selection needs only the contract's tender shape (`src/tenders/site/tender.ts`), not the fetch; it is the 07:00 prepare step that will call it on the fetched tenders
 
 ## CNT-02 · Caption from the approved template
 > status: todo | priority: P0 | layer: core | size: S | phase: 3 | depends: CNT-01
