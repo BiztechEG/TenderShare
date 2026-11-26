@@ -34,7 +34,7 @@ description: Requirements from docs/requirements.md, APR module. Nothing is publ
 - [ ] A scheduled post (`free`, `paid`, `digest`) not approved 30 minutes before its time is not published, and the admin is alerted; an archive post is published as soon as it is approved, until the end of its day, and dropped after (ADR-008)
 - [ ] An approval is for one revision: an edit, regenerate or swap after approval puts the post back to waiting; a bot button of an older revision is refused; once a target is `publishing` or `published`, the post's tenders, caption and image cannot change and only an unpublished target can get a new time (docs/architecture/overview.md §2)
 - [ ] An approval after the deadline is refused in the same transaction that would record it; at start, expiry runs before the board and the bot take actions
-- [ ] Tests cover every rule above, including the board and the bot approving the same post at once, an archive post approved before and after the end of its day, an edit while a target is `publishing`, and a swap after one platform published
+- [ ] Tests cover every rule above, including the board and the bot approving the same post at once, an archive post approved before and after the end of its day, an archive post given a new time on the next day (refused), an edit while a target is `publishing`, and a swap after one platform published
 
 #### Log
 - 2026-11-23 [created]

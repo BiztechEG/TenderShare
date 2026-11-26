@@ -11,7 +11,7 @@ Phases, deliverables and gates of TenderShare. The board phases (`docs/board/car
 | # | Phase | Deliverables | Gate (to move on) or closing condition |
 |---|---|---|---|
 | 0 | Setup | Repository on GitHub with CI, the board, the program's skeleton (settings, log, local board with `/health`, logon task) | Repository, board and development environment ready. |
-| 1 | Architecture | [architecture/overview.md](architecture/overview.md), the ADRs it rests on, this plan with its estimate and risks | Main design choices recorded as ADRs and architecture notes; the supervisor approves them. |
+| 1 | Architecture | [architecture/overview.md](architecture/overview.md) with the engine and the tender idea kept apart (ADR-017), the ADRs it rests on, this plan with its estimate and risks | Main design choices recorded as ADRs and architecture notes; the supervisor approves them. |
 | 2 | Site API | `GET /api/social/tenders` and `GET /api/social/archive` in both systems; the contract check command and its report | Both endpoints live in the old system (`Laravel6`), the same in the new one (`TenderEgypt`), and the contract check passing ([specs/api-contract.md](specs/api-contract.md)). |
 | 3 | Prepare and approve | 07:00 fetch, selection (free, paid teasers, archive), captions, rendered images, the approval board, the Telegram approval bot, the approval rules and the kill switch | Every morning the day's posts, and the archive post once the day's archive appears, are on the board and on Telegram for approval; approval is recorded but nothing is published yet. |
 | 4 | Publish | The five publishers, retries and no double posting, missed posts, the daily database backup, click tracking in both sites | Approved posts go out on time on every platform; failures alert, nothing is posted twice. Telegram first, then Facebook, Instagram, then the browser publishers. Click tracking in both sites (EXT-03) measures free posts and paid teasers. |
@@ -20,12 +20,12 @@ Phases, deliverables and gates of TenderShare. The board phases (`docs/board/car
 
 ## Estimate
 
-Made on 2026-11-26, after the architecture phase. In working days: one working session a day.
+Made on 2026-11-26, after the architecture phase; ARC-03 added the same day (phase 1 from under 1 day to 1 day, the total unchanged). In working days: one working session a day.
 
 | # | Phase | Work left | Estimate | Waits outside the estimate |
 |---|---|---|---|---|
 | 0 | Setup | PM-01 waits on the supervisor's reading only | done | |
-| 1 | Architecture | PM-02 (this plan) | under 1 day | the supervisor's approval |
+| 1 | Architecture | ARC-03 (M), the engine and the tender idea kept apart | 1 day | the supervisor's approval |
 | 2 | Site API | SRC-03 (S) | 1 to 2 days | the old site's branch deployed to the server, the new system's branches merged, its trial import run again with SRC-07's fix |
 | 3 | Prepare and approve | 11 cards, 19 points | 5 to 10 days | the logo, the font, the approval bot (see below) |
 | 4 | Publish | 9 cards, 15 points | 6 to 12 days | the Meta app and page token, the bot in the channel, one login each for LinkedIn and WhatsApp, the click tracking deployed on both sites |

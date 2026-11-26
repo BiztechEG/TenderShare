@@ -1,6 +1,6 @@
 # Architecture overview
 
-> Status: draft for the supervisor's approval (ARC-01). Rests on ADR-002 (stack and machine), ADR-003 (standalone program, one API contract), ADR-009 (start, libraries), ADR-010 (local board), ADR-014 (backup), ADR-015 and ADR-016 (publishing); the content rules of ADR-005 to ADR-008. Where this file and [../specs/tendershare-plan.md](../specs/tendershare-plan.md) differ, the ADRs win: the program starts at logon by Task Scheduler, not as a Windows service (ADR-009), and the board listens on port 4300, not 4600 (`BOARD_PORT`, ENV-01).
+> Status: approved (ARC-01; the split into the engine and the tender idea in §2 and §3, ARC-03 and ADR-017). Rests on ADR-002 (stack and machine), ADR-003 (standalone program, one API contract), ADR-017 (engine and idea apart), ADR-009 (start, libraries), ADR-010 (local board), ADR-014 (backup), ADR-015 and ADR-016 (publishing); the content rules of ADR-005 to ADR-008. Where this file and [../specs/tendershare-plan.md](../specs/tendershare-plan.md) differ, the ADRs win: the program starts at logon by Task Scheduler, not as a Windows service (ADR-009), and the board listens on port 4300, not 4600 (`BOARD_PORT`, ENV-01).
 
 ## 1. Context
 
@@ -26,50 +26,82 @@
 
 ## 2. Components
 
-One Node process (`src/main.ts`) holds every part; they share the settings, the log and the SQLite file. Each part is one folder under `src/`, added by the card that builds it. Paths below written `<DATA_DIR>/…` are under the folder set by `DATA_DIR` (`data/` by default, ENV-01).
+One Node process (`src/main.ts`) holds every part; they share one SQLite file. The parts fall in two groups kept apart (ADR-017):
+
+- **The engine** (`src/engine/`) knows posts, approval and publishing, but not what a post is about. It could run another idea without a change.
+- **The tender idea** (`src/tenders/`) knows the site, the tenders and how a tender post is written and drawn. It hands the engine ready posts.
+
+`src/config.ts`, `src/log.ts` and `src/main.ts` stay at `src/` and wire the two: `main` reads the settings, makes the logger and hands each part what it needs. Nothing under `src/engine/` imports a local file outside it, not even the settings or the log; a test in `npm test` fails if one does. `src/tenders/` may import the engine. Each part is one folder, added by the card that builds it. Paths below written `<DATA_DIR>/…` are under the folder set by `DATA_DIR` (`data/` by default, ENV-01).
 
 | Component | Folder | Responsibility | Requirements |
 |---|---|---|---|
 | Settings | `src/config.ts` | Reads `.env`, checks every value, stops the start with all problems listed | all |
 | Log | `src/log.ts` | Daily log files in `<DATA_DIR>/logs/` | all |
-| Site client | `src/site/` | Calls the two endpoints with the secret; retries, then alerts; checks each answer against the contract before it is used | SRC-04 |
-| Contract check | `src/site/` + a command | Asks the old and new system the same question and lists every field that differs; opens one `public_url` and one archive link on each | SRC-03 |
-| Scheduler | `src/schedule/` | croner jobs at fixed Cairo times (07:00 fetch and prepare, 08:00 to 15:00 archive checks, the hourly backup check) and the one-minute tick that publishes what is due and expires what missed its approval (ADR-009) | SRC-04, CNT-08, PUB-01, PUB-07, APR-03, ENV-04 |
-| Selection | `src/content/` | Picks the day's free tenders, paid teasers and the 09:00 Telegram digest's 3 to 5 tenders by the rules, per platform | CNT-01, CNT-06, CNT-07, PUB-01 |
-| Captions | `src/content/` | Fills the approved templates from API values only. A line whose value is missing is dropped, except the entity of a free tender: `null` gives the generic wording (ADR-005). Telegram and LinkedIn versions; the paid teaser and archive templates are separate (ADR-007, ADR-008). Builds each link: `public_url`, plus the platform once click tracking is live in both sites (EXT-03) | CNT-02, CNT-05, CNT-07, CNT-08, EXT-03 |
-| Images | `src/render/` | HTML template to PNG with Playwright (feed 1080×1350); rotates the sector image library | CNT-03, CNT-04, CNT-07 |
-| Posts | `src/posts/` | The post, its revisions and its per-platform states (section 3); every state change goes through here, in one transaction, and is logged | APR-01, APR-03, PUB-06, PUB-07 |
-| Board | `src/board/` | Fastify on `127.0.0.1:4300`, server-rendered HTML and htmx: columns by state; edit caption, time, platforms; approve, reject, regenerate, swap; resolve `unknown` targets; record posts made after a restored copy (ADR-014); the kill switch (ADR-010) | APR-01, APR-04, PUB-06 |
-| Approval bot | `src/telegram/` | grammY bot: sends each prepared post with approve, reject and swap buttons for its revision; alerts (failures, unknown results, expired and missed posts, fetch and backup errors) | APR-02, APR-03 |
-| Publishers | `src/publish/<platform>.ts` | One per platform, all behind the same small interface (publish one target, return its external ID). Telegram Bot API; Facebook Graph API, published at the post's time (ADR-015); Instagram Graph API with the image from an unpublished Facebook photo (ADR-006); LinkedIn and WhatsApp by Playwright with the saved profile. Retries per ADR-016 | PUB-01 to PUB-06 |
+| **Engine** | | | |
+| Posts | `src/engine/posts/` | The post, its revisions, its items and its per-platform states (section 3); every state change goes through here, in one transaction, and is logged. Tells the idea which of its items are already posted | APR-01, APR-03, PUB-06, PUB-07 |
+| Scheduler | `src/engine/schedule/` | croner jobs at fixed Cairo times: the hourly backup check and the jobs the idea gives it (below); the one-minute tick that publishes what is due and expires what missed its approval (ADR-009) | APR-03, PUB-01, PUB-07, ENV-04 |
+| Board | `src/engine/board/` | Fastify on `127.0.0.1:4300`, server-rendered HTML and htmx: columns by state; edit caption, time, platforms; approve, reject, regenerate, swap; resolve `unknown` targets; record posts made after a restored copy (ADR-014); the kill switch (ADR-010) | APR-01, APR-04, PUB-06 |
+| Approval bot | `src/engine/telegram/` | grammY bot: sends each prepared post with approve, reject and swap buttons for its revision; alerts (failures, unknown results, expired and missed posts, backup errors, and the idea's own alerts such as a failed fetch) | APR-02, APR-03 |
+| Publishers | `src/engine/publish/<platform>.ts` | One per platform, all behind the same small interface (publish one target, return its external ID). Telegram Bot API; Facebook Graph API, published at the post's time (ADR-015); Instagram Graph API with the image from an unpublished Facebook photo (ADR-006); LinkedIn and WhatsApp by Playwright with the saved profile. Retries per ADR-016 | PUB-01 to PUB-06 |
+| Backup | `src/engine/backup/` | The daily copy of the database into `BACKUP_DIR` and the 14 kept (ADR-014) | ENV-04 |
+| **Tender idea** | | | |
+| Site client | `src/tenders/site/` | Calls the two endpoints with the secret; retries, then alerts; checks each answer against the contract before it is used | SRC-04 |
+| Contract check | `src/tenders/site/` + a command | Asks the old and new system the same question and lists every field that differs; opens one `public_url` and one archive link on each | SRC-03 |
+| Selection | `src/tenders/content/` | Picks the day's free tenders, paid teasers and the 09:00 Telegram digest's 3 to 5 tenders by the rules, per platform | CNT-01, CNT-06, CNT-07, PUB-01 |
+| Captions | `src/tenders/content/` | Fills the approved templates from API values only. A line whose value is missing is dropped, except the entity of a free tender: `null` gives the generic wording (ADR-005). Telegram and LinkedIn versions; the paid teaser and archive templates are separate (ADR-007, ADR-008). Builds each link: `public_url`, plus the platform once click tracking is live in both sites (EXT-03) | CNT-02, CNT-05, CNT-07, CNT-08, EXT-03 |
+| Images | `src/tenders/render/` | HTML template to PNG with Playwright (feed 1080×1350); rotates the sector image library | CNT-03, CNT-04, CNT-07 |
+
+### How the idea and the engine work together
+
+What the idea gives the engine, once at start:
+
+- **Its jobs:** for tenders, the 07:00 fetch and prepare and the 08:00 to 15:00 archive checks (SRC-04, CNT-08). The engine's scheduler runs them.
+- **A rule per post kind:** whether a post of that kind waits for its time or goes out as soon as it is approved, and for one that waits, how long before its time approval closes. For tenders: `free`, `paid` and `digest` wait for their time and close 30 minutes before it (APR-03); `archive` goes out once approved (ADR-008). The engine applies the rule to every new time too.
+- **Regenerate and swap:** the engine calls the idea back when the admin asks for one on the board or the bot. The idea answers with the post's new content (and for a swap its new items), which the engine saves as a new revision.
+
+What the idea gives the engine for each post: a **ready post**, with the kind, the caption per platform, the image file, the platform and time of each target, the items it is built on (an item is a kind and the idea's ID for it: for tenders, `tender` with the tender's ID, or `archive_day` with the date), and, when it has one, its **end**: a fixed time after which none of its targets is approved or published. For tenders, an archive post ends at the end of its archive day (ADR-008); the other kinds have none.
+
+A target's approval deadline is the earlier of its kind's closing time before the target's time and the post's end; a post that goes out once approved closes at its end. The end is saved with the post and never moves: a new time past it is refused, so an archive post cannot be moved to the next day, and sending a failed or unknown target again is possible only before it.
+
+What the engine gives the idea: creating a post, the list of its items already posted (for "never posted before", CNT-01), an alert on Telegram, and the logger `main` made.
+
+The restore page (ADR-014) records each post with its items by the idea's IDs; for tenders, the admin types the tender ID.
 
 Rules every component keeps:
 
-- **Numbers and dates come only from the API** (ADR-003). Captions and images are filled from the stored API record of the tender; a test compares every number and date in the output with that record (phase 1 gate).
-- **Nothing is published without approval** (APR-03):
-  - An approval is for one revision of the post: its tender or tenders, caption, image, and each target's platform and time. Any edit, regenerate, swap or new time makes a new revision and puts every `approved` target of the post back to `prepared`. The bot's buttons carry the revision they were sent with; a button of an older revision is refused and the admin is told.
-  - Once any target of a post is `publishing` or `published`, its tenders, caption and image are fixed: edit, regenerate and swap are refused. Only a target not yet published can get a new time. Every publish attempt records in `events` the revision it sent, so a published target always belongs to the tenders of its post.
+- **Numbers and dates come only from the API** (ADR-003, the tender idea). Captions and images are filled from the stored API record of the tender; a test compares every number and date in the output with that record (phase 1 gate).
+- **Nothing is published without approval** (APR-03, the engine):
+  - An approval is for one revision of the post: its items, caption, image, and each target's platform and time. Any edit, regenerate, swap or new time makes a new revision and puts every `approved` target of the post back to `prepared`. The bot's buttons carry the revision they were sent with; a button of an older revision is refused and the admin is told.
+  - Once any target of a post is `publishing` or `published`, its items, caption and image are fixed: edit, regenerate and swap are refused. Only a target not yet published can get a new time. Every publish attempt records in `events` the revision it sent, so a published target always belongs to the items of its post.
   - Approving checks, in the same transaction, that the target is `prepared`, the revision is the current one and the approval deadline has not passed (section 3). A late approval is refused.
   - At start, the expiry and missed checks run before the board and the bot accept any action.
   - Only the posts component moves a target to `approved`, and only on the admin's action from the board or the bot.
-- **The kill switch stops everything at once** (APR-04): the board's switch or the setting in `.env`; while either is on, no target moves to `publishing`. A publisher checks the switch again before every attempt and every retry; a retry waiting when the switch goes on is dropped and its target goes back to `approved`, since nothing was published (ADR-016). A request already sent to a platform cannot be called back; its answer is recorded as usual. Nothing is ever scheduled on a platform, so there is nothing remote to cancel (ADR-015).
-- **Never twice** (PUB-06, ADR-016): a target moves to `publishing` in one transaction that checks it is `approved`, has no external ID and the kill switch is off, and only that run calls the platform. The external ID is saved as soon as the platform answers. An unknown result is never retried by itself.
-- **Paid teasers cannot leak.** The program never receives a paid tender's entity, deposit, booklet or details (ADR-007); the teaser template has no place for them.
+- **The kill switch stops everything at once** (APR-04, the engine): the board's switch or the setting in `.env`; while either is on, no target moves to `publishing`. A publisher checks the switch again before every attempt and every retry; a retry waiting when the switch goes on is dropped and its target goes back to `approved`, since nothing was published (ADR-016). A request already sent to a platform cannot be called back; its answer is recorded as usual. Nothing is ever scheduled on a platform, so there is nothing remote to cancel (ADR-015).
+- **Never twice** (PUB-06, ADR-016, the engine): a target moves to `publishing` in one transaction that checks it is `approved`, has no external ID and the kill switch is off, and only that run calls the platform. The external ID is saved as soon as the platform answers. An unknown result is never retried by itself.
+- **A daily limit per platform** (PUB-03, PUB-04, PUB-05, the engine): one setting per platform. A platform's count for a Cairo day is its targets planned that day that are `approved`, or that reached `publishing` whatever came of it (`published`, `failed`, `unknown`), with the posts recorded on the restore page. Approving a target that would pass its platform's limit is refused, and the transaction that moves a target to `publishing` checks the count again; a target refused there is not published, the admin is alerted and gives it a new time, like a missed post. How many posts the idea prepares a day (CNT-06, CNT-07) is the idea's own setting.
+- **Paid teasers cannot leak** (the tender idea). The program never receives a paid tender's entity, deposit, booklet or details (ADR-007); the teaser template has no place for them.
 
 ## 3. Data
 
-Everything the program keeps lives in one SQLite file, `<DATA_DIR>/tendershare.db` (ADR-002, better-sqlite3 per ADR-009). The tables are created by numbered schema steps in `src/db/`, run at start.
+Everything the program keeps lives in one SQLite file, `<DATA_DIR>/tendershare.db` (ADR-002, better-sqlite3 per ADR-009). The engine's tables are created by numbered schema steps in `src/engine/db/`, the idea's by its own in `src/tenders/db/`; the engine's run first, at start. The idea never writes the engine's tables: it goes through the posts component (ADR-017).
+
+The engine's tables:
+
+| Table | Holds |
+|---|---|
+| `posts` | One prepared post: its kind (named by the idea; for tenders `free`, `paid`, `digest`, `archive`), its end if it has one, current revision, caption per platform, image file |
+| `post_items` | The items a post is built on: the item kind and the idea's ID for it. For tenders: one `tender` for `free` and `paid`, 3 to 5 for `digest`, one `archive_day` for `archive`. "Never posted before" (CNT-01) is answered from here and `post_targets` |
+| `post_targets` | One row per post and platform: planned time, state, the revision it was approved at, who approved it and when, the platform's external ID, attempts, last error, screenshot path for browser publishers |
+| `events` | Every state change and publish attempt with its time and source (board, bot, scheduler, restore): the publish log |
+| `settings_state` | Values the admin changes while it runs and the engine's own marks: the kill switch, the last successful backup |
+
+The tender idea's tables:
 
 | Table | Holds |
 |---|---|
 | `tenders` | Each tender as the API returned it (the JSON and the fields selection needs), with when it was fetched. Captions and images are built from this, never from a later fetch |
 | `archives` | Each day's archive answer and whether its post was made |
-| `posts` | One prepared post: kind (`free`, `paid`, `digest`, `archive`), the archive day for an archive post, current revision, caption per platform, image file |
-| `post_tenders` | The tenders of a post: one for `free` and `paid`, 3 to 5 for `digest`. "Never posted before" (CNT-01) is read from here and `post_targets` |
-| `post_targets` | One row per post and platform: planned time, state, the revision it was approved at, who approved it and when, the platform's external ID, attempts, last error, screenshot path for browser publishers |
-| `events` | Every state change and publish attempt with its time and source (board, bot, scheduler): the publish log |
 | `image_usage` | Which library image was used when, so an image does not repeat back to back (CNT-04) |
-| `settings_state` | Values the admin changes while it runs and the program's own marks: the kill switch, daily limits used, the last successful backup |
 
 States of a post on one platform (`post_targets.state`):
 
@@ -91,7 +123,7 @@ prepared ──approve (before the deadline, current revision)──► approved
  unknown ── the admin checks the platform ──► published (link entered), or sent again as failed is
 ```
 
-- **Approval deadline:** a scheduled post (`free`, `paid`, `digest`) must be approved 30 minutes before its time (APR-03). An archive post is published as soon as it is approved, and its deadline is the end of its day; an archive post not approved by then is dropped (ADR-008).
+- **Approval deadline:** the kind's closing time and the post's end, both given by the idea (section 2). For tenders, a scheduled post (`free`, `paid`, `digest`) must be approved 30 minutes before its time (APR-03). An archive post is published as soon as it is approved, and its deadline is the end of its day; an archive post not approved by then is dropped (ADR-008).
 - **Missed** (PUB-07): an approved target more than one hour past its time when the program starts is not published; the admin is told and it waits on the board. A new time is a new revision, so it is approved again before it goes out.
 - **Failed and unknown** follow ADR-016: only the admin sends a failed or unknown target again. Its old time and deadline have passed, so sending again works like missed: the admin sets a new time, which is a new revision approved again before its new deadline. An archive post goes back to `prepared` and is published when approved again, only until the end of its day; after that it is dropped (ADR-008).
 

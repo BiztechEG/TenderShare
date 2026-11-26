@@ -1,0 +1,9 @@
+Review card ARC-03 (docs/board/cards/01-arc.md) and its decision ADR-017 (docs/adr/017-engine-and-tender-idea-apart.md): the core engine (src/engine/) and the tender idea (src/tenders/) kept apart in one repository.
+The work is not committed. Review the working tree: `git diff HEAD` plus these new files: docs/adr/017-engine-and-tender-idea-apart.md, test/boundary.test.ts. src/board/server.ts was moved to src/engine/board/server.ts unchanged.
+Main file: docs/architecture/overview.md §2 (components split, "How the idea and the engine work together", rules per part) and §3 (tables split, post_tenders became post_items).
+Check:
+- every component and table sits in the right part, and the engine needs nothing tender-specific (deadlines, archive, restore page, alerts, scheduler jobs);
+- the hand-off covers everything the board, the bot, approval, publishing and restore need, and still keeps every rule of §2 and §3 (approval per revision, kill switch, never twice, no paid leak);
+- §2 and §3 still agree with ADR-014, ADR-016, ADR-008, docs/requirements.md and the cards;
+- test/boundary.test.ts really fails on any import from src/engine/ to a local file outside it.
+Skip docs/board/board.html. Run no builds or tests.

@@ -72,7 +72,7 @@ Needs an Instagram business account linked to the page and `instagram_content_pu
 
 - [ ] The image comes from an unpublished Facebook photo; how long Meta keeps its URL usable is checked against the current documentation (ADR-006)
 - [ ] Approved posts are published in two steps (container, then publish) at their time
-- [ ] The daily posting limit is respected
+- [ ] The daily posting limit is respected, counted as in PUB-04
 
 #### Log
 - 2026-11-23 [created]
@@ -82,6 +82,7 @@ Needs an Instagram business account linked to the page and `instagram_content_pu
 
 - [ ] A browser profile for the program; the admin logs in once by hand
 - [ ] Approved posts go to the company page with human-like pauses; the daily limit is a setting (1 to start)
+- [ ] The limit counts the day's targets that are approved or reached `publishing`, with posts recorded after a restore; approving past it is refused, and it is checked again before publishing (docs/architecture/overview.md §2)
 - [ ] When the page looks different or posting fails, the post is marked failed with a screenshot, and not retried without the admin
 
 #### Log
