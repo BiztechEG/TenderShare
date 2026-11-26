@@ -1,0 +1,10 @@
+Review card CNT-02 (docs/board/cards/11-cnt.md): the caption from the approved template, with CNT-05 (entity name setting, ADR-005).
+The work is not committed. Review the working tree: `git diff HEAD` plus these new files: src/tenders/content/caption.ts, src/tenders/content/sectors.ts, test/caption.test.ts.
+Read against: docs/requirements.md (CNT-02, CNT-05), docs/adr/005-entity-name-setting.md, docs/specs/api-contract.md (the tender shape, null rules), docs/testing.md, and the card's listed assumptions.
+The approved template, line by line: "⚡ {type} | {sector}", "{entity} طارحة {type} لـ{subject}.", "📍 {city}", "📅 متاحة لحد: {weekday and date}", "💰 التأمين: {deposit} | الكراسة: {document price}", "{one line: who it is for}", "التفاصيل كاملة مجانًا على موقعنا 👇", "{short link}", "💬 واتساب: wa.me/201211117218", "#مناقصات_مصر #{sector hashtag} #مناقصات".
+Check:
+- the caption follows the template exactly, in order; a missing value drops its line or its part, and "غير محدد" can never appear;
+- the Telegram version is the same content without hashtags; ENTITY_NAME_MODE and a null entity behave as ADR-005 says;
+- no number or date can differ from the API value (formatting, weekday, month names, decimals, timezone);
+- the tests cover every rule and would fail if one broke.
+Skip the wording of the sector map (it waits for the supervisor). Run no builds or tests.

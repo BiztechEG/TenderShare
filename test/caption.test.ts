@@ -1,0 +1,210 @@
+import { describe, expect, it } from 'vitest';
+import { buildCaption, CTA_LINE, GENERIC_ENTITY, longDate, WHATSAPP_LINE } from '../src/tenders/content/caption.ts';
+import { SECTORS } from '../src/tenders/content/sectors.ts';
+import type { Tender } from '../src/tenders/site/tender.ts';
+import { tender } from './fixtures/tenders.ts';
+
+const egp = (amount: number) => ({ amount, currency: 'ج.م' });
+
+/** The contract's example tender (docs/specs/api-contract.md), in a mapped sector. */
+const example = (over: Partial<Tender> = {}) =>
+  tender({
+    id: 184233,
+    title: 'توريد أجهزة كمبيوتر ومستلزماتها',
+    type: 'مناقصة عامة',
+    sector: 'اجهزة حاساب و برمجيات',
+    entity: 'الهيئة القومية للأنفاق',
+    city: 'القاهرة',
+    deposit: egp(50000),
+    document_price: egp(500),
+    deadline: '2026-12-10',
+    public_url: 'https://tenderegypt.com/s/184233',
+    ...over,
+  });
+
+const lines = (text: string) => text.split('\n');
+
+describe('CNT-02 the approved template', () => {
+  it('writes every line of the template, in its order', () => {
+    expect(buildCaption(example(), 'real').feed).toBe(
+      [
+        '⚡ مناقصة عامة | اجهزة حاساب و برمجيات',
+        'الهيئة القومية للأنفاق طارحة مناقصة عامة لـتوريد أجهزة كمبيوتر ومستلزماتها.',
+        '📍 القاهرة',
+        '📅 متاحة لحد: الخميس 10 ديسمبر 2026',
+        '💰 التأمين: 50,000 ج.م | الكراسة: 500 ج.م',
+        'مناسبة لشركات الكمبيوتر والبرمجيات',
+        'التفاصيل كاملة مجانًا على موقعنا 👇',
+        'https://tenderegypt.com/s/184233',
+        '💬 واتساب: wa.me/201211117218',
+        '#مناقصات_مصر #برمجيات #مناقصات',
+      ].join('\n'),
+    );
+  });
+
+  it('gives Telegram the same content without the hashtag line', () => {
+    const { feed, telegram } = buildCaption(example(), 'real');
+    expect(telegram).toBe(lines(feed).slice(0, -1).join('\n'));
+    expect(telegram).not.toContain('#');
+  });
+
+  it('drops the period the title already ends with, so the sentence has one', () => {
+    expect(buildCaption(example({ title: 'توريد أجهزة كمبيوتر .' }), 'real').feed).toContain('لـتوريد أجهزة كمبيوتر.\n');
+  });
+
+  it('collapses the spaces of the API values, so a sector sent with two spaces still finds its wording', () => {
+    const { feed } = buildCaption(example({ sector: 'وسائل النقل و  انتقال', city: '  الجيزة ' }), 'real');
+    expect(feed).toContain('⚡ مناقصة عامة | وسائل النقل و انتقال\n');
+    expect(feed).toContain('📍 الجيزة\n');
+    expect(feed).toContain(SECTORS['وسائل النقل و انتقال']!.audience);
+  });
+});
+
+describe('CNT-02 a value the API does not have', () => {
+  it('drops the city line', () => {
+    expect(buildCaption(example({ city: null }), 'real').feed).not.toContain('📍');
+  });
+
+  it('drops only the missing part of the money line, and the whole line when both are missing', () => {
+    expect(buildCaption(example({ deposit: null }), 'real').feed).toContain('\n💰 الكراسة: 500 ج.م\n');
+    expect(buildCaption(example({ document_price: null }), 'real').feed).toContain('\n💰 التأمين: 50,000 ج.م\n');
+    expect(buildCaption(example({ deposit: null, document_price: null }), 'real').feed).not.toContain('💰');
+  });
+
+  it('drops the missing part of the first line, and the whole line when type and sector are both missing', () => {
+    expect(lines(buildCaption(example({ sector: null }), 'real').feed)[0]).toBe('⚡ مناقصة عامة');
+    expect(lines(buildCaption(example({ type: null }), 'real').feed)[0]).toBe('⚡ اجهزة حاساب و برمجيات');
+    expect(buildCaption(example({ type: null, sector: null }), 'real').feed).not.toContain('⚡');
+  });
+
+  it('says "عملية" in the opening sentence when the type is missing (ADR-018)', () => {
+    expect(buildCaption(example({ type: null }), 'real').feed).toContain('الهيئة القومية للأنفاق طارحة عملية لـتوريد');
+  });
+
+  it('drops the "who is it for" line and the sector hashtag for a sector not in the map, or no sector', () => {
+    for (const sector of ['قطاع جديد', null]) {
+      const { feed } = buildCaption(example({ sector }), 'real');
+      expect(feed).not.toContain('مناسبة ل');
+      expect(lines(feed).at(-1)).toBe('#مناقصات_مصر #مناقصات');
+    }
+  });
+
+  it('never writes "غير محدد": a value written that way, or empty, counts as missing', () => {
+    const vague = example({ type: 'غير محدد', sector: ' ', entity: 'غير محدد', city: 'غير  محدد ' });
+    const { feed } = buildCaption(vague, 'real');
+    expect(feed).not.toContain('غير محدد');
+    expect(feed).not.toContain('⚡');
+    expect(feed).not.toContain('📍');
+    expect(feed).toContain(`${GENERIC_ENTITY} طارحة عملية لـ`);
+  });
+
+  it('keeps the fixed lines when everything that can be missing is missing', () => {
+    const bare = example({ type: null, sector: null, entity: null, city: null, deposit: null, document_price: null });
+    expect(lines(buildCaption(bare, 'real').telegram)).toEqual([
+      `${GENERIC_ENTITY} طارحة عملية لـتوريد أجهزة كمبيوتر ومستلزماتها.`,
+      '📅 متاحة لحد: الخميس 10 ديسمبر 2026',
+      CTA_LINE,
+      'https://tenderegypt.com/s/184233',
+      WHATSAPP_LINE,
+    ]);
+  });
+});
+
+describe('CNT-05 the entity name follows ENTITY_NAME_MODE (ADR-005)', () => {
+  it('writes the real name in "real" mode', () => {
+    expect(buildCaption(example(), 'real').feed).toContain('\nالهيئة القومية للأنفاق طارحة ');
+  });
+
+  it('writes "جهة كبيرة" in "generic" mode, and the real name appears nowhere', () => {
+    const { feed, telegram } = buildCaption(example(), 'generic');
+    expect(feed).toContain(`\n${GENERIC_ENTITY} طارحة `);
+    expect(feed + telegram).not.toContain('الهيئة القومية للأنفاق');
+  });
+
+  it('writes "جهة كبيرة" when the API has no entity, whatever the mode', () => {
+    for (const mode of ['real', 'generic'] as const) {
+      expect(buildCaption(example({ entity: null }), mode).feed).toContain(`\n${GENERIC_ENTITY} طارحة `);
+    }
+  });
+});
+
+describe('CNT-02 every number and date in the caption is the API value', () => {
+  const cases = [
+    example(),
+    example({ deposit: egp(1250000.5), document_price: { amount: 300, currency: 'USD' }, deadline: '2027-01-03' }),
+    example({ title: 'توريد 25 جهاز تكييف 3 حصان', entity: 'مستشفى 57357', city: 'العاشر من رمضان', deadline: '2026-05-01' }),
+    example({ title: 'توريد ٢٥ جهاز و٣ طابعات', type: 'ممارسة رقم ٧', city: 'مدينة ٦ أكتوبر', deadline: '2026-11-30' }),
+    example({ deposit: egp(123.456), document_price: egp(0.001), deadline: '2028-02-29' }),
+    example({ deposit: egp(7), document_price: null, sector: null, entity: null }),
+  ];
+  const NUMBER = /[0-9٠-٩][0-9٠-٩,]*(?:\.[0-9٠-٩]+)?/g;
+  const runs = (text: string | null) => (text ?? '').match(NUMBER)?.map((run) => run.replaceAll(',', '')) ?? [];
+  /** Every number of the caption in order, as text with commas removed, leaving out the link and the WhatsApp line */
+  const numbersIn = (caption: string, t: Tender) =>
+    lines(caption)
+      .filter((line) => line !== t.public_url && line !== WHATSAPP_LINE)
+      .flatMap(runs);
+  /** What the API's fields put in the caption, line by line in the template's order */
+  const apiNumbers = (t: Tender) => {
+    const [year, , day] = t.deadline.split('-').map(Number) as [number, number, number];
+    return [
+      ...runs(t.type),
+      ...runs(t.sector),
+      ...runs(t.entity),
+      ...runs(t.type),
+      ...runs(t.title),
+      ...runs(t.city),
+      String(day),
+      String(year),
+      ...(t.deposit ? [String(t.deposit.amount)] : []),
+      ...(t.document_price ? [String(t.document_price.amount)] : []),
+    ];
+  };
+
+  it.each(cases)('tender with deadline $deadline: the same numbers, in the same order, none dropped or added', (t) => {
+    const { feed, telegram } = buildCaption(t, 'real');
+    expect(numbersIn(feed, t)).toEqual(apiNumbers(t));
+    expect(numbersIn(telegram, t)).toEqual(apiNumbers(t));
+    expect(feed).toContain(`📅 متاحة لحد: ${longDate(t.deadline)}\n`);
+  });
+
+  it('writes amounts with thousands commas and keeps every decimal the API sent (RV10-01)', () => {
+    const money = (deposit: number, price: number) =>
+      lines(buildCaption(example({ deposit: egp(deposit), document_price: egp(price) }), 'real').feed).find((l) =>
+        l.startsWith('💰'),
+      );
+    expect(money(50000, 500)).toBe('💰 التأمين: 50,000 ج.م | الكراسة: 500 ج.م');
+    expect(money(1250000.5, 7)).toBe('💰 التأمين: 1,250,000.5 ج.م | الكراسة: 7 ج.م');
+    expect(money(123.456, 0.001)).toBe('💰 التأمين: 123.456 ج.م | الكراسة: 0.001 ج.م');
+    expect(money(1000.125, 999)).toBe('💰 التأمين: 1,000.125 ج.م | الكراسة: 999 ج.م');
+  });
+
+  it('writes the weekday and month as Egyptian Arabic does, for every month', () => {
+    const intl = new Intl.DateTimeFormat('ar-EG-u-nu-latn', {
+      weekday: 'long',
+      day: 'numeric',
+      month: 'long',
+      year: 'numeric',
+      timeZone: 'UTC',
+    });
+    for (let m = 1; m <= 12; m++) {
+      for (const d of [1, 15, 28]) {
+        const date = `2027-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+        const parts = intl.formatToParts(new Date(`${date}T00:00:00Z`)).filter((p) => p.type !== 'literal');
+        expect(longDate(date)).toBe(parts.map((p) => p.value).join(' '));
+      }
+    }
+  });
+});
+
+describe('CNT-02 the sector map', () => {
+  it('covers the 39 sectors of the live site, each with a "who is it for" line and a one-word hashtag', () => {
+    const entries = Object.entries(SECTORS);
+    expect(entries).toHaveLength(39);
+    for (const [name, { audience, hashtag }] of entries) {
+      expect(name).toBe(name.trim().replace(/\s+/g, ' '));
+      expect(audience).toMatch(/^مناسبة ل\S/u);
+      expect(hashtag).toMatch(/^[\p{L}\p{N}_]+$/u);
+    }
+  });
+});

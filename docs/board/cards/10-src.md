@@ -122,6 +122,7 @@ Fixed in `F:\Biztech\Projects\Tender\TenderEgypt` (`app/Services/LegacyImport`) 
 #### Log
 - 2026-11-23 [created]
 - 2026-11-24 [note] RV3-03: ADR-011's allowances written as checkable rules (the tender field pairs; archive dates up to 2026-10-16 only, with what may move), since the archive answer lists only the top 5 sectors
+- 2026-11-26 [note] The supervisor deployed the old site's branch (`SRC-01-social-tenders-api`) on the server; the new system is not tried yet, so this card still waits
 
 ## SRC-04 · Daily fetch at 07:00
 > status: todo | priority: P0 | layer: core | size: S | phase: 3 | depends: SRC-01, ENV-01

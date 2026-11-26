@@ -15,6 +15,7 @@
 | 7 | PM-02 (branch `PM-02-plan`, uncommitted; plan, phases, PM-03) | Codex | triaged: 5 accepted and fixed |
 | 8 | ARC-03 and ADR-017 (branch `ARC-03-engine-boundary`, uncommitted; overview §2 and §3, boundary test) | Codex | triaged: 4 accepted and fixed |
 | 9 | CNT-01 (branch `CNT-01-selection`, uncommitted; selection, its settings and tests) | Codex | triaged: 3 accepted and fixed |
+| 10 | CNT-02 and CNT-05 (branch `CNT-02-caption`, uncommitted; caption, sector map and tests) | Codex | triaged: 2 accepted and fixed, 1 supervisor decision (ADR-018) |
 
 <!-- One section per batch:
 
@@ -138,3 +139,13 @@ Fixes on branch `CNT-01-selection`, not committed yet.
 | RV9-01 | accepted and fixed | With sectors A, B, B, A in rank order the posts came out A, B, B. When a sector has to repeat, `mixSectors` now takes one other than the sector just picked if it can, so a sector never comes twice in a row while another is left (A, B, A). A test with that example fails on the old rule and passes now |
 | RV9-02 | accepted and fixed | Tests for deposits in two currencies (compared by amount), a deposit of 0 above none, and a full tie broken by the higher ID whatever the input order |
 | RV9-03 | accepted and fixed | Tests for a platform count of 10 with a digest of 3, and every count 0 (no single post, the digest still filled) |
+
+## Batch 10: CNT-02, CNT-05
+
+Fixes on branch `CNT-02-caption`, not committed yet.
+
+| Finding | Verdict | What was done |
+|---|---|---|
+| RV10-01 | accepted and fixed | `Intl.NumberFormat` with `maximumFractionDigits: 2` rounded `123.456` to `123.46`. Amounts are now written from the API's number as it is, with thousands commas only. A test with `123.456`, `0.001`, `1,000.125` and `1,250,000.5` fails on the old format |
+| RV10-02 | supervisor decision | With no type the sentence says "طارحة عملية لـ…", a word the template does not have; dropping it gives "طارحة لـ…", which does not read. The supervisor kept "عملية" on 2026-11-26: ADR-018 |
+| RV10-03 | accepted and fixed | The number test only checked that each number was among the allowed values, and Arabic-Indic digits became `NaN`. It now compares every number of the caption, as text in order, with what the API fields put in each line, so a dropped, added, changed or swapped number fails. New cases with Arabic-Indic digits in the title, type and city |
