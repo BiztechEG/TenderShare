@@ -69,3 +69,22 @@ Found while testing SRC-01: in `I:\wamp64\www\Laravel6` no migration creates `us
 - 2026-11-24 [done] `database/migrations/2026_02_15_191000_create_follow_up_classifications_table.php` alters `user_cases` only when it exists; `down()` used the wrong name `usercases`. Test: in `I:\wamp64\www\Laravel6-social`, `php artisan test --filter=SocialTendersApiTest` builds the test database and passes
 - 2026-11-24 [fix] RV2-05: `up()` and `down()` tried with and without `user_cases` on the local test database `tenderegypt_testing` (all four paths work, the database left as migrated). No automated test: in MySQL every schema change commits the test's transaction, and this PHP has no SQLite. The fresh-database path (no `user_cases`) runs on every `RefreshDatabase` test
 - 2026-11-25 [approved] The supervisor approved the merge of branch `SRC-07-import-sectors` (one local pull request for SRC-01, SRC-05, ENV-03, SRC-02, SRC-06, SRC-07). The code is on the old site's branch `SRC-01-social-tenders-api`
+
+## ENV-04 · Daily database backup
+> status: todo | priority: P1 | layer: infra | size: S | phase: 4 | depends: SRC-04, APR-01
+
+Found while writing the architecture overview (ARC-01): the database lives only on the admin's PC. ADR-014.
+
+- [ ] At start and every hour, when no copy has succeeded yet that Cairo day, the database is copied with SQLite's online backup into `BACKUP_DIR`, file name with the date; never two copies the same day; copies older than the last 14 (a setting) are deleted from that folder only
+- [ ] Tests: a start with today's copy already made, a start on a new day, a failed copy tried again the next hour, a non-default `DATA_DIR`
+- [ ] `BACKUP_DIR` and the number of copies are settings in `src/config.ts` and `.env.example`, with tests; `BACKUP_DIR` inside the project must be under `data/`
+- [ ] A failed copy is logged and alerted, and the program keeps running
+- [ ] README describes restoring a copy as ADR-014 lists it (task removed and no `node` left, kill switch on, copy in `<DATA_DIR>`, posts since the copy recorded before the switch goes off), followed as written once, including waiting past the 5-minute repeat
+- [ ] A restore page on the board records a post made after the copy (its link and its tender or tenders) as published, and the board shows the copy's time while the program runs restored. Test: a post made and published after the copy, recorded there, is not selected again (CNT-01) and its target is never sent again
+
+#### Log
+- 2026-11-26 [created]
+- 2026-11-26 [decision] Daily copy to a folder in the settings, 14 kept, browser profile not copied (ADR-014)
+- 2026-11-26 [note] RV5-03, RV5-04, RV5-10, RV5-11: ADR-014 and the criteria now give the hourly catch-up, the restore steps and paths under `DATA_DIR`
+- 2026-11-26 [note] RV6-01: posts made after the copy are recorded on a restore page before the kill switch goes off; depends on APR-01 for the board
+

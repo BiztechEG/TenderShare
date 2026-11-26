@@ -7,12 +7,12 @@ description: Requirements from docs/requirements.md, PUB module. Telegram first,
 ---
 
 ## PUB-01 · Telegram channel
-> status: todo | priority: P0 | layer: core | size: M | phase: 4 | depends: APR-03
+> status: todo | priority: P0 | layer: core | size: M | phase: 4 | depends: APR-03, ENV-04
 
 Needs the bot added as an admin of the channel with posting rights only.
 
 - [ ] Approved posts go out with `sendPhoto` at the set times (10:00, 14:30, 20:00 by default, in the settings)
-- [ ] A 09:00 "مناقصات النهارده" message with 3 to 5 tenders and their links
+- [ ] A 09:00 "مناقصات النهارده" message with 3 to 5 tenders and their links, a `digest` post that goes through the same approval (APR-03)
 - [ ] A test post on a private test channel before the real one
 
 #### Log
@@ -21,17 +21,22 @@ Needs the bot added as an admin of the channel with posting rights only.
 ## PUB-06 · Retries, alerts and no double posting
 > status: todo | priority: P0 | layer: core | size: S | phase: 4 | depends: PUB-01
 
-- [ ] Every publisher retries twice with a wait, then marks the post failed and alerts the admin
-- [ ] A browser publisher attaches a screenshot to the alert
-- [ ] A post with an `external_id` for a platform is never sent to it again; a test proves it
+- [ ] API publishers retry twice with a wait, only when the platform's answer shows nothing was published, then mark the target failed and alert the admin (ADR-016)
+- [ ] A browser publisher does not retry: the first failure marks it failed and alerts with a screenshot (ADR-016)
+- [ ] A timeout, a lost answer, or a target found in `publishing` at start becomes `unknown`, is alerted and never retried by itself; the board lets the admin mark it published or send it again
+- [ ] Sending a failed or unknown target again needs a new time (a new revision) and a new approval before its new deadline; an archive post only until the end of its day (ADR-016)
+- [ ] A target moves to `publishing` in one transaction (approved, no external ID, kill switch off); a post with an `external_id` for a platform is never sent to it again
+- [ ] Tests: lost answer, stop before the ID is saved, two runs at once, an ID already there, a failed and an unknown target sent again after their time, an archive post sent again after the end of its day
 
 #### Log
 - 2026-11-23 [created]
+- 2026-11-26 [decision] Retries per publisher, browser publishers do not retry, unknown results never retried by themselves (ADR-016, review batch 5 RV5-01, RV5-06)
 
 ## PUB-07 · Posts missed while the machine was off
 > status: todo | priority: P1 | layer: core | size: S | phase: 4 | depends: PUB-01
 
 - [ ] At start, a post more than one hour past its time is not published; it returns to the board for a new time and the admin is told
+- [ ] A new time is a new revision and is approved again before it goes out; tests at exactly one hour, past one hour, and after the new time
 
 #### Log
 - 2026-11-23 [created]
@@ -41,11 +46,12 @@ Needs the bot added as an admin of the channel with posting rights only.
 
 Needs a Meta app, full rights on the page and a long-lived page token. The scheduling window is checked against Meta's current documentation.
 
-- [ ] Approved posts are sent to `/{page-id}/photos` with `published=false` and `scheduled_publish_time`
-- [ ] A test post shows as scheduled in Business Suite at the right time
+- [ ] Approved posts are published to `/{page-id}/photos` at their time by the program, not scheduled inside Facebook (ADR-015)
+- [ ] A test post appears on the page at its time; with the kill switch on, it does not
 
 #### Log
 - 2026-11-23 [created]
+- 2026-11-26 [decision] Published at its time by the program, not scheduled inside Facebook (ADR-015, review batch 5 RV5-02)
 
 ## PUB-08 · Question: public image URL for Instagram
 > status: done | priority: P1 | layer: docs | size: S | phase: 4

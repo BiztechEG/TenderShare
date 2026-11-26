@@ -1,0 +1,6 @@
+Card ARC-01 (architecture overview), with the new ADR-014 (daily database backup) and card ENV-04.
+Read the uncommitted working tree on branch ARC-01-overview: `git diff HEAD` plus the new file docs/adr/014-daily-database-backup.md. Main file: docs/architecture/overview.md.
+Read it against: docs/specs/tendershare-plan.md (Arabic), docs/requirements.md, docs/plan.md, docs/specs/api-contract.md (Arabic), ADR-002, ADR-003, ADR-005 to ADR-010, CLAUDE.md, and the code that exists: src/config.ts, src/main.ts, src/board/server.ts, .env.example, scripts/.
+Check especially: anything in the overview that contradicts an ADR, a requirement or the contract; a requirement no component covers; a design choice it states that has no ADR and needs one; whether the post states cover APR-03, PUB-06 and PUB-07 exactly (approval, 30-minute expiry, one hour missed, never twice); paths for paid-tender data leaks; whether ADR-014 and ENV-04 are precise enough to build and test.
+Skip: node_modules, package-lock.json, tools/.
+Never open .env. Run no builds or tests.

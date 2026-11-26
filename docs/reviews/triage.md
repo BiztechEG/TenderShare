@@ -10,6 +10,8 @@
 | 2 | SRC-01, SRC-05, ENV-03 (old site worktree `I:\wamp64\www\Laravel6-social`, cards, contract) | Codex | triaged: 6 accepted and fixed |
 | 3 | SRC-02, SRC-06, SRC-07 (new site worktree, branches `SRC-06-social-archive-api` and `SRC-07-import-category-sectors`; ADR-011, cards, contract) | Codex | triaged: 5 accepted and fixed |
 | 4 | ENV-02 (pull request #1, already merged, and branch `ENV-02-main-rule`; ADR-012, ADR-013) | Codex | triaged: 1 accepted and fixed |
+| 5 | ARC-01 (branch `ARC-01-overview`, uncommitted; overview, ADR-014, ENV-04) | Codex | triaged: 13 accepted and fixed, 2 supervisor decisions (ADR-015, ADR-016) |
+| 6 | ARC-01 re-review of the batch 5 fixes (branch `ARC-01-overview`, uncommitted) | Codex | triaged: 5 accepted and fixed |
 
 <!-- One section per batch:
 
@@ -66,3 +68,37 @@ Fixes on branch `ENV-02-main-rule`, not committed yet.
 | Finding | Verdict | What was done |
 |---|---|---|
 | RV4-01 | accepted and fixed | A green pull request alone does not test the `main` criterion. The card's test now has manual steps: the merge button offers only "Squash and merge"; a throwaway pull request with a failing test turns `checks` red and is closed unmerged; before a merge, `checks` is green on the last commit and the card has its `[approved]` line |
+
+## Batch 5: ARC-01
+
+Fixes on branch `ARC-01-overview`, not committed yet. Two findings went to the supervisor on 2026-11-26 and became ADR-015 and ADR-016.
+
+| Finding | Verdict | What was done |
+|---|---|---|
+| RV5-01 | accepted and fixed | ADR-016 and overview §2 and §3: a target moves to `publishing` in one transaction (approved, no external ID, kill switch off), only that run calls the platform, the ID is saved at once; a timeout, lost answer or a target found in `publishing` at start becomes `unknown` and is never retried by itself. PUB-06 criteria and tests listed |
+| RV5-02 | supervisor decision | The supervisor chose that Facebook is published at its time by the program, not scheduled inside Facebook (ADR-015), so the kill switch and un-approving stop it. PUB-02 requirement and card, APR-04 card updated |
+| RV5-03 | accepted and fixed | ADR-014 restore and overview §4: `task-remove.ps1` (disables the task, stops node) and a check that no `node` is left before the copy is put in place; ENV-04's manual test waits past the 5-minute repeat |
+| RV5-04 | accepted and fixed | Restore turns the kill switch setting on before the start; the admin checks the targets the copy shows as `approved` or `publishing` on each platform before turning it off; the board shows the copy's time |
+| RV5-05 | accepted and fixed | Overview §3: the archive post is published at once when approved and its deadline is the end of its day (ADR-008); the 30-minute deadline applies to scheduled kinds only |
+| RV5-06 | supervisor decision | The supervisor chose that browser publishers do not retry (ADR-016); API publishers retry twice only when nothing was published. PUB-06 requirement and card updated; PUB-04 and PUB-05 unchanged |
+| RV5-07 | accepted and fixed | Overview §2: an approval is for one revision; an edit, regenerate or swap puts approved targets back to `prepared`; bot buttons carry the revision and older ones are refused. `post_targets` keeps the approved revision. APR-03 criteria |
+| RV5-08 | accepted and fixed | Approving checks the deadline in the same transaction; at start, expiry and missed checks run before the board and bot take actions. APR-03 criteria |
+| RV5-09 | accepted and fixed | Overview §3: `missed` alerts and goes back to `prepared` when the admin sets a new time (a new revision, approved again). PUB-07 criteria with the one-hour edge |
+| RV5-10 | accepted and fixed | ADR-014: at start and every hour, a copy when none has succeeded that Cairo day; a failed copy tried again the next hour; the loss bound holds while copies succeed. ENV-04 criteria and tests |
+| RV5-11 | accepted and fixed | Overview and ADR-014 write every path as `<DATA_DIR>/…`; ENV-04 tests a non-default `DATA_DIR` |
+| RV5-12 | accepted and fixed | Overview §3: post kind `digest` and table `post_tenders` (3 to 5 tenders); selection prepares it, and it goes through the same approval. PUB-01 criterion |
+| RV5-13 | accepted and fixed | Overview §2: the captions component builds each link, `public_url` plus the platform once EXT-03 is live in both sites |
+| RV5-14 | accepted and fixed | Overview §2: a missing line is dropped except a free tender's `null` entity, which gives the generic wording (ADR-005, already a CNT-02 criterion) |
+| RV5-15 | accepted and fixed | Overview §1: data only from the two endpoints; the contract check's opening of a `public_url` and an archive link on each system is the one other request (SRC-03) |
+
+## Batch 6: ARC-01, re-review of the batch 5 fixes
+
+Fixes on branch `ARC-01-overview`, not committed yet. ADR-014 and ADR-016 are edited in place: neither has been committed.
+
+| Finding | Verdict | What was done |
+|---|---|---|
+| RV6-01 | accepted and fixed | ADR-014 restore step 5 and overview §4: before the kill switch goes off, the admin records every post made on each platform since the copy's time on the board's restore page (link and tenders); it is saved as published, so its tenders count as posted and its target is never sent again. ENV-04 criterion and test; ENV-04 depends on APR-01 |
+| RV6-02 | accepted and fixed | Overview §2: once a target is `publishing` or `published`, the post's tenders, caption and image are fixed; only an unpublished target gets a new time; every attempt records its revision in `events`. The planned time moved from `posts` to `post_targets`. APR-03 criteria and tests (edit during publishing, swap after one platform published) |
+| RV6-03 | accepted and fixed | ADR-016 and overview §2: the kill switch is checked again before every retry; a waiting retry is dropped and the target goes back to `approved`; a request already sent finishes and its answer is recorded. APR-04 criterion and test |
+| RV6-04 | accepted and fixed | ADR-016 and overview §3: sending a failed or unknown target again needs a new time (a new revision) and a new approval; an archive post only until the end of its day. PUB-06 criterion and tests |
+| RV6-05 | accepted and fixed | APR-03 card: the 30-minute deadline is for `free`, `paid` and `digest`; an archive post is published when approved until the end of its day (ADR-008); tests before and after the end of the day |

@@ -14,6 +14,7 @@ Every requirement of TenderShare with a stable ID. Format: [conventions.md](conv
 | S2 | [Publishing specification (claude.ai artifact)](https://claude.ai/artifact/8v6mb88XiBUqEABBkXDEKG), adapted by [specs/tendershare-plan.md](specs/tendershare-plan.md) | 2026-11-23 |
 | S3 | Conversation with the supervisor: paid-tender teasers and the daily archive post | 2026-11-24 |
 | S4 | Supervisor's decision on the import differences found by the SRC-02 and SRC-06 comparisons | 2026-11-24 |
+| S5 | Supervisor's decisions on review batch 5 (architecture overview) | 2026-11-26 |
 
 ## SRC · Site data API
 
@@ -54,11 +55,11 @@ Every requirement of TenderShare with a stable ID. Format: [conventions.md](conv
 | ID | Requirement | Type | Source | Status |
 |---|---|---|---|---|
 | PUB-01 | Approved posts go to the Telegram channel through the Bot API at the set times (10:00, 14:30, 20:00 by default), plus a 09:00 "مناقصات النهارده" message with 3 to 5 tenders | feature | S2 | agreed |
-| PUB-02 | Approved posts go to the Facebook page through the Graph API, scheduled inside Facebook | feature | S2 | agreed |
+| PUB-02 | Approved posts go to the Facebook page through the Graph API, published by the program at their time, not scheduled inside Facebook (ADR-015) | feature | S2, S5 | agreed |
 | PUB-03 | Approved posts go to the Instagram business account through the Graph API | feature | S2 | agreed |
 | PUB-04 | Approved posts go to the LinkedIn company page through a saved browser profile the admin logged in once; a daily limit in the settings (1 to start) | feature | S1 | agreed |
 | PUB-05 | Approved posts go to the WhatsApp channel through WhatsApp Web in the same way | feature | S1 | agreed |
-| PUB-06 | Every publisher retries twice with a wait, then marks the post failed and alerts the admin (with a screenshot for browser publishers); a post is never published twice | feature | S2 | agreed |
+| PUB-06 | API publishers retry twice with a wait when nothing was published, then mark the post failed and alert the admin; browser publishers do not retry and alert with a screenshot; a result that is not known is never retried by itself; a post is never published twice (ADR-016) | feature | S2, S5 | agreed |
 | PUB-07 | When the machine was off, a post more than one hour past its time is not published late; it goes back to the board for a new time | feature | S1 | agreed |
 | PUB-08 | How does Instagram get the image at a public URL: an unpublished Facebook photo (proposed) or an upload endpoint in both sites? Answer: an unpublished Facebook photo (ADR-006) | question | S1 | agreed |
 
