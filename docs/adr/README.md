@@ -17,3 +17,6 @@ One file per decision. Format: [../conventions.md](../conventions.md) §4. New d
 | [ADR-011](011-new-site-category-sectors.md) | One copier category under computers on the new site; two known sector differences | accepted | 2026-11-24 |
 | [ADR-012](012-ci-github-actions-windows.md) | CI on GitHub Actions, on Windows, running delivery.checks | accepted | 2026-11-25 |
 | [ADR-013](013-main-rule-not-enforced-on-free-plan.md) | The rule for main is kept by hand; GitHub Free does not enforce it | accepted | 2026-11-25 |
+| [ADR-014](014-daily-database-backup.md) | A daily copy of the database to a folder set in the settings | accepted | 2026-11-26 |
+| [ADR-015](015-facebook-published-at-its-time-by-the-program.md) | Facebook posts are published at their time by the program, not scheduled inside Facebook | accepted | 2026-11-26 |
+| [ADR-016](016-retry-policy-per-publisher.md) | Retries per publisher; an unknown result is never retried by itself | accepted | 2026-11-26 |

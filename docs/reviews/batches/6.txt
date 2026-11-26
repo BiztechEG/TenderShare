@@ -1,0 +1,8 @@
+Re-review of the fixes for review batch 5 (card ARC-01, architecture overview). Small batch: check only the fixes.
+Read docs/reviews/batch-5.md (the findings) and the RV5-01 to RV5-15 rows of docs/reviews/triage.md (how each was handled).
+Then read the uncommitted working tree on branch ARC-01-overview: `git diff HEAD` plus the new files docs/adr/014-daily-database-backup.md, docs/adr/015-facebook-published-at-its-time-by-the-program.md, docs/adr/016-retry-policy-per-publisher.md.
+Files changed: docs/architecture/overview.md, docs/adr/README.md, docs/requirements.md (PUB-02, PUB-06, source S5), cards docs/board/cards/01-arc.md, 02-env.md (ENV-04), 12-apr.md (APR-03, APR-04), 13-pub.md (PUB-01, PUB-02, PUB-06, PUB-07).
+Check especially: does each fix really close its finding; did a fix bring a new contradiction between the overview, the ADRs, requirements and cards (states diagram, approval per revision, deadlines, missed, retries, kill switch, backup and restore); are the new card criteria testable.
+Do not repeat findings already rejected or decided in the triage; do not review parts the fixes did not touch.
+Skip: node_modules, package-lock.json, tools/, docs/reviews/batch-*.md except batch-5.md.
+Never open .env. Run no builds or tests.
