@@ -1,0 +1,165 @@
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { DB_FILE, type Db, openDatabase, runSchemaSteps, SchemaError, type SchemaOwner } from '../src/engine/db/database.ts';
+import { ENGINE_SCHEMA } from '../src/engine/db/steps.ts';
+
+const open: Db[] = [];
+const dirs: string[] = [];
+afterEach(() => {
+  for (const db of open.splice(0)) if (db.open) db.close();
+  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+
+function tempDir(): string {
+  const dir = mkdtempSync(path.join(tmpdir(), 'tendershare-db-'));
+  dirs.push(dir);
+  return dir;
+}
+function db(dir = tempDir()): Db {
+  const d = openDatabase(dir);
+  open.push(d);
+  return d;
+}
+const tables = (d: Db) =>
+  (d.prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").all() as { name: string }[]).map((r) => r.name);
+const recorded = (d: Db) => d.prepare('SELECT owner, step, name FROM schema_steps ORDER BY rowid').all();
+
+const engine: SchemaOwner = {
+  owner: 'engine',
+  steps: [
+    { step: 1, name: 'a', sql: 'CREATE TABLE a (id INTEGER PRIMARY KEY)' },
+    { step: 2, name: 'b', sql: 'CREATE TABLE b (id INTEGER PRIMARY KEY, a_id INTEGER REFERENCES a(id))' },
+  ],
+};
+const idea: SchemaOwner = { owner: 'tenders', steps: [{ step: 1, name: 'tenders', sql: 'CREATE TABLE tenders (id INTEGER PRIMARY KEY)' }] };
+
+describe('ENV-05 the database file', () => {
+  it('makes <DATA_DIR>/tendershare.db, and its folder, when missing; WAL and foreign keys on', () => {
+    const dir = path.join(tempDir(), 'not', 'yet');
+    const d = db(dir);
+    expect(existsSync(path.join(dir, DB_FILE))).toBe(true);
+    expect(d.pragma('journal_mode', { simple: true })).toBe('wal');
+    expect(d.pragma('foreign_keys', { simple: true })).toBe(1);
+  });
+
+  it('keeps what was written when it is opened again', () => {
+    const dir = tempDir();
+    const first = db(dir);
+    runSchemaSteps(first, [ENGINE_SCHEMA]);
+    first.prepare("INSERT INTO settings_state VALUES ('kill_switch', 'on', '2026-11-26T10:00:00Z')").run();
+    first.close();
+    expect(db(dir).prepare('SELECT value FROM settings_state').get()).toEqual({ value: 'on' });
+  });
+
+  it('refuses a file that is not a database', () => {
+    const dir = tempDir();
+    const d = db(dir);
+    d.close();
+    rmSync(path.join(dir, DB_FILE));
+    rmSync(path.join(dir, `${DB_FILE}-wal`), { force: true });
+    rmSync(path.join(dir, `${DB_FILE}-shm`), { force: true });
+    writeFileSync(path.join(dir, DB_FILE), 'not a database, just text '.repeat(40));
+    expect(() => db(dir)).toThrow(/not a database/);
+    // The failed open closed its file: it can be removed at once.
+    expect(() => rmSync(path.join(dir, DB_FILE))).not.toThrow();
+  });
+});
+
+describe('ENV-05 schema steps', () => {
+  it("runs the engine's steps, then the idea's, and records each", () => {
+    const d = db();
+    expect(runSchemaSteps(d, [engine, idea])).toEqual(['engine 1 a', 'engine 2 b', 'tenders 1 tenders']);
+    expect(recorded(d)).toEqual([
+      { owner: 'engine', step: 1, name: 'a' },
+      { owner: 'engine', step: 2, name: 'b' },
+      { owner: 'tenders', step: 1, name: 'tenders' },
+    ]);
+    expect(tables(d)).toEqual(['a', 'b', 'schema_steps', 'tenders']);
+  });
+
+  it('runs each step once: a second start runs nothing, a new step runs alone', () => {
+    const d = db();
+    runSchemaSteps(d, [engine]);
+    expect(runSchemaSteps(d, [engine])).toEqual([]);
+    const more = { ...engine, steps: [...engine.steps, { step: 3, name: 'c', sql: 'CREATE TABLE c (id INTEGER)' }] };
+    expect(runSchemaSteps(d, [more, idea])).toEqual(['engine 3 c', 'tenders 1 tenders']);
+  });
+
+  it('leaves nothing behind when a step fails, and names its owner, number and name', () => {
+    const d = db();
+    const broken: SchemaOwner = {
+      owner: 'engine',
+      steps: [
+        { step: 1, name: 'a', sql: 'CREATE TABLE a (id INTEGER)' },
+        { step: 2, name: 'half', sql: 'CREATE TABLE half (id INTEGER); INSERT INTO nowhere VALUES (1)' },
+      ],
+    };
+    expect(() => runSchemaSteps(d, [broken, idea])).toThrow(/engine step 2 "half" failed: no such table: nowhere/);
+    expect(tables(d)).toEqual(['a', 'schema_steps']);
+    expect(recorded(d)).toEqual([{ owner: 'engine', step: 1, name: 'a' }]);
+  });
+
+  it('refuses a database with a step this program does not know, before running anything', () => {
+    const d = db();
+    runSchemaSteps(d, [engine, idea]);
+    const older = { owner: 'engine', steps: engine.steps.slice(0, 1) };
+    expect(() => runSchemaSteps(d, [older, idea])).toThrow(SchemaError);
+    expect(() => runSchemaSteps(d, [older, idea])).toThrow(/engine step 2 "b", unknown to this version/);
+    expect(() => runSchemaSteps(d, [engine])).toThrow(/tenders step 1 "tenders", unknown/);
+  });
+
+  it('refuses a known step recorded under another name', () => {
+    const d = db();
+    runSchemaSteps(d, [engine]);
+    const renamed = { owner: 'engine', steps: [engine.steps[0]!, { ...engine.steps[1]!, name: 'b2' }] };
+    expect(() => runSchemaSteps(d, [renamed])).toThrow(/engine step 2 is "b" in the database but "b2" in the program/);
+  });
+
+  it('refuses an unknown or renamed step before a new step of another owner runs (RV11-05)', () => {
+    const newStep: SchemaOwner = { owner: 'engine', steps: [...engine.steps, { step: 3, name: 'c', sql: 'CREATE TABLE c (id INTEGER)' }] };
+    const unknown = db();
+    runSchemaSteps(unknown, [engine, idea]);
+    expect(() => runSchemaSteps(unknown, [newStep, { owner: 'tenders', steps: [] }])).toThrow(/tenders step 1 "tenders", unknown/);
+    expect(tables(unknown)).not.toContain('c');
+    expect(recorded(unknown)).toHaveLength(3);
+
+    const renamed = db();
+    runSchemaSteps(renamed, [engine, idea]);
+    const otherName = { owner: 'tenders', steps: [{ ...idea.steps[0]!, name: 'tenders_v2' }] };
+    expect(() => runSchemaSteps(renamed, [newStep, otherName])).toThrow(/tenders step 1 is "tenders" in the database but "tenders_v2"/);
+    expect(tables(renamed)).not.toContain('c');
+  });
+
+  it('undoes a step whose own SQL worked when its record cannot be written (RV11-06)', () => {
+    const d = db();
+    const refused: SchemaOwner = {
+      owner: 'engine',
+      steps: [
+        {
+          step: 1,
+          name: 'refuses its record',
+          sql: `CREATE TABLE kept_only_with_record (id INTEGER);
+            CREATE TRIGGER no_record BEFORE INSERT ON schema_steps BEGIN SELECT RAISE(ABORT, 'record refused'); END`,
+        },
+      ],
+    };
+    expect(() => runSchemaSteps(d, [refused])).toThrow(/engine step 1 "refuses its record" failed: record refused/);
+    expect(tables(d)).toEqual(['schema_steps']);
+    expect(d.prepare("SELECT name FROM sqlite_master WHERE type = 'trigger'").all()).toEqual([]);
+    expect(recorded(d)).toEqual([]);
+  });
+
+  it('refuses steps not numbered 1, 2, 3… in order', () => {
+    const gap = { owner: 'engine', steps: [engine.steps[0]!, { ...engine.steps[1]!, step: 3 }] };
+    expect(() => runSchemaSteps(db(), [gap])).toThrow(/numbered 1, 2, 3/);
+  });
+
+  it("the engine's first step makes settings_state", () => {
+    const d = db();
+    expect(runSchemaSteps(d, [ENGINE_SCHEMA])).toEqual(['engine 1 settings_state']);
+    const columns = (d.prepare('PRAGMA table_info(settings_state)').all() as { name: string }[]).map((c) => c.name);
+    expect(columns).toEqual(['key', 'value', 'changed_at']);
+  });
+});

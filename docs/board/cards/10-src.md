@@ -125,7 +125,7 @@ Fixed in `F:\Biztech\Projects\Tender\TenderEgypt` (`app/Services/LegacyImport`) 
 - 2026-11-26 [note] The supervisor deployed the old site's branch (`SRC-01-social-tenders-api`) on the server; the new system is not tried yet, so this card still waits
 
 ## SRC-04 · Daily fetch at 07:00
-> status: todo | priority: P0 | layer: core | size: S | phase: 3 | depends: SRC-01, ENV-01
+> status: todo | priority: P0 | layer: core | size: S | phase: 3 | depends: SRC-01, ENV-05
 
 - [ ] At 07:00 Cairo time the program asks `SITE_API_URL` for tenders since two days back and stores them
 - [ ] The answer is validated against the contract; a malformed answer is refused and reported
