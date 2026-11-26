@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { PLATFORMS, type Platform } from './engine/platforms.ts';
 
 export const TIMEZONE = 'Africa/Cairo';
 
@@ -10,6 +11,12 @@ export interface Config {
   dataDir: string;
   boardPort: number;
   entityNameMode: EntityNameMode;
+  /** Single posts a day per platform (CNT-01) */
+  postsPerDay: Record<Platform, number>;
+  /** Tenders in the 09:00 Telegram digest (PUB-01) */
+  digestSize: number;
+  /** Tender types that are not an open call, never selected (CNT-01) */
+  skippedTenderTypes: string[];
 }
 
 export class ConfigError extends Error {
@@ -53,6 +60,23 @@ export function loadConfig(env: Env, rootDir: string): Config {
     problems.push(`ENTITY_NAME_MODE must be "real" or "generic", got "${entityNameMode}"`);
   }
 
+  const wholeNumber = (name: string, fallback: number, min: number, max: number): number => {
+    const text = value(name) ?? String(fallback);
+    const n = Number(text);
+    if (!Number.isInteger(n) || n < min || n > max) {
+      problems.push(`${name} must be a whole number from ${min} to ${max}, got "${text}"`);
+    }
+    return n;
+  };
+  const postsPerDay = Object.fromEntries(
+    PLATFORMS.map((p) => [p, wholeNumber(`POSTS_PER_DAY_${p.toUpperCase()}`, DEFAULT_POSTS_PER_DAY[p], 0, 10)]),
+  ) as Record<Platform, number>;
+  const digestSize = wholeNumber('TELEGRAM_DIGEST_SIZE', 5, 3, 5);
+  const skippedTenderTypes = (value('SKIPPED_TENDER_TYPES') ?? 'استدراك,نتيجة')
+    .split(',')
+    .map((t) => t.trim())
+    .filter((t) => t !== '');
+
   // Runtime data (database, browser profiles, logs) must never reach Git: inside the project only data/ is ignored.
   const dataDir = path.resolve(rootDir, value('DATA_DIR') ?? 'data');
   if (isInside(rootDir, dataDir) && !isInside(path.join(rootDir, 'data'), dataDir)) {
@@ -67,8 +91,14 @@ export function loadConfig(env: Env, rootDir: string): Config {
     dataDir,
     boardPort,
     entityNameMode: entityNameMode as EntityNameMode,
+    postsPerDay,
+    digestSize,
+    skippedTenderTypes,
   };
 }
+
+/** CNT-01: 3 for Facebook, Instagram and Telegram (10:00, 14:30, 20:00, PUB-01); 1 for LinkedIn and WhatsApp (PUB-04). */
+const DEFAULT_POSTS_PER_DAY: Record<Platform, number> = { telegram: 3, facebook: 3, instagram: 3, linkedin: 1, whatsapp: 1 };
 
 function isHttpUrl(text: string): boolean {
   try {

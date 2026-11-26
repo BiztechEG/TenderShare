@@ -7,18 +7,31 @@ description: Requirements from docs/requirements.md, CNT module. Selection, capt
 ---
 
 ## CNT-01 · Selecting the day's tenders
-> status: todo | priority: P0 | layer: core | size: M | phase: 3 | depends: SRC-04
+> status: done | priority: P0 | layer: core | size: M | phase: 3 | depends: SRC-04
 
-- [ ] Only tenders published in the last 48 hours, with a deadline at least 5 days away, never posted before
-- [ ] Sectors are mixed: no two posts of the same sector on one day when another is available
-- [ ] Highest deposit first, then known entities (free posts; paid teasers take the site's order, CNT-07)
-- [ ] The counts per platform are settings (3 for Facebook and Instagram, 3 to 5 for Telegram)
-- [ ] On a day with fewer candidates than the count, fewer posts go out; the 48-hour window is never widened (CNT-06)
-- [ ] Tender types that are not an open call are skipped; a setting lists them (to start: `استدراك`, `نتيجة`). Assumption, to confirm with the supervisor before this card starts (docs/plan.md, what the supervisor provides)
+- [x] Only tenders published in the last 48 hours, with a deadline at least 5 days away, never posted before
+- [x] Sectors are mixed: no two posts of the same sector on one day when another is available, and a sector that has to repeat never comes twice in a row while another is left
+- [x] Highest deposit first, then known entities (free posts; paid teasers take the site's order, CNT-07)
+- [x] The counts per platform are settings (3 for Facebook and Instagram, 3 to 5 for Telegram)
+- [x] On a day with fewer candidates than the count, fewer posts go out; the 48-hour window is never widened (CNT-06)
+- [x] Tender types that are not an open call are skipped; a setting lists them (`استدراك`, `نتيجة`; confirmed by the supervisor on 2026-11-26)
+
+Assumptions, to confirm with the supervisor:
+
+- `published_on` is a date with no time, so "the last 48 hours" is: published today or on the two days before (the same `since` as SRC-04's fetch).
+- Deposits are compared by amount, whatever the currency.
+- The 09:00 digest lists the best tenders of the same day, so it can name the tenders of that day's single posts.
+- LinkedIn and WhatsApp get 1 post a day to start (as PUB-04's limit); every count is a setting.
+- Tenders with no sector count as one sector when sectors are mixed.
 
 #### Log
 - 2026-11-23 [created]
 - 2026-11-24 [note] Found while building SRC-01: the old site's types include `استدراك` (amendment, 80 a month) and `نتيجة` (result, 23 a month), which are not calls for bids; the API returns `type` and selection skips them
+- 2026-11-26 [note] The supervisor confirmed the skipped types: `استدراك` and `نتيجة` only
+- 2026-11-26 [start] Branch `CNT-01-selection`. Selection is a pure function on tenders shaped like the API contract, tested on recorded answers, so it starts before SRC-04's fetch
+- 2026-11-26 [done] `selectTenders` in `src/tenders/content/select.ts`: free tenders published today or the two days before, deadline at least 5 days away, not posted, type not skipped; ranked by deposit, known entity, newest; sectors mixed; each platform gets its count of the best posts and the digest its size; fewer posts on a short day. Settings `POSTS_PER_DAY_<PLATFORM>` (0 to 10), `TELEGRAM_DIGEST_SIZE` (3 to 5), `SKIPPED_TENDER_TYPES`. The tender shape of the contract in `src/tenders/site/tender.ts`, the platform list in `src/engine/platforms.ts`. Running it at 07:00 on fetched tenders and the posted IDs is SRC-04's and APR-01's. Files: `src/tenders/content/select.ts`, `src/tenders/site/tender.ts`, `src/engine/platforms.ts`, `src/config.ts`, `.env.example`, `test/select.test.ts`, `test/fixtures/tenders.ts`, `test/config.test.ts`. Test: `npm test` (`CNT-01` and `CNT-06` tests)
+- 2026-11-26 [fix] RV9-01 to RV9-03 (batch 9): a repeated sector is never the one just picked while another is left; tests for currencies, a 0 deposit, full ties, a count above the digest size and every count 0
+- 2026-11-26 [approved] The supervisor approved the selection; the assumptions above stay listed until they are confirmed or changed. Branch `CNT-01-selection` goes to `main` as a squash merge once its `checks` job is green
 
 ## CNT-02 · Caption from the approved template
 > status: todo | priority: P0 | layer: core | size: S | phase: 3 | depends: CNT-01

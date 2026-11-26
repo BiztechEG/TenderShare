@@ -50,7 +50,7 @@ Never typed into a chat: secrets go straight into `.env` on the machine.
 |---|---|---|
 | 2 | Merge and deploy the old site's branch `SRC-01-social-tenders-api` on the server, with the API secret in its `.env`; push and merge the new system's branches; agree to running the new system's trial import again with SRC-07's fix (until then its copy still shows the old category merge) | SRC-03, and SRC-04 against real data |
 | 3 | The logo as a transparent PNG; the font (Cairo or Tajawal) confirmed | CNT-03 |
-| 3 | Confirm the tender types that are skipped (to start `استدراك`, `نتيجة`), an assumption on CNT-01 | CNT-01 |
+| 3 | Confirm the tender types that are skipped: `استدراك` and `نتيجة` (confirmed 2026-11-26) | CNT-01 |
 | 3 | An approval bot from @BotFather and the admin's chat ID | APR-02 |
 | 4 | The bot added as an admin of the channel with posting rights; a private test channel | PUB-01 |
 | 4 | A Meta app, full rights on the page, a long-lived page token, an Instagram business account linked to the page | PUB-02, PUB-03 |

@@ -14,6 +14,9 @@ describe('ENV-01 settings', () => {
       dataDir: path.join(root, 'data'),
       boardPort: 4300,
       entityNameMode: 'real',
+      postsPerDay: { telegram: 3, facebook: 3, instagram: 3, linkedin: 1, whatsapp: 1 },
+      digestSize: 5,
+      skippedTenderTypes: ['استدراك', 'نتيجة'],
     });
   });
 
@@ -61,5 +64,29 @@ describe('CNT-05 entity name setting', () => {
 
   it('refuses any other value', () => {
     expect(() => loadConfig({ ...valid, ENTITY_NAME_MODE: 'hidden' }, root)).toThrow(/ENTITY_NAME_MODE/);
+  });
+});
+
+describe('CNT-01 selection settings', () => {
+  it('reads the counts per platform, the digest size and the skipped types', () => {
+    const config = loadConfig(
+      { ...valid, POSTS_PER_DAY_FACEBOOK: '2', POSTS_PER_DAY_LINKEDIN: '0', TELEGRAM_DIGEST_SIZE: '3', SKIPPED_TENDER_TYPES: ' استدراك , نتيجة ,, ممارسة ' },
+      root,
+    );
+    expect(config.postsPerDay).toEqual({ telegram: 3, facebook: 2, instagram: 3, linkedin: 0, whatsapp: 1 });
+    expect(config.digestSize).toBe(3);
+    expect(config.skippedTenderTypes).toEqual(['استدراك', 'نتيجة', 'ممارسة']);
+  });
+
+  it('refuses a count outside 0 to 10 and a digest outside 3 to 5', () => {
+    for (const [name, text] of [
+      ['POSTS_PER_DAY_TELEGRAM', '11'],
+      ['POSTS_PER_DAY_INSTAGRAM', '-1'],
+      ['POSTS_PER_DAY_WHATSAPP', '1.5'],
+      ['TELEGRAM_DIGEST_SIZE', '2'],
+      ['TELEGRAM_DIGEST_SIZE', '6'],
+    ] as const) {
+      expect(() => loadConfig({ ...valid, [name]: text }, root), `${name}=${text}`).toThrow(new RegExp(name));
+    }
   });
 });

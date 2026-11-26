@@ -14,6 +14,7 @@
 | 6 | ARC-01 re-review of the batch 5 fixes (branch `ARC-01-overview`, uncommitted) | Codex | triaged: 5 accepted and fixed |
 | 7 | PM-02 (branch `PM-02-plan`, uncommitted; plan, phases, PM-03) | Codex | triaged: 5 accepted and fixed |
 | 8 | ARC-03 and ADR-017 (branch `ARC-03-engine-boundary`, uncommitted; overview §2 and §3, boundary test) | Codex | triaged: 4 accepted and fixed |
+| 9 | CNT-01 (branch `CNT-01-selection`, uncommitted; selection, its settings and tests) | Codex | triaged: 3 accepted and fixed |
 
 <!-- One section per batch:
 
@@ -127,3 +128,13 @@ Fixes on branch `ARC-03-engine-boundary`, not committed yet.
 | RV8-02 | accepted and fixed | A `file:` URL is turned into its path before the check; a test imports `src/config.ts` by URL |
 | RV8-03 | accepted and fixed | The per-platform daily limits (PUB-03 to PUB-05) are the engine's: overview §2 has the rule (the day's targets `approved` or that reached `publishing`, with restore records; approving past it refused, checked again before publishing). `tender_state` dropped; ADR-017 and PUB-03, PUB-04 say so |
 | RV8-04 | accepted and fixed | A ready post carries a fixed end (`posts`), for tenders the end of the archive day. The deadline is the earlier of the kind's closing time and the end; a new time past it is refused. ADR-017 updated; APR-03's tests gain an archive post moved to the next day |
+
+## Batch 9: CNT-01
+
+Fixes on branch `CNT-01-selection`, not committed yet.
+
+| Finding | Verdict | What was done |
+|---|---|---|
+| RV9-01 | accepted and fixed | With sectors A, B, B, A in rank order the posts came out A, B, B. When a sector has to repeat, `mixSectors` now takes one other than the sector just picked if it can, so a sector never comes twice in a row while another is left (A, B, A). A test with that example fails on the old rule and passes now |
+| RV9-02 | accepted and fixed | Tests for deposits in two currencies (compared by amount), a deposit of 0 above none, and a full tie broken by the higher ID whatever the input order |
+| RV9-03 | accepted and fixed | Tests for a platform count of 10 with a digest of 3, and every count 0 (no single post, the digest still filled) |
