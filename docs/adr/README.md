@@ -16,3 +16,4 @@ One file per decision. Format: [../conventions.md](../conventions.md) §4. New d
 | [ADR-010](010-local-board-fastify-htmx.md) | The approval board is a local Fastify app with server-rendered HTML and htmx | accepted | 2026-11-24 |
 | [ADR-011](011-new-site-category-sectors.md) | One copier category under computers on the new site; two known sector differences | accepted | 2026-11-24 |
 | [ADR-012](012-ci-github-actions-windows.md) | CI on GitHub Actions, on Windows, running delivery.checks | accepted | 2026-11-25 |
+| [ADR-013](013-main-rule-not-enforced-on-free-plan.md) | The rule for main is kept by hand; GitHub Free does not enforce it | accepted | 2026-11-25 |

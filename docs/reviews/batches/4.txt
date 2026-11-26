@@ -1,0 +1,6 @@
+Card ENV-02 (remote repository and CI), with ADR-004, ADR-012 and ADR-013.
+Read: `git diff a62a1db main` (the CI workflow, already merged as pull request #1) and the uncommitted working tree on branch ENV-02-main-rule: `git diff HEAD` plus the new file docs/adr/013-main-rule-not-enforced-on-free-plan.md.
+Files: .github/workflows/checks.yml, docs/adr/012-ci-github-actions-windows.md, docs/adr/013-main-rule-not-enforced-on-free-plan.md, docs/adr/README.md, docs/testing.md, docs/board/cards/02-env.md. Context: .project/config.json (delivery.checks), tools/checks/run-checks.mjs, package.json, vitest.config.ts.
+Check especially: that CI runs exactly the delivery.checks list and fails when any check fails; anything in the workflow that could leak a secret or let a pull request run with write rights; that it works on a fresh windows-latest runner (npm ci with the committed lock file, Node version against package.json engines, the drive-letter quirk in the ENV-01 card note); that ADR-013 states precisely what GitHub enforces and what is kept by hand, and agrees with ADR-004, ADR-012 and docs/testing.md.
+Skip: node_modules, package-lock.json contents, tools/ except run-checks.mjs.
+Never open .env. Run no builds or tests.
