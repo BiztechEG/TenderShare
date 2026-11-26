@@ -1,0 +1,9 @@
+Review card CNT-01 (docs/board/cards/11-cnt.md): selecting the day's tenders, with CNT-06 (fewer posts on a short day).
+The work is not committed. Review the working tree: `git diff HEAD` plus these new files: src/tenders/content/select.ts, src/tenders/site/tender.ts, src/engine/platforms.ts, test/select.test.ts, test/fixtures/tenders.ts.
+Read against: docs/requirements.md (CNT-01, CNT-06, PUB-01's 09:00 digest), docs/specs/api-contract.md (the tender shape), docs/architecture/overview.md §2 (engine and tender idea, ADR-017), docs/testing.md.
+Check:
+- every criterion of CNT-01 and its listed assumptions is implemented exactly, including edge cases (window edges, deadline edge, ties, null deposit, null sector, null type, duplicates, counts of 0);
+- the sector mixing really never repeats a sector while another is available, for the posts and the digest;
+- the new settings in src/config.ts follow the existing pattern and their tests;
+- the tests cover every rule and would fail if a rule broke.
+Run no builds or tests.
