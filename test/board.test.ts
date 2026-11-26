@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BOARD_HOST, buildBoardServer } from '../src/board/server.ts';
+import { BOARD_HOST, buildBoardServer } from '../src/engine/board/server.ts';
 
 describe('ENV-01 board skeleton', () => {
   it('answers /health with the version', async () => {

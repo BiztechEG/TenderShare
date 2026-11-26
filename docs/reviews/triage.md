@@ -13,6 +13,7 @@
 | 5 | ARC-01 (branch `ARC-01-overview`, uncommitted; overview, ADR-014, ENV-04) | Codex | triaged: 13 accepted and fixed, 2 supervisor decisions (ADR-015, ADR-016) |
 | 6 | ARC-01 re-review of the batch 5 fixes (branch `ARC-01-overview`, uncommitted) | Codex | triaged: 5 accepted and fixed |
 | 7 | PM-02 (branch `PM-02-plan`, uncommitted; plan, phases, PM-03) | Codex | triaged: 5 accepted and fixed |
+| 8 | ARC-03 and ADR-017 (branch `ARC-03-engine-boundary`, uncommitted; overview §2 and §3, boundary test) | Codex | triaged: 4 accepted and fixed |
 
 <!-- One section per batch:
 
@@ -115,3 +116,14 @@ Fixes on branch `PM-02-plan`, not committed yet.
 | RV7-03 | accepted and fixed | The new system's trial copy still has the old category merge (SRC-07's log). SRC-03 gains a first criterion: the trial import run again with SRC-07's fix, with the supervisor's agreement, and checked; the plan lists it as a wait and as the supervisor's input for phase 2 |
 | RV7-04 | accepted and fixed | Phase 3's gate (plan and `_phases.md`) covers the archive post when the archive appears, with approval recorded and nothing published. CNT-08 says an approved archive post is due at once and is published by the phase 4 publishers; PUB-01 gains the criterion |
 | RV7-05 | accepted and fixed | The skipped tender types (CNT-01's assumption) are a phase 3 input in the plan, confirmed before CNT-01 starts; CNT-01's criterion says so |
+
+## Batch 8: ARC-03
+
+Fixes on branch `ARC-03-engine-boundary`, not committed yet.
+
+| Finding | Verdict | What was done |
+|---|---|---|
+| RV8-01 | accepted and fixed | The regex missed `import(/* … */ '…')` and `import(p)`. `test/boundary.test.ts` now walks the syntax tree from rolldown's TypeScript parser (already installed as the bundler vite needs for vitest; TypeScript 7 has no stable JS API, so no package was added). It checks imports, re-exports, `import()`, `import type`, `typeof import()`, `import = require()` and `require()`, and refuses an `import()` or `require()` whose target is not a plain string. Tests for comments, templates and variables; a probe file with a commented `import()` made it fail |
+| RV8-02 | accepted and fixed | A `file:` URL is turned into its path before the check; a test imports `src/config.ts` by URL |
+| RV8-03 | accepted and fixed | The per-platform daily limits (PUB-03 to PUB-05) are the engine's: overview §2 has the rule (the day's targets `approved` or that reached `publishing`, with restore records; approving past it refused, checked again before publishing). `tender_state` dropped; ADR-017 and PUB-03, PUB-04 say so |
+| RV8-04 | accepted and fixed | A ready post carries a fixed end (`posts`), for tenders the end of the archive day. The deadline is the earlier of the kind's closing time and the end; a new time past it is refused. ADR-017 updated; APR-03's tests gain an archive post moved to the next day |

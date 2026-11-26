@@ -3,7 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ConfigError, TIMEZONE, loadConfig } from './config.ts';
 import { createLogger } from './log.ts';
-import { BOARD_HOST, buildBoardServer } from './board/server.ts';
+import { BOARD_HOST, buildBoardServer } from './engine/board/server.ts';
 
 // Every time in the program is Cairo time; set before any Date is made.
 process.env.TZ = TIMEZONE;

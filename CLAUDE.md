@@ -74,6 +74,7 @@ Format of every file: `docs/conventions.md`.
 
 ## Code conventions
 
+- The engine (`src/engine/`) imports no local file outside its folder: not the tender idea (`src/tenders/`), not `src/config.ts` or `src/log.ts`; `main` hands it the settings and a logger. A test checks it (ADR-017).
 - Keep it simple: no extra layers, patterns or packages without a reason recorded in an ADR.
 - Comment only non-obvious logic.
 - TypeScript runs directly on Node (type stripping, Node >= 22.18); `tsc` only checks. Use erasable syntax only (no `enum`, no `namespace`, no constructor parameter properties) and import local files with their `.ts` extension.
