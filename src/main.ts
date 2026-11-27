@@ -7,6 +7,7 @@ import { BOARD_HOST } from './engine/board/server.ts';
 import { ENGINE_SCHEMA } from './engine/db/steps.ts';
 import { type Program, StartError, startProgram } from './program.ts';
 import { TENDERS_SCHEMA } from './tenders/db/steps.ts';
+import { TENDER_KINDS } from './tenders/kinds.ts';
 import { LIBRARY_DIR } from './tenders/render/check-images.ts';
 import { libraryWarning } from './tenders/render/sector-images.ts';
 import { createDailyFetch, FETCH_JOB } from './tenders/site/daily-fetch.ts';
@@ -50,6 +51,7 @@ try {
     version,
     log,
     schema: [ENGINE_SCHEMA, TENDERS_SCHEMA],
+    kinds: TENDER_KINDS,
   });
 } catch (err) {
   if (!(err instanceof StartError)) throw err;

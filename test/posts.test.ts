@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { createPosts, PostRefused } from '../src/engine/posts/posts.ts';
-import { postsDb, ready } from './fixtures/posts.ts';
+import { postsDb, ready, TEST_KINDS } from './fixtures/posts.ts';
 
 function setup() {
   const db = postsDb();
-  const posts = createPosts(db, () => new Date('2026-11-27T06:00:00Z'));
+  const posts = createPosts(db, { kinds: TEST_KINDS, now: () => new Date('2026-11-27T06:00:00Z') });
   const events = (postId: number) =>
     db.prepare('SELECT target_id, revision, source, action FROM events WHERE post_id = ? ORDER BY id').all(postId) as {
       target_id: number | null;
@@ -71,7 +71,7 @@ describe('APR-01 approve and reject', () => {
   it('approves every prepared target at the revision shown, with who and when', () => {
     const { posts, events } = setup();
     const id = posts.create(ready());
-    expect(posts.approve(id, 1, 'board', 'board').map((t) => t.platform)).toEqual(['telegram', 'facebook']);
+    expect(posts.approve(id, 1, 'board', 'board').approved.map((t) => t.platform)).toEqual(['telegram', 'facebook']);
     const post = posts.get(id)!;
     expect(states(post)).toEqual({ telegram: 'approved', facebook: 'approved' });
     expect(post.targets[0]).toMatchObject({ approvedRevision: 1, approvedBy: 'board', approvedAt: '2026-11-27T06:00:00.000Z' });

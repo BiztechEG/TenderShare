@@ -4,7 +4,7 @@ import path from 'node:path';
 import { afterEach } from 'vitest';
 import { type Db, openDatabase, runSchemaSteps } from '../../src/engine/db/database.ts';
 import { ENGINE_SCHEMA } from '../../src/engine/db/steps.ts';
-import type { ReadyPost } from '../../src/engine/posts/posts.ts';
+import type { KindRule, ReadyPost } from '../../src/engine/posts/posts.ts';
 
 const open: Db[] = [];
 const dirs: string[] = [];
@@ -22,6 +22,9 @@ export function postsDb(): Db {
   runSchemaSteps(db, [ENGINE_SCHEMA]);
   return db;
 }
+
+/** The kinds the tests make: `tender` waits for its time and closes 30 minutes before it; `archive` goes out once approved */
+export const TEST_KINDS: Record<string, KindRule> = { tender: { waitsForTime: true, closesBefore: 30 }, archive: { waitsForTime: false } };
 
 /** A tender post for 2026-11-27 on Telegram and Facebook at 10:00, ending 2026-11-28 */
 export const ready = (over: Partial<ReadyPost> = {}): ReadyPost => ({

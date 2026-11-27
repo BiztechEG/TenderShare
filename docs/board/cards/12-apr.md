@@ -34,16 +34,20 @@ description: Requirements from docs/requirements.md, APR module. Nothing is publ
 - 2026-11-23 [created]
 
 ## APR-03 · No publishing without approval
-> status: todo | priority: P0 | layer: core | size: S | phase: 3 | depends: APR-01
+> status: review | priority: P0 | layer: core | size: S | phase: 3 | depends: APR-01
 
-- [ ] Only an approved post can reach a publisher
-- [ ] A scheduled post (`free`, `paid`, `digest`) not approved 30 minutes before its time is not published, and the admin is alerted; an archive post is published as soon as it is approved, until the end of its day, and dropped after (ADR-008)
-- [ ] An approval is for one revision: an edit, regenerate or swap after approval puts the post back to waiting; a bot button of an older revision is refused; once a target is `publishing` or `published`, the post's tenders, caption and image cannot change and only an unpublished target can get a new time (docs/architecture/overview.md §2)
-- [ ] An approval after the deadline is refused in the same transaction that would record it; at start, expiry runs before the board and the bot take actions
-- [ ] Tests cover every rule above, including the board and the bot approving the same post at once, an archive post approved before and after the end of its day, an archive post given a new time on the next day (refused), an edit while a target is `publishing`, and a swap after one platform published
+- [x] Only an approved post can reach a publisher
+- [x] A scheduled post (`free`, `paid`, `digest`) not approved 30 minutes before its time is not published, and the admin is alerted; an archive post is published as soon as it is approved, until the end of its day, and dropped after (ADR-008)
+- [x] An approval is for one revision: an edit, regenerate or swap after approval puts the post back to waiting; a bot button of an older revision is refused; once a target is `publishing` or `published`, the post's tenders, caption and image cannot change and only an unpublished target can get a new time (docs/architecture/overview.md §2)
+- [x] An approval after the deadline is refused in the same transaction that would record it; at start, expiry runs before the board and the bot take actions
+- [x] Tests cover every rule above, including the board and the bot approving the same post at once, an archive post approved before and after the end of its day, an archive post given a new time on the next day (refused), an edit while a target is `publishing`, and a swap after one platform published
 
 #### Log
 - 2026-11-23 [created]
+- 2026-11-27 [start] Branch `APR-03-approval-rules`
+- 2026-11-27 [note] The alert goes to the log for now (`Alert: …`); APR-02 sends it on Telegram. A target that expired can be given a new time whose approval is still open: it waits for approval again, and shows under "فشل" on the board the day it expired. Missed approved targets (PUB-07), the kill switch (APR-04) and the daily limits (PUB-03 to PUB-05) are checked by their own cards in `due` and `claim`
+- 2026-11-27 [done] `src/engine/posts/posts.ts`: a rule per post kind (`KindRule`, the tender kinds in `src/tenders/kinds.ts`); each target's approval deadline (30 minutes before its time, or the post's end for one that goes out once approved); `approve` expires a late target in the same transaction instead of approving it; every new time (create, time, added platform) must leave its approval open; `expire` closes late prepared targets and approved ones whose post ended; `due` and `claim`, the only way to `publishing`, at the current revision. `src/program.ts`: expiry before the board starts, then the one-minute job `approval-expiry`, with an alert per target. Board: the approval message names a late platform; expired targets under "فشل" with a time form. Tests: `test/approval-rules.test.ts`, `test/board.test.ts`, `test/program.test.ts` (names start "APR-03"), passing in Cairo and UTC. How to test: `npm test`
+- 2026-11-27 [fix] Review batch 18: RV18-01 deadlines and due times compared as moments, so Cairo's clock changes count right (a minute the clock skips is refused); RV18-02 a post's end must be a real minute; RV18-03 every expired target, by the job or a late approval, alerted once through `onExpired`; RV18-04 the board shows an expired target the day it expired
 
 ## APR-04 · Kill switch
 > status: todo | priority: P1 | layer: core, ui | size: S | phase: 3 | depends: APR-01

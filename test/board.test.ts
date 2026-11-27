@@ -4,7 +4,7 @@ import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { BOARD_HOST, type BoardActions, buildBoardServer } from '../src/engine/board/server.ts';
 import { createPosts, type Post } from '../src/engine/posts/posts.ts';
-import { postsDb, ready } from './fixtures/posts.ts';
+import { postsDb, ready, TEST_KINDS } from './fixtures/posts.ts';
 
 const cleanup: (() => unknown)[] = [];
 afterEach(async () => {
@@ -27,7 +27,7 @@ describe('ENV-01 board skeleton', () => {
 
 function setup(actions?: BoardActions) {
   const db = postsDb();
-  const posts = createPosts(db, () => new Date('2026-11-27T06:00:00Z'));
+  const posts = createPosts(db, { kinds: TEST_KINDS, now: () => new Date('2026-11-27T06:00:00Z') });
   const dir = mkdtempSync(path.join(tmpdir(), 'tendershare-board-'));
   cleanup.push(() => rmSync(dir, { recursive: true, force: true }));
   const image = path.join(dir, '1.png');
@@ -231,7 +231,7 @@ describe('APR-01 board review fixes', () => {
 
   it('an unexpected failure is shown as one and logged, not answered with a 500 (RV16-03)', async () => {
     const errors: string[] = [];
-    const posts = createPosts(postsDb());
+    const posts = createPosts(postsDb(), { kinds: TEST_KINDS, now: () => new Date('2026-11-27T06:00:00Z') });
     const id = posts.create(ready());
     const app = buildBoardServer({
       version: 't',
@@ -260,5 +260,35 @@ describe('APR-01 board review fixes', () => {
     expect(html).toContain('<p id="request-error" class="flash err" role="alert" hidden></p>');
     expect(html).toContain("addEventListener('htmx:sendError'");
     expect(html).toContain("addEventListener('htmx:responseError'");
+  });
+});
+
+describe('APR-03 on the board', () => {
+  function late(clock: string) {
+    let now = new Date('2026-11-27T08:00');
+    const posts = createPosts(postsDb(), { kinds: TEST_KINDS, now: () => now });
+    const id = posts.create(ready({ targets: [{ platform: 'telegram', at: '2026-11-27T10:00' }, { platform: 'facebook', at: '2026-11-27T14:30' }] }));
+    now = new Date(clock);
+    const app = buildBoardServer({ version: 't', posts });
+    cleanup.push(() => app.close());
+    const approve = () =>
+      app.inject({ method: 'POST', url: `/posts/${id}/approve`, headers: { 'content-type': 'application/x-www-form-urlencoded', 'hx-request': 'true' }, payload: 'revision=1' });
+    return { app, id, approve, posts };
+  }
+
+  it('an approval partly late says which platform was not approved; the expired one shows under "فشل" with a time form', async () => {
+    const { id, approve } = late('2026-11-27T09:45');
+    const res = await approve();
+    expect(res.body).toContain('البوست 1 اتوافق عليه على فيسبوك؛ فات ميعاد الموافقة على تليجرام، فمتوافقش عليه');
+    expect(columnOf(res.body, id)).toEqual(['متوافق عليه', 'فشل']);
+    expect(res.body).toContain('<b>تليجرام</b> 10:00 · 2026-11-27 · فات ميعاد موافقته<form hx-post="/posts/1/time"');
+  });
+
+  it('an approval wholly late is shown as refused', async () => {
+    const { approve, posts, id } = late('2026-11-27T14:00');
+    const res = await approve();
+    expect(res.body).toContain('class="flash err"');
+    expect(res.body).toContain('البوست 1: فات ميعاد الموافقة على تليجرام، فيسبوك، فمتوافقش عليه');
+    expect(posts.get(id)!.targets.map((t) => t.state)).toEqual(['expired', 'expired']);
   });
 });

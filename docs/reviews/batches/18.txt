@@ -1,0 +1,6 @@
+Batch 18: APR-03, no publishing without approval (card in docs/board/cards/12-apr.md; rules in docs/architecture/overview.md section 2 "Nothing is published without approval" and "How the idea and the engine work together"; ADR-008 for the archive post; ADR-017 engine boundary).
+The work is not committed. Review the working tree: `git diff HEAD` plus these new files: src/tenders/kinds.ts, test/approval-rules.test.ts.
+Changed: src/engine/posts/posts.ts (KindRule, deadline, approve, expire, due, claim, setTime, setPlatforms, list), src/engine/board/page.ts and server.ts, src/program.ts (expiry at start and every minute, alert), src/main.ts, tests (posts, board, program, fixtures), the overview and the card.
+Look for: an approval or a publish that can get past a closed deadline, an old revision or an ended post; the deadline arithmetic and its minute boundary (local Cairo time strings, DST); expiry before the board answers; what an expired target can still do; races between approve, expire and claim; missing tests for a card criterion.
+Out of scope: missed posts (PUB-07), kill switch (APR-04), daily limits, the Telegram bot (APR-02).
+Skip docs/board/board.html. Run no builds or tests.
