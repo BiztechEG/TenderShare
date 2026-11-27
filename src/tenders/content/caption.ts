@@ -1,5 +1,5 @@
 import type { EntityNameMode } from '../../config.ts';
-import { PAID_HIDDEN } from '../site/contract.ts';
+import { type Archive, PAID_HIDDEN } from '../site/contract.ts';
 import type { Money, Tender } from '../site/tender.ts';
 import { SECTORS } from './sectors.ts';
 
@@ -93,6 +93,28 @@ export class HiddenFieldsError extends Error {}
 export function refuseHiddenFields(tender: Tender): void {
   const filled = PAID_HIDDEN.filter((key) => tender[key] !== null);
   if (filled.length > 0) throw new HiddenFieldsError(`Paid tender ${tender.id} came with ${filled.join(', ')}, which the site must never send for it: it is not posted`);
+}
+
+/** The archive post's fixed lines (ADR-025) */
+export const ARCHIVE_OPENING = '📚 أرشيف مناقصات النهارده جاهز';
+export const ARCHIVE_CTA = 'شوف كل مناقصات اليوم على موقعنا 👇';
+const ARCHIVE_HASHTAG = 'أرشيف_المناقصات';
+/** Sectors the archive post names: the biggest first (CNT-08) */
+export const ARCHIVE_SECTORS = 3;
+
+/** The day's archive post caption (CNT-08, ADR-025): every number and the date from the archive endpoint. */
+export function buildArchiveCaption(archive: Archive): Caption {
+  const sectors = archive.sectors.slice(0, ARCHIVE_SECTORS);
+  const lines = [
+    ARCHIVE_OPENING,
+    `📅 ${longDate(archive.date)}`,
+    `🔢 ${amount(archive.tender_count)} مناقصة`,
+    ...(sectors.length > 0 ? ['أكتر القطاعات:', ...sectors.map((s) => `• ${s.name}: ${amount(s.count)}`)] : []),
+    ARCHIVE_CTA,
+    archive.public_url,
+    WHATSAPP_LINE,
+  ];
+  return withHashtags(lines, ARCHIVE_HASHTAG);
 }
 
 /** The hashtag line ends the feed caption; Telegram's has none (CNT-02) */

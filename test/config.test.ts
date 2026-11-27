@@ -23,6 +23,7 @@ describe('ENV-01 settings', () => {
         whatsapp: ['10:00'],
       },
       paidEvery: 3,
+      archive: { platforms: ['telegram', 'facebook', 'instagram', 'linkedin', 'whatsapp'], from: '08:00', until: '15:00', minTenders: 50 },
       digestSize: 5,
       skippedTenderTypes: ['استدراك', 'نتيجة'],
       telegram: null,
@@ -168,6 +169,26 @@ describe('CNT-07 the share of paid teasers', () => {
   it('refuses a PAID_EVERY that is not a whole number from 0 to 10', () => {
     for (const bad of ['-1', '11', '2.5', 'third']) {
       expect(() => loadConfig({ ...valid, PAID_EVERY: bad }, root), bad).toThrow(`PAID_EVERY must be a whole number from 0 to 10, got "${bad}"`);
+    }
+  });
+});
+
+describe('CNT-08 archive post settings', () => {
+  it('reads the platforms, in the usual order, the times and the fewest tenders', () => {
+    const config = loadConfig({ ...valid, ARCHIVE_PLATFORMS: ' WhatsApp, telegram ,', ARCHIVE_FROM: '09:30', ARCHIVE_UNTIL: '13:00', ARCHIVE_MIN_TENDERS: '0' }, root);
+    expect(config.archive).toEqual({ platforms: ['telegram', 'whatsapp'], from: '09:30', until: '13:00', minTenders: 0 });
+  });
+
+  it('refuses an unknown platform, a time that is not HH:MM, an empty window and a count out of range', () => {
+    for (const [env, problem] of [
+      [{ ARCHIVE_PLATFORMS: 'telegram,twitter' }, /ARCHIVE_PLATFORMS must name platforms from telegram, facebook, instagram, linkedin, whatsapp, got "twitter"/],
+      [{ ARCHIVE_PLATFORMS: ' , ' }, 'ARCHIVE_PLATFORMS must name at least one platform'],
+      [{ ARCHIVE_FROM: '8:00' }, /ARCHIVE_FROM must be a time like 08:00, got "8:00"/],
+      [{ ARCHIVE_UNTIL: '25:00' }, /ARCHIVE_UNTIL must be a time like 08:00, got "25:00"/],
+      [{ ARCHIVE_FROM: '15:00', ARCHIVE_UNTIL: '15:00' }, 'ARCHIVE_FROM (15:00) must be earlier than ARCHIVE_UNTIL (15:00)'],
+      [{ ARCHIVE_MIN_TENDERS: '-1' }, /ARCHIVE_MIN_TENDERS must be a whole number from 0 to 10000/],
+    ] as const) {
+      expect(() => loadConfig({ ...valid, ...env }, root), JSON.stringify(env)).toThrow(problem);
     }
   });
 });

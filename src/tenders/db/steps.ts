@@ -82,5 +82,20 @@ export const TENDERS_SCHEMA: SchemaOwner = {
       // ADR-007). Null for a free tender, and for a paid one the last fetch did not return.
       sql: 'ALTER TABLE tenders ADD COLUMN site_rank INTEGER',
     },
+    {
+      step: 6,
+      name: 'archives',
+      // What came of a Cairo day's archive post (CNT-08): written once, so a day's archive is posted at most once.
+      // `record` is the archive as the endpoint sent it, JSON; null when none came by the end of the window.
+      sql: `CREATE TABLE archives (
+        day TEXT PRIMARY KEY,
+        outcome TEXT NOT NULL CHECK (outcome IN ('posted', 'too_few', 'missing')),
+        tender_count INTEGER,
+        record TEXT,
+        post_id INTEGER,
+        reason TEXT,
+        at TEXT NOT NULL
+      );`,
+    },
   ],
 };

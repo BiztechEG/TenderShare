@@ -6,6 +6,7 @@ import { createLogger, type Logger } from './log.ts';
 import { BOARD_HOST } from './engine/board/server.ts';
 import { ENGINE_SCHEMA } from './engine/db/steps.ts';
 import { type Program, StartError, startProgram } from './program.ts';
+import { actionsByKind, ARCHIVE_KIND, type ArchivePost, createArchivePost } from './tenders/archive-post.ts';
 import { createDayPosts, DAY_POSTS_JOB, DAY_POSTS_PATTERN, type DayPosts } from './tenders/day-posts.ts';
 import { TENDERS_SCHEMA } from './tenders/db/steps.ts';
 import { TENDER_KINDS } from './tenders/kinds.ts';
@@ -47,6 +48,7 @@ try {
 let program: Program;
 // Made with the posts, so the board and the bot have its "swap" and "new image" from the start (CNT-10).
 let dayPosts: DayPosts | undefined;
+let archivePost: ArchivePost | undefined;
 try {
   program = await startProgram({
     dataDir: config.dataDir,
@@ -57,7 +59,19 @@ try {
     kinds: TENDER_KINDS,
     actions: ({ db, posts }) => {
       dayPosts = createDayPosts({ db, posts, log, dataDir: config.dataDir, rules: config });
-      return dayPosts.actions;
+      // The archive post (CNT-08) alerts and offers through the program, which exists before its first check.
+      archivePost = createArchivePost({
+        db,
+        posts,
+        log,
+        alert: (message) => program.alert(message),
+        onPosted: () => void program.bot?.offer(),
+        dataDir: config.dataDir,
+        siteApiUrl: config.siteApiUrl,
+        secret: config.socialApiSecret,
+        rules: config.archive,
+      });
+      return actionsByKind({ [ARCHIVE_KIND]: archivePost.actions }, dayPosts.actions);
     },
     telegram: config.telegram ?? undefined,
   });
@@ -107,12 +121,18 @@ if (dailyFetch.dueAtStart()) {
   void prepareDay();
 }
 // The posts take their images from here (CNT-04); until it is complete, say so once at start.
+// Today's archive post (CNT-08): every 30 minutes in its window, and now if the program starts inside it.
+const archive = archivePost!;
+program.scheduler.add(archive.job);
+void archive.check().catch((err: unknown) => log.error(`Today's archive could not be checked: ${err instanceof Error ? err.message : String(err)}`));
+
 const imageWarning = libraryWarning(LIBRARY_DIR);
 if (imageWarning) log.warn(imageWarning);
 
 const stop = async (signal: string) => {
   log.info(`Stopping (${signal})`);
   dailyFetch.stop();
+  archive.stop();
   await program.stop();
   process.exit(0);
 };

@@ -155,19 +155,23 @@ Assumption: the Telegram 09:00 "مناقصات النهارده" message stays f
 - 2026-11-27 [fix] Review batch 21 (`docs/reviews/triage.md`): a paid fetch that does not succeed takes away the older order, so the teasers take free tenders (RV21-01); the day's posts wait for the paid fetch to end and a stop between the two fetches again at start (`fetchDone`, RV21-02); free and paid posts share one mix of sectors (`after` in `selectTenders`, RV21-03)
 
 ## CNT-08 · Daily archive post
-> status: todo | priority: P1 | layer: core, ui | size: M | phase: 3 | depends: SRC-05, APR-02, CNT-03
+> status: review | priority: P1 | layer: core, ui | size: M | phase: 3 | depends: SRC-05, APR-02, CNT-03
 
 Decided with the supervisor on 2026-11-24 (ADR-008). Measured: the old site's archive appears between about 08:00 and 13:30; 109 to 650 tenders on working days, as few as 13 on a weekend day.
 
-- [ ] From 08:00 to 15:00 (settings) the program asks `GET /api/social/archive?date=<today>` every 30 minutes until the archive exists
-- [ ] A fixed HTML template (no generated image) rendered to PNG: the date, the number of tenders, the top 3 sectors with their counts, and the site's strip; a caption from a fixed template with the archive link
-- [ ] Every number and the date come from the endpoint; a test proves it
-- [ ] The post goes for approval on Telegram at once and to the board; once approved it is due at once on the chosen platforms (published by the phase 4 publishers, PUB-01 first); not approved by the end of the day, it is dropped
-- [ ] Below a minimum count (a setting, 50 to start) no post is made that day
-- [ ] A day's archive is posted at most once
+- [x] From 08:00 to 15:00 (settings) the program asks `GET /api/social/archive?date=<today>` every 30 minutes until the archive exists
+- [x] A fixed HTML template (no generated image) rendered to PNG: the date, the number of tenders, the top 3 sectors with their counts, and the site's strip; a caption from a fixed template with the archive link
+- [x] Every number and the date come from the endpoint; a test proves it
+- [x] The post goes for approval on Telegram at once and to the board; once approved it is due at once on the chosen platforms (published by the phase 4 publishers, PUB-01 first); not approved by the end of the day, it is dropped
+- [x] Below a minimum count (a setting, 50 to start) no post is made that day
+- [x] A day's archive is posted at most once
 
 #### Log
 - 2026-11-24 [created]
+- 2026-11-27 [start] Branch `CNT-08-archive-post` from main, after CNT-07 was merged
+- 2026-11-27 [decision] ADR-025: the archive post goes to every platform by default (`ARCHIVE_PLATFORMS`), with the list caption (date, count, the top 3 sectors, the archive link)
+- 2026-11-27 [done] `src/tenders/archive-post.ts`: from `ARCHIVE_FROM` to `ARCHIVE_UNTIL`, at :00 and :30 and at start, asks the archive endpoint for today; at least `ARCHIVE_MIN_TENDERS` tenders make one `archive` post on `ARCHIVE_PLATFORMS` (list caption `buildArchiveCaption`, image `templates/archive.html` via `src/tenders/render/archive.ts`, targets at the current minute, end `<day>T23:59`), offered to the bot at once; the post and the day's `archives` row (tenders step 6) in one transaction, so one a day; too few tenders or no archive by the last check give a row and no post (the last one alerts); a refusal, a broken answer or a failed render alerted once a day and tried again. Swap and new image refused for it (`actionsByKind` in `main`). Settings `ARCHIVE_*` (`src/config.ts`, `.env.example`). The feed renderer's slot filling shared (`fillTemplate`, `brandSlots`). Test: `npm test` (`test/archive-post.test.ts`, `test/config.test.ts` CNT-08); live: `npm start` between 08:00 and 15:00 with the site API reachable and today's archive on the site, then the bot sends the archive post and the board shows it
+- 2026-11-27 [note] The board and the bot still show "swap" and "new image" on an archive post (the engine's buttons are per program, not per kind); pressing them says the archive post cannot be changed
 
 ## CNT-09 · Daily post image from OpenAI's image API
 > status: todo | priority: P1 | layer: core | size: M | phase: 3 | depends: CNT-03, CNT-04
