@@ -90,7 +90,7 @@ The engine's tables:
 | Table | Holds |
 |---|---|
 | `posts` | One prepared post: its kind (named by the idea; for tenders `free`, `paid`, `digest`, `archive`), its end if it has one, current revision, caption per platform, image file |
-| `post_items` | The items a post is built on: the item kind and the idea's ID for it. For tenders: one `tender` for `free` and `paid`, 3 to 5 for `digest`, one `archive_day` for `archive`. "Never posted before" (CNT-01) is answered from here and `post_targets` |
+| `post_items` | The items a post is built on: the item kind and the idea's ID for it. For tenders: one `tender` for `free` and `paid`, 3 to 5 for `digest`, one `archive_day` for `archive`. "Never posted before" (CNT-01) is answered from here: an item in any post, whatever came of it, is not offered again (APR-01) |
 | `post_targets` | One row per post and platform: planned time, state, the revision it was approved at, who approved it and when, the platform's external ID, attempts, last error, screenshot path for browser publishers |
 | `events` | Every state change and publish attempt with its time and source (board, bot, scheduler, restore): the publish log |
 | `settings_state` | Values the admin changes while it runs and the engine's own marks: the kill switch, the last successful backup |

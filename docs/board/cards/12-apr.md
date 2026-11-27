@@ -7,15 +7,21 @@ description: Requirements from docs/requirements.md, APR module. Nothing is publ
 ---
 
 ## APR-01 · Approval board on localhost
-> status: todo | priority: P0 | layer: ui, core | size: L | phase: 3 | depends: CNT-03
+> status: review | priority: P0 | layer: ui, core | size: L | phase: 3 | depends: CNT-03
 
-- [ ] Columns by state: waiting, approved, published, failed
-- [ ] Each card shows the image, caption, time and platforms; caption, time and platforms can be edited
-- [ ] Approve, reject, regenerate the image, swap the tender for another candidate
-- [ ] Reachable only from the machine itself
+- [x] Columns by state: waiting, approved, published, failed
+- [x] Each card shows the image, caption, time and platforms; caption, time and platforms can be edited
+- [x] Approve, reject, regenerate the image, swap the tender for another candidate (the engine side; the tender idea's regenerate and swap come with CNT-10)
+- [x] Reachable only from the machine itself
+
+Assumption: "never posted before" (CNT-01) counts a tender in any post, even one rejected or expired, so a tender shown once is not offered again; a swapped-out tender can be offered again.
 
 #### Log
 - 2026-11-23 [created]
+- 2026-11-27 [start] Branch `APR-01-approval-board`. First the posts component the board stands on (`src/engine/posts/`: `posts`, `post_items`, `post_targets`, revisions and `events`, overview §3), then the pages. CNT-09's request and ADR-023 ride on this branch
+- 2026-11-27 [note] A post published on one platform and still waiting on another shows in both columns, one card per column with that column's platforms
+- 2026-11-27 [done] The posts component and the board. `src/engine/posts/posts.ts`: create, list, approve and reject at a revision, edit caption, time and platforms, replace content (regenerate, swap); each change in one transaction and written to `events`; any change makes a new revision and puts approved targets back to waiting; content fixed once a target is publishing, published or unknown; no time after the post's end. Schema step 2 (`src/engine/db/steps.ts`). `src/engine/board/page.ts` and `server.ts`: four columns, edit forms, the buttons through htmx (served locally, `htmx.org` 2.0.11); answers only a Host of 127.0.0.1 or localhost, and an action only with htmx's header and no foreign Origin; refusals shown in Arabic. `src/program.ts` hands the board the posts and the idea's actions. Tests: `test/posts.test.ts`, `test/board.test.ts` (names start "APR-01"). How to test: `npm test`; `npm start` and open `http://127.0.0.1:4300` (empty until CNT-10 prepares posts; a post can be added by hand with `createPosts(db).create(...)`)
+- 2026-11-27 [fix] Review batch 16: the board refuses to be shown in another site's frame (RV16-01); published and failed cards show their captions (RV16-02); an unexpected error is logged and shown, not a silent 500 (RV16-03); a day or minute that does not exist is refused (RV16-04); tests for a change failing part way (RV16-05) and step 2 on an existing database (RV16-06)
 
 ## APR-02 · Telegram approval bot
 > status: todo | priority: P0 | layer: core | size: M | phase: 3 | depends: APR-01
