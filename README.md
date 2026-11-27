@@ -14,6 +14,7 @@ Needs Windows, Git and **Node.js 22.18 or later** (an LTS release; the program r
    npm install
    ```
 2. Copy `.env.example` to `.env` and fill it in. `SITE_API_URL` is the site the program reads (the old system today), `SOCIAL_API_SECRET` is the key the site's `.env` holds ([docs/specs/api-contract.md](docs/specs/api-contract.md)). `.env` and the `data/` folder never go to Git.
+   For the Telegram approval bot (APR-02): make a bot with BotFather, put its token in `TELEGRAM_BOT_TOKEN`, start the program, send the bot `/start` and read your chat ID in the log (`ignored an update from chat …`), then put it in `TELEGRAM_CHAT_IDS` and start again. Without a token the bot is off and alerts go to the log only.
 3. Check and test:
    ```
    npm run typecheck

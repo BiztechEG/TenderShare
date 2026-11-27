@@ -63,5 +63,22 @@ export const ENGINE_SCHEMA: SchemaOwner = {
       );
       CREATE INDEX events_post ON events (post_id);`,
     },
+    {
+      step: 3,
+      name: 'bot_messages',
+      // The approval bot's message with buttons for one revision of a post, per admin chat (APR-02); closed_at is set
+      // once its buttons are taken off (the post changed, or has nothing waiting any more).
+      sql: `CREATE TABLE bot_messages (
+        id INTEGER PRIMARY KEY,
+        post_id INTEGER NOT NULL REFERENCES posts (id),
+        revision INTEGER NOT NULL,
+        chat_id TEXT NOT NULL,
+        message_id INTEGER NOT NULL,
+        sent_at TEXT NOT NULL,
+        closed_at TEXT,
+        UNIQUE (post_id, revision, chat_id)
+      );
+      CREATE INDEX bot_messages_open ON bot_messages (closed_at);`,
+    },
   ],
 };

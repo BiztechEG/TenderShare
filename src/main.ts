@@ -52,6 +52,7 @@ try {
     log,
     schema: [ENGINE_SCHEMA, TENDERS_SCHEMA],
     kinds: TENDER_KINDS,
+    telegram: config.telegram ?? undefined,
   });
 } catch (err) {
   if (!(err instanceof StartError)) throw err;
@@ -61,8 +62,13 @@ try {
 
 log.info(`TenderShare ${version} started; board on http://${BOARD_HOST}:${config.boardPort}; site API ${config.siteApiUrl}`);
 
-// The tender idea's jobs (SRC-04). Until the Telegram bot exists (APR-02), an alert is an error line in the log.
-const alert = (message: string) => log.error(`Alert for the admin: ${message}`);
+if (!config.telegram) log.warn('TELEGRAM_BOT_TOKEN is not set: the approval bot is off and alerts go to the log only');
+else if (config.telegram.chatIds.length === 0) {
+  log.warn('TELEGRAM_CHAT_IDS is empty: the bot answers no chat. Send it /start, read your chat ID in the log, put it in TELEGRAM_CHAT_IDS and start again');
+}
+
+// The tender idea's jobs (SRC-04); their alerts go where the program's go (the log, and the bot's chats).
+const alert = program.alert;
 const dailyFetch = createDailyFetch({ db: program.db, siteApiUrl: config.siteApiUrl, secret: config.socialApiSecret, log, alert });
 program.scheduler.add(dailyFetch.job);
 if (dailyFetch.dueAtStart()) {

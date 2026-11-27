@@ -4,19 +4,15 @@ import path from 'node:path';
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import type { Logger } from '../logger.ts';
 import { PLATFORM_NAMES, PLATFORMS, type Platform } from '../platforms.ts';
-import { type NewContent, type Post, PostRefused, type Posts } from '../posts/posts.ts';
+import { adminActions, type IdeaActions } from '../posts/actions.ts';
+import { PostRefused, type Posts } from '../posts/posts.ts';
 import { board, type Flash, page, type PageOptions } from './page.ts';
 
 /** The board listens on the loopback address only, so no other machine can open it. */
 export const BOARD_HOST = '127.0.0.1';
 
-/** What the idea does when the admin asks for it on the board (overview §2); null when it has nothing to give */
-export interface BoardActions {
-  regenerate?(post: Post): Promise<NewContent | null>;
-  swap?(post: Post): Promise<NewContent | null>;
-  /** A line naming the post for the admin */
-  describe?(post: Post): string;
-}
+/** What the idea does when the admin asks for it on the board (overview §2) */
+export type BoardActions = IdeaActions;
 
 export interface BoardOptions {
   version: string;
@@ -95,24 +91,9 @@ export function buildBoardServer(options: BoardOptions): FastifyInstance {
     if (!(PLATFORMS as readonly string[]).includes(value)) throw new PostRefused(`"${value}" مش منصة`);
     return value as Platform;
   };
-  const current = (id: number, revision: number): Post => {
-    const post = posts.get(id);
-    if (!post) throw new PostRefused(`البوست ${id} مش موجود`);
-    if (post.revision !== revision) throw new PostRefused(`البوست ${id} اتغيّر من ساعة ما فتحته (بقى نسخة ${post.revision} مش ${revision}): بص عليه تاني`);
-    return post;
-  };
-
-  act('approve', (id, revision) => {
-    const { approved, expired } = posts.approve(id, revision, 'board', 'board');
-    const names = (targets: { platform: Platform }[]) => targets.map((t) => PLATFORM_NAMES[t.platform]).join('، ');
-    const late = expired.length > 0 ? `فات ميعاد الموافقة على ${names(expired)}، فمتوافقش عليه` : '';
-    if (approved.length === 0) throw new PostRefused(`البوست ${id}: ${late}`);
-    return `البوست ${id} اتوافق عليه على ${names(approved)}${late ? `؛ ${late}` : ''}`;
-  });
-  act('reject', (id, revision) => {
-    posts.reject(id, revision, 'board');
-    return `البوست ${id} اترفض`;
-  });
+  const admin = adminActions(posts, actions, 'board');
+  act('approve', (id, revision) => admin.approve(id, revision));
+  act('reject', (id, revision) => admin.reject(id, revision));
   act('caption', (id, revision, form) => {
     const p = platform(form);
     posts.setCaption(id, revision, p, form.get('caption') ?? '', 'board');
@@ -130,20 +111,8 @@ export function buildBoardServer(options: BoardOptions): FastifyInstance {
     posts.setPlatforms(id, revision, chosen as Platform[], 'board');
     return `البوست ${id}: المنصات اتحفظت`;
   });
-  act('regenerate', async (id, revision) => {
-    if (!actions.regenerate) throw new PostRefused('مينفعش تتعمل صورة جديدة للبوست ده');
-    const content = await actions.regenerate(current(id, revision));
-    if (content === null) throw new PostRefused(`مفيش صورة تانية للبوست ${id} لسه`);
-    posts.replaceContent(id, revision, content, 'board', 'image regenerated');
-    return `البوست ${id}: صورة جديدة`;
-  });
-  act('swap', async (id, revision) => {
-    if (!actions.swap) throw new PostRefused('البوست ده مينفعش يتبدّل');
-    const content = await actions.swap(current(id, revision));
-    if (content === null) throw new PostRefused(`مفيش بديل تاني للبوست ${id}`);
-    posts.replaceContent(id, revision, content, 'board', 'item swapped');
-    return `البوست ${id} اتبدّل`;
-  });
+  act('regenerate', (id, revision) => admin.regenerate(id, revision));
+  act('swap', (id, revision) => admin.swap(id, revision));
 
   return app;
 }

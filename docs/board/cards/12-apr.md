@@ -24,14 +24,17 @@ description: Requirements from docs/requirements.md, APR module. Nothing is publ
 - 2026-11-27 [fix] Review batch 16: the board refuses to be shown in another site's frame (RV16-01); published and failed cards show their captions (RV16-02); an unexpected error is logged and shown, not a silent 500 (RV16-03); a day or minute that does not exist is refused (RV16-04); tests for a change failing part way (RV16-05) and step 2 on an existing database (RV16-06)
 
 ## APR-02 · Telegram approval bot
-> status: todo | priority: P0 | layer: core | size: M | phase: 3 | depends: APR-01
+> status: review | priority: P0 | layer: core | size: M | phase: 3 | depends: APR-01
 
-- [ ] After the 07:00 run it sends each post (image, caption, time) with approve, reject and swap buttons
-- [ ] A press updates the same post the board shows
-- [ ] Messages from chat IDs not in the settings are ignored
+- [x] After the 07:00 run it sends each post (image, caption, time) with approve, reject and swap buttons
+- [x] A press updates the same post the board shows
+- [x] Messages from chat IDs not in the settings are ignored
 
 #### Log
 - 2026-11-23 [created]
+- 2026-11-27 [start] Branch `APR-02-telegram-bot`
+- 2026-11-27 [note] The bot does not wait for the 07:00 run: every minute it sends each post with a target waiting for approval, at its current revision, that it has not sent yet, so the day's posts go out within a minute of the run (CNT-10 makes them) and a post changed on the board is sent again. Reject asks to confirm, as on the board. A message from another chat is logged with its chat ID, which is how the admin finds theirs for `TELEGRAM_CHAT_IDS`: a token with no chat IDs is allowed for that, and the start warns that the bot answers no chat. Alerts (expiry, a failed fetch) go to the log and to the admin's chats
+- 2026-11-27 [done] `src/engine/telegram/bot.ts`: the grammY approval bot (image, then the post's times and captions with approve, reject and swap buttons carrying the revision; buttons taken off older messages; one sync at a time; a chat Telegram refuses or a network failure logged once; the token kept out of the log); `src/engine/posts/actions.ts`: the approve, reject, regenerate and swap actions shared by the board and the bot; engine schema step 3 `bot_messages`; `src/program.ts`: the bot made before expiry so the start's alerts reach the chats, started after the board, the one-minute job `telegram-offer`, `program.alert` for the idea's jobs; settings `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_IDS` (grammY 1.48, ADR-009). Tests: `test/approval-bot.test.ts` on a fake Telegram, `test/program.test.ts`, `test/config.test.ts`, `test/database.test.ts` (names start "APR-02"). How to test: `npm test`; live: a BotFather token in `.env`, send the bot `/start`, read the chat ID in the log, put it in `TELEGRAM_CHAT_IDS`, start again and send `/start`: the bot answers
 
 ## APR-03 · No publishing without approval
 > status: review | priority: P0 | layer: core | size: S | phase: 3 | depends: APR-01

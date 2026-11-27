@@ -1,0 +1,51 @@
+import { PLATFORM_NAMES, type Platform } from '../platforms.ts';
+import { type NewContent, type Post, PostRefused, type Posts, type Source } from './posts.ts';
+
+/** What the idea does when the admin asks for it on the board or the bot (overview §2); null when it has nothing to give */
+export interface IdeaActions {
+  regenerate?(post: Post): Promise<NewContent | null>;
+  swap?(post: Post): Promise<NewContent | null>;
+  /** A line naming the post for the admin */
+  describe?(post: Post): string;
+}
+
+/**
+ * The admin's actions as the board and the bot both take them (APR-01, APR-02): each returns what came of it in
+ * Arabic, or throws PostRefused with the reason, so the two say the same thing.
+ */
+export function adminActions(posts: Posts, actions: IdeaActions, source: Source) {
+  const names = (targets: { platform: Platform }[]) => targets.map((t) => PLATFORM_NAMES[t.platform]).join('، ');
+  const current = (id: number, revision: number): Post => {
+    const post = posts.get(id);
+    if (!post) throw new PostRefused(`البوست ${id} مش موجود`);
+    if (post.revision !== revision) throw new PostRefused(`البوست ${id} اتغيّر من ساعة ما فتحته (بقى نسخة ${post.revision} مش ${revision}): بص عليه تاني`);
+    return post;
+  };
+
+  return {
+    approve(id: number, revision: number): string {
+      const { approved, expired } = posts.approve(id, revision, source, source);
+      const late = expired.length > 0 ? `فات ميعاد الموافقة على ${names(expired)}، فمتوافقش عليه` : '';
+      if (approved.length === 0) throw new PostRefused(`البوست ${id}: ${late}`);
+      return `البوست ${id} اتوافق عليه على ${names(approved)}${late ? `؛ ${late}` : ''}`;
+    },
+    reject(id: number, revision: number): string {
+      posts.reject(id, revision, source);
+      return `البوست ${id} اترفض`;
+    },
+    async regenerate(id: number, revision: number): Promise<string> {
+      if (!actions.regenerate) throw new PostRefused('مينفعش تتعمل صورة جديدة للبوست ده');
+      const content = await actions.regenerate(current(id, revision));
+      if (content === null) throw new PostRefused(`مفيش صورة تانية للبوست ${id} لسه`);
+      posts.replaceContent(id, revision, content, source, 'image regenerated');
+      return `البوست ${id}: صورة جديدة`;
+    },
+    async swap(id: number, revision: number): Promise<string> {
+      if (!actions.swap) throw new PostRefused('البوست ده مينفعش يتبدّل');
+      const content = await actions.swap(current(id, revision));
+      if (content === null) throw new PostRefused(`مفيش بديل تاني للبوست ${id}`);
+      posts.replaceContent(id, revision, content, source, 'item swapped');
+      return `البوست ${id} اتبدّل`;
+    },
+  };
+}

@@ -158,7 +158,7 @@ describe('ENV-05 schema steps', () => {
 
   it("the engine's first step makes settings_state", () => {
     const d = db();
-    expect(runSchemaSteps(d, [ENGINE_SCHEMA])).toEqual(['engine 1 settings_state', 'engine 2 posts, post_items, post_targets and events']);
+    expect(runSchemaSteps(d, [ENGINE_SCHEMA])).toEqual(['engine 1 settings_state', 'engine 2 posts, post_items, post_targets and events', 'engine 3 bot_messages']);
     const columns = (d.prepare('PRAGMA table_info(settings_state)').all() as { name: string }[]).map((c) => c.name);
     expect(columns).toEqual(['key', 'value', 'changed_at']);
   });
@@ -173,9 +173,26 @@ describe('APR-01 schema step 2 on an existing database', () => {
     before.close();
 
     const d = db(dir);
-    expect(runSchemaSteps(d, [ENGINE_SCHEMA])).toEqual(['engine 2 posts, post_items, post_targets and events']);
+    expect(runSchemaSteps(d, [ENGINE_SCHEMA])).toEqual(['engine 2 posts, post_items, post_targets and events', 'engine 3 bot_messages']);
     expect(runSchemaSteps(d, [ENGINE_SCHEMA])).toEqual([]);
     expect(d.prepare('SELECT key, value FROM settings_state').all()).toEqual([{ key: 'kill_switch', value: 'off' }]);
-    expect(tables(d)).toEqual(['events', 'post_items', 'post_targets', 'posts', 'schema_steps', 'settings_state']);
+    expect(tables(d)).toEqual(['bot_messages', 'events', 'post_items', 'post_targets', 'posts', 'schema_steps', 'settings_state']);
+  });
+});
+
+describe('APR-02 schema step 3 on an existing database', () => {
+  it('a database made with engine steps 1 and 2 and holding a post gets step 3 once; the post stays', () => {
+    const dir = tempDir();
+    const before = db(dir);
+    runSchemaSteps(before, [{ ...ENGINE_SCHEMA, steps: ENGINE_SCHEMA.steps.slice(0, 2) }]);
+    before.prepare("INSERT INTO posts (kind, revision, captions, image, created_at) VALUES ('tender', 1, '{}', 'x.png', '2026-11-27T05:00:00Z')").run();
+    before.close();
+
+    const d = db(dir);
+    expect(runSchemaSteps(d, [ENGINE_SCHEMA])).toEqual(['engine 3 bot_messages']);
+    expect(runSchemaSteps(d, [ENGINE_SCHEMA])).toEqual([]);
+    expect(d.prepare('SELECT kind FROM posts').all()).toEqual([{ kind: 'tender' }]);
+    const columns = (d.prepare('PRAGMA table_info(bot_messages)').all() as { name: string }[]).map((c) => c.name);
+    expect(columns).toEqual(['id', 'post_id', 'revision', 'chat_id', 'message_id', 'sent_at', 'closed_at']);
   });
 });

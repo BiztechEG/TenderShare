@@ -17,6 +17,8 @@ export interface Config {
   digestSize: number;
   /** Tender types that are not an open call, never selected (CNT-01) */
   skippedTenderTypes: string[];
+  /** The approval bot (APR-02); null when no token is set, so the bot is off */
+  telegram: { token: string; chatIds: string[] } | null;
 }
 
 export class ConfigError extends Error {
@@ -77,6 +79,20 @@ export function loadConfig(env: Env, rootDir: string): Config {
     .map((t) => t.trim())
     .filter((t) => t !== '');
 
+  // The token is a secret: a problem with it never repeats its value.
+  const telegramToken = value('TELEGRAM_BOT_TOKEN');
+  const chatIds = (value('TELEGRAM_CHAT_IDS') ?? '')
+    .split(',')
+    .map((id) => id.trim())
+    .filter((id) => id !== '');
+  if (telegramToken !== undefined && !/^\d+:[\w-]{30,}$/.test(telegramToken)) {
+    problems.push('TELEGRAM_BOT_TOKEN does not look like a bot token from BotFather (digits, a colon, then letters and digits)');
+  }
+  for (const id of chatIds) if (!/^-?\d+$/.test(id)) problems.push(`TELEGRAM_CHAT_IDS must be chat IDs (whole numbers) separated by commas, got "${id}"`);
+  // A token with no chat yet is allowed: the bot answers no one and logs who wrote to it, which is how the admin
+  // finds their chat ID.
+  if (telegramToken === undefined && chatIds.length > 0) problems.push('TELEGRAM_BOT_TOKEN is required when TELEGRAM_CHAT_IDS is set');
+
   // Runtime data (database, browser profiles, logs) must never reach Git: inside the project only data/ is ignored.
   const dataDir = path.resolve(rootDir, value('DATA_DIR') ?? 'data');
   if (isInside(rootDir, dataDir) && !isInside(path.join(rootDir, 'data'), dataDir)) {
@@ -94,6 +110,7 @@ export function loadConfig(env: Env, rootDir: string): Config {
     postsPerDay,
     digestSize,
     skippedTenderTypes,
+    telegram: telegramToken === undefined ? null : { token: telegramToken, chatIds: [...new Set(chatIds)] },
   };
 }
 

@@ -1,0 +1,293 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import type { Update } from 'grammy/types';
+import { afterEach, describe, expect, it } from 'vitest';
+import type { Logger } from '../src/engine/logger.ts';
+import type { IdeaActions } from '../src/engine/posts/actions.ts';
+import { createPosts } from '../src/engine/posts/posts.ts';
+import { createApprovalBot } from '../src/engine/telegram/bot.ts';
+import { postsDb, ready, TEST_KINDS } from './fixtures/posts.ts';
+import { BOT_INFO, TOKEN } from './fixtures/telegram.ts';
+
+const ADMIN = 111;
+const OTHER_ADMIN = 222;
+
+interface Call {
+  method: string;
+  payload: Record<string, unknown>;
+}
+
+const dirs: string[] = [];
+afterEach(() => {
+  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+
+/** A bot on a fake Telegram: every call is recorded and answered; `refuse` makes Telegram refuse a method for a chat */
+function setup(options: { actions?: IdeaActions; image?: boolean; chats?: number[] } = {}) {
+  const db = postsDb();
+  let clock = new Date('2026-11-27T08:00');
+  const posts = createPosts(db, { kinds: TEST_KINDS, now: () => clock });
+  const logs: string[] = [];
+  const log: Logger = { info: (m) => logs.push(`info ${m}`), warn: (m) => logs.push(`warn ${m}`), error: (m) => logs.push(`error ${m}`) };
+  const approval = createApprovalBot({ token: TOKEN, chatIds: (options.chats ?? [ADMIN, OTHER_ADMIN]).map(String), db, posts, actions: options.actions, log, config: { botInfo: BOT_INFO } });
+
+  const calls: Call[] = [];
+  const refused = new Map<string, string>();
+  let down: Error | null = null;
+  let nextMessage = 500;
+  approval.bot.api.config.use(async (_prev, method, payload) => {
+    const p = payload as Record<string, unknown>;
+    calls.push({ method, payload: p });
+    if (down) throw down;
+    const description = refused.get(`${method} ${String(p.chat_id)}`);
+    if (description) return { ok: false, error_code: 403, description } as never;
+    const result = method === 'sendMessage' || method === 'sendPhoto' ? { message_id: nextMessage++, date: 0, chat: { id: Number(p.chat_id), type: 'private' } } : true;
+    return { ok: true, result } as never;
+  });
+
+  let image = 'C:/nowhere/1.png';
+  if (options.image) {
+    const dir = mkdtempSync(path.join(tmpdir(), 'tendershare-bot-'));
+    dirs.push(dir);
+    image = path.join(dir, '1.png');
+    writeFileSync(image, Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+  }
+  const create = (over = {}) => posts.create(ready({ image, ...over }));
+
+  let update = 1;
+  const chatOf = (id: number) => ({ id, type: 'private' as const, first_name: 'Admin' });
+  const press = (data: string, chat = ADMIN, messageId = 500) =>
+    approval.bot.handleUpdate({
+      update_id: update++,
+      callback_query: { id: `q${update}`, from: { id: chat, is_bot: false, first_name: 'Admin' }, chat_instance: 'c', data, message: { message_id: messageId, date: 0, chat: chatOf(chat), text: 'x' } },
+    } as Update);
+  const say = (text: string, chat = ADMIN) =>
+    approval.bot.handleUpdate({
+      update_id: update++,
+      message: { message_id: 1, date: 0, chat: chatOf(chat), from: { id: chat, is_bot: false, first_name: 'Admin' }, text, entities: [{ type: 'bot_command', offset: 0, length: text.length }] },
+    } as Update);
+
+  const of = (method: string) => calls.filter((c) => c.method === method);
+  const states = (id: number) => Object.fromEntries(posts.get(id)!.targets.map((t) => [t.platform, t.state]));
+  const keys = (call: Call) =>
+    ((call.payload.reply_markup as { inline_keyboard: { text: string; callback_data: string }[][] }).inline_keyboard.flat()).map((b) => b.callback_data);
+  return {
+    db, posts, approval, calls, logs, refused, of, states, keys, create, press, say,
+    at: (local: string) => (clock = new Date(local)),
+    goDown: (err: Error | null) => (down = err),
+    clear: () => calls.splice(0),
+  };
+}
+
+describe('APR-02 the bot sends each post waiting for approval', () => {
+  it('to every admin chat, once per revision: the image, then the post with its times, captions and buttons', async () => {
+    const { approval, of, keys, create } = setup({ image: true, actions: { swap: async () => null } });
+    const id = create();
+    await approval.offer();
+    await approval.offer();
+
+    expect(of('sendPhoto').map((c) => [c.payload.chat_id, c.payload.caption])).toEqual([
+      ['111', `بوست ${id} · نسخة 1`],
+      ['222', `بوست ${id} · نسخة 1`],
+    ]);
+    const messages = of('sendMessage');
+    expect(messages.map((c) => c.payload.chat_id)).toEqual(['111', '222']);
+    expect(messages[0]!.payload.text).toBe(
+      [
+        `بوست ${id} · نسخة 1: مستني موافقتك`,
+        'tender · tender 501',
+        'تليجرام: 2026-11-27 10:00',
+        'فيسبوك: 2026-11-27 10:00',
+        'آخره 2026-11-28 23:59',
+        '',
+        '— تليجرام —',
+        'كابشن تليجرام',
+        '',
+        '— فيسبوك —',
+        'كابشن فيسبوك',
+      ].join('\n'),
+    );
+    expect(keys(messages[0]!)).toEqual([`approve:${id}:1`, `ask-reject:${id}:1`, `swap:${id}:1`]);
+  });
+
+  it('names the post as the idea describes it, shows a caption shared by platforms once, and has no swap button without the idea', async () => {
+    const { approval, of, keys, create } = setup({ actions: { describe: (p) => `مناقصة ${p.items[0]!.id}` } });
+    const id = create({ captions: { telegram: 'نفس الكابشن', facebook: 'نفس الكابشن' } });
+    await approval.offer();
+    const text = String(of('sendMessage')[0]!.payload.text);
+    expect(text).toContain('مناقصة 501');
+    expect(text).toContain('(صورة البوست مش موجودة على الجهاز: بص عليه في البورد)');
+    expect(text.endsWith('— تليجرام، فيسبوك —\nنفس الكابشن')).toBe(true);
+    expect(of('sendPhoto')).toEqual([]);
+    expect(keys(of('sendMessage')[0]!)).toEqual([`approve:${id}:1`, `ask-reject:${id}:1`]);
+  });
+
+  it('cuts a post longer than a Telegram message, and says the rest is on the board', async () => {
+    const { approval, of, create } = setup({ chats: [ADMIN] });
+    create({ captions: { telegram: 'ك'.repeat(5000), facebook: 'ف' } });
+    await approval.offer();
+    const text = String(of('sendMessage')[0]!.payload.text);
+    expect(text).toHaveLength(4096);
+    expect(text.endsWith('\n… (الباقي على البورد)')).toBe(true);
+  });
+
+  it('sends nothing for a post with nothing waiting', async () => {
+    const { approval, posts, calls, create } = setup();
+    const id = create();
+    posts.approve(id, 1, 'board', 'board');
+    await approval.offer();
+    expect(calls).toEqual([]);
+  });
+});
+
+describe('APR-02 a press updates the same post the board shows', () => {
+  it('approve: the post is approved by the bot, the admin is told, and the buttons come off in every chat', async () => {
+    const { db, approval, of, states, create, press, clear } = setup();
+    const id = create();
+    await approval.offer();
+    clear();
+    await press(`approve:${id}:1`);
+
+    expect(states(id)).toEqual({ telegram: 'approved', facebook: 'approved' });
+    expect(db.prepare("SELECT source FROM events WHERE action = 'approved'").all()).toEqual([{ source: 'bot' }, { source: 'bot' }]);
+    expect(of('answerCallbackQuery')[0]!.payload.text).toBe(`البوست ${id} اتوافق عليه على تليجرام، فيسبوك`);
+    expect(of('sendMessage').map((c) => [c.payload.chat_id, c.payload.text])).toEqual([[ADMIN, `البوست ${id} اتوافق عليه على تليجرام، فيسبوك`]]);
+    expect(of('editMessageReplyMarkup').map((c) => [c.payload.chat_id, c.payload.message_id])).toEqual([
+      ['111', 500],
+      ['222', 501],
+    ]);
+    await approval.offer();
+    expect(of('editMessageReplyMarkup')).toHaveLength(2);
+  });
+
+  it('reject asks first; back gives the buttons again; yes rejects', async () => {
+    const { approval, of, keys, states, create, press, clear } = setup();
+    const id = create();
+    await approval.offer();
+    clear();
+    await press(`ask-reject:${id}:1`);
+    expect(keys(of('editMessageReplyMarkup')[0]!)).toEqual([`reject:${id}:1`, `back:${id}:1`]);
+    await press(`back:${id}:1`);
+    expect(keys(of('editMessageReplyMarkup')[1]!)).toEqual([`approve:${id}:1`, `ask-reject:${id}:1`]);
+    expect(states(id)).toEqual({ telegram: 'prepared', facebook: 'prepared' });
+    await press(`reject:${id}:1`);
+    expect(states(id)).toEqual({ telegram: 'rejected', facebook: 'rejected' });
+    expect(of('answerCallbackQuery').at(-1)!.payload.text).toBe(`البوست ${id} اترفض`);
+  });
+
+  it('a change on the board sends the new revision and takes the old buttons off; an old button is refused and told', async () => {
+    const { approval, posts, of, keys, states, create, press, clear } = setup({ chats: [ADMIN] });
+    const id = create();
+    await approval.offer();
+    posts.setCaption(id, 1, 'telegram', 'كابشن جديد', 'board');
+    clear();
+    await approval.offer();
+    expect(of('editMessageReplyMarkup').map((c) => c.payload.message_id)).toEqual([500]);
+    expect(keys(of('sendMessage')[0]!)[0]).toBe(`approve:${id}:2`);
+    expect(String(of('sendMessage')[0]!.payload.text)).toContain('كابشن جديد');
+
+    await press(`approve:${id}:1`);
+    expect(of('answerCallbackQuery').at(-1)!.payload.text).toBe(`البوست ${id} اتغيّر من ساعة ما فتحته (بقى نسخة 2 مش 1): بص عليه تاني`);
+    expect(states(id)).toEqual({ telegram: 'prepared', facebook: 'prepared' });
+    await press(`ask-reject:${id}:1`);
+    expect(of('answerCallbackQuery').at(-1)!.payload.text).toBe(`البوست ${id} اتغيّر: بص على آخر رسالة ليه`);
+  });
+
+  it("swap: the idea's new tender becomes a new revision, sent again", async () => {
+    const { approval, posts, of, keys, create, press, clear } = setup({
+      chats: [ADMIN],
+      actions: { swap: async () => ({ items: [{ kind: 'tender', id: '777' }], captions: { telegram: 'بديل', facebook: 'بديل' } }) },
+    });
+    const id = create();
+    await approval.offer();
+    clear();
+    await press(`swap:${id}:1`);
+    expect(posts.get(id)!.items).toEqual([{ kind: 'tender', id: '777' }]);
+    expect(of('answerCallbackQuery')[0]!.payload.text).toBe(`البوست ${id} اتبدّل`);
+    const sent = of('sendMessage').filter((c) => c.payload.reply_markup);
+    expect(keys(sent[0]!)[0]).toBe(`approve:${id}:2`);
+  });
+
+  it('an approval after its deadline is refused and told, as on the board (APR-03)', async () => {
+    const { approval, states, of, create, press, at } = setup();
+    const id = create();
+    await approval.offer();
+    at('2026-11-27T09:45');
+    await press(`approve:${id}:1`);
+    expect(of('answerCallbackQuery').at(-1)!.payload.text).toBe(`البوست ${id}: فات ميعاد الموافقة على تليجرام، فيسبوك، فمتوافقش عليه`);
+    expect(states(id)).toEqual({ telegram: 'expired', facebook: 'expired' });
+  });
+
+  it('a button the bot never made is answered and does nothing', async () => {
+    const { of, states, create, press } = setup();
+    const id = create();
+    await press(`approve:${id}`);
+    expect(of('answerCallbackQuery')).toHaveLength(1);
+    expect(states(id)).toEqual({ telegram: 'prepared', facebook: 'prepared' });
+  });
+});
+
+describe('APR-02 only the admin chats are answered', () => {
+  it('a press or a message from another chat changes nothing, gets no answer, and its ID is logged', async () => {
+    const { calls, logs, states, create, press, say } = setup();
+    const id = create();
+    await press(`approve:${id}:1`, 999);
+    await say('/start', 999);
+    expect(states(id)).toEqual({ telegram: 'prepared', facebook: 'prepared' });
+    expect(calls).toEqual([]);
+    expect(logs).toEqual(['warn Telegram: ignored an update from chat 999, not in TELEGRAM_CHAT_IDS', 'warn Telegram: ignored an update from chat 999, not in TELEGRAM_CHAT_IDS']);
+  });
+
+  it('/start from an admin chat is answered', async () => {
+    const { of, say } = setup();
+    await say('/start');
+    expect(of('sendMessage').map((c) => c.payload.chat_id)).toEqual([ADMIN]);
+  });
+});
+
+describe('APR-02 when Telegram fails', () => {
+  it('a chat Telegram refuses is logged once and the other chat still gets the post; it is sent once the chat works', async () => {
+    const { approval, logs, of, refused, create, clear } = setup();
+    const id = create();
+    refused.set('sendMessage 111', 'Forbidden: bot was blocked by the user');
+    await approval.offer();
+    await approval.offer();
+    expect(of('sendMessage').filter((c) => c.payload.chat_id === '222')).toHaveLength(1);
+    expect(logs.filter((l) => l.startsWith('error'))).toEqual([
+      `error Telegram: post ${id} could not be sent to chat 111: Call to 'sendMessage' failed! (403: Forbidden: bot was blocked by the user)`,
+    ]);
+    refused.clear();
+    clear();
+    await approval.offer();
+    expect(of('sendMessage').map((c) => c.payload.chat_id)).toEqual(['111']);
+  });
+
+  it('no network: nothing is recorded as sent, it is logged once, and the post goes when the network is back', async () => {
+    const { db, approval, logs, of, create, goDown, clear } = setup({ chats: [ADMIN] });
+    create();
+    goDown(new Error(`request to https://api.telegram.org/bot${TOKEN}/sendMessage failed`));
+    await approval.offer();
+    await approval.offer();
+    expect(db.prepare('SELECT COUNT(*) AS n FROM bot_messages').get()).toEqual({ n: 0 });
+    const errors = logs.filter((l) => l.startsWith('error'));
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toContain('bot<token>/sendMessage');
+    expect(errors.join('\n')).not.toContain(TOKEN);
+    goDown(null);
+    clear();
+    await approval.offer();
+    expect(of('sendMessage')).toHaveLength(1);
+  });
+
+  it('alerts go to every admin chat; a chat that cannot be reached is logged', async () => {
+    const { approval, of, logs, refused } = setup();
+    refused.set('sendMessage 222', 'Bad Request: chat not found');
+    await approval.alert('الجلب فشل');
+    expect(of('sendMessage').map((c) => [c.payload.chat_id, c.payload.text])).toEqual([
+      ['111', '⚠️ الجلب فشل'],
+      ['222', '⚠️ الجلب فشل'],
+    ]);
+    expect(logs).toEqual(["error Telegram: an alert could not be sent to chat 222: Call to 'sendMessage' failed! (403: Bad Request: chat not found)"]);
+  });
+});
