@@ -49,7 +49,7 @@ One Node process (`src/main.ts`) holds every part; they share one SQLite file. T
 | Contract check | `src/tenders/site/` + a command | Asks the old and new system the same question and lists every field that differs; opens one `public_url` and one archive link on each | SRC-03 |
 | Selection | `src/tenders/content/` | Picks the day's free tenders, paid teasers and the 09:00 Telegram digest's 3 to 5 tenders by the rules, per platform | CNT-01, CNT-06, CNT-07, PUB-01 |
 | Captions | `src/tenders/content/` | Fills the approved templates from API values only. A line whose value is missing is dropped, except the entity of a free tender: `null` gives the generic wording (ADR-005). Telegram and LinkedIn versions; the paid teaser and archive templates are separate (ADR-007, ADR-008). Builds each link: `public_url`, plus the platform once click tracking is live in both sites (EXT-03) | CNT-02, CNT-05, CNT-07, CNT-08, EXT-03 |
-| Images | `src/tenders/render/` | HTML template to PNG with Playwright (feed 1080×1350); rotates the sector image library | CNT-03, CNT-04, CNT-07 |
+| Images | `src/tenders/render/` | HTML template (`templates/feed.html`) to PNG with Playwright (feed 1080×1350): the title fitted to two lines, the Cairo font and the image embedded; `npm run feed:samples` writes samples to `data/samples/`. Rotates the sector image library | CNT-03, CNT-04, CNT-07 |
 
 ### How the idea and the engine work together
 

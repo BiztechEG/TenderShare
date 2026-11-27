@@ -62,15 +62,21 @@ Assumptions, waiting for the supervisor:
 - 2026-11-26 [approved] The supervisor merged pull request #8; the sector map wording and the listed assumptions still wait for confirmation
 
 ## CNT-03 · Feed design rendered from HTML
-> status: todo | priority: P0 | layer: core, ui | size: M | phase: 3 | depends: CNT-02, CNT-04
+> status: review | priority: P0 | layer: core, ui | size: M | phase: 3 | depends: CNT-02, CNT-04
 
-- [ ] 1080×1350 PNG in the approved style: logo, type badge, title, sub-line, sector image, three cards (city, deadline, deposit or booklet), navy strip with site and WhatsApp
-- [ ] Colors `#E8792B` and `#1F2A44`, light beige background, local Cairo or Tajawal font
-- [ ] A long title shrinks to fit at most two lines
-- [ ] A test proves every number and date in the image text equals the API value
+- [ ] 1080×1350 PNG in the approved style: logo, type badge, title, sub-line, sector image, three cards (city, deadline, deposit or booklet), navy strip with site and WhatsApp (built; waits for the logo file, the sector images of CNT-04 and the supervisor's look at the samples)
+- [x] Colors `#E8792B` and `#1F2A44`, light beige background, local Cairo or Tajawal font
+- [x] A long title shrinks to fit at most two lines
+- [x] A test proves every number and date in the image text equals the API value
+
+Assumptions (to confirm): until the logo file is given (`assets/brand/logo.svg` or `.png`) the post shows the name "مناقصات مصر" as text; a missing city, or a missing deposit and booklet price, drops its card; the deadline card shows the weekday in its label; a title, sub-line or type too long is cut between whole words and ends with "…" (the caption has it whole); a post whose text cannot be shown whole is not made.
 
 #### Log
 - 2026-11-23 [created]
+- 2026-11-27 [start]
+- 2026-11-27 [note] The supervisor allowed starting before CNT-04 with a temporary image: a navy placeholder until the sector images are approved
+- 2026-11-27 [done] `templates/feed.html` (the design, Cairo font embedded) filled by `src/tenders/render/feed.ts` (`feedText`, `feedHtml`, `createRenderer`: one Chromium for many posts, the title fitted to two lines and a card's value shrunk then wrapped, never cut). `npm run feed:samples` writes three samples to `data/samples/`. Test: `npm test` (`test/feed.test.ts`, CNT-03), then `npm run feed:samples` and open the PNGs
+- 2026-11-27 [fix] RV14-01 to RV14-06: one-pass slot filling; text cut only between whole words; a post whose text cannot be shown whole is refused with `RenderError`; an unknown currency left out (review batch 14)
 
 ## CNT-04 · Sector image library
 > status: todo | priority: P1 | layer: core | size: S | phase: 3 | depends: ENV-01

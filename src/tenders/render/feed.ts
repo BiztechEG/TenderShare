@@ -1,0 +1,127 @@
+import { existsSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { type Browser, chromium } from 'playwright';
+import type { EntityNameMode } from '../../config.ts';
+import { amount, GENERIC_ENTITY, GENERIC_TYPE, longDate, text } from '../content/caption.ts';
+import type { Money, Tender } from '../site/tender.ts';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
+export const FEED_TEMPLATE = path.join(ROOT, 'templates', 'feed.html');
+export const FONT_FILE = path.join(ROOT, 'assets', 'fonts', 'Cairo.ttf');
+/** The company logo; until it is added, the post shows the name as a wordmark */
+export const LOGO_FILES = ['logo.svg', 'logo.png'].map((name) => path.join(ROOT, 'assets', 'brand', name));
+export const FEED_SIZE = { width: 1080, height: 1350 };
+/** The number in the caption's WhatsApp line (CNT-02), written the way Egyptians dial it */
+export const WHATSAPP_NUMBER = '01211117218';
+
+const MIME: Record<string, string> = { '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.svg': 'image/svg+xml' };
+
+export interface FeedOptions {
+  entityNameMode: EntityNameMode;
+  /** The sector image's file (CNT-04); null shows a plain placeholder */
+  image: string | null;
+}
+
+/** What the post says, each value from the API, only formatted as the caption formats it */
+export interface FeedText {
+  badge: string;
+  title: string;
+  sub: string;
+  cards: { label: string; value: string }[];
+  site: string;
+  whatsapp: string;
+}
+
+export function feedText(tender: Tender, entityNameMode: EntityNameMode): FeedText {
+  const entity = (entityNameMode === 'real' ? text(tender.entity) : null) ?? GENERIC_ENTITY;
+  // Formatted as the caption formats it: an unknown currency is left out, the amount stays (RV14-05).
+  const money = (label: string, value: Money | null) =>
+    value === null ? null : { label, value: [amount(value.amount), text(value.currency)].filter(Boolean).join(' ') };
+  const city = text(tender.city);
+  // The caption's date, its weekday moved to the label so the date fits the card.
+  const [weekday, ...date] = longDate(tender.deadline).split(' ');
+  const cards = [
+    city && { label: 'المحافظة', value: city },
+    { label: `آخر موعد · ${weekday}`, value: date.join(' ') },
+    // The deposit when there is one, else the booklet's price (the approved design has room for three cards).
+    money('التأمين', tender.deposit) ?? money('سعر الكراسة', tender.document_price),
+  ].filter((card): card is { label: string; value: string } => Boolean(card));
+  return {
+    badge: text(tender.type) ?? GENERIC_TYPE,
+    title: text(tender.title) ?? '',
+    sub: [entity, text(tender.sector)].filter(Boolean).join(' · '),
+    cards,
+    site: new URL(tender.public_url).host,
+    whatsapp: WHATSAPP_NUMBER,
+  };
+}
+
+/** The template filled for one tender, ready to render */
+export function feedHtml(tender: Tender, options: FeedOptions): string {
+  const t = feedText(tender, options.entityNameMode);
+  const logo = LOGO_FILES.find((file) => existsSync(file));
+  const slots: Record<string, string> = {
+    font: fontData(),
+    logo: logo ? `<img src="${dataUrl(logo)}" alt="">` : '<div class="wordmark">مناقصات <span>مصر</span></div>',
+    photo: options.image ? `<img src="${dataUrl(options.image)}" alt="">` : '<div class="placeholder">مناقصات مصر</div>',
+    cards: t.cards.map((c) => `<div class="card"><div class="k">${escape(c.label)}</div><div class="v">${escape(c.value)}</div></div>`).join(''),
+  };
+  const values: Record<string, string> = { badge: t.badge, title: t.title, sub: t.sub, site: t.site, whatsapp: t.whatsapp };
+  // One pass over the template only: braces in an API value are never read as a slot (RV14-01).
+  return readFileSync(FEED_TEMPLATE, 'utf8').replace(/\{\{\{(\w+)\}\}\}|\{\{(\w+)\}\}/g, (_, markup?: string, plain?: string) =>
+    markup !== undefined ? slot(slots, markup) : escape(slot(values, plain!)),
+  );
+}
+
+/** The post's text cannot be shown whole: it is not made rather than shown cut. */
+export class RenderError extends Error {}
+
+export interface Renderer {
+  /** The post as a 1080×1350 PNG, and how many lines its title takes; RenderError when its text cannot be shown */
+  render(html: string): Promise<{ png: Buffer; titleLines: number }>;
+  close(): Promise<void>;
+}
+
+/** One browser for many posts; close it when done. */
+export async function createRenderer(): Promise<Renderer> {
+  const browser: Browser = await chromium.launch();
+  return {
+    async render(html) {
+      const page = await browser.newPage({ viewport: FEED_SIZE, deviceScaleFactor: 1 });
+      try {
+        await page.setContent(html, { waitUntil: 'load' });
+        // Strings, not functions: the page's code runs in the browser, outside this project's types.
+        await page.evaluate('document.fonts.ready.then(() => true)');
+        const fit = (await page.evaluate('fitPost()')) as { titleLines: number; problems: string[] };
+        if (fit.problems.length > 0) throw new RenderError(`The post cannot show its text: ${fit.problems.join('; ')}`);
+        const titleLines = fit.titleLines;
+        return { png: await page.screenshot({ type: 'png' }), titleLines };
+      } finally {
+        await page.close();
+      }
+    },
+    close: () => browser.close(),
+  };
+}
+
+let font: string | undefined;
+function fontData(): string {
+  font ??= readFileSync(FONT_FILE).toString('base64');
+  return font;
+}
+
+function dataUrl(file: string): string {
+  const mime = MIME[path.extname(file).toLowerCase()] ?? 'application/octet-stream';
+  return `data:${mime};base64,${readFileSync(file).toString('base64')}`;
+}
+
+function slot(slots: Record<string, string>, name: string): string {
+  const value = slots[name];
+  if (value === undefined) throw new Error(`The feed template has an unknown slot "${name}"`);
+  return value;
+}
+
+function escape(value: string): string {
+  return value.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+}
