@@ -1,12 +1,12 @@
 import { PLATFORM_NAMES, PLATFORMS } from '../platforms.ts';
 import { type Post, STATE_NAMES, type Target, type TargetState } from '../posts/posts.ts';
 
-/** The board's columns by target state (APR-01); rejected and expired targets are not shown */
+/** The board's columns by target state (APR-01); rejected targets are not shown, expired ones only the day they expire (APR-03) */
 export const COLUMNS: { title: string; states: readonly TargetState[] }[] = [
   { title: 'مستني الموافقة', states: ['prepared'] },
   { title: 'متوافق عليه', states: ['approved'] },
   { title: 'اتنشر', states: ['publishing', 'published'] },
-  { title: 'فشل', states: ['failed', 'unknown'] },
+  { title: 'فشل', states: ['failed', 'unknown', 'expired'] },
 ];
 
 export interface Flash {
@@ -69,7 +69,8 @@ function card(post: Post, targets: Target[], states: readonly TargetState[], opt
   const lines = targets.map((t) => {
     const when = `${t.at.slice(11)} · ${t.at.slice(0, 10)}`;
     const state = open ? '' : ` · ${esc(STATE_NAMES[t.state])}${t.lastError ? ` (${esc(t.lastError)})` : ''}`;
-    const edit = open
+    // An expired target can be given a new time whose approval is still open (APR-03).
+    const edit = open || t.state === 'expired'
       ? `<form hx-post="/posts/${post.id}/time" class="inline"><input type="hidden" name="revision" value="${post.revision}"><input type="hidden" name="platform" value="${t.platform}"><input type="datetime-local" name="at" value="${esc(t.at)}"${post.endsAt ? ` max="${esc(post.endsAt)}"` : ''} required><button>غيّر الميعاد</button></form>`
       : '';
     return `<li><b>${esc(PLATFORM_NAMES[t.platform])}</b> ${esc(when)}${state}${edit}</li>`;

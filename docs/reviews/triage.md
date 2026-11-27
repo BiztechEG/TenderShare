@@ -23,6 +23,7 @@
 | 15 | SRC-03 (branch `SRC-03-contract-check`, uncommitted; `npm run contract:check`, the archive reader, its settings and tests) | Codex | triaged: 8 accepted and fixed |
 | 16 | APR-01 (branch `APR-01-approval-board`, uncommitted; the posts component, the board, schema step 2; CNT-09, CNT-10 and ADR-023 docs) | Codex | triaged: 6 accepted and fixed |
 | 17 | CNT-04 (branch `CNT-04-sector-images`, uncommitted; the sector image library, its check, rotation and schema step 3) | Codex | triaged: 2 accepted and fixed, 1 partly accepted |
+| 18 | APR-03 (branch `APR-03-approval-rules`, uncommitted; approval deadlines per post kind, expiry, `due` and `claim`) | Codex | triaged: 4 accepted and fixed |
 
 <!-- One section per batch:
 
@@ -252,3 +253,14 @@ Fixes on branch `CNT-04-sector-images`, not committed yet.
 | RV17-01 | accepted and fixed | Reading the library never throws: a file in place of the library or of a sector's folder, a folder or file that cannot be read, are each named in the problems and left out, so the start only warns. Tests: a file named `water` in place of its folder, a file in place of the library |
 | RV17-02 | partly accepted | Each image is read whole and checked from start to end: a JPEG must end with its end marker, a PNG with its IEND chunk, a WebP's size must match the file; a copy cut short is left out and named. The test fixtures are now whole files by those rules, with cut JPEG, PNG and WebP cases. Not done: decoding the pixels, which needs an image library (a new package needs an ADR); every image is seen by the admin on the board before a post is approved, and the 60 images in the project pass |
 | RV17-03 | accepted and fixed | The start's warning comes from `libraryWarning()`, which `main` logs; tests: an incomplete library gives the warning, a complete one none. The project's own library is now tested as complete |
+
+## Batch 18: APR-03
+
+Fixes on branch `APR-03-approval-rules`, not committed yet. Codex could not run `git diff HEAD` (Git ownership) and read the current files instead; the findings are all in APR-03 code.
+
+| Finding | Verdict | What was done |
+|---|---|---|
+| RV18-01 | accepted and fixed | Deadlines, ends and due times are compared as moments, not local text: the deadline is the target's moment minus its minutes, and the clock is read as a moment, so the hour Cairo repeats when its clock goes back (2026-10-29 23:00-23:59) no longer closes approval an hour early or leaves a passed deadline open. A local time in the repeated hour means its first occurrence (how the runtime reads it). A minute the clock skips going forward (2026-04-24 00:00-00:59) is refused as a time or an end. Tests in Cairo time, also under the UTC run: the skipped minute, a time just after the change, a time in the repeated hour read in the second hour (approve, expire, due, claim) |
+| RV18-02 | accepted and fixed | `create` refuses a post's end that is not a real "YYYY-MM-DDTHH:MM" minute (seconds, text, 2026-02-30, a space). Test |
+| RV18-03 | accepted and fixed | Posts take an `onExpired` callback, called once after the transaction is saved, by `expire` and by a late `approve` alike; the program sends each alert from it, and an alert that throws is logged without undoing the approval. Tests: a late approval before the tick is told once and the tick adds nothing; through the program, one alert per late approval and a failing alert logged |
+| RV18-04 | accepted and fixed | The board shows an expired target the day its `expired` event was written (Cairo day), not by its planned day, so a post from yesterday expired at today's start stays on the board to be given a new time. Tests: that case, and a target expiring on the next day's tick shows that day only |

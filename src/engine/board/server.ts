@@ -103,8 +103,11 @@ export function buildBoardServer(options: BoardOptions): FastifyInstance {
   };
 
   act('approve', (id, revision) => {
-    const approved = posts.approve(id, revision, 'board', 'board');
-    return `البوست ${id} اتوافق عليه على ${approved.map((t) => PLATFORM_NAMES[t.platform]).join('، ')}`;
+    const { approved, expired } = posts.approve(id, revision, 'board', 'board');
+    const names = (targets: { platform: Platform }[]) => targets.map((t) => PLATFORM_NAMES[t.platform]).join('، ');
+    const late = expired.length > 0 ? `فات ميعاد الموافقة على ${names(expired)}، فمتوافقش عليه` : '';
+    if (approved.length === 0) throw new PostRefused(`البوست ${id}: ${late}`);
+    return `البوست ${id} اتوافق عليه على ${names(approved)}${late ? `؛ ${late}` : ''}`;
   });
   act('reject', (id, revision) => {
     posts.reject(id, revision, 'board');

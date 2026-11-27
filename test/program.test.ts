@@ -5,9 +5,12 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
-import { DB_FILE, openDatabase } from '../src/engine/db/database.ts';
+import { DB_FILE, openDatabase, runSchemaSteps } from '../src/engine/db/database.ts';
+import { ENGINE_SCHEMA } from '../src/engine/db/steps.ts';
 import type { Logger } from '../src/engine/logger.ts';
-import { type Program, StartError, startProgram } from '../src/program.ts';
+import { createPosts } from '../src/engine/posts/posts.ts';
+import { EXPIRY_JOB, type Program, StartError, startProgram } from '../src/program.ts';
+import { ready, TEST_KINDS } from './fixtures/posts.ts';
 
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const cleanup: (() => unknown)[] = [];
@@ -156,5 +159,63 @@ describe('ENV-05 main logs why it could not start', () => {
     const result = runMain(file);
     expect(result.status).toBe(1);
     expect(result.stderr).toMatch(/ERROR The log folder could not be made in .*a-file/);
+  });
+});
+
+describe('APR-03 expiry at start', () => {
+  it('closes approvals that closed while the program was off, alerts, then starts the board; the job runs every minute', async () => {
+    const dir = tempDir();
+    // A post made yesterday for 10:00, never approved.
+    const db = openDatabase(dir);
+    runSchemaSteps(db, [ENGINE_SCHEMA]);
+    const yesterday = new Date(Date.now() - 24 * 3600_000);
+    const day = `${yesterday.getFullYear()}-${String(yesterday.getMonth() + 1).padStart(2, '0')}-${String(yesterday.getDate()).padStart(2, '0')}`;
+    createPosts(db, { kinds: TEST_KINDS, now: () => new Date(`${day}T08:00`) }).create(ready({ endsAt: null, targets: [{ platform: 'telegram', at: `${day}T10:00` }] }));
+    db.close();
+
+    const alerts: string[] = [];
+    const port = await freePort();
+    const program = await startProgram({ dataDir: dir, boardPort: port, version: 't', log: quiet, kinds: TEST_KINDS, alert: (text) => alerts.push(text) });
+    cleanup.push(() => program.board.server.listening && program.stop());
+    expect(alerts).toEqual([`البوست 1 على تليجرام (ميعاده ${day} 10:00) ماتوافقش عليه قبل ${day} 09:30: مش هيتنشر. تقدر تديله ميعاد جديد من البورد`]);
+    expect(program.posts.get(1)!.targets[0]!.state).toBe('expired');
+    expect(program.scheduler.nextRun(EXPIRY_JOB)!.getTime() - Date.now()).toBeLessThanOrEqual(60_000);
+  });
+
+  it('a late approval before the job ticks is alerted once, like the job would; an alert that fails is logged, the approval kept (RV18-03)', async () => {
+    const alerts: string[] = [];
+    const errors: string[] = [];
+    const port = await freePort();
+    const program = await startProgram({
+      dataDir: tempDir(),
+      boardPort: port,
+      version: 't',
+      log: { ...quiet, error: (m) => errors.push(m) },
+      kinds: TEST_KINDS,
+      alert: (text) => {
+        alerts.push(text);
+        if (alerts.length > 1) throw new Error('telegram down');
+      },
+    });
+    cleanup.push(() => program.board.server.listening && program.stop());
+    const local = (ms: number) => {
+      const d = new Date(ms);
+      const p = (n: number) => String(n).padStart(2, '0');
+      return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
+    };
+    const make = (id: string) => program.posts.create(ready({ endsAt: null, items: [{ kind: 'tender', id }], targets: [{ platform: 'telegram', at: local(Date.now() + 3 * 3600_000) }] }));
+    // Their times are moved to 10 minutes from now, as if approval closed between two ticks of the job.
+    const soon = local(Date.now() + 10 * 60_000);
+    const first = make('1');
+    const second = make('2');
+    program.db.prepare('UPDATE post_targets SET planned_at = ?').run(soon);
+
+    expect(program.posts.approve(first, 1, 'board', 'board').expired).toHaveLength(1);
+    expect(alerts).toEqual([`البوست ${first} على تليجرام (ميعاده ${soon.replace('T', ' ')}) ماتوافقش عليه قبل ${local(new Date(soon).getTime() - 30 * 60_000).replace('T', ' ')}: مش هيتنشر. تقدر تديله ميعاد جديد من البورد`]);
+    expect(program.posts.approve(second, 1, 'board', 'board').expired).toHaveLength(1);
+    expect(program.posts.get(second)!.targets[0]!.state).toBe('expired');
+    expect(errors).toEqual(['An expiry alert could not be sent: telegram down']);
+    expect(program.posts.expire()).toEqual([]);
+    expect(alerts).toHaveLength(2);
   });
 });
