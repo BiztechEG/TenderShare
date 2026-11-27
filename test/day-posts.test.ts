@@ -13,6 +13,7 @@ import { createDayPosts } from '../src/tenders/day-posts.ts';
 import { TENDERS_SCHEMA } from '../src/tenders/db/steps.ts';
 import { TENDER_KINDS } from '../src/tenders/kinds.ts';
 import { RenderError, type Renderer } from '../src/tenders/render/feed.ts';
+import { createGeneratedImages, type GeneratedImages, type ImageApi, ImageApiError, imagePrompt } from '../src/tenders/render/generated-images.ts';
 import type { Tender } from '../src/tenders/site/tender.ts';
 import { paidTender, tender } from './fixtures/tenders.ts';
 
@@ -84,6 +85,8 @@ interface SetupOptions {
   onRender?: (html: string) => void;
   /** Stands in for the posts component given to the day posts */
   wrapPosts?: (posts: Posts) => Posts;
+  /** The image API's images (CNT-09), made with the test's database, data folder, log and clock; none by default */
+  generated?: (db: Db, dataDir: string, log: Logger, now: () => Date) => GeneratedImages;
 }
 
 function setup(options: SetupOptions = {}) {
@@ -128,7 +131,9 @@ function setup(options: SetupOptions = {}) {
   const logged: string[] = [];
   const log: Logger = { info: (m) => logged.push(m), warn: (m) => logged.push(m), error: (m) => logged.push(m) };
   const libraryDir = library(options.images ?? ['1.jpg', '2.jpg', '3.jpg']);
-  const make = (on: Db, given: Posts) => createDayPosts({ db: on, posts: given, log, dataDir, rules: options.rules ?? RULES, libraryDir, renderer, now: () => clock });
+  const generated = options.generated?.(db, dataDir, log, () => clock);
+  const make = (on: Db, given: Posts) =>
+    createDayPosts({ db: on, posts: given, log, dataDir, rules: options.rules ?? RULES, libraryDir, renderer, now: () => clock, ...(generated ? { images: generated } : {}) });
   const day = make(db, options.wrapPosts ? options.wrapPosts(posts) : posts);
   const made = () => posts.list().map((p) => ({ tender: Number(p.items[0]!.id), targets: p.targets.map((t) => `${t.platform} ${t.at.slice(11)}`) }));
   /** Each post's tender and kind, in order */
@@ -317,7 +322,7 @@ describe('CNT-10 swap and new image', () => {
   it('names the tender for the admin', async () => {
     const { day, posts } = setup();
     await day.prepare();
-    expect(day.actions.describe!(posts.list()[0]!)).toBe('مناقصة 101 · قطاع تجريبي: مناقصة تجريبية 101');
+    expect(day.actions.describe!(posts.list()[0]!)).toBe('مناقصة 101 · قطاع تجريبي: مناقصة تجريبية 101 · 🖼️ صورة من المكتبة: OpenAI مقفول (مفيش مفتاح أو الحد اليومي صفر)');
   });
 });
 
@@ -540,8 +545,8 @@ describe('CNT-07 paid teasers in the day posts', () => {
     const { day, posts } = setup({ tenders: [...FIVE, ...PAID] });
     await day.prepare();
     const [free, , teaser] = posts.list();
-    expect(day.actions.describe!(teaser!)).toBe('🔒 مدفوعة · مناقصة 201 · قطاع تجريبي: مناقصة تجريبية 201');
-    expect(day.actions.describe!(free!)).toBe('مناقصة 101 · قطاع تجريبي: مناقصة تجريبية 101');
+    expect(day.actions.describe!(teaser!)).toBe('🔒 مدفوعة · مناقصة 201 · قطاع تجريبي: مناقصة تجريبية 201 · 🖼️ صورة من المكتبة: OpenAI مقفول (مفيش مفتاح أو الحد اليومي صفر)');
+    expect(day.actions.describe!(free!)).toBe('مناقصة 101 · قطاع تجريبي: مناقصة تجريبية 101 · 🖼️ صورة من المكتبة: OpenAI مقفول (مفيش مفتاح أو الحد اليومي صفر)');
   });
 
   it('refuses a paid tender that came with a hidden field: it is passed over and logged, the next one is taken', async () => {
@@ -581,5 +586,140 @@ describe('CNT-07 review batch 21', () => {
     await day.prepare();
     // The site puts 201 first, but its sector was just used by a free post while 202's is not used yet.
     expect(kinds()).toEqual(['101 free', '102 free', '202 paid']);
+  });
+});
+
+/** A fake image API: each image is a whole JPG with the call's number in it; `fail` makes a call throw */
+function fakeApi(fail: (call: number) => boolean = () => false) {
+  const prompts: string[] = [];
+  const api: ImageApi = {
+    async generate(prompt) {
+      prompts.push(prompt);
+      if (fail(prompts.length)) throw new ImageApiError('OpenAI answered 500');
+      return Buffer.concat([JPG.subarray(0, -2), Buffer.from(`image ${prompts.length}`), JPG.subarray(-2)]);
+    },
+  };
+  return { api, prompts };
+}
+
+describe('CNT-09 generated images in the day posts', () => {
+  const generatedBy = (api: ImageApi, perDay = 10) => (db: Db, dataDir: string, log: Logger, now: () => Date) => createGeneratedImages({ db, dataDir, log, api, perDay, now });
+  const shown = (db: Db) => db.prepare('SELECT tender_id, library_image, generated_image, fallback FROM rendered_images ORDER BY rowid').all();
+
+  it("gives each of the day's posts its own image from the API, from the tender's prompt, and no library image", async () => {
+    const { api, prompts } = fakeApi();
+    const { day, posts, db, dataDir, pages } = setup({ generated: generatedBy(api) });
+    await day.prepare();
+    expect(prompts).toHaveLength(3);
+    // The tender's prompt, its digits taken out (ADR-023).
+    expect(prompts[0]).toBe(imagePrompt(FIVE[0]!));
+    expect(prompts[0]).not.toContain('101');
+    const files = [101, 102, 103].map((id) => path.join(dataDir, 'images', DAY, 'generated', `${id}.jpg`));
+    expect(shown(db)).toEqual(files.map((file, i) => ({ tender_id: 101 + i, library_image: null, generated_image: file, fallback: null })));
+    expect(readFileSync(files[0]!).toString('latin1')).toContain('image 1');
+    // The post shows the generated image; the library is not used.
+    expect(pages.at(-1)).toContain(`data:image/jpeg;base64,${readFileSync(files[2]!).toString('base64')}`);
+    expect(db.prepare('SELECT COUNT(*) AS n FROM image_usage').get()).toEqual({ n: 0 });
+    expect(day.actions.describe!(posts.list()[0]!)).toBe('مناقصة 101 · قطاع تجريبي: مناقصة تجريبية 101');
+  });
+
+  it("takes library images once the day's cap is reached, and the board says so", async () => {
+    const { api, prompts } = fakeApi();
+    const { day, posts, db } = setup({ generated: generatedBy(api, 2) });
+    await day.prepare();
+    expect(prompts).toHaveLength(2);
+    expect(shown(db)).toMatchObject([{ fallback: null }, { fallback: null }, { library_image: 'general/1.jpg', generated_image: null, fallback: 'cap' }]);
+    expect(day.actions.describe!(posts.list()[2]!)).toBe('مناقصة 103 · قطاع تجريبي: مناقصة تجريبية 103 · 🖼️ صورة من المكتبة: صور النهارده من OpenAI خلصت');
+  });
+
+  it('takes a library image when the API fails, and leaves the API alone for 10 minutes so no post waits on it again', async () => {
+    const { api, prompts } = fakeApi((call) => call === 1);
+    const { day, posts, db, at, admin, logged } = setup({ generated: generatedBy(api) });
+    await day.prepare();
+    // The first call failed: the other two posts did not ask.
+    expect(prompts).toHaveLength(1);
+    expect(shown(db)).toMatchObject([{ fallback: 'failed' }, { fallback: 'failed' }, { fallback: 'failed' }]);
+    expect(day.actions.describe!(posts.list()[0]!)).toContain('🖼️ صورة من المكتبة: OpenAI ماردش بصورة');
+    expect(logged.join('\n')).toContain('No generated image for tender 101');
+    // After the pause, "new image" asks the API again.
+    at('07:16');
+    await admin.regenerate(posts.list()[0]!.id, 1);
+    expect(prompts).toHaveLength(2);
+    expect(shown(db).at(-1)).toMatchObject({ tender_id: 101, library_image: null, fallback: null });
+  });
+
+  it('asks the API for a new image on "new image", and a swap gives the new tender its own image', async () => {
+    const { api, prompts } = fakeApi();
+    const { day, posts, admin, db } = setup({ generated: generatedBy(api) });
+    await day.prepare();
+    const [first, second] = posts.list();
+    await admin.regenerate(first!.id, 1);
+    expect(posts.get(first!.id)!.image).not.toBe(first!.image);
+    await admin.swap(second!.id, 1);
+    expect(prompts).toHaveLength(5);
+    expect(shown(db).at(-1)).toMatchObject({ tender_id: 104, library_image: null, fallback: null });
+  });
+
+  it('spends no image on a tender whose post cannot show its text', async () => {
+    const { api, prompts } = fakeApi();
+    const tenders = FIVE.map((t) => (t.id === 101 ? { ...t, title: TOO_LONG } : t));
+    const { day, made } = setup({ tenders, generated: generatedBy(api) });
+    await day.prepare();
+    expect(made().map((m) => m.tender)).toEqual([102, 103, 104]);
+    expect(prompts).toHaveLength(3);
+    expect(prompts.some((p) => p.includes(TOO_LONG))).toBe(false);
+  });
+
+  it("pays for no image twice when the day's posts fail after their images were made: the retry uses them (RV23-01)", async () => {
+    const { api, prompts } = fakeApi();
+    let renders = 0;
+    let crash = true;
+    // Each post is rendered twice (its fit, then with its image): the 4th render is the second post with its image.
+    const render: Renderer['render'] = async () => {
+      if (++renders === 4 && crash) throw new Error('The browser crashed');
+      return { png: Buffer.from(`png ${renders}`), titleLines: 2 };
+    };
+    const { day, posts, db, dataDir } = setup({ generated: generatedBy(api), render });
+    await expect(day.prepare()).rejects.toThrow('The browser crashed');
+    expect(prompts).toHaveLength(2);
+    crash = false;
+    expect(await day.prepare()).toBe(3);
+    expect(prompts).toHaveLength(3);
+    const showing = posts.list().map((p) => (db.prepare('SELECT generated_image FROM rendered_images WHERE file = ?').get(p.image) as { generated_image: string }).generated_image);
+    expect(showing).toEqual([101, 102, 103].map((id) => path.join(dataDir, 'images', DAY, 'generated', `${id}.jpg`)));
+  });
+
+  it('pays for no image twice when "new image" fails after it was made, and gives it on the next ask (RV23-01, RV23-02)', async () => {
+    const { api, prompts } = fakeApi();
+    let crash = false;
+    const render: Renderer['render'] = async () => {
+      if (crash) throw new Error('The browser crashed');
+      return { png: Buffer.from('png'), titleLines: 2 };
+    };
+    const { day, posts, admin, db, dataDir } = setup({ generated: generatedBy(api), render });
+    await day.prepare();
+    const first = posts.list()[0]!;
+    crash = true;
+    await expect(day.actions.regenerate!(first)).rejects.toThrow('The browser crashed');
+    expect(prompts).toHaveLength(4);
+    crash = false;
+    await admin.regenerate(first.id, 1);
+    expect(prompts).toHaveLength(4);
+    const now = db.prepare('SELECT generated_image FROM rendered_images WHERE file = ?').get(posts.get(first.id)!.image);
+    expect(now).toEqual({ generated_image: path.join(dataDir, 'images', DAY, 'generated', '101-2.jpg') });
+    // Once shown, the next "new image" is a new one.
+    await admin.regenerate(first.id, 2);
+    expect(prompts).toHaveLength(5);
+  });
+
+  it('gives "new image" a library image once the cap is reached, without asking the API, and the board says why', async () => {
+    const { api, prompts } = fakeApi();
+    const { day, posts, admin, db } = setup({ generated: generatedBy(api, 3) });
+    await day.prepare();
+    const first = posts.list()[0]!;
+    await admin.regenerate(first.id, 1);
+    expect(prompts).toHaveLength(3);
+    expect(shown(db).at(-1)).toMatchObject({ tender_id: 101, library_image: 'general/1.jpg', generated_image: null, fallback: 'cap' });
+    expect(day.actions.describe!(posts.get(first.id)!)).toContain('🖼️ صورة من المكتبة: صور النهارده من OpenAI خلصت');
   });
 });

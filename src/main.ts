@@ -11,6 +11,7 @@ import { createDayPosts, DAY_POSTS_JOB, DAY_POSTS_PATTERN, type DayPosts } from 
 import { TENDERS_SCHEMA } from './tenders/db/steps.ts';
 import { TENDER_KINDS } from './tenders/kinds.ts';
 import { LIBRARY_DIR } from './tenders/render/check-images.ts';
+import { createGeneratedImages, openAiImages } from './tenders/render/generated-images.ts';
 import { libraryWarning } from './tenders/render/sector-images.ts';
 import { createDailyFetch, FETCH_JOB } from './tenders/site/daily-fetch.ts';
 
@@ -58,7 +59,9 @@ try {
     schema: [ENGINE_SCHEMA, TENDERS_SCHEMA],
     kinds: TENDER_KINDS,
     actions: ({ db, posts }) => {
-      dayPosts = createDayPosts({ db, posts, log, dataDir: config.dataDir, rules: config });
+      // Each post's own image from OpenAI (CNT-09); without a key every post takes a library image.
+      const images = config.images && createGeneratedImages({ db, dataDir: config.dataDir, log, api: openAiImages(config.images), perDay: config.images.perDay });
+      dayPosts = createDayPosts({ db, posts, log, dataDir: config.dataDir, rules: config, ...(images ? { images } : {}) });
       // The archive post (CNT-08) alerts and offers through the program, which exists before its first check.
       archivePost = createArchivePost({
         db,
@@ -87,6 +90,9 @@ if (!config.telegram) log.warn('TELEGRAM_BOT_TOKEN is not set: the approval bot 
 else if (config.telegram.chatIds.length === 0) {
   log.warn('TELEGRAM_CHAT_IDS is empty: the bot answers no chat. Send it /start, read your chat ID in the log, put it in TELEGRAM_CHAT_IDS and start again');
 }
+
+if (!config.images) log.warn('OPENAI_API_KEY is not set (or OPENAI_IMAGES_PER_DAY is 0): every post takes a sector library image');
+else log.info(`Post images from OpenAI: ${config.images.model}, ${config.images.quality} quality, at most ${config.images.perDay} a day`);
 
 // The tender idea's jobs (SRC-04); their alerts go where the program's go (the log, and the bot's chats).
 const alert = program.alert;
