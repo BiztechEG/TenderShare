@@ -25,3 +25,4 @@ One file per decision. Format: [../conventions.md](../conventions.md) §4. New d
 | [ADR-019](019-npm-install-scripts-off.md) | npm install scripts are off | accepted | 2026-11-26 |
 | [ADR-020](020-malformed-tender-left-out.md) | A malformed tender is left out; the whole answer is refused only for its shape or a leak | accepted | 2026-11-27 |
 | [ADR-021](021-old-tender-page-asks-visitor-to-log-in.md) | The old site's tender page asks a visitor to log in, and the contract check accepts it | accepted | 2026-11-27 |
+| [ADR-022](022-feed-orange-from-logo.md) | The feed design's orange is the logo's | accepted | 2026-11-27 |
