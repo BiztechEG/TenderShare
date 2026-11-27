@@ -1,0 +1,452 @@
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import type { Config } from '../src/config.ts';
+import { type Db, openDatabase, runSchemaSteps } from '../src/engine/db/database.ts';
+import { ENGINE_SCHEMA } from '../src/engine/db/steps.ts';
+import type { Logger } from '../src/engine/logger.ts';
+import { adminActions } from '../src/engine/posts/actions.ts';
+import { createPosts, type Post, PostRefused, type Posts, type ReadyPost } from '../src/engine/posts/posts.ts';
+import { actionsByKind, ARCHIVE_PATTERN, createArchivePost } from '../src/tenders/archive-post.ts';
+import { ARCHIVE_CTA, ARCHIVE_OPENING, buildArchiveCaption, WHATSAPP_LINE } from '../src/tenders/content/caption.ts';
+import { TENDERS_SCHEMA } from '../src/tenders/db/steps.ts';
+import { TENDER_KINDS } from '../src/tenders/kinds.ts';
+import { archiveHtml, archiveText } from '../src/tenders/render/archive.ts';
+import { createRenderer, type Renderer, WHATSAPP_NUMBER } from '../src/tenders/render/feed.ts';
+import type { Archive } from '../src/tenders/site/contract.ts';
+
+const DAY = '2026-11-26';
+const SECRET = 'archive-secret-123';
+const RULES: Config['archive'] = { platforms: ['telegram', 'facebook', 'instagram', 'linkedin', 'whatsapp'], from: '08:00', until: '15:00', minTenders: 50 };
+
+/** A day's archive as the endpoint sends it; odd numbers so that a number typed anywhere would show */
+const ARCHIVE: Archive = {
+  date: DAY,
+  tender_count: 1237,
+  sectors: [
+    { name: 'المقاولات', count: 412 },
+    { name: 'إدارة المرافق', count: 203 },
+    { name: 'أجهزة طبية', count: 97 },
+    { name: 'كتب وأدوات مكتبية', count: 41 },
+    { name: 'سيارات', count: 9 },
+  ],
+  public_url: `https://www.tenderegypt.test/archive/${DAY}`,
+};
+
+let savedTz: string | undefined;
+beforeAll(() => {
+  savedTz = process.env.TZ;
+  process.env.TZ = 'Africa/Cairo';
+});
+afterAll(() => {
+  if (savedTz === undefined) delete process.env.TZ;
+  else process.env.TZ = savedTz;
+});
+
+const cleanup: (() => void)[] = [];
+afterEach(() => {
+  for (const undo of cleanup.splice(0).reverse()) undo();
+});
+
+/** What the fake site answers: an archive, a status with no archive, or a thrown network error */
+type Answer = Archive | number | Error;
+
+function setup(options: { answers?: Answer[]; rules?: Config['archive']; at?: string; render?: Renderer['render']; wrapPosts?: (posts: Posts) => Posts } = {}) {
+  const dataDir = mkdtempSync(path.join(tmpdir(), 'tendershare-archive-'));
+  cleanup.push(() => rmSync(dataDir, { recursive: true, force: true }));
+  const db: Db = openDatabase(dataDir);
+  cleanup.push(() => db.close());
+  runSchemaSteps(db, [ENGINE_SCHEMA, TENDERS_SCHEMA]);
+
+  let clock = new Date(`${DAY}T${options.at ?? '08:00'}`);
+  const posts = createPosts(db, { kinds: TENDER_KINDS, now: () => clock });
+  const answers = [...(options.answers ?? [ARCHIVE])];
+  const requests: { url: string; auth: string | null }[] = [];
+  const fetchFn = async (url: string, init: RequestInit): Promise<Response> => {
+    requests.push({ url, auth: new Headers(init.headers).get('Authorization') });
+    const answer = answers.length > 1 ? answers.shift()! : answers[0]!;
+    if (answer instanceof Error) throw answer;
+    if (typeof answer === 'number') return new Response(JSON.stringify({ message: 'no' }), { status: answer });
+    return new Response(JSON.stringify({ data: answer, meta: { system: 'legacy', generated_at: `${DAY}T10:30:00+02:00` } }), { status: 200 });
+  };
+  const pages: string[] = [];
+  const renderer = async (): Promise<Renderer> => ({
+    render: async (html) => {
+      pages.push(html);
+      return options.render ? options.render(html) : { png: Buffer.from('archive png'), titleLines: 1 };
+    },
+    close: async () => {},
+  });
+  const logged: string[] = [];
+  const log: Logger = { info: (m) => logged.push(m), warn: (m) => logged.push(m), error: (m) => logged.push(m) };
+  const alerts: string[] = [];
+  const offered: number[] = [];
+  const make = (on: Db) =>
+    createArchivePost({
+      db: on,
+      posts: on === db ? (options.wrapPosts?.(posts) ?? posts) : createPosts(on, { kinds: TENDER_KINDS, now: () => clock }),
+      log,
+      alert: (m) => alerts.push(m),
+      onPosted: (id) => offered.push(id),
+      dataDir,
+      siteApiUrl: 'https://site.test',
+      secret: SECRET,
+      rules: options.rules ?? RULES,
+      renderer,
+      fetchFn,
+      now: () => clock,
+    });
+  const archive = make(db);
+  return {
+    db,
+    dataDir,
+    posts,
+    archive,
+    requests,
+    pages,
+    logged,
+    alerts,
+    offered,
+    rows: () => db.prepare('SELECT day, outcome, tender_count, post_id, reason FROM archives').all(),
+    restart: () => {
+      const again = openDatabase(dataDir);
+      cleanup.push(() => again.close());
+      return make(again);
+    },
+    at: (time: string, day = DAY) => {
+      clock = new Date(`${day}T${time}`);
+    },
+  };
+}
+
+describe('CNT-08 the archive caption (ADR-025)', () => {
+  it('is the list template: the date, the count, the top 3 sectors and the archive link, numbers from the endpoint', () => {
+    const caption = buildArchiveCaption(ARCHIVE);
+    const lines = [
+      ARCHIVE_OPENING,
+      '📅 الخميس 26 نوفمبر 2026',
+      '🔢 1,237 مناقصة',
+      'أكتر القطاعات:',
+      '• المقاولات: 412',
+      '• إدارة المرافق: 203',
+      '• أجهزة طبية: 97',
+      ARCHIVE_CTA,
+      ARCHIVE.public_url,
+      WHATSAPP_LINE,
+    ];
+    expect(caption.telegram).toBe(lines.join('\n'));
+    expect(caption.feed).toBe([...lines, '#مناقصات_مصر #أرشيف_المناقصات #مناقصات'].join('\n'));
+    // Only the top 3: the fourth sector's name and count are nowhere.
+    expect(caption.feed).not.toContain('كتب وأدوات مكتبية');
+  });
+
+  it('leaves the sectors out, with their heading, when the answer has none', () => {
+    const caption = buildArchiveCaption({ ...ARCHIVE, sectors: [] });
+    expect(caption.telegram).not.toContain('أكتر القطاعات');
+    expect(caption.telegram.split('\n')).toEqual([ARCHIVE_OPENING, '📅 الخميس 26 نوفمبر 2026', '🔢 1,237 مناقصة', ARCHIVE_CTA, ARCHIVE.public_url, WHATSAPP_LINE]);
+  });
+});
+
+describe('CNT-08 the archive design', () => {
+  it('shows only the endpoint values: the date, the count, the top 3 sectors with their counts, and the site', () => {
+    expect(archiveText(ARCHIVE)).toEqual({
+      date: 'الخميس 26 نوفمبر 2026',
+      count: '1,237',
+      sectors: [
+        { name: 'المقاولات', count: '412', share: 100 },
+        { name: 'إدارة المرافق', count: '203', share: 49 },
+        { name: 'أجهزة طبية', count: '97', share: 24 },
+      ],
+      site: 'www.tenderegypt.test',
+      whatsapp: WHATSAPP_NUMBER,
+    });
+    const html = archiveHtml(ARCHIVE);
+    for (const value of ['الخميس 26 نوفمبر 2026', '1,237', 'المقاولات', '412', '203', '97', 'www.tenderegypt.test']) expect(html).toContain(value);
+    expect(html).not.toContain('كتب وأدوات مكتبية');
+    // Every digit in the page's text is one of the endpoint's numbers, its date, or the WhatsApp number.
+    const shown = html
+      .replace(/<style>[\s\S]*?<\/style>|<script>[\s\S]*?<\/script>|<[^>]+>/g, ' ')
+      .match(/[\d,]+/g)!
+      .filter((n) => /\d/.test(n));
+    expect(new Set(shown)).toEqual(new Set(['26', '2026', '1,237', '412', '203', '97', WHATSAPP_NUMBER]));
+  });
+
+  it("escapes a sector's name, and reads braces in it as text, not as a slot", () => {
+    const html = archiveHtml({ ...ARCHIVE, sectors: [{ name: '<b>{{date}}</b>', count: 5 }] });
+    expect(html).toContain('&#60;b&#62;{{date}}&#60;/b&#62;');
+  });
+
+  describe('rendered', () => {
+    let renderer: Renderer;
+    beforeAll(async () => {
+      renderer = await createRenderer();
+    }, 60_000);
+    afterAll(async () => {
+      await renderer?.close();
+    });
+
+    // The renderer refuses a post whose text does not fit (RenderError), so a PNG means every name was fitted.
+    it('is a whole 1080×1350 PNG, a long sector name fitted rather than refused', async () => {
+      const long = { ...ARCHIVE, sectors: [{ name: 'توريد وتركيب وصيانة أجهزة ومعدات التكييف والتبريد المركزي للمباني الحكومية والمستشفيات', count: 412 }, ...ARCHIVE.sectors.slice(1)] };
+      const { png } = await renderer.render(archiveHtml(long));
+      expect(png.subarray(1, 4).toString()).toBe('PNG');
+      expect({ width: png.readUInt32BE(16), height: png.readUInt32BE(20) }).toEqual({ width: 1080, height: 1350 });
+    }, 30_000);
+
+    it('fits a sector name of one word too long to cut at a word, so the day keeps its post (RV22-03)', async () => {
+      const word = { ...ARCHIVE, sectors: [{ name: 'م'.repeat(120), count: 412 }, ...ARCHIVE.sectors.slice(1)] };
+      const { png } = await renderer.render(archiveHtml(word));
+      expect(png.readUInt32BE(16)).toBe(1080);
+    }, 30_000);
+  });
+});
+
+describe('CNT-08 asking for the archive', () => {
+  it('asks only from ARCHIVE_FROM to ARCHIVE_UNTIL, every 30 minutes', async () => {
+    const { archive, requests, at } = setup({ at: '07:59' });
+    expect(ARCHIVE_PATTERN).toBe('0,30 * * * *');
+    expect(await archive.check()).toEqual({ outcome: 'outside' });
+    at('15:01');
+    expect(await archive.check()).toEqual({ outcome: 'missing' });
+    expect(requests).toEqual([]);
+  });
+
+  it("asks for today's date with the secret, and asks again while the site has no archive yet", async () => {
+    const { archive, requests, at, posts, alerts, rows } = setup({ answers: [404, 404, ARCHIVE] });
+    expect(await archive.check()).toEqual({ outcome: 'waiting' });
+    at('08:30');
+    expect(await archive.check()).toEqual({ outcome: 'waiting' });
+    expect(posts.list()).toEqual([]);
+    at('09:00');
+    expect(await archive.check()).toMatchObject({ outcome: 'posted' });
+    expect(requests).toHaveLength(3);
+    expect(requests[0]).toEqual({ url: `https://site.test/api/social/archive?date=${DAY}`, auth: `Bearer ${SECRET}` });
+    expect(alerts).toEqual([]);
+    expect(rows()).toEqual([{ day: DAY, outcome: 'posted', tender_count: 1237, post_id: 1, reason: null }]);
+  });
+
+  it('makes one post on the archive platforms, due at once, ending with the day, its image in the data folder', async () => {
+    const { archive, posts, dataDir, offered } = setup({ at: '10:17', rules: { ...RULES, platforms: ['telegram', 'facebook', 'whatsapp'] } });
+    const result = await archive.check();
+    expect(result).toEqual({ outcome: 'posted', postId: 1 });
+    const [post] = posts.list();
+    const caption = buildArchiveCaption(ARCHIVE);
+    expect(post).toMatchObject({
+      kind: 'archive',
+      endsAt: `${DAY}T23:59`,
+      revision: 1,
+      captions: { telegram: caption.telegram, facebook: caption.feed, whatsapp: caption.feed },
+      items: [{ kind: 'archive_day', id: DAY }],
+    });
+    expect(post!.targets.map((t) => `${t.platform} ${t.at} ${t.state}`)).toEqual([`telegram ${DAY}T10:17 prepared`, `facebook ${DAY}T10:17 prepared`, `whatsapp ${DAY}T10:17 prepared`]);
+    expect(post!.image).toBe(path.join(dataDir, 'images', DAY, 'archive.png'));
+    expect(readFileSync(post!.image, 'utf8')).toBe('archive png');
+    // The bot is asked to send it for approval at once (APR-02).
+    expect(offered).toEqual([1]);
+  });
+
+  it('takes every number in the post and its design from the endpoint (ADR-003)', async () => {
+    const { archive, posts, pages } = setup();
+    await archive.check();
+    expect(pages).toEqual([archiveHtml(ARCHIVE)]);
+    expect(posts.list()[0]!.captions.telegram).toBe(buildArchiveCaption(ARCHIVE).telegram);
+  });
+
+  it('is published once approved, before any time comes, and dropped when not approved by the end of the day', async () => {
+    const approved = setup({ at: '11:00' });
+    await approved.archive.check();
+    approved.at('11:05');
+    approved.posts.approve(1, 1, 'board', 'board');
+    expect(approved.posts.due().map((d) => d.platform)).toEqual(RULES.platforms);
+
+    const late = setup({ at: '11:00' });
+    await late.archive.check();
+    late.at('23:58');
+    expect(late.posts.expire()).toEqual([]);
+    late.at('23:59');
+    expect(late.posts.expire()).toHaveLength(RULES.platforms.length);
+    expect(() => late.posts.approve(1, 1, 'board', 'board')).toThrow(PostRefused);
+    expect(late.posts.list()[0]!.targets.every((t) => t.state === 'expired')).toBe(true);
+  });
+
+  it('makes no post when the archive has fewer tenders than ARCHIVE_MIN_TENDERS, and asks no more that day', async () => {
+    const { archive, posts, rows, at, requests } = setup({ answers: [{ ...ARCHIVE, tender_count: 49, sectors: [{ name: 'المقاولات', count: 30 }] }] });
+    expect(await archive.check()).toEqual({ outcome: 'too_few' });
+    expect(posts.list()).toEqual([]);
+    expect(rows()).toEqual([{ day: DAY, outcome: 'too_few', tender_count: 49, post_id: null, reason: null }]);
+    at('08:30');
+    expect(await archive.check()).toEqual({ outcome: 'done' });
+    expect(requests).toHaveLength(1);
+  });
+
+  it('posts a day with exactly ARCHIVE_MIN_TENDERS tenders', async () => {
+    const { archive } = setup({ answers: [{ ...ARCHIVE, tender_count: 50, sectors: [{ name: 'المقاولات', count: 50 }] }] });
+    expect(await archive.check()).toMatchObject({ outcome: 'posted' });
+  });
+
+  it("posts a day's archive at most once: a later check, two at once, or a restart make no second post", async () => {
+    const { archive, posts, at, restart, requests } = setup();
+    const [a, b] = await Promise.all([archive.check(), archive.check()]);
+    expect(a).toEqual(b);
+    at('08:30');
+    expect(await archive.check()).toEqual({ outcome: 'done' });
+    expect(await restart().check()).toEqual({ outcome: 'done' });
+    expect(posts.list()).toHaveLength(1);
+    expect(requests).toHaveLength(1);
+    // Even when the admin rejected it: the day stays done.
+    posts.reject(1, 1, 'board');
+    at('09:00');
+    expect(await archive.check()).toEqual({ outcome: 'done' });
+  });
+
+  it('asks again the next day: each Cairo day has its own archive post and image', async () => {
+    const next = { ...ARCHIVE, date: '2026-11-27', public_url: 'https://www.tenderegypt.test/archive/2026-11-27' };
+    const { archive, posts, at, requests, dataDir } = setup({ answers: [ARCHIVE, next] });
+    await archive.check();
+    at('08:00', '2026-11-27');
+    expect(await archive.check()).toMatchObject({ outcome: 'posted' });
+    expect(requests[1]!.url).toContain('date=2026-11-27');
+    expect(posts.list().map((p) => [p.items[0]!.id, p.endsAt, p.image])).toEqual([
+      [DAY, `${DAY}T23:59`, path.join(dataDir, 'images', DAY, 'archive.png')],
+      ['2026-11-27', '2026-11-27T23:59', path.join(dataDir, 'images', '2026-11-27', 'archive.png')],
+    ]);
+  });
+});
+
+describe('CNT-08 when the archive does not come', () => {
+  it('gives up at the last check of the window and tells the admin once', async () => {
+    const { archive, at, alerts, rows, logged } = setup({ answers: [404], at: '14:30' });
+    expect(await archive.check()).toEqual({ outcome: 'waiting' });
+    expect(alerts).toEqual([]);
+    at('15:00');
+    expect(await archive.check()).toEqual({ outcome: 'missing' });
+    expect(alerts).toEqual([expect.stringContaining(`مفيش بوست أرشيف النهارده: the site had no archive for ${DAY} by 15:00`)]);
+    expect(rows()).toMatchObject([{ day: DAY, outcome: 'missing', post_id: null }]);
+    expect(logged.at(-1)).toContain('No archive post today');
+  });
+
+  it('tells the admin once when the window passed with the day undecided: the program was stopped at its last check (RV22-01)', async () => {
+    const { archive, at, alerts, rows, requests } = setup({ at: '16:10' });
+    expect(await archive.check()).toEqual({ outcome: 'missing' });
+    expect(alerts).toEqual(['مفيش بوست أرشيف النهارده: no archive post was made by 15:00: the program was stopped, or its last check did not finish']);
+    expect(rows()).toMatchObject([{ day: DAY, outcome: 'missing', post_id: null }]);
+    at('16:30');
+    expect(await archive.check()).toEqual({ outcome: 'done' });
+    expect(alerts).toHaveLength(1);
+    expect(requests).toEqual([]);
+  });
+
+  it('points at the endpoint and SITE_API_URL when the site never had the archive (RV22-05)', async () => {
+    const { archive, alerts } = setup({ answers: [404], at: '15:00' });
+    await archive.check();
+    expect(alerts[0]).toContain('check that the site serves /api/social/archive and SITE_API_URL');
+  });
+
+  it('counts the last check from the window, not the clock: 14:45 is not the last when the window ends at 15:00', async () => {
+    const { archive, at } = setup({ answers: [404], at: '14:45' });
+    expect(await archive.check()).toEqual({ outcome: 'waiting' });
+    at('15:00');
+    expect(await archive.check()).toEqual({ outcome: 'missing' });
+  });
+
+  it('asks again after a site that does not answer, telling the admin only of a refusal or a broken answer, once a day', async () => {
+    const { archive, at, alerts, logged } = setup({ answers: [500, new Error('connection reset'), 401, 401, ARCHIVE] });
+    expect(await archive.check()).toEqual({ outcome: 'failed' });
+    at('08:30');
+    expect(await archive.check()).toEqual({ outcome: 'failed' });
+    expect(alerts).toEqual([]);
+    at('09:00');
+    expect(await archive.check()).toEqual({ outcome: 'failed' });
+    at('09:30');
+    expect(await archive.check()).toEqual({ outcome: 'failed' });
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0]).toContain('401');
+    at('10:00');
+    expect(await archive.check()).toMatchObject({ outcome: 'posted' });
+    expect(logged.join('\n')).not.toContain(SECRET);
+  });
+
+  it('tells the admin of an answer that breaks the contract, and gives up at the last check', async () => {
+    const broken = { ...ARCHIVE, tender_count: -1 };
+    const { archive, at, alerts, rows } = setup({ answers: [broken] });
+    expect(await archive.check()).toEqual({ outcome: 'failed' });
+    expect(alerts).toHaveLength(1);
+    at('15:00');
+    expect(await archive.check()).toEqual({ outcome: 'missing' });
+    expect(alerts).toHaveLength(2);
+    expect(rows()).toMatchObject([{ outcome: 'missing' }]);
+  });
+
+  it('tries the post again at the next check when its image cannot be made', async () => {
+    let fail = true;
+    const { archive, at, posts, alerts } = setup({
+      render: async () => {
+        if (fail) throw new Error('the browser closed');
+        return { png: Buffer.from('archive png'), titleLines: 1 };
+      },
+    });
+    expect(await archive.check()).toEqual({ outcome: 'failed' });
+    expect(posts.list()).toEqual([]);
+    expect(alerts).toHaveLength(1);
+    fail = false;
+    at('08:30');
+    expect(await archive.check()).toMatchObject({ outcome: 'posted' });
+  });
+
+  it('saves neither the post nor the day when the post is refused, keeps no image, and tries again (RV22-04)', async () => {
+    let refuse = true;
+    const { archive, at, posts, rows, dataDir } = setup({
+      wrapPosts: (real) =>
+        ({
+          ...real,
+          create: (ready: ReadyPost) => {
+            if (refuse) throw new PostRefused('refused for the test');
+            return real.create(ready);
+          },
+        }) as Posts,
+    });
+    expect(await archive.check()).toEqual({ outcome: 'failed' });
+    expect(posts.list()).toEqual([]);
+    expect(rows()).toEqual([]);
+    const image = path.join(dataDir, 'images', DAY, 'archive.png');
+    expect(existsSync(image)).toBe(false);
+    refuse = false;
+    at('08:30');
+    expect(await archive.check()).toEqual({ outcome: 'posted', postId: 1 });
+    // The retry takes the first name: no file is left from the refused try.
+    expect(posts.list()[0]!.image).toBe(image);
+  });
+});
+
+describe('CNT-08 the admin actions on the archive post', () => {
+  it('names the archive post, and refuses swap and new image for it', async () => {
+    const { archive, posts } = setup();
+    await archive.check();
+    const post = posts.list()[0]!;
+    expect(archive.actions.describe!(post)).toBe('أرشيف يوم الخميس 26 نوفمبر 2026 · 1,237 مناقصة');
+    const admin = adminActions(posts, archive.actions, 'board');
+    await expect(admin.swap(1, 1)).rejects.toThrow('بوست الأرشيف مينفعش يتبدّل');
+    await expect(admin.regenerate(1, 1)).rejects.toThrow(PostRefused);
+    expect(posts.list()[0]!.revision).toBe(1);
+  });
+
+  it("gives each post its kind's actions; the others the day posts'", async () => {
+    const calls: string[] = [];
+    const others = {
+      describe: (p: Post) => `day ${p.id}`,
+      swap: async (p: Post) => {
+        calls.push(`swap ${p.kind}`);
+        return null;
+      },
+    };
+    const archiveActions = { describe: (p: Post) => `archive ${p.id}` };
+    const actions = actionsByKind({ archive: archiveActions }, others);
+    const post = (kind: string) => ({ id: 7, kind }) as Post;
+    expect([actions.describe!(post('archive')), actions.describe!(post('free'))]).toEqual(['archive 7', 'day 7']);
+    expect(await actions.swap!(post('paid'))).toBeNull();
+    await expect(actions.swap!(post('archive'))).rejects.toThrow('البوست ده مينفعش يتبدّل');
+    await expect(actions.regenerate!(post('free'))).rejects.toThrow('مينفعش تتعمل صورة جديدة للبوست ده');
+    expect(calls).toEqual(['swap paid']);
+  });
+});

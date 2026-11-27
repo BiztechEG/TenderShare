@@ -17,6 +17,8 @@ export interface Config {
   postTimes: Record<Platform, string[]>;
   /** Every n-th post of the day is a paid tender's teaser; 0 makes none (CNT-07, ADR-024) */
   paidEvery: number;
+  /** The daily archive post (CNT-08, ADR-008, ADR-025): its platforms, the Cairo times it is looked for, and the fewest tenders it is made for */
+  archive: { platforms: Platform[]; from: string; until: string; minTenders: number };
   /** Tenders in the 09:00 Telegram digest (PUB-01) */
   digestSize: number;
   /** Tender types that are not an open call, never selected (CNT-01) */
@@ -92,6 +94,26 @@ export function loadConfig(env: Env, rootDir: string): Config {
     }),
   ) as Record<Platform, string[]>;
   const paidEvery = wholeNumber('PAID_EVERY', 3, 0, 10);
+  const time = (name: string, fallback: string): string => {
+    const text = value(name) ?? fallback;
+    if (!TIME.test(text)) problems.push(`${name} must be a time like 08:00, got "${text}"`);
+    return text;
+  };
+  const archivePlatforms = (value('ARCHIVE_PLATFORMS') ?? PLATFORMS.join(','))
+    .split(',')
+    .map((p) => p.trim().toLowerCase())
+    .filter((p) => p !== '');
+  for (const p of archivePlatforms) if (!(PLATFORMS as readonly string[]).includes(p)) problems.push(`ARCHIVE_PLATFORMS must name platforms from ${PLATFORMS.join(', ')}, got "${p}"`);
+  if (archivePlatforms.length === 0) problems.push('ARCHIVE_PLATFORMS must name at least one platform');
+  const archive = {
+    platforms: PLATFORMS.filter((p) => archivePlatforms.includes(p)),
+    from: time('ARCHIVE_FROM', '08:00'),
+    until: time('ARCHIVE_UNTIL', '15:00'),
+    minTenders: wholeNumber('ARCHIVE_MIN_TENDERS', 50, 1, 10000),
+  };
+  if (TIME.test(archive.from) && TIME.test(archive.until) && archive.from >= archive.until) {
+    problems.push(`ARCHIVE_FROM (${archive.from}) must be earlier than ARCHIVE_UNTIL (${archive.until})`);
+  }
   const digestSize = wholeNumber('TELEGRAM_DIGEST_SIZE', 5, 3, 5);
   const skippedTenderTypes = (value('SKIPPED_TENDER_TYPES') ?? 'استدراك,نتيجة')
     .split(',')
@@ -129,6 +151,7 @@ export function loadConfig(env: Env, rootDir: string): Config {
     postsPerDay,
     postTimes,
     paidEvery,
+    archive,
     digestSize,
     skippedTenderTypes,
     telegram: telegramToken === undefined ? null : { token: telegramToken, chatIds: [...new Set(chatIds)] },
@@ -167,6 +190,9 @@ export function loadCheckConfig(env: Env): CheckConfig {
 }
 
 /** CNT-01: 3 for Facebook, Instagram and Telegram (10:00, 14:30, 20:00, PUB-01); 1 for LinkedIn and WhatsApp (PUB-04). */
+/** A Cairo clock time, HH:MM */
+const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
+
 const DEFAULT_POSTS_PER_DAY: Record<Platform, number> = { telegram: 3, facebook: 3, instagram: 3, linkedin: 1, whatsapp: 1 };
 /** PUB-01: 10:00, 14:30 and 20:00; LinkedIn's and WhatsApp's one post is the day's first, at 10:00 (CNT-10, the supervisor on 2026-11-27). */
 const DEFAULT_POST_TIMES: Record<Platform, string> = { telegram: '10:00,14:30,20:00', facebook: '10:00,14:30,20:00', instagram: '10:00,14:30,20:00', linkedin: '10:00', whatsapp: '10:00' };

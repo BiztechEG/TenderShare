@@ -87,22 +87,37 @@ const LOCK_ICON =
 /** The template filled for one tender, ready to render */
 export function feedHtml(tender: Tender, options: FeedOptions): string {
   const t = feedText(tender, options.entityNameMode);
-  const logo = LOGO_FILES.find((file) => existsSync(file));
   const slots: Record<string, string> = {
-    font: fontData(),
-    logo: logo ? `<img src="${dataUrl(logo)}" alt="">` : '<div class="wordmark">مناقصات <span>مصر</span></div>',
+    ...brandSlots(),
     photo: options.image ? `<img src="${dataUrl(options.image)}" alt="">` : '<div class="placeholder">مناقصات مصر</div>',
     cards: t.cards
-      .map((c) => `<div class="card${c.locked ? ' locked' : ''}"><div class="k">${escape(c.label)}</div><div class="v">${c.locked ? LOCK_ICON : ''}${escape(c.value)}</div></div>`)
+      .map((c) => `<div class="card${c.locked ? ' locked' : ''}"><div class="k">${escapeHtml(c.label)}</div><div class="v">${c.locked ? LOCK_ICON : ''}${escapeHtml(c.value)}</div></div>`)
       .join(''),
     lock: t.lock ? `<span class="lock">${LOCK_ICON}للمشتركين</span>` : '',
   };
   const values: Record<string, string> = { badge: t.badge, title: t.title, sub: t.sub, site: t.site, whatsapp: t.whatsapp };
-  // One pass over the template only: braces in an API value are never read as a slot (RV14-01).
-  return readFileSync(FEED_TEMPLATE, 'utf8').replace(/\{\{\{(\w+)\}\}\}|\{\{(\w+)\}\}/g, (_, markup?: string, plain?: string) =>
-    markup !== undefined ? slot(slots, markup) : escape(slot(values, plain!)),
+  return fillTemplate(FEED_TEMPLATE, slots, values);
+}
+
+/** The font and the logo every post template embeds */
+export function brandSlots(): { font: string; logo: string } {
+  const logo = LOGO_FILES.find((file) => existsSync(file));
+  return {
+    font: fontData(),
+    logo: logo ? `<img src="${dataUrl(logo)}" alt="">` : '<div class="wordmark">مناقصات <span>مصر</span></div>',
+  };
+}
+
+/**
+ * Fills a post template: a slot in three braces with markup the code built, one in two braces with text (escaped).
+ * One pass over the template only: braces in an API value are never read as a slot (RV14-01).
+ */
+export function fillTemplate(file: string, slots: Record<string, string>, values: Record<string, string>): string {
+  return readFileSync(file, 'utf8').replace(/\{\{\{(\w+)\}\}\}|\{\{(\w+)\}\}/g, (_, markup?: string, plain?: string) =>
+    markup !== undefined ? slot(slots, markup) : escapeHtml(slot(values, plain!)),
   );
 }
+
 
 /** The post's text cannot be shown whole: it is not made rather than shown cut. */
 export class RenderError extends Error {}
@@ -148,10 +163,10 @@ function dataUrl(file: string): string {
 
 function slot(slots: Record<string, string>, name: string): string {
   const value = slots[name];
-  if (value === undefined) throw new Error(`The feed template has an unknown slot "${name}"`);
+  if (value === undefined) throw new Error(`The post template has an unknown slot "${name}"`);
   return value;
 }
 
-function escape(value: string): string {
+export function escapeHtml(value: string): string {
   return value.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 }

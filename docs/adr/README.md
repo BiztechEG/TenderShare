@@ -28,3 +28,4 @@ One file per decision. Format: [../conventions.md](../conventions.md) §4. New d
 | [ADR-022](022-feed-orange-from-logo.md) | The feed design's orange is the logo's | accepted | 2026-11-27 |
 | [ADR-023](023-daily-image-from-openai.md) | Each day's post image comes from OpenAI's image API, with the sector library as the fallback | accepted | 2026-11-27 |
 | [ADR-024](024-paid-teaser-place-fallback-caption.md) | Every third post is a paid teaser, each kind fills in for the other, and the teaser caption speaks of an opportunity | accepted | 2026-11-27 |
+| [ADR-025](025-archive-post-platforms-and-caption.md) | The archive post goes to every platform, with a list caption | accepted | 2026-11-27 |

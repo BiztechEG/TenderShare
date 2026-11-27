@@ -1,0 +1,250 @@
+import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import type { Config } from '../config.ts';
+import type { Db } from '../engine/db/database.ts';
+import type { Logger } from '../engine/logger.ts';
+import { PLATFORMS } from '../engine/platforms.ts';
+import type { IdeaActions } from '../engine/posts/actions.ts';
+import { type Post, PostRefused, type Posts } from '../engine/posts/posts.ts';
+import type { Job } from '../engine/schedule/scheduler.ts';
+import { amount, buildArchiveCaption, longDate } from './content/caption.ts';
+import { inCairo } from './dates.ts';
+import { archiveHtml } from './render/archive.ts';
+import { createRenderer, type Renderer } from './render/feed.ts';
+import { type FetchFn, getArchive, SiteError } from './site/client.ts';
+import { type Archive, ContractError } from './site/contract.ts';
+import { REQUEST_TIMEOUT_MS } from './site/daily-fetch.ts';
+
+export interface ArchivePostOptions {
+  db: Db;
+  posts: Posts;
+  log: Logger;
+  /** Tells the admin (the log, and the bot's chats) */
+  alert: (message: string) => void;
+  dataDir: string;
+  siteApiUrl: string;
+  secret: string;
+  rules: Config['archive'];
+  /** Called with a new post's ID, so the bot sends it for approval at once rather than within the minute */
+  onPosted?: (postId: number) => void;
+  renderer?: () => Promise<Renderer>;
+  fetchFn?: FetchFn;
+  timeoutMs?: number;
+  now?: () => Date;
+}
+
+/** What one check came to; `outside` and `done` asked nothing */
+export type ArchiveCheck =
+  | { outcome: 'outside' | 'done' | 'waiting' | 'too_few' | 'missing' | 'failed' }
+  | { outcome: 'posted'; postId: number };
+
+export interface ArchivePost {
+  /** Every 30 minutes; a check outside the window asks nothing */
+  job: Job;
+  /** Asks for today's archive once, and makes its post when it has come with enough tenders (CNT-08) */
+  check(): Promise<ArchiveCheck>;
+  /** What the board's and the bot's buttons do on an archive post */
+  actions: IdeaActions;
+  /** Ends the request in flight, so the program can stop */
+  stop(): void;
+}
+
+export const ARCHIVE_JOB = 'archive-check';
+/** Every 30 minutes; the window (ARCHIVE_FROM to ARCHIVE_UNTIL) is checked in the code, as it is a setting */
+export const ARCHIVE_PATTERN = '0,30 * * * *';
+export const ARCHIVE_KIND = 'archive';
+const ITEM = 'archive_day';
+const EVERY_MINUTES = 30;
+
+/**
+ * The day's archive post (CNT-08, ADR-008, ADR-025): from ARCHIVE_FROM to ARCHIVE_UNTIL, every 30 minutes, the program
+ * asks the site for today's archive until it exists. With at least ARCHIVE_MIN_TENDERS tenders it becomes one post
+ * on the archive platforms, due as soon as it is approved and dropped at the end of the day; a day gets one archive
+ * post at most, whatever comes of it.
+ */
+export function createArchivePost(options: ArchivePostOptions): ArchivePost {
+  const { db, posts, log, alert, dataDir, siteApiUrl, secret, rules, onPosted, renderer = createRenderer, fetchFn = fetch, timeoutMs = REQUEST_TIMEOUT_MS, now = () => new Date() } = options;
+  const stopping = new AbortController();
+  const decided = db.prepare('SELECT 1 FROM archives WHERE day = ?');
+  const write = db.prepare(`INSERT INTO archives (day, outcome, tender_count, record, post_id, reason, at)
+    VALUES (@day, @outcome, @tender_count, @record, @post_id, @reason, @at)`);
+  const recordOf = db.prepare('SELECT record FROM archives WHERE post_id = ?');
+  const minutes = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3));
+  const two = (n: number) => String(n).padStart(2, '0');
+  // A failure is told once a day; until the last check it is only logged, the next check tries again.
+  let alertedDay = '';
+
+  // Nothing the program writes may carry the secret, even if an error repeats it.
+  const safe = (text: string) => (secret ? text.replaceAll(secret, '[the secret]') : text);
+
+  const decide = (day: string, outcome: 'too_few' | 'missing', archive: Archive | null, reason: string | null) =>
+    write.run({ day, outcome, tender_count: archive?.tender_count ?? null, record: archive && JSON.stringify(archive), post_id: null, reason, at: now().toISOString() });
+
+  async function post(day: string, time: string, archive: Archive): Promise<number> {
+    const browser = await renderer();
+    let png: Buffer;
+    try {
+      ({ png } = await browser.render(archiveHtml(archive)));
+    } finally {
+      await browser.close();
+    }
+    const dir = path.join(dataDir, 'images', day);
+    mkdirSync(dir, { recursive: true });
+    let file = path.join(dir, 'archive.png');
+    for (let n = 2; existsSync(file); n++) file = path.join(dir, `archive-${n}.png`);
+    writeFileSync(file, png);
+    // The post and the mark that the day is done, or neither; an image no post shows is not kept (RV22-04).
+    try {
+      return save(day, time, archive, file);
+    } catch (err) {
+      rmSync(file, { force: true });
+      throw err;
+    }
+  }
+
+  function save(day: string, time: string, archive: Archive, file: string): number {
+    const caption = buildArchiveCaption(archive);
+    const platforms = PLATFORMS.filter((p) => rules.platforms.includes(p));
+    return db.transaction(() => {
+      const id = posts.create(
+        {
+          kind: ARCHIVE_KIND,
+          endsAt: `${day}T23:59`,
+          captions: Object.fromEntries(platforms.map((p) => [p, p === 'telegram' ? caption.telegram : caption.feed])),
+          image: file,
+          items: [{ kind: ITEM, id: day }],
+          // Due at once: an archive post waits for its approval, not for a time (ADR-008).
+          targets: platforms.map((platform) => ({ platform, at: `${day}T${time}` })),
+        },
+        'idea',
+      );
+      write.run({ day, outcome: 'posted', tender_count: archive.tender_count, record: JSON.stringify(archive), post_id: id, reason: null, at: now().toISOString() });
+      return id;
+    })();
+  }
+
+  async function checkOnce(): Promise<ArchiveCheck> {
+    const { day, hour, minute } = inCairo(now());
+    const time = `${two(hour)}:${two(minute)}`;
+    if (time < rules.from || stopping.signal.aborted) return { outcome: 'outside' };
+    if (decided.get(day)) return { outcome: 'done' };
+    const gaveUp = (why: string): ArchiveCheck => {
+      decide(day, 'missing', null, why);
+      log.warn(`No archive post today: ${why}`);
+      alert(`مفيش بوست أرشيف النهارده: ${why}`);
+      return { outcome: 'missing' };
+    };
+    // The window has passed with the day undecided: the program was stopped or asleep at its last check, or that check
+    // did not finish. The first check after it, the job's or the start's, tells the admin, once (RV22-01).
+    if (time > rules.until) return gaveUp(`no archive post was made by ${rules.until}: the program was stopped, or its last check did not finish`);
+    // No check of the job falls inside the window after this one.
+    const last = (Math.floor((hour * 60 + minute) / EVERY_MINUTES) + 1) * EVERY_MINUTES > minutes(rules.until);
+
+    let archive: Archive;
+    try {
+      const answer = await getArchive({ baseUrl: siteApiUrl, secret, timeoutMs, fetchFn, signal: stopping.signal, date: day });
+      if (answer === null) {
+        // Every day without one may mean the endpoint is not served there at all (RV22-05).
+        if (last) return gaveUp(`the site had no archive for ${day} by ${rules.until} (if this happens every day, check that the site serves /api/social/archive and SITE_API_URL)`);
+        log.info(`Today's archive is not on the site yet; asking again within ${EVERY_MINUTES} minutes`);
+        return { outcome: 'waiting' };
+      }
+      archive = answer.archive;
+    } catch (err) {
+      if (stopping.signal.aborted) return { outcome: 'outside' };
+      if (!(err instanceof SiteError || err instanceof ContractError)) throw err;
+      const why = safe(err.message);
+      if (last) return gaveUp(why);
+      log.error(`Today's archive could not be read; asking again within ${EVERY_MINUTES} minutes: ${why}`);
+      // A refusal or a broken answer needs someone to look; a site that does not answer may come back by itself.
+      if (!(err instanceof SiteError && err.retry) && alertedDay !== day) {
+        alertedDay = day;
+        alert(`أرشيف النهارده مااتقراش من الموقع، وهحاول تاني كل نص ساعة: ${why}`);
+      }
+      return { outcome: 'failed' };
+    }
+
+    if (archive.tender_count < rules.minTenders) {
+      decide(day, 'too_few', archive, null);
+      log.info(`No archive post today: the archive has ${archive.tender_count} tenders, fewer than ARCHIVE_MIN_TENDERS (${rules.minTenders})`);
+      return { outcome: 'too_few' };
+    }
+    try {
+      const postId = await post(day, time, archive);
+      log.info(`Today's archive post made: post ${postId}, ${archive.tender_count} tenders`);
+      onPosted?.(postId);
+      return { outcome: 'posted', postId };
+    } catch (err) {
+      const why = err instanceof Error ? err.message : String(err);
+      if (last) return gaveUp(`its post could not be made: ${why}`);
+      log.error(`Today's archive post could not be made; trying again within ${EVERY_MINUTES} minutes: ${why}`);
+      if (alertedDay !== day) {
+        alertedDay = day;
+        alert(`بوست أرشيف النهارده ماتعملش، وهحاول تاني كل نص ساعة: ${why}`);
+      }
+      return { outcome: 'failed' };
+    }
+  }
+
+  // The job and the start may ask at once: one check at a time, so a day never gets two posts.
+  let checking: Promise<ArchiveCheck> | null = null;
+  const check = () => {
+    checking ??= checkOnce().finally(() => {
+      checking = null;
+    });
+    return checking;
+  };
+
+  const archiveOf = (post: Post): Archive | null => {
+    const row = recordOf.get(post.id) as { record: string } | undefined;
+    return row ? (JSON.parse(row.record) as Archive) : null;
+  };
+
+  return {
+    job: {
+      name: ARCHIVE_JOB,
+      pattern: ARCHIVE_PATTERN,
+      run: async () => {
+        await check();
+      },
+    },
+    check,
+    actions: {
+      describe(post) {
+        const archive = archiveOf(post);
+        return archive ? `أرشيف يوم ${longDate(archive.date)} · ${amount(archive.tender_count)} مناقصة` : `بوست الأرشيف ${post.id}`;
+      },
+      // The archive post is the day's numbers in a fixed design: nothing to swap it for, no other image (ADR-008).
+      swap: async () => {
+        throw new PostRefused('بوست الأرشيف مينفعش يتبدّل');
+      },
+      regenerate: async () => {
+        throw new PostRefused('بوست الأرشيف تصميمه ثابت، مفيش صورة تانية ليه');
+      },
+    },
+    stop() {
+      stopping.abort();
+    },
+  };
+}
+
+/**
+ * The idea's actions by post kind: a post of a kind in `byKind` takes its actions, any other `others` (the day's
+ * free and paid posts). An action a kind lacks is refused for it.
+ */
+export function actionsByKind(byKind: Record<string, IdeaActions>, others: IdeaActions): IdeaActions {
+  const of = (post: Post) => byKind[post.kind] ?? others;
+  return {
+    describe: (post) => of(post).describe?.(post) ?? `بوست ${post.id}`,
+    swap: async (post) => {
+      const swap = of(post).swap;
+      if (!swap) throw new PostRefused('البوست ده مينفعش يتبدّل');
+      return swap.call(of(post), post);
+    },
+    regenerate: async (post) => {
+      const regenerate = of(post).regenerate;
+      if (!regenerate) throw new PostRefused('مينفعش تتعمل صورة جديدة للبوست ده');
+      return regenerate.call(of(post), post);
+    },
+  };
+}

@@ -27,6 +27,7 @@
 | 19 | APR-02 (commit `332f6ac` on branch `APR-02-telegram-bot`; the Telegram approval bot, the shared admin actions, engine schema step 3) | Codex | triaged: 5 accepted and fixed, 1 partly accepted |
 | 20 | CNT-10 (commit `761ab4b` on branch `CNT-10-day-posts`; the day posts after the fetch, swap and new image, `POST_TIMES_<PLATFORM>`, tenders schema step 4) | Codex | triaged: 6 accepted and fixed, 1 partly accepted |
 | 21 | CNT-07 (commit `719c2b0` on branch `CNT-07-paid-teasers`; paid-tender teasers: the paid fetch and `site_rank`, teaser places and fallback, teaser caption and design, `PAID_EVERY`, tenders schema step 5) | Codex | triaged: 3 accepted and fixed |
+| 22 | CNT-08 (commit `14d193f` on branch `CNT-08-archive-post`; the daily archive post: the 30-minute check, the archive design and caption, `ARCHIVE_*`, tenders schema step 6) | review agent (`devflow:reviewer`; Codex's 5-hour limit was used up) | triaged: 5 accepted and fixed, 1 accepted (fixed by RV22-01) |
 
 <!-- One section per batch:
 
@@ -304,3 +305,16 @@ Fixes on branch `CNT-07-paid-teasers`, not committed yet. Each has a test that f
 | RV21-01 | accepted and fixed | A paid fetch that fails, is refused or is stopped takes away every paid tender's `site_rank`, as the alert says: the day's teaser places take free tenders, never a paid tender of an older answer the site may no longer list. Test: a paid fetch that succeeds, then one the next day that fails or is refused, leaves no rank |
 | RV21-02 | accepted and fixed | `fetchDone` (`src/tenders/site/daily-fetch.ts`): the day's fetch is done when the free one succeeded and, with teasers on, the paid one ended (`ok`, `failed` or `refused`, not `stopped`). The day's posts wait for it, so the 15-minute job never prepares the day while the paid fetch runs, and `dueAtStart` fetches again after a stop between the two. Tests: no paid fetch yet or a stopped one makes nothing, a failed or refused one makes the day, teasers off waits for none; a stop between the two leaves the day to fetch at start |
 | RV21-03 | accepted and fixed | The day's posts share one mix of sectors: `selectTenders` takes `after`, the posts already chosen in order, whose sectors count as picked; the day posts give it the posts made so far, of either kind, and take the first candidate of the post's kind. Within one kind this picks as before (the greedy mix continued). Tests: free A and B, paid B then C in the site's order, gives the teaser C; the selection with `after` |
+
+## Batch 22: CNT-08
+
+Reviewed by the review agent, as the supervisor asked, while Codex's 5-hour limit was used up. Fixes on branch `CNT-08-archive-post`, not committed yet; their tests are in `test/archive-post.test.ts` and `test/config.test.ts`.
+
+| Finding | Verdict | What was done |
+|---|---|---|
+| RV22-01 | accepted and fixed | A check after `ARCHIVE_UNTIL` on a day with no `archives` row (the program was stopped or asleep at the last check, or that check did not finish) writes `missing` and tells the admin once; the job runs every 30 minutes all day and the start checks too, so the next one after the window does it. Tests: "tells the admin once when the window passed with the day undecided", and the window test now expects `missing` at 15:01 with no request |
+| RV22-02 | accepted (fixed by RV22-01) | A last check skipped because an earlier one was still running leaves the day undecided; the first check after the window now decides it and tells the admin. No extra time limit around the render: Playwright's own launch and page limits already bound it |
+| RV22-03 | accepted and fixed | `templates/archive.html`: a sector name still too wide after the words are dropped (one long word) is cut letter by letter with "…", so one name never costs the day's post. Test: "fits a sector name of one word too long to cut at a word" (a 120-letter word renders) |
+| RV22-04 | accepted and fixed | The image of a post that could not be saved is deleted, so a retry takes `archive.png` again and leaves no file no post shows. Tests: a refused `posts.create` saves neither the post nor the day row, keeps no image, and the next check posts; the long-name render test is named for what it proves (a PNG means the renderer found every name fitted) |
+| RV22-05 | accepted and fixed | The last check's "no archive" reason says, if this happens every day, to check that the site serves `/api/social/archive` and `SITE_API_URL`. Test: "points at the endpoint and SITE_API_URL" |
+| RV22-06 | accepted and fixed | `ARCHIVE_MIN_TENDERS` runs from 1 to 10000 (`src/config.ts`, `.env.example`), so a day with no tenders is never posted. Test: 0 is refused |
