@@ -77,6 +77,7 @@ Assumptions (to confirm): until the logo file is given (`assets/brand/logo.svg` 
 - 2026-11-27 [note] The supervisor allowed starting before CNT-04 with a temporary image: a navy placeholder until the sector images are approved
 - 2026-11-27 [done] `templates/feed.html` (the design, Cairo font embedded) filled by `src/tenders/render/feed.ts` (`feedText`, `feedHtml`, `createRenderer`: one Chromium for many posts, the title fitted to two lines and a card's value shrunk then wrapped, never cut). `npm run feed:samples` writes three samples to `data/samples/`. Test: `npm test` (`test/feed.test.ts`, CNT-03), then `npm run feed:samples` and open the PNGs
 - 2026-11-27 [fix] RV14-01 to RV14-06: one-pass slot filling; text cut only between whole words; a post whose text cannot be shown whole is refused with `RenderError`; an unknown currency left out (review batch 14)
+- 2026-11-27 [note] The supervisor merged pull request #12; the card stays in review for the logo, the CNT-04 images and the supervisor's look at the samples
 
 ## CNT-04 · Sector image library
 > status: todo | priority: P1 | layer: core | size: S | phase: 3 | depends: ENV-01

@@ -20,6 +20,7 @@
 | 12 | SRC-04 (branch `SRC-04-daily-fetch`, uncommitted; contract check, site client, daily fetch, its tables and tests) | Codex | triaged: 11 accepted and fixed |
 | 13 | SRC-08 and ADR-020 (branch `SRC-08-skip-bad-tender`, uncommitted; a malformed tender left out, the left_out column) | Codex | triaged: 5 accepted and fixed |
 | 14 | CNT-03 (branch `CNT-03-feed-design`, uncommitted; the feed template, the renderer, its tests and the CI step) | Codex | triaged: 6 accepted and fixed, 1 partly accepted |
+| 15 | SRC-03 (branch `SRC-03-contract-check`, uncommitted; `npm run contract:check`, the archive reader, its settings and tests) | Codex | triaged: 8 accepted and fixed |
 
 <!-- One section per batch:
 
@@ -211,3 +212,18 @@ Fixes on branch `CNT-03-feed-design`, not committed yet.
 | RV14-05 | accepted and fixed | The currency goes through the caption's `text()`: "غير محدد" is left out and the amount stays. Test |
 | RV14-06 | accepted and fixed | The number test compares every number shown, in order, with the list expected from the fixture, for the deposit and for the booklet price with fractions and another date |
 | RV14-07 | partly accepted | Added: the title's lines counted apart from `fitPost()` from the text's own boxes, and a test that a failed render rejects and the renderer still renders the next post. Not added: a test that pages are closed on failure; `page.close()` sits in `finally` and proving it would need the renderer to expose its browser only for the test |
+
+## Batch 15: SRC-03
+
+Fixes on branch `SRC-03-contract-check`, not committed yet.
+
+| Finding | Verdict | What was done |
+|---|---|---|
+| RV15-01 | accepted and fixed | Both systems' secrets, plain and as JSON writes them, are replaced by "[the secret]" in each answer before it is compared or shortened, and in every line of the report, errors and their causes included. Tests: a long key echoed in a tender's `details`, a key in an error and in its cause; neither the key nor its start is printed |
+| RV15-02 | accepted and fixed | A tender link passes only when the last address after redirects has the tender's id as a path part (the old site's short link sends a missing tender back home) and the title is in the page's `<title>` or an `<h1>`; an archive link only when it is not sent to another path. Tests: sent home, an error page naming the tender in a list, an archive sent to a login page |
+| RV15-03 | accepted and fixed | New settings `CHECK_LEGACY_SITE_URL` and `CHECK_NEW_SITE_URL`: each system's links are opened on its own site, the path kept, since both send the same production address for a tender. When both links still open the same address the check lists it as not checked and does not pass |
+| RV15-04 | accepted and fixed | When the other list has five sectors, every sector missing from it, books and computers included, is held to its fifth; the two moves are allowed beyond that only against a list of fewer than five. The card says so |
+| RV15-05 | accepted and fixed | The archive reader refuses a sector listed twice, next to itself or apart |
+| RV15-06 | accepted and fixed | A check that could not open a tender link (no tender sent by both, or the same address for both) lists it under "Not checked" and exits 1: passing means everything was checked |
+| RV15-07 | accepted and fixed | The command checks a day as the contract does (`isDay` in `src/tenders/dates.ts`): 2026-02-30, 2025-02-29 and 2026-11-31 stop it with exit 2 before any request |
+| RV15-08 | accepted and fixed | Every faked request must be a GET; the archive reader's rules each have a case (fraction and zero counts, a name with two spaces, a sector twice, a negative total, a wrong `meta`); the command itself is run against a local server: its defaults (two days back, yesterday), exit 0, 1 and 2, only GET requests |

@@ -109,6 +109,79 @@ export function readTendersAnswer(body: unknown, rules: AnswerRules): TendersAns
   return { tenders, meta: meta as TendersAnswer['meta'], leftOut };
 }
 
+/** A day's archive (`GET /api/social/archive`, ADR-008) */
+export interface Archive {
+  date: string;
+  tender_count: number;
+  /** The five biggest sectors at most, biggest first */
+  sectors: { name: string; count: number }[];
+  public_url: string;
+}
+
+export interface ArchiveAnswer {
+  archive: Archive;
+  meta: TendersAnswer['meta'];
+}
+
+/** Checks `GET /api/social/archive`'s answer for `date` against docs/specs/api-contract.md; throws ContractError. */
+export function readArchiveAnswer(body: unknown, date: string): ArchiveAnswer {
+  const problems: string[] = [];
+  const problem = (text: string) => {
+    if (problems.length < MAX_PROBLEMS) problems.push(text);
+  };
+  if (!isObject(body)) throw new ContractError(['the answer is not a JSON object']);
+  exactKeys(body, ['data', 'meta'], 'the answer', problem);
+  checkMeta(body.meta, problem);
+  const data = body.data;
+  if (!isObject(data)) {
+    problem('"data" is not an object');
+  } else {
+    exactKeys(data, ['date', 'tender_count', 'sectors', 'public_url'], '"data"', problem);
+    if (data.date !== date) problem(`"date" is ${shown(data.date)}, not the day asked (${date})`);
+    const total = data.tender_count;
+    if (!Number.isInteger(total) || (total as number) < 0) problem('"tender_count" is not a whole number of 0 or more');
+    if (!Array.isArray(data.sectors)) {
+      problem('"sectors" is not a list');
+    } else {
+      if (data.sectors.length > 5) problem(`"sectors" lists ${data.sectors.length}, more than 5`);
+      let sum = 0;
+      let before: { name: string; count: number } | undefined;
+      const names = new Set<string>();
+      for (const [i, s] of data.sectors.entries()) {
+        const at = `sector at place ${i + 1}`;
+        if (!isObject(s) || Object.keys(s).length !== 2 || !isText(s.name) || !Number.isInteger(s.count) || (s.count as number) < 1) {
+          problem(`${at} is not {name, count above 0}`);
+          continue;
+        }
+        const sector = { name: s.name, count: s.count as number };
+        if (/\s{2,}|[^\S ]/.test(sector.name)) problem(`${at} has repeated spaces or a line break in its name`);
+        if (names.has(sector.name)) problem(`${at} lists ${shown(sector.name)} again`);
+        names.add(sector.name);
+        // Biggest first; a tie in code point order of the name.
+        if (before && (sector.count > before.count || (sector.count === before.count && !(before.name < sector.name)))) {
+          problem(`${at} is out of order: biggest first, a tie by name`);
+        }
+        sum += sector.count;
+        before = sector;
+      }
+      if (Number.isInteger(total) && sum > (total as number)) problem(`the sectors count ${sum} tenders, more than "tender_count" (${total})`);
+    }
+    if (!isHttpUrlText(data.public_url)) problem('"public_url" is not an http(s) address');
+  }
+  if (problems.length > 0) throw new ContractError(problems);
+  return { archive: data as unknown as Archive, meta: body.meta as TendersAnswer['meta'] };
+}
+
+function isHttpUrlText(value: unknown): boolean {
+  if (typeof value !== 'string') return false;
+  try {
+    const url = new URL(value);
+    return (url.protocol === 'http:' || url.protocol === 'https:') && url.hostname !== '';
+  } catch {
+    return false;
+  }
+}
+
 /** `problem` gets the tender's own problems, `leak` the signs that the site sends what it must not. */
 function checkTender(t: Record<string, unknown>, rules: AnswerRules, problem: (text: string) => void, leak: (text: string) => void): void {
   exactKeys(t, KEYS, null, problem);

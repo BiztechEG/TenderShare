@@ -90,6 +90,7 @@ Format of every file: `docs/conventions.md`.
 - Run: `npm start` (board on `http://127.0.0.1:4300`, `/health` answers)
 - Type check: `npm run typecheck`; tests: `npm test` (`npm run test:watch` while working)
 - Start at logon: `powershell -ExecutionPolicy Bypass -File scripts	ask-install.ps1 -StartNow`; remove: `scripts	ask-remove.ps1`
+- Contract check between the two systems (SRC-03): `npm run contract:check -- --since YYYY-MM-DD --date YYYY-MM-DD` (`CHECK_*` settings in `.env`)
 - Feed image samples: `npm run feed:samples` (PNGs in `data/samples/`)
 - Board: `node tools/board/build-board.mjs` (prints the next card; `--check` validates only)
 - Checks before a pull request and a merge: `node tools/checks/run-checks.mjs` (`--list` shows them; they live in `.project/config.json` → `delivery.checks`)

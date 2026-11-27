@@ -12,7 +12,8 @@
     "typecheck": "tsc",
     "test": "vitest run",
     "test:watch": "vitest",
-    "feed:samples": "node src/tenders/render/samples.ts"
+    "feed:samples": "node src/tenders/render/samples.ts",
+    "contract:check": "node src/tenders/site/contract-check-cli.ts"
   },
   "devDependencies": {
     "@types/better-sqlite3": "^9.6.0",
