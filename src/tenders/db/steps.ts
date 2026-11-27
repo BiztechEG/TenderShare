@@ -75,5 +75,12 @@ export const TENDERS_SCHEMA: SchemaOwner = {
         swapped_at TEXT NOT NULL
       );`,
     },
+    {
+      step: 5,
+      name: 'tenders.site_rank',
+      // A paid tender's place in the last paid fetch: the site orders them by a deposit it does not send (CNT-07,
+      // ADR-007). Null for a free tender, and for a paid one the last fetch did not return.
+      sql: 'ALTER TABLE tenders ADD COLUMN site_rank INTEGER',
+    },
   ],
 };

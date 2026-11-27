@@ -3,7 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { type Browser, chromium } from 'playwright';
 import type { EntityNameMode } from '../../config.ts';
-import { amount, GENERIC_ENTITY, GENERIC_TYPE, longDate, text } from '../content/caption.ts';
+import { amount, GENERIC_ENTITY, GENERIC_TYPE, longDate, refuseHiddenFields, text } from '../content/caption.ts';
 import type { Money, Tender } from '../site/tender.ts';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
@@ -28,12 +28,19 @@ export interface FeedText {
   badge: string;
   title: string;
   sub: string;
-  cards: { label: string; value: string }[];
+  /** A locked card stands in for what only subscribers see (CNT-07) */
+  cards: { label: string; value: string; locked?: true }[];
+  /** A paid tender's teaser: the "للمشتركين" lock badge */
+  lock: boolean;
   site: string;
   whatsapp: string;
 }
 
+/** A teaser's locked card, in place of the deposit (ADR-007) */
+export const LOCKED_CARD = { label: 'التأمين والكراسة', value: 'للمشتركين', locked: true } as const;
+
 export function feedText(tender: Tender, entityNameMode: EntityNameMode): FeedText {
+  if (tender.access === 'paid') return teaserText(tender);
   const entity = (entityNameMode === 'real' ? text(tender.entity) : null) ?? GENERIC_ENTITY;
   // Formatted as the caption formats it: an unknown currency is left out, the amount stays (RV14-05).
   const money = (label: string, value: Money | null) =>
@@ -52,10 +59,30 @@ export function feedText(tender: Tender, entityNameMode: EntityNameMode): FeedTe
     title: text(tender.title) ?? '',
     sub: [entity, text(tender.sector)].filter(Boolean).join(' · '),
     cards,
+    lock: false,
     site: new URL(tender.public_url).host,
     whatsapp: WHATSAPP_NUMBER,
   };
 }
+
+/** A paid tender's teaser (CNT-07): only the fields the site sends for it; its entity, deposit and booklet are locked */
+function teaserText(tender: Tender): FeedText {
+  refuseHiddenFields(tender);
+  const city = text(tender.city);
+  const [weekday, ...date] = longDate(tender.deadline).split(' ');
+  return {
+    badge: text(tender.type) ?? GENERIC_TYPE,
+    title: text(tender.title) ?? '',
+    sub: text(tender.sector) ?? '',
+    cards: [...(city ? [{ label: 'المحافظة', value: city }] : []), { label: `آخر موعد · ${weekday}`, value: date.join(' ') }, { ...LOCKED_CARD }],
+    lock: true,
+    site: new URL(tender.public_url).host,
+    whatsapp: WHATSAPP_NUMBER,
+  };
+}
+
+const LOCK_ICON =
+  '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 1a5 5 0 0 0-5 5v3H6a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V11a2 2 0 0 0-2-2h-1V6a5 5 0 0 0-5-5zm-3 8V6a3 3 0 0 1 6 0v3H9zm3 4a2 2 0 0 1 1 3.73V19h-2v-2.27A2 2 0 0 1 12 13z"/></svg>';
 
 /** The template filled for one tender, ready to render */
 export function feedHtml(tender: Tender, options: FeedOptions): string {
@@ -65,7 +92,10 @@ export function feedHtml(tender: Tender, options: FeedOptions): string {
     font: fontData(),
     logo: logo ? `<img src="${dataUrl(logo)}" alt="">` : '<div class="wordmark">مناقصات <span>مصر</span></div>',
     photo: options.image ? `<img src="${dataUrl(options.image)}" alt="">` : '<div class="placeholder">مناقصات مصر</div>',
-    cards: t.cards.map((c) => `<div class="card"><div class="k">${escape(c.label)}</div><div class="v">${escape(c.value)}</div></div>`).join(''),
+    cards: t.cards
+      .map((c) => `<div class="card${c.locked ? ' locked' : ''}"><div class="k">${escape(c.label)}</div><div class="v">${c.locked ? LOCK_ICON : ''}${escape(c.value)}</div></div>`)
+      .join(''),
+    lock: t.lock ? `<span class="lock">${LOCK_ICON}للمشتركين</span>` : '',
   };
   const values: Record<string, string> = { badge: t.badge, title: t.title, sub: t.sub, site: t.site, whatsapp: t.whatsapp };
   // One pass over the template only: braces in an API value are never read as a slot (RV14-01).

@@ -76,7 +76,7 @@ else if (config.telegram.chatIds.length === 0) {
 
 // The tender idea's jobs (SRC-04); their alerts go where the program's go (the log, and the bot's chats).
 const alert = program.alert;
-const dailyFetch = createDailyFetch({ db: program.db, siteApiUrl: config.siteApiUrl, secret: config.socialApiSecret, log, alert });
+const dailyFetch = createDailyFetch({ db: program.db, siteApiUrl: config.siteApiUrl, secret: config.socialApiSecret, log, alert, paid: config.paidEvery > 0 });
 const days = dayPosts!;
 // The day's posts are made once its fetch succeeds (CNT-10). A failure is logged each time and told once a day; the
 // job tries again every 15 minutes while it lasts (RV20-02), and does nothing once the day is done.
@@ -100,7 +100,7 @@ program.scheduler.add({
 });
 program.scheduler.add({ name: DAY_POSTS_JOB, pattern: DAY_POSTS_PATTERN, run: prepareDay });
 if (dailyFetch.dueAtStart()) {
-  log.info('No fetch has succeeded today and 07:00 has passed: fetching now');
+  log.info("Today's fetch is not done and 07:00 has passed: fetching now");
   void program.scheduler.runNow(FETCH_JOB);
 } else {
   // Today was fetched before a stop that came ahead of its posts: they are made now.

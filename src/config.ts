@@ -15,6 +15,8 @@ export interface Config {
   postsPerDay: Record<Platform, number>;
   /** Each platform's post times, "HH:MM" Cairo time, earliest first: the day's first post takes the first (CNT-10) */
   postTimes: Record<Platform, string[]>;
+  /** Every n-th post of the day is a paid tender's teaser; 0 makes none (CNT-07, ADR-024) */
+  paidEvery: number;
   /** Tenders in the 09:00 Telegram digest (PUB-01) */
   digestSize: number;
   /** Tender types that are not an open call, never selected (CNT-01) */
@@ -89,6 +91,7 @@ export function loadConfig(env: Env, rootDir: string): Config {
       return [p, times];
     }),
   ) as Record<Platform, string[]>;
+  const paidEvery = wholeNumber('PAID_EVERY', 3, 0, 10);
   const digestSize = wholeNumber('TELEGRAM_DIGEST_SIZE', 5, 3, 5);
   const skippedTenderTypes = (value('SKIPPED_TENDER_TYPES') ?? 'استدراك,نتيجة')
     .split(',')
@@ -125,6 +128,7 @@ export function loadConfig(env: Env, rootDir: string): Config {
     entityNameMode: entityNameMode as EntityNameMode,
     postsPerDay,
     postTimes,
+    paidEvery,
     digestSize,
     skippedTenderTypes,
     telegram: telegramToken === undefined ? null : { token: telegramToken, chatIds: [...new Set(chatIds)] },

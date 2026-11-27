@@ -134,21 +134,25 @@ Recommendation: post fewer on a short day; never reach back past 48 hours.
 - 2026-11-24 [note] The paid-teaser idea was agreed and recorded as CNT-07 (ADR-007); it also widens the pool on short days
 
 ## CNT-07 · Paid-tender teasers
-> status: todo | priority: P1 | layer: core, ui | size: M | phase: 3 | depends: CNT-01, CNT-02, CNT-03, SRC-01
+> status: review | priority: P1 | layer: core, ui | size: M | phase: 3 | depends: CNT-01, CNT-02, CNT-03, SRC-01
 
 Decided with the supervisor on 2026-11-24 (ADR-007). The goal is more paid subscribers: the post shows that the tender exists and the reader subscribes to see the rest.
 
-- [ ] The program asks the site for paid tenders with `access=paid` and takes them in the site's order (highest deposit first); the same rules as CNT-01 apply (last 48 hours, deadline at least 5 days away, never posted, mixed sectors)
-- [ ] The share of paid posts per platform per day is a setting; it starts at 1 out of every 3
-- [ ] A teaser caption shows only the title, type, sector, city, deadline and link, and ends with a call to subscribe to see the entity, deposit and booklet
-- [ ] A teaser design: the CNT-03 template with a "للمشتركين" lock badge, the city and deadline cards, and a locked card in place of the deposit
-- [ ] A test proves a teaser's caption and image contain no entity, deposit, booklet or details, and the program refuses a paid item whose hidden fields are not `null`
-- [ ] Teasers go through the same board and approval (APR-03) and are marked as paid on the board
+- [x] The program asks the site for paid tenders with `access=paid` and takes them in the site's order (highest deposit first); the same rules as CNT-01 apply (last 48 hours, deadline at least 5 days away, never posted, mixed sectors)
+- [x] The share of paid posts per platform per day is a setting; it starts at 1 out of every 3
+- [x] A teaser caption shows only the title, type, sector, city, deadline and link, and ends with a call to subscribe to see the entity, deposit and booklet
+- [x] A teaser design: the CNT-03 template with a "للمشتركين" lock badge, the city and deadline cards, and a locked card in place of the deposit
+- [x] A test proves a teaser's caption and image contain no entity, deposit, booklet or details, and the program refuses a paid item whose hidden fields are not `null`
+- [x] Teasers go through the same board and approval (APR-03) and are marked as paid on the board
 
 Assumption: the Telegram 09:00 "مناقصات النهارده" message stays free tenders only.
 
 #### Log
 - 2026-11-24 [created]
+- 2026-11-27 [start] Branch `CNT-07-paid-teasers` from main, after CNT-10 (the day's posts) was merged
+- 2026-11-27 [decision] ADR-024: every third post of the day is a teaser (`PAID_EVERY`, the 20:00 post with the default times; LinkedIn and WhatsApp stay free), a free or paid post missing takes the other kind, swap keeps the kind, and the teaser caption speaks of an opportunity
+- 2026-11-27 [done] Paid teasers. `PAID_EVERY` (`src/config.ts`, `.env.example`, default 3). The 07:00 fetch asks for `access=paid` after the free tenders and keeps the site's order in `tenders.site_rank` (tenders schema step 5, `src/tenders/site/daily-fetch.ts`); a failed paid fetch is told and the day goes on. `selectTenders` takes paid tenders in the order given (`access: 'paid'`). `src/tenders/day-posts.ts`: every n-th post is a teaser of kind `paid`, a post with no tender of its kind takes the other kind, swap keeps the kind, describe marks a teaser `🔒 مدفوعة` on the board and in the bot. `buildCaption` writes the teaser template (ADR-024) and `feedText` the teaser design (`templates/feed.html`: the lock badge and the locked card); both refuse a paid tender that came with a hidden field (`HiddenFieldsError`), which the day passes over and logs. Test: `npm test` (CNT-07 in `test/day-posts.test.ts`, `caption.test.ts`, `feed.test.ts`, `select.test.ts`, `daily-fetch.test.ts`, `config.test.ts`); `npm run feed:samples` and open `data/samples/feed-paid-teaser.png`; live: after 07:00 the board shows the 20:00 post marked `🔒 مدفوعة`
+- 2026-11-27 [fix] Review batch 21 (`docs/reviews/triage.md`): a paid fetch that does not succeed takes away the older order, so the teasers take free tenders (RV21-01); the day's posts wait for the paid fetch to end and a stop between the two fetches again at start (`fetchDone`, RV21-02); free and paid posts share one mix of sectors (`after` in `selectTenders`, RV21-03)
 
 ## CNT-08 · Daily archive post
 > status: todo | priority: P1 | layer: core, ui | size: M | phase: 3 | depends: SRC-05, APR-02, CNT-03
@@ -202,3 +206,4 @@ Confirmed by the supervisor on 2026-11-27: LinkedIn's and WhatsApp's one post a 
 - 2026-11-27 [note] The supervisor confirmed: LinkedIn's and WhatsApp's one post is the day's first, at 10:00 (a setting); a time whose approval has already closed when the day is prepared is dropped, not moved; "new image" takes the next image of the sector's library (CNT-04) until CNT-09 brings the API's images
 - 2026-11-27 [done] `src/tenders/day-posts.ts`: `prepare()` makes the day's free posts once its fetch is ok (selection, captions, image rendered into `<DATA_DIR>/images/<day>/`, a target per platform at its n-th time; a time whose approval closed is dropped, a tender whose text does not fit is passed over; all posts and the `prepared_days` row in one transaction); swap (the best tender left, captions for the post's platforms, new image; the one swapped out kept in `swapped_out`), new image (the sector's next library image, none when it has only the one shown), describe. Tenders schema step 4. Settings `POST_TIMES_<PLATFORM>` (`src/config.ts`, `.env.example`). `program` takes an `actions` factory made with the posts; `main` prepares after an ok fetch and at start, and alerts a failure. Test: `npm test` (`test/day-posts.test.ts`, `test/config.test.ts` CNT-10, `test/program.test.ts` CNT-10); live: `npm start` after 07:00 with the site API reachable, then the board shows the day's posts and the bot sends them
 - 2026-11-27 [fix] Review batch 20 (`docs/reviews/triage.md`): prepare, swap and new image one at a time, a swap's tender kept out of other swaps (RV20-01); a time that closed while the images were made dropped, not the whole day, and the `day-posts` job every 15 minutes while a failure lasts (RV20-02); `rendered_images` (tenders step 4): a new image drawn from the captions' record and never the image shown (RV20-03, RV20-04); an image's use written once its PNG is made (RV20-05); the list made again without a tender passed over (RV20-06); more tests (RV20-07)
+- 2026-11-27 [decision] ADR-024 (on CNT-07's branch): every third post of the day is a paid teaser, a post with no tender of its kind left takes the other kind, and swap keeps the kind

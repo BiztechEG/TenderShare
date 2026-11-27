@@ -26,6 +26,7 @@
 | 18 | APR-03 (branch `APR-03-approval-rules`, uncommitted; approval deadlines per post kind, expiry, `due` and `claim`) | Codex | triaged: 4 accepted and fixed |
 | 19 | APR-02 (commit `332f6ac` on branch `APR-02-telegram-bot`; the Telegram approval bot, the shared admin actions, engine schema step 3) | Codex | triaged: 5 accepted and fixed, 1 partly accepted |
 | 20 | CNT-10 (commit `761ab4b` on branch `CNT-10-day-posts`; the day posts after the fetch, swap and new image, `POST_TIMES_<PLATFORM>`, tenders schema step 4) | Codex | triaged: 6 accepted and fixed, 1 partly accepted |
+| 21 | CNT-07 (commit `719c2b0` on branch `CNT-07-paid-teasers`; paid-tender teasers: the paid fetch and `site_rank`, teaser places and fallback, teaser caption and design, `PAID_EVERY`, tenders schema step 5) | Codex | triaged: 3 accepted and fixed |
 
 <!-- One section per batch:
 
@@ -293,3 +294,13 @@ Fixes on branch `CNT-10-day-posts`, not committed yet. Tenders schema step 4 gai
 | RV20-05 | partly accepted | Choosing an image no longer records its use (`chooseSectorImage`, `recordImageUse`; `pickSectorImage` does both, as before); the use and the `rendered_images` row are written once the PNG is made, so a failed render leaves the turn as it was, and the image shown is read from `rendered_images`, not the last use. Not taken: a use is written when the image is made, before the day's transaction or the engine saving a regenerate; if that save then fails (rare: an old revision), the image counts as used once more, which only shifts the turn and never shows a wrong image. Test: a failed regenerate records nothing, the next one takes the image never used |
 | RV20-06 | accepted and fixed | A tender whose post cannot show its text is left out and the day's list is made again without it; since the mix is greedy, the posts already made stay first, and the next slot takes the best tender of a sector used least. Test: A1, B1 (cannot show), A2, B2 gives A1, B2, A2 |
 | RV20-07 | accepted and fixed | Tests added: a restart (a new connection and no memory) makes nothing again; a post refused after the first was made saves none and leaves the day to do; each platform's own count and times; a time in the hour Cairo repeats (2026-10-29 23:30); the HTML sent to the renderer holds the stored tender's deposit, deadline and title |
+
+## Batch 21: CNT-07
+
+Fixes on branch `CNT-07-paid-teasers`, not committed yet. Each has a test that fails on `719c2b0` and passes now ("CNT-07 review batch 21" in `test/daily-fetch.test.ts`, `test/day-posts.test.ts` and `test/select.test.ts`).
+
+| Finding | Verdict | What was done |
+|---|---|---|
+| RV21-01 | accepted and fixed | A paid fetch that fails, is refused or is stopped takes away every paid tender's `site_rank`, as the alert says: the day's teaser places take free tenders, never a paid tender of an older answer the site may no longer list. Test: a paid fetch that succeeds, then one the next day that fails or is refused, leaves no rank |
+| RV21-02 | accepted and fixed | `fetchDone` (`src/tenders/site/daily-fetch.ts`): the day's fetch is done when the free one succeeded and, with teasers on, the paid one ended (`ok`, `failed` or `refused`, not `stopped`). The day's posts wait for it, so the 15-minute job never prepares the day while the paid fetch runs, and `dueAtStart` fetches again after a stop between the two. Tests: no paid fetch yet or a stopped one makes nothing, a failed or refused one makes the day, teasers off waits for none; a stop between the two leaves the day to fetch at start |
+| RV21-03 | accepted and fixed | The day's posts share one mix of sectors: `selectTenders` takes `after`, the posts already chosen in order, whose sectors count as picked; the day posts give it the posts made so far, of either kind, and take the first candidate of the post's kind. Within one kind this picks as before (the greedy mix continued). Tests: free A and B, paid B then C in the site's order, gives the teaser C; the selection with `after` |

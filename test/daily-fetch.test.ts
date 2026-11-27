@@ -10,7 +10,7 @@ import { TENDERS_SCHEMA } from '../src/tenders/db/steps.ts';
 import type { FetchFn } from '../src/tenders/site/client.ts';
 import { createDailyFetch, FETCH_JOB, FETCH_LIMIT, FETCH_PATTERN, FETCH_TRIES, REQUEST_TIMEOUT_MS, RETRY_WAIT_MS } from '../src/tenders/site/daily-fetch.ts';
 import type { Tender } from '../src/tenders/site/tender.ts';
-import { tender } from './fixtures/tenders.ts';
+import { paidTender, tender } from './fixtures/tenders.ts';
 
 const SECRET = 'test-secret-value';
 /** 07:00 Cairo on 27 November (UTC+2) */
@@ -46,6 +46,8 @@ interface Over {
   realFetch?: boolean;
   siteApiUrl?: string;
   secret?: string;
+  /** Also fetches the paid tenders (CNT-07) */
+  paid?: boolean;
 }
 
 /** A site that gives these replies in turn, and a fetch wired to it */
@@ -77,6 +79,7 @@ function setup(replies: Reply[], over: Over = {}) {
     secret: over.secret ?? SECRET,
     log: { info: (m) => lines.push(`info ${m}`), warn: (m) => lines.push(`warn ${m}`), error: (m) => lines.push(`error ${m}`) },
     alert: (m) => alerts.push(m),
+    paid: over.paid ?? false,
     fetchFn,
     ...(over.defaults
       ? {}
@@ -252,7 +255,7 @@ describe('SRC-08 a database made before the left_out column', () => {
 
     const db = openDatabase(dir);
     cleanup.push(() => db.close());
-    expect(runSchemaSteps(db, [ENGINE_SCHEMA, TENDERS_SCHEMA])).toEqual(['tenders 2 tender_fetches.left_out', 'tenders 3 image_usage', 'tenders 4 prepared_days, swapped_out and rendered_images']);
+    expect(runSchemaSteps(db, [ENGINE_SCHEMA, TENDERS_SCHEMA])).toEqual(['tenders 2 tender_fetches.left_out', 'tenders 3 image_usage', 'tenders 4 prepared_days, swapped_out and rendered_images', 'tenders 5 tenders.site_rank']);
     expect(runSchemaSteps(db, [ENGINE_SCHEMA, TENDERS_SCHEMA])).toEqual([]);
     expect(stored(db).map((r) => r.id)).toEqual([1]);
     expect(fetches(db)).toEqual([expect.objectContaining({ outcome: 'ok', tender_count: 1, left_out: null })]);
@@ -439,5 +442,116 @@ describe('SRC-04 the fetch at start', () => {
     const db = database();
     expect(at('2026-07-01T03:59:00Z', db)).toBe(false);
     expect(at('2026-07-01T04:00:00Z', db)).toBe(true);
+  });
+});
+
+const ranks = (db: Db) => db.prepare('SELECT id, access, site_rank FROM tenders ORDER BY id').all();
+
+describe('CNT-07 the paid fetch', () => {
+  it("asks for the paid tenders after the free ones and keeps the site's order; the outcome is the free fetch's", async () => {
+    const { daily, db, calls, lines } = setup([ok([tender({ id: 1 })]), ok([paidTender({ id: 30 }), paidTender({ id: 10 }), paidTender({ id: 20 })])], { paid: true });
+    expect(await daily.run()).toEqual({ outcome: 'ok', count: 1, leftOut: 0, tries: 1 });
+    expect(calls.map((c) => new URL(c.url).searchParams.get('access'))).toEqual(['free', 'paid']);
+    expect(new URL(calls[1]!.url).searchParams.get('since')).toBe('2026-11-25');
+    expect(ranks(db)).toEqual([
+      { id: 1, access: 'free', site_rank: null },
+      { id: 10, access: 'paid', site_rank: 2 },
+      { id: 20, access: 'paid', site_rank: 3 },
+      { id: 30, access: 'paid', site_rank: 1 },
+    ]);
+    expect(fetches(db).map((f) => [f.access, f.outcome, f.tender_count])).toEqual([
+      ['free', 'ok', 1],
+      ['paid', 'ok', 3],
+    ]);
+    expect(lines).toContain('info Fetched 3 paid tenders published since 2026-11-25');
+  });
+
+  it('asks for no paid tenders when teasers are off, nor after a free fetch that did not succeed', async () => {
+    const off = setup([ok([tender({ id: 1 })])]);
+    await off.daily.run();
+    expect(off.calls).toHaveLength(1);
+
+    const refused = setup([ok([paidTender({ id: 2 })]), ok([])], { paid: true });
+    expect((await refused.daily.run()).outcome).toBe('refused');
+    expect(refused.calls).toHaveLength(1);
+  });
+
+  it("a paid fetch that fails is tried again, then told; the day goes on with free tenders in the teasers' places", async () => {
+    const { daily, db, alerts, waits } = setup([ok([tender({ id: 1 })]), new Error('socket hang up'), json({}, 503), json({}, 503)], { paid: true });
+    expect((await daily.run()).outcome).toBe('ok');
+    expect(waits).toEqual([RETRY_WAIT_MS, RETRY_WAIT_MS]);
+    expect(alerts).toEqual(["The daily fetch of paid tenders failed after 3 tries: The site answered 503; today's teasers take free tenders"]);
+    expect(fetches(db).map((f) => [f.access, f.outcome])).toEqual([
+      ['free', 'ok'],
+      ['paid', 'failed'],
+    ]);
+  });
+
+  it('refuses a paid answer that sends a hidden field, and stores none of it (ADR-007)', async () => {
+    const { daily, db, alerts } = setup([ok([]), ok([paidTender({ id: 5 }), { ...paidTender({ id: 6 }), entity: 'جهة' }])], { paid: true });
+    expect((await daily.run()).outcome).toBe('ok');
+    expect(alerts).toEqual([
+      'The daily fetch of paid tenders refused the site\'s answer. The site\'s answer breaks the contract: tender 6: "entity" must be null for a paid tender',
+    ]);
+    expect(ranks(db)).toEqual([]);
+  });
+
+  it('a later paid fetch takes away the place of a paid tender it no longer returns', async () => {
+    const db = database();
+    await setup([ok([]), ok([paidTender({ id: 10 }), paidTender({ id: 20 })])], { paid: true, db }).daily.run();
+    await setup([ok([]), ok([paidTender({ id: 20 })])], { paid: true, db }).daily.run();
+    expect(ranks(db)).toEqual([
+      { id: 10, access: 'paid', site_rank: null },
+      { id: 20, access: 'paid', site_rank: 1 },
+    ]);
+  });
+
+  it('does not warn when the paid answer reaches the limit: the site sends the highest deposits first', async () => {
+    const many = Array.from({ length: FETCH_LIMIT }, (_, i) => paidTender({ id: i + 1 }));
+    const { daily, lines } = setup([ok([]), ok(many)], { paid: true });
+    await daily.run();
+    expect(lines.filter((l) => l.startsWith('warn'))).toEqual([]);
+  });
+});
+
+describe('CNT-07 review batch 21', () => {
+  it.each([
+    ['fails', [new Error('socket hang up'), json({}, 503), json({}, 503)]],
+    ['is refused', [ok([{ ...paidTender({ id: 30 }), deposit: { amount: 5, currency: 'جنيه' } }])]],
+  ])('a paid fetch that %s leaves no paid tender of an older answer to tease (RV21-01)', async (_, replies) => {
+    const db = database();
+    await setup([ok([]), ok([paidTender({ id: 10 }), paidTender({ id: 20 })])], { paid: true, db }).daily.run();
+    const later = setup([ok([]), ...(replies as Reply[])], { paid: true, db, now: new Date('2026-11-28T05:00:00Z') });
+    expect((await later.daily.run()).outcome).toBe('ok');
+    expect(ranks(db)).toEqual([
+      { id: 10, access: 'paid', site_rank: null },
+      { id: 20, access: 'paid', site_rank: null },
+    ]);
+  });
+
+  it('a stop between the free and the paid fetch leaves the day to fetch at the next start (RV21-02)', async () => {
+    const db = database();
+    const first = setup([ok([tender({ id: 1 })]), 'hang'], { paid: true, db });
+    const running = first.daily.run();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    first.daily.stop();
+    expect((await running).outcome).toBe('ok');
+    expect(fetches(db).map((f) => [f.access, f.outcome])).toEqual([
+      ['free', 'ok'],
+      ['paid', 'stopped'],
+    ]);
+    expect(setup([], { paid: true, db }).daily.dueAtStart()).toBe(true);
+    // Without teasers the free fetch is the whole day's fetch.
+    expect(setup([], { db }).daily.dueAtStart()).toBe(false);
+  });
+
+  it('a paid fetch that failed ends the day\'s fetch: nothing to fetch again at start (RV21-02)', async () => {
+    const db = database();
+    await setup([ok([]), json({}, 400)], { paid: true, db }).daily.run();
+    expect(fetches(db).map((f) => [f.access, f.outcome])).toEqual([
+      ['free', 'ok'],
+      ['paid', 'failed'],
+    ]);
+    expect(setup([], { paid: true, db }).daily.dueAtStart()).toBe(false);
   });
 });

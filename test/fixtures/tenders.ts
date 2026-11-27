@@ -19,3 +19,8 @@ export function tender(over: Partial<Tender> & { id: number }): Tender {
     ...over,
   };
 }
+
+/** A synthetic paid tender: the site sends none of its entity, deposit, booklet or details (ADR-007). */
+export function paidTender(over: Partial<Tender> & { id: number }): Tender {
+  return tender({ details: null, entity: null, deposit: null, document_price: null, access: 'paid', ...over });
+}
