@@ -23,3 +23,4 @@ One file per decision. Format: [../conventions.md](../conventions.md) §4. New d
 | [ADR-017](017-engine-and-tender-idea-apart.md) | The core engine and the tender idea kept apart in one repository | accepted | 2026-11-26 |
 | [ADR-018](018-caption-with-no-type-says-operation.md) | A caption with no tender type says "عملية" | accepted | 2026-11-26 |
 | [ADR-019](019-npm-install-scripts-off.md) | npm install scripts are off | accepted | 2026-11-26 |
+| [ADR-020](020-malformed-tender-left-out.md) | A malformed tender is left out; the whole answer is refused only for its shape or a leak | accepted | 2026-11-27 |

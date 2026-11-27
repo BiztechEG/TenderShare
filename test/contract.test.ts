@@ -6,13 +6,22 @@ import { tender } from './fixtures/tenders.ts';
 const RULES: AnswerRules = { access: 'free', since: '2026-11-25', today: '2026-11-27', limit: 200 };
 const META = { system: 'legacy', generated_at: '2026-11-27T07:00:02+02:00' };
 const answer = (data: unknown[], meta: unknown = META) => ({ data, meta });
-/** The problems of a refused answer, or [] when it is accepted */
+/** Every problem found: a whole refusal's, or each left-out tender's as `<tender>: <problem>`; [] when all is kept */
 function problems(body: unknown, rules: AnswerRules = RULES): string[] {
   try {
-    readTendersAnswer(body, rules);
-    return [];
+    return readTendersAnswer(body, rules).leftOut.flatMap((t) => t.problems.map((p) => `${t.at}: ${p}`));
   } catch (err) {
     if (err instanceof ContractError) return err.problems;
+    throw err;
+  }
+}
+/** Whether the whole answer is refused, not only some tenders left out */
+function refused(body: unknown, rules: AnswerRules = RULES): boolean {
+  try {
+    readTendersAnswer(body, rules);
+    return false;
+  } catch (err) {
+    if (err instanceof ContractError) return true;
     throw err;
   }
 }
@@ -164,14 +173,74 @@ describe('SRC-04 a malformed answer is refused, with what is wrong', () => {
 
   it('refuses a tender listed twice, and an item that is not an object', () => {
     expect(problems(answer([tender({ id: 7 }), tender({ id: 7 })]))).toEqual(['tender 7 is listed twice']);
-    expect(problems(answer(['x']))).toEqual(['tender at place 1 is not an object']);
+    expect(problems(answer(['x']))).toEqual(['tender at place 1: it is not an object']);
   });
 
-  it('refuses the whole answer for one bad tender, and lists at most 20 problems', () => {
-    const many = Array.from({ length: 30 }, (_, i) => ({ ...tender({ id: i + 1 }), title: '' }));
-    const found = problems(answer([tender({ id: 100 }), ...many]));
+  it('lists at most 20 problems when it refuses the whole answer', () => {
+    const many = Array.from({ length: 30 }, (_, i) => tender({ id: i + 1, access: 'paid' }));
+    const found = problems(answer(many));
     expect(found).toHaveLength(20);
-    expect(found[0]).toBe('tender 1: "title" is not a text with letters');
+    expect(found[0]).toBe('tender 1: "access" is "paid", not "free"');
     expect(() => readTendersAnswer(answer(many), RULES)).toThrow(/^The site's answer breaks the contract: tender 1: /);
+  });
+});
+
+describe('SRC-08 a tender with its own problem is left out, the rest kept (ADR-020)', () => {
+  it('keeps the good tenders in order and lists each left out with all its problems', () => {
+    const good = [tender({ id: 3, published_on: '2026-11-27' }), tender({ id: 1 })];
+    const bad = { ...tender({ id: 2, published_on: '2026-11-26' }), title: 'توريد  أجهزة', details: '<p>نص</p>' };
+    const result = readTendersAnswer(answer([good[0], bad, 'x', good[1]]), RULES);
+    expect(result.tenders).toEqual(good);
+    expect(result.leftOut).toEqual([
+      { at: 'tender 2', problems: ['"title" has repeated spaces or a line break', '"details" has HTML'] },
+      { at: 'tender at place 3', problems: ['it is not an object'] },
+    ]);
+  });
+
+  it('leaves out, and does not refuse the answer for, any problem of one tender', () => {
+    const own: [string, unknown][] = [['phone', '0100'], ['id', 0], ['title', ' '], ['deposit', { amount: 0, currency: 'ج.م' }], ['published_on', '2026-11-24'], ['deadline', '2026-11-26'], ['public_url', 'https://tenderegypt.com/s/999']];
+    for (const [key, value] of own) {
+      const body = answer([tender({ id: 1 }), { ...tender({ id: 7 }), [key]: value }]);
+      expect(refused(body), key).toBe(false);
+      expect(readTendersAnswer(body, RULES).tenders.map((t) => t.id), key).toEqual([1]);
+    }
+    const { city: _city, ...noCity } = tender({ id: 7 });
+    expect(readTendersAnswer(answer([noCity]), RULES)).toMatchObject({ tenders: [], leftOut: [{ at: 'tender 7', problems: ['"city" is missing'] }] });
+  });
+
+  it("still refuses the whole answer for a break of its shape", () => {
+    const two = [tender({ id: 1, published_on: '2026-11-25' }), tender({ id: 2, published_on: '2026-11-26' })];
+    expect(refused({ ...answer([tender({ id: 1 })]), links: {} })).toBe(true);
+    expect(refused(answer([tender({ id: 1 })], { ...META, system: 'staging' }))).toBe(true);
+    expect(refused(answer([tender({ id: 1 }), tender({ id: 2 })]), { ...RULES, limit: 1 })).toBe(true);
+    expect(refused(answer(two))).toBe(true);
+    expect(refused(answer([tender({ id: 1 }), tender({ id: 1 })]))).toBe(true);
+  });
+
+  it('still sees a left-out tender when it checks the shape: listed twice, out of order, over the limit', () => {
+    const bad = { ...tender({ id: 1 }), title: '' };
+    expect(refused(answer([tender({ id: 1 }), bad]))).toBe(true);
+    expect(refused(answer([tender({ id: 2, published_on: '2026-11-25' }), { ...tender({ id: 1, published_on: '2026-11-27' }), title: '' }]))).toBe(true);
+    expect(refused(answer([tender({ id: 2 }), bad]), { ...RULES, limit: 1 })).toBe(true);
+  });
+
+  it("leaves out a paid tender missing a hidden field, since nothing hidden was sent", () => {
+    const paid = { ...RULES, access: 'paid' as const };
+    const teaser = (id: number) => tender({ id, access: 'paid', details: null, entity: null, deposit: null, document_price: null });
+    for (const key of PAID_HIDDEN) {
+      const { [key]: _gone, ...missing } = teaser(8);
+      const result = readTendersAnswer(answer([teaser(7), missing]), paid);
+      expect(result.tenders.map((t) => t.id), key).toEqual([7]);
+      expect(result.leftOut, key).toEqual([{ at: 'tender 8', problems: [`"${key}" is missing`] }]);
+    }
+  });
+
+  it('still refuses the whole answer for a sign of a leak, even with one tender', () => {
+    expect(refused(answer([tender({ id: 1 }), tender({ id: 2, access: 'paid' })]))).toBe(true);
+    const paid = { ...RULES, access: 'paid' as const };
+    const teaser = tender({ id: 7, access: 'paid', details: null, entity: null, deposit: null, document_price: null });
+    for (const key of PAID_HIDDEN) {
+      expect(refused(answer([teaser, { ...teaser, id: 8, public_url: 'https://example.test/s/8', [key]: key === 'deposit' || key === 'document_price' ? { amount: 9, currency: 'ج.م' } : 'نص' }]), paid), key).toBe(true);
+    }
   });
 });

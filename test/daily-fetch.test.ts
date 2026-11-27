@@ -45,6 +45,7 @@ interface Over {
   /** Asks a real address instead of the faked replies */
   realFetch?: boolean;
   siteApiUrl?: string;
+  secret?: string;
 }
 
 /** A site that gives these replies in turn, and a fetch wired to it */
@@ -73,7 +74,7 @@ function setup(replies: Reply[], over: Over = {}) {
   const daily = createDailyFetch({
     db,
     siteApiUrl: over.siteApiUrl ?? 'https://site.test',
-    secret: SECRET,
+    secret: over.secret ?? SECRET,
     log: { info: (m) => lines.push(`info ${m}`), warn: (m) => lines.push(`warn ${m}`), error: (m) => lines.push(`error ${m}`) },
     alert: (m) => alerts.push(m),
     fetchFn,
@@ -99,7 +100,7 @@ const stored = (db: Db) =>
     last_fetched_at: string;
   }[];
 const fetches = (db: Db) =>
-  db.prepare('SELECT day, since, access, outcome, tries, tender_count, reason FROM tender_fetches ORDER BY id').all() as Record<string, unknown>[];
+  db.prepare('SELECT day, since, access, outcome, tries, tender_count, left_out, reason FROM tender_fetches ORDER BY id').all() as Record<string, unknown>[];
 
 describe('SRC-04 the request', () => {
   it('asks for the free tenders since two days back, at most 200, with the secret as a Bearer token', async () => {
@@ -128,12 +129,12 @@ describe('SRC-04 storing the tenders', () => {
   it('stores each tender as the API sent it, with the fields selection needs, and records the fetch', async () => {
     const list = [tender({ id: 2, published_on: '2026-11-27' }), tender({ id: 1, deposit: { amount: 9000, currency: 'ج.م' } })];
     const { daily, db, lines } = setup([ok(list)]);
-    expect(await daily.run()).toEqual({ outcome: 'ok', count: 2, tries: 1 });
+    expect(await daily.run()).toEqual({ outcome: 'ok', count: 2, leftOut: 0, tries: 1 });
     const rows = stored(db);
     expect(rows.map((r) => JSON.parse(r.record) as Tender)).toEqual([list[1], list[0]]);
     expect(rows[1]).toMatchObject({ id: 2, access: 'free', published_on: '2026-11-27', deadline: '2026-12-15' });
     expect(rows[0]!.first_fetched_at).toBe(SEVEN.toISOString());
-    expect(fetches(db)).toEqual([{ day: '2026-11-27', since: '2026-11-25', access: 'free', outcome: 'ok', tries: 1, tender_count: 2, reason: null }]);
+    expect(fetches(db)).toEqual([{ day: '2026-11-27', since: '2026-11-25', access: 'free', outcome: 'ok', tries: 1, tender_count: 2, left_out: 0, reason: null }]);
     expect(lines).toEqual(['info Fetched 2 free tenders published since 2026-11-25']);
   });
 
@@ -157,14 +158,14 @@ describe('SRC-04 storing the tenders', () => {
 
 describe('SRC-04 a malformed answer', () => {
   it('is refused whole: nothing stored, not tried again, and the alert says what is wrong', async () => {
-    const list = [tender({ id: 1 }), { ...tender({ id: 2 }), deadline: '2026-11-20' }];
+    const list = [tender({ id: 1 }), tender({ id: 2, access: 'paid' })];
     const { daily, db, calls, alerts } = setup([ok(list), ok([])]);
     const result = await daily.run();
     expect(result).toMatchObject({ outcome: 'refused', tries: 1 });
     expect(calls).toHaveLength(1);
     expect(stored(db)).toEqual([]);
-    expect(alerts).toEqual(['The daily fetch refused the site\'s answer. The site\'s answer breaks the contract: tender 2: "deadline" 2026-11-20 has passed']);
-    expect(fetches(db)[0]).toMatchObject({ outcome: 'refused', tender_count: null, reason: expect.stringContaining('tender 2') });
+    expect(alerts).toEqual(['The daily fetch refused the site\'s answer. The site\'s answer breaks the contract: tender 2: "access" is "paid", not "free"']);
+    expect(fetches(db)[0]).toMatchObject({ outcome: 'refused', tender_count: null, left_out: null, reason: expect.stringContaining('tender 2') });
   });
 
   it('refuses an answer that is not JSON', async () => {
@@ -174,10 +175,95 @@ describe('SRC-04 a malformed answer', () => {
   });
 });
 
+describe('SRC-08 a tender with its own problem', () => {
+  const bad = (id: number) => ({ ...tender({ id }), deadline: '2026-11-20' });
+
+  it('is left out: the rest is stored, the fetch counts as done, and the alert names it', async () => {
+    const { daily, db, alerts, lines } = setup([ok([tender({ id: 1 }), bad(2)])]);
+    expect(await daily.run()).toEqual({ outcome: 'ok', count: 1, leftOut: 1, tries: 1 });
+    expect(stored(db).map((r) => r.id)).toEqual([1]);
+    const reason = 'tender 2: "deadline" 2026-11-20 has passed';
+    expect(alerts).toEqual([`The daily fetch left out 1 tenders that break the contract. ${reason}`]);
+    expect(lines).toContain('info Fetched 1 free tenders published since 2026-11-25 (1 left out)');
+    expect(fetches(db)).toEqual([expect.objectContaining({ outcome: 'ok', tender_count: 1, left_out: 1, reason })]);
+    expect(setup([], { db }).daily.dueAtStart()).toBe(false);
+  });
+
+  it('when every tender has a problem, stores none and still alerts', async () => {
+    const { daily, db, alerts } = setup([ok([bad(1), bad(2)])]);
+    expect(await daily.run()).toEqual({ outcome: 'ok', count: 0, leftOut: 2, tries: 1 });
+    expect(stored(db)).toEqual([]);
+    expect(alerts[0]).toMatch(/^The daily fetch left out 2 tenders that break the contract. tender 1: .*; tender 2: /);
+  });
+
+  it('names every tender left out, in the alert and in the fetch record', async () => {
+    const list = [tender({ id: 100 }), ...Array.from({ length: 25 }, (_, i) => bad(i + 1))];
+    const { daily, db, alerts } = setup([ok(list)]);
+    await daily.run();
+    const reason = Array.from({ length: 25 }, (_, i) => `tender ${i + 1}: "deadline" 2026-11-20 has passed`).join('; ');
+    expect(alerts).toEqual([`The daily fetch left out 25 tenders that break the contract. ${reason}`]);
+    expect(fetches(db)[0]).toMatchObject({ left_out: 25, reason });
+  });
+
+  it('never writes a short secret that JSON escapes, when a left-out tender repeats it', async () => {
+    const secret = 'a"b\c';
+    const { daily, db, alerts, lines } = setup([ok([{ ...tender({ id: 1 }), [secret]: 1 }])], { secret });
+    await daily.run();
+    expect(alerts[0]).toBe('The daily fetch left out 1 tenders that break the contract. tender 1: "[the secret]" is not in the contract');
+    for (const text of [...alerts, ...lines, String(fetches(db)[0]!.reason)]) {
+      expect(text).not.toContain(secret);
+      expect(text).not.toContain(JSON.stringify(secret).slice(1, -1));
+    }
+  });
+
+  it('stores nothing when a left-out tender also breaks the shape of the answer', async () => {
+    const { daily, db } = setup([ok([tender({ id: 1 }), bad(1)])]);
+    expect(await daily.run()).toMatchObject({ outcome: 'refused' });
+    expect(stored(db)).toEqual([]);
+  });
+
+  it('never writes the secret when a left-out tender repeats it', async () => {
+    const { daily, db, alerts } = setup([ok([{ ...tender({ id: 1 }), [SECRET]: 1 }])]);
+    await daily.run();
+    // A key that long is quoted only by its length, before the secret is ever looked for.
+    expect(alerts[0]).toContain('tender 1: a value of 19 characters is not in the contract');
+    expect(JSON.stringify([alerts, fetches(db)])).not.toContain(SECRET);
+  });
+
+  it('counts the tenders left out toward the limit warning', async () => {
+    const list = [...Array.from({ length: FETCH_LIMIT - 1 }, (_, i) => tender({ id: i + 1 })), bad(FETCH_LIMIT)];
+    const { daily, lines } = setup([ok(list)]);
+    await daily.run();
+    expect(lines).toContain(`warn The fetch reached its limit of ${FETCH_LIMIT}: more tenders may exist`);
+  });
+});
+
+describe('SRC-08 a database made before the left_out column', () => {
+  it('keeps its fetches and tenders, gives their left_out null, and keeps today as fetched', async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'tendershare-upgrade-'));
+    cleanup.push(() => rmSync(dir, { recursive: true, force: true }));
+    const before = openDatabase(dir);
+    runSchemaSteps(before, [ENGINE_SCHEMA, { ...TENDERS_SCHEMA, steps: TENDERS_SCHEMA.steps.slice(0, 1) }]);
+    before.prepare("INSERT INTO tenders VALUES (1, 'free', '2026-11-26', '2026-12-15', '{}', 'a', 'a')").run();
+    before
+      .prepare("INSERT INTO tender_fetches (day, started_at, finished_at, access, since, outcome, tries, tender_count, reason) VALUES ('2026-11-27', 'a', 'a', 'free', '2026-11-25', 'ok', 1, 1, NULL)")
+      .run();
+    before.close();
+
+    const db = openDatabase(dir);
+    cleanup.push(() => db.close());
+    expect(runSchemaSteps(db, [ENGINE_SCHEMA, TENDERS_SCHEMA])).toEqual(['tenders 2 tender_fetches.left_out']);
+    expect(runSchemaSteps(db, [ENGINE_SCHEMA, TENDERS_SCHEMA])).toEqual([]);
+    expect(stored(db).map((r) => r.id)).toEqual([1]);
+    expect(fetches(db)).toEqual([expect.objectContaining({ outcome: 'ok', tender_count: 1, left_out: null })]);
+    expect(setup([], { db }).daily.dueAtStart()).toBe(false);
+  });
+});
+
 describe('SRC-04 when the site does not answer', () => {
   it('tries again after five minutes, and alerts no one when a later try works', async () => {
     const { daily, db, calls, alerts, waits, lines } = setup([new Error('connect ECONNREFUSED'), ok([tender({ id: 1 })])]);
-    expect(await daily.run()).toEqual({ outcome: 'ok', count: 1, tries: 2 });
+    expect(await daily.run()).toEqual({ outcome: 'ok', count: 1, leftOut: 0, tries: 2 });
     expect(calls).toHaveLength(2);
     expect(waits).toEqual([RETRY_WAIT_MS]);
     expect(RETRY_WAIT_MS).toBe(5 * 60_000);
@@ -197,7 +283,7 @@ describe('SRC-04 when the site does not answer', () => {
 
   it('tries again after a 429 that is not the last try', async () => {
     const { daily, calls, alerts } = setup([json({}, 429), ok([])]);
-    expect(await daily.run()).toEqual({ outcome: 'ok', count: 0, tries: 2 });
+    expect(await daily.run()).toEqual({ outcome: 'ok', count: 0, leftOut: 0, tries: 2 });
     expect(calls).toHaveLength(2);
     expect(alerts).toEqual([]);
   });

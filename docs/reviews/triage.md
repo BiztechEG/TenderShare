@@ -18,6 +18,7 @@
 | 10 | CNT-02 and CNT-05 (branch `CNT-02-caption`, uncommitted; caption, sector map and tests) | Codex | triaged: 2 accepted and fixed, 1 supervisor decision (ADR-018) |
 | 11 | ENV-05 (branch `ENV-05-database-scheduler`, uncommitted; database, schema steps, scheduler, start and stop) | Codex | triaged: 7 accepted and fixed |
 | 12 | SRC-04 (branch `SRC-04-daily-fetch`, uncommitted; contract check, site client, daily fetch, its tables and tests) | Codex | triaged: 11 accepted and fixed |
+| 13 | SRC-08 and ADR-020 (branch `SRC-08-skip-bad-tender`, uncommitted; a malformed tender left out, the left_out column) | Codex | triaged: 5 accepted and fixed |
 
 <!-- One section per batch:
 
@@ -183,3 +184,16 @@ Fixes on branch `SRC-04-daily-fetch`, not committed yet.
 | RV12-09 | accepted and fixed | The `limit` asked for reaches the check: more tenders are refused. A free answer must be newest first (equal days allowed); a paid one is not checked, since its order comes from a deposit the site does not send |
 | RV12-10 | accepted and fixed | Tests with the program's own wait: `stop()` ends the real five-minute wait at once. A test pins 3 tries, 5 minutes and 30 seconds. A real localhost server whose body stops coming: the time limit counts it as no answer and tries again, and `stop()` ends the reading |
 | RV12-11 | accepted and fixed | A 429 on the first try is followed by a successful second; the paid test covers all four hidden fields through the exported `PAID_HIDDEN` |
+
+## Batch 13: SRC-08
+
+Fixes on branch `SRC-08-skip-bad-tender`, not committed yet.
+
+| Finding | Verdict | What was done |
+|---|---|---|
+| RV13-01 | accepted and fixed | The daily fetch also scrubs the secret as JSON writes it (a quote or backslash escaped), since a short key or value from the answer is quoted as JSON. Test: the secret `a"bc` as an extra key of a left-out tender; neither form is in the alert, the log or `reason` |
+| RV13-02 | accepted and fixed | A paid tender missing a hidden field is left out for the missing key, not taken as a leak: only a hidden field present and filled refuses the answer. Test for each of the four fields, with a good teaser kept |
+| RV13-03 | accepted and fixed | The alert and `tender_fetches.reason` name every tender left out, as ADR-020 says; the cap of 20 is gone (the Telegram bot, APR-02, splits a long message). Test with 25 left out |
+| RV13-04 | accepted and fixed | Tests where the tender that is listed twice, out of order or over the limit is also left out for its own problem: the whole answer is still refused, and the daily fetch stores nothing |
+| RV13-05 | accepted and fixed | Test that opens a database made with tenders step 1 and holding a tender and today's successful fetch: step 2 runs once, the rows stay, `left_out` is null and today still counts as fetched |
+

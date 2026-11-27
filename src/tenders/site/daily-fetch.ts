@@ -20,7 +20,7 @@ export const RETRY_WAIT_MS = 5 * 60_000;
 export const REQUEST_TIMEOUT_MS = 30_000;
 
 export type FetchOutcome =
-  | { outcome: 'ok'; count: number; tries: number }
+  | { outcome: 'ok'; count: number; leftOut: number; tries: number }
   | { outcome: 'failed' | 'refused' | 'stopped'; reason: string; tries: number };
 
 export interface DailyFetchOptions {
@@ -58,8 +58,8 @@ export function createDailyFetch(options: DailyFetchOptions): DailyFetch {
     VALUES (@id, @access, @published_on, @deadline, @record, @at, @at)
     ON CONFLICT (id) DO UPDATE SET access = excluded.access, published_on = excluded.published_on,
       deadline = excluded.deadline, record = excluded.record, last_fetched_at = excluded.last_fetched_at`);
-  const record = db.prepare(`INSERT INTO tender_fetches (day, started_at, finished_at, access, since, outcome, tries, tender_count, reason)
-    VALUES (@day, @started_at, @finished_at, 'free', @since, @outcome, @tries, @tender_count, @reason)`);
+  const record = db.prepare(`INSERT INTO tender_fetches (day, started_at, finished_at, access, since, outcome, tries, tender_count, left_out, reason)
+    VALUES (@day, @started_at, @finished_at, 'free', @since, @outcome, @tries, @tender_count, @left_out, @reason)`);
   const store = db.transaction((tenders: Tender[], at: string, fetch: Record<string, unknown>) => {
     for (const t of tenders) {
       upsert.run({ id: t.id, access: t.access, published_on: t.published_on, deadline: t.deadline, record: JSON.stringify(t), at });
@@ -68,14 +68,16 @@ export function createDailyFetch(options: DailyFetchOptions): DailyFetch {
   });
 
   // Nothing the program writes may carry the secret, even if an error or the site's answer repeats it.
-  const safe = (text: string) => (secret ? text.replaceAll(secret, '[the secret]') : text);
+  // JSON escapes a quote or backslash in it, so its escaped form is looked for too.
+  const escaped = JSON.stringify(secret).slice(1, -1);
+  const safe = (text: string) => (secret ? text.replaceAll(secret, '[the secret]').replaceAll(escaped, '[the secret]') : text);
 
   async function run(): Promise<FetchOutcome> {
     const started = now().toISOString();
     // The Cairo day is taken again on each try: a try after midnight asks for, and checks against, the new day.
     let day = '';
     let since = '';
-    const finish = (outcome: FetchOutcome): FetchOutcome => {
+    const finish = (outcome: Extract<FetchOutcome, { reason: string }>): FetchOutcome => {
       record.run({
         day,
         started_at: started,
@@ -83,8 +85,9 @@ export function createDailyFetch(options: DailyFetchOptions): DailyFetch {
         finished_at: now().toISOString(),
         outcome: outcome.outcome,
         tries: outcome.tries,
-        tender_count: outcome.outcome === 'ok' ? outcome.count : null,
-        reason: outcome.outcome === 'ok' ? null : outcome.reason,
+        tender_count: null,
+        left_out: null,
+        reason: outcome.reason,
       });
       return outcome;
     };
@@ -93,7 +96,7 @@ export function createDailyFetch(options: DailyFetchOptions): DailyFetch {
       day = inCairo(now()).day;
       since = addDays(day, -WINDOW_DAYS);
       try {
-        const { tenders } = await getTenders({
+        const { tenders, leftOut } = await getTenders({
           baseUrl: siteApiUrl,
           secret,
           access: 'free',
@@ -105,10 +108,14 @@ export function createDailyFetch(options: DailyFetchOptions): DailyFetch {
           signal: stopping.signal,
         });
         const at = now().toISOString();
-        store(tenders, at, { day, started_at: started, since, finished_at: at, outcome: 'ok', tries, tender_count: tenders.length, reason: null });
-        log.info(`Fetched ${tenders.length} free tenders published since ${since}`);
-        if (tenders.length >= FETCH_LIMIT) log.warn(`The fetch reached its limit of ${FETCH_LIMIT}: more tenders may exist`);
-        return { outcome: 'ok', count: tenders.length, tries };
+        // A tender left out for its own problems costs only itself (ADR-020); the alert names it.
+        const reason = leftOut.length > 0 ? safe(leftOut.map((t) => `${t.at}: ${t.problems.join(', ')}`).join('; ')) : null;
+        store(tenders, at, { day, started_at: started, since, finished_at: at, outcome: 'ok', tries, tender_count: tenders.length, left_out: leftOut.length, reason });
+        const kept = leftOut.length > 0 ? ` (${leftOut.length} left out)` : '';
+        log.info(`Fetched ${tenders.length} free tenders published since ${since}${kept}`);
+        if (reason) alert(`The daily fetch left out ${leftOut.length} tenders that break the contract. ${reason}`);
+        if (tenders.length + leftOut.length >= FETCH_LIMIT) log.warn(`The fetch reached its limit of ${FETCH_LIMIT}: more tenders may exist`);
+        return { outcome: 'ok', count: tenders.length, leftOut: leftOut.length, tries };
       } catch (err) {
         if (stopping.signal.aborted) return finish({ outcome: 'stopped', reason: 'the program stopped', tries });
         const reason = safe(err instanceof Error ? err.message : String(err));

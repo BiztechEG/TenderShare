@@ -2,8 +2,17 @@ import { inCairo } from '../dates.ts';
 import type { Money, Tender } from './tender.ts';
 
 export interface TendersAnswer {
+  /** The tenders that meet the contract, in the answer's order */
   tenders: Tender[];
   meta: { system: 'legacy' | 'new'; generated_at: string };
+  /** The tenders left out for their own problems (ADR-020), in the answer's order */
+  leftOut: LeftOut[];
+}
+
+/** A tender left out, named by its id (or its place when the id is wrong), with what is wrong */
+export interface LeftOut {
+  at: string;
+  problems: string[];
 }
 
 export interface AnswerRules {
@@ -16,7 +25,7 @@ export interface AnswerRules {
   limit: number;
 }
 
-/** The answer breaks the contract; `problems` lists each break, at most 20. */
+/** The answer as a whole breaks the contract, or shows a leak (ADR-020); `problems` lists each break, at most 20. */
 export class ContractError extends Error {
   readonly problems: string[];
 
@@ -50,8 +59,11 @@ export const PAID_HIDDEN = ['details', 'entity', 'deposit', 'document_price'] as
 const MAX_PROBLEMS = 20;
 
 /**
- * Checks `GET /api/social/tenders`'s answer against docs/specs/api-contract.md and returns it typed. Any break refuses
- * the whole answer, so nothing of a wrong answer is ever stored. Values from the answer are quoted short, never whole.
+ * Checks `GET /api/social/tenders`'s answer against docs/specs/api-contract.md and returns it typed (ADR-020):
+ * - a tender with a problem of its own is left out and listed in `leftOut`; nothing of it is cleaned up or kept;
+ * - a break of the answer's shape (its keys, `meta`, the limit, the order, a tender listed twice) or any sign of a leak
+ *   (`access` not the one asked, a paid tender's hidden field filled) throws ContractError: nothing is kept.
+ * Values from the answer are quoted short, never whole.
  */
 export function readTendersAnswer(body: unknown, rules: AnswerRules): TendersAnswer {
   const problems: string[] = [];
@@ -66,15 +78,20 @@ export function readTendersAnswer(body: unknown, rules: AnswerRules): TendersAns
   else if (data.length > rules.limit) problem(`"data" has ${data.length} tenders, more than the limit of ${rules.limit}`);
   checkMeta(meta, problem);
 
+  const tenders: Tender[] = [];
+  const leftOut: LeftOut[] = [];
   const seen = new Set<number>();
   let newer: { at: string; published_on: string } | undefined;
   for (const [i, item] of (Array.isArray(data) ? data : []).entries()) {
     const at = isObject(item) && isId(item.id) ? `tender ${item.id}` : `tender at place ${i + 1}`;
     if (!isObject(item)) {
-      problem(`${at} is not an object`);
+      leftOut.push({ at, problems: ['it is not an object'] });
       continue;
     }
-    checkTender(item, rules, (text) => problem(`${at}: ${text}`));
+    const own: string[] = [];
+    checkTender(item, rules, (text) => own.push(text), (text) => problem(`${at}: ${text}`));
+    if (own.length > 0) leftOut.push({ at, problems: own });
+    else tenders.push(item as unknown as Tender);
     if (isId(item.id)) {
       if (seen.has(item.id)) problem(`${at} is listed twice`);
       seen.add(item.id);
@@ -89,10 +106,11 @@ export function readTendersAnswer(body: unknown, rules: AnswerRules): TendersAns
   }
 
   if (problems.length > 0) throw new ContractError(problems);
-  return { tenders: data as Tender[], meta: meta as TendersAnswer['meta'] };
+  return { tenders, meta: meta as TendersAnswer['meta'], leftOut };
 }
 
-function checkTender(t: Record<string, unknown>, rules: AnswerRules, problem: (text: string) => void): void {
+/** `problem` gets the tender's own problems, `leak` the signs that the site sends what it must not. */
+function checkTender(t: Record<string, unknown>, rules: AnswerRules, problem: (text: string) => void, leak: (text: string) => void): void {
   exactKeys(t, KEYS, null, problem);
 
   if (!isId(t.id)) problem('"id" is not a whole number above 0');
@@ -113,11 +131,12 @@ function checkTender(t: Record<string, unknown>, rules: AnswerRules, problem: (t
   else if (t.deadline < rules.today) problem(`"deadline" ${t.deadline} has passed`);
 
   if (!isTenderUrl(t.public_url, t.id)) problem(`"public_url" is not an http(s) address ending in /s/${isId(t.id) ? t.id : '{id}'}`);
-  if (t.access !== rules.access) problem(`"access" is ${shown(t.access)}, not "${rules.access}"`);
+  if (t.access !== rules.access) leak(`"access" is ${shown(t.access)}, not "${rules.access}"`);
   if (rules.access === 'paid') {
     // Any value here means the site is leaking a hidden field.
     for (const key of PAID_HIDDEN) {
-      if (t[key] !== null) problem(`"${key}" must be null for a paid tender`);
+      // A missing one is the tender's own problem (exactKeys), not a leak.
+      if (key in t && t[key] !== null) leak(`"${key}" must be null for a paid tender`);
     }
   }
 }

@@ -125,7 +125,7 @@ Fixed in `F:\Biztech\Projects\Tender\TenderEgypt` (`app/Services/LegacyImport`) 
 - 2026-11-26 [note] The supervisor deployed the old site's branch (`SRC-01-social-tenders-api`) on the server; the new system is not tried yet, so this card still waits
 
 ## SRC-04 · Daily fetch at 07:00
-> status: review | priority: P0 | layer: core | size: S | phase: 3 | depends: SRC-01, ENV-05
+> status: done | priority: P0 | layer: core | size: S | phase: 3 | depends: SRC-01, ENV-05
 
 - [x] At 07:00 Cairo time the program asks `SITE_API_URL` for the free tenders since two days back (`access=free`, `limit=200`, the secret as a Bearer token) and stores them in `tenders`: the record as the API sent it, the fields selection needs, when it was first and last fetched
 - [x] The answer is validated against the contract: every key of every tender with its type, dates as `YYYY-MM-DD`, `published_on` from `since` to today, `deadline` not passed, `access` as asked, amounts and `meta`. A malformed answer is refused whole, nothing of it is stored, and the alert lists what is wrong
@@ -145,4 +145,22 @@ Assumptions, waiting for the supervisor:
 - 2026-11-23 [created]
 - 2026-11-27 [start] Branch `SRC-04-daily-fetch`. Criteria written out: the contract checks, which failures are tried again, the fetch record, the catch-up at start
 - 2026-11-27 [done] The 07:00 fetch with its tries, the contract check and the fetch at start. Files: `src/tenders/site/contract.ts` (the check), `src/tenders/site/client.ts` (the request and which failures are tried again), `src/tenders/site/daily-fetch.ts` (the job, storing, the alert, `dueAtStart`), `src/tenders/db/steps.ts` (`tenders`, `tender_fetches`), `src/tenders/dates.ts` (Cairo day, shared with selection), `src/main.ts` (wiring). Test: `npm test` (`test/contract.test.ts`, `test/daily-fetch.test.ts`); by hand, run `npm start` after 07:00 against a site with the endpoint: the log says "fetching now" then "Fetched N free tenders", `tenders` and `tender_fetches` have the rows, and a second start the same day does not fetch again. The wiring in `main` is checked only by hand, since it depends on the clock
-- 2026-11-27 [review] Batch 12 (Codex): 11 findings, all accepted and fixed. Worth noting: the secret is scrubbed from every reason (RV12-01), the status decides before the body is read (RV12-02), each try takes its own Cairo day (RV12-03), and the contract check is now as strict as the contract: `/s/{id}`, the Cairo offset, exact top-level and `meta` keys, one-line fields, no HTML in `details`, `limit` and newest first (RV12-04 to RV12-09)
+- 2026-11-27 [note] Batch 12 (Codex): 11 findings, all accepted and fixed. Worth noting: the secret is scrubbed from every reason (RV12-01), the status decides before the body is read (RV12-02), each try takes its own Cairo day (RV12-03), and the contract check is now as strict as the contract: `/s/{id}`, the Cairo offset, exact top-level and `meta` keys, one-line fields, no HTML in `details`, `limit` and newest first (RV12-04 to RV12-09)
+- 2026-11-27 [approved] The supervisor merged pull request #10
+- 2026-11-27 [decision] ADR-020: a malformed tender will be left out instead of refusing the whole answer; the change is card SRC-08
+
+## SRC-08 · A malformed tender is left out, not the whole answer
+> status: review | priority: P1 | layer: core | size: S | phase: 3 | depends: SRC-04
+
+- [x] A problem of one tender (a missing or extra key, a wrong value, a date out of range, a link that is not its `/s/{id}`) leaves out only that tender: it is not stored, the rest of the answer is, and the alert lists each tender left out and why
+- [x] A problem of the answer as a whole still refuses all of it: not JSON, the top keys or `meta`, more than `limit`, not newest first, a tender listed twice
+- [x] A sign of a leak still refuses all of it: a tender whose `access` is not the one asked, or a paid tender with a hidden field filled (ADR-007)
+- [x] `tender_fetches` records how many tenders were left out; a fetch that left some out still counts as today's successful fetch
+- [x] Tests for each rule
+
+#### Log
+- 2026-11-27 [created] From the supervisor's answer on SRC-04's refusal of a malformed answer
+- 2026-11-27 [decision] ADR-020: a malformed tender is left out; the answer is refused whole only for a break of its shape or a sign of a leak
+- 2026-11-27 [start] Branch `SRC-08-skip-bad-tender`
+- 2026-11-27 [done] The contract check sorts each problem: a tender's own problem leaves it out (`leftOut`), a break of the answer's shape or a sign of a leak still throws. The daily fetch stores the rest, alerts with every tender left out (the secret scrubbed), and records `left_out` (schema step tenders 2). Files: `src/tenders/site/contract.ts`, `src/tenders/site/daily-fetch.ts`, `src/tenders/db/steps.ts`, `docs/architecture/overview.md` §3. Test: `npm test` (`test/contract.test.ts`, `test/daily-fetch.test.ts`, the SRC-08 cases); by hand, a site answer with one tender whose title has two spaces: the log says "(1 left out)", the alert names that tender, the other tender is in `tenders`
+- 2026-11-27 [note] Batch 13 (Codex): 5 findings, all accepted and fixed: the secret scrubbed in its JSON form too (RV13-01), a paid tender missing a hidden field is left out, not a leak (RV13-02), every tender left out is named (RV13-03), and tests for a left-out tender that breaks the shape and for the upgrade from step 1 (RV13-04, RV13-05)

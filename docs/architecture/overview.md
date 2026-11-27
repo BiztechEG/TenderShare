@@ -101,7 +101,7 @@ The tender idea's tables:
 | Table | Holds |
 |---|---|
 | `tenders` | Each tender as the API returned it (the JSON and the fields selection needs), with when it was fetched. Captions and images are built from this, never from a later fetch |
-| `tender_fetches` | Each fetch: its Cairo day, `since`, the outcome (`ok`, `failed`, `refused`, `stopped`), tries, how many tenders and the reason. The fetch at start looks here for today's successful one (SRC-04) |
+| `tender_fetches` | Each fetch: its Cairo day, `since`, the outcome (`ok`, `failed`, `refused`, `stopped`), tries, how many tenders were stored and how many left out for their own problems (SRC-08, ADR-020), and the reason. The fetch at start looks here for today's successful one (SRC-04) |
 | `archives` | Each day's archive answer and whether its post was made |
 | `image_usage` | Which library image was used when, so an image does not repeat back to back (CNT-04) |
 
