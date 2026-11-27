@@ -1,4 +1,5 @@
 import type { Platform } from '../../engine/platforms.ts';
+import { addDays } from '../dates.ts';
 import type { Tender } from '../site/tender.ts';
 
 export interface SelectionRules {
@@ -96,11 +97,4 @@ function unique(tenders: Tender[]): Tender[] {
 
 function normalize(text: string): string {
   return text.trim().replace(/\s+/g, ' ');
-}
-
-/** YYYY-MM-DD plus `days` calendar days. */
-function addDays(date: string, days: number): string {
-  const d = new Date(`${date}T00:00:00Z`);
-  d.setUTCDate(d.getUTCDate() + days);
-  return d.toISOString().slice(0, 10);
 }

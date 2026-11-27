@@ -1,0 +1,11 @@
+Review card SRC-04 (docs/board/cards/10-src.md): the daily 07:00 fetch of the free tenders from the site API.
+The work is not committed. Review the working tree: `git diff HEAD` plus these new files: src/tenders/dates.ts, src/tenders/db/steps.ts, src/tenders/site/client.ts, src/tenders/site/contract.ts, src/tenders/site/daily-fetch.ts, test/contract.test.ts, test/daily-fetch.test.ts.
+Read against: docs/specs/api-contract.md (the answer's exact shape), docs/adr/003-standalone-program-one-site-api.md (numbers and dates only from the API), docs/adr/007-paid-teaser-fields-hidden-by-the-site.md (paid tenders hide fields), docs/adr/017-engine-and-tender-idea-apart.md, docs/architecture/overview.md §3, docs/testing.md.
+Check:
+- every criterion and assumption on the SRC-04 card is implemented exactly;
+- the contract check refuses every answer that breaks docs/specs/api-contract.md and accepts every one that meets it; nothing of a refused answer is stored;
+- which failures are tried again (no connection, timeout, 5xx, 429) and which are not (401, other 4xx, malformed); the timeout and stop() really end a request in flight and a wait;
+- Cairo days are right around midnight and in summer time; the fetch at start runs only after 07:00 when today has no successful fetch, and cannot overlap the 07:00 job;
+- the secret never appears in a log line, an alert or the database;
+- the tests cover every rule and would fail if one broke.
+Skip package-lock.json. Run no builds or tests.

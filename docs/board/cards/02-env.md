@@ -89,7 +89,7 @@ Found while writing the architecture overview (ARC-01): the database lives only 
 - 2026-11-26 [note] RV6-01: posts made after the copy are recorded on a restore page before the kill switch goes off; depends on APR-01 for the board
 
 ## ENV-05 · Database and scheduler
-> status: review | priority: P0 | layer: core, infra | size: M | phase: 3 | depends: ENV-01
+> status: done | priority: P0 | layer: core, infra | size: M | phase: 3 | depends: ENV-01
 
 Found while planning SRC-04: no card owned the SQLite file, its schema steps or the croner jobs (overview §2 and §3, ADR-009). Only the frame is built here; each table comes with the card that uses it.
 
@@ -110,3 +110,4 @@ Found while planning SRC-04: no card owned the SQLite file, its schema steps or 
 - 2026-11-26 [fix] RV11-02, RV11-04: the start is `startProgram`, tested on each failure; a `DATA_DIR` that cannot hold the log folder is logged
 - 2026-11-26 [issue] The `checks` job failed at `npm ci`: it adds `node-gyp rebuild` for `better-sqlite3`, and the runner has no Visual Studio. Reproduced with a fresh clone (CRLF) and `npm ci`
 - 2026-11-26 [decision] ADR-019: `.npmrc` turns install scripts off; `better-sqlite3` loads its bundled binary. The fresh clone then passes every check. The supervisor accepted it on 2026-11-27
+- 2026-11-27 [approved] The supervisor merged pull request #9

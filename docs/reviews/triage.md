@@ -17,6 +17,7 @@
 | 9 | CNT-01 (branch `CNT-01-selection`, uncommitted; selection, its settings and tests) | Codex | triaged: 3 accepted and fixed |
 | 10 | CNT-02 and CNT-05 (branch `CNT-02-caption`, uncommitted; caption, sector map and tests) | Codex | triaged: 2 accepted and fixed, 1 supervisor decision (ADR-018) |
 | 11 | ENV-05 (branch `ENV-05-database-scheduler`, uncommitted; database, schema steps, scheduler, start and stop) | Codex | triaged: 7 accepted and fixed |
+| 12 | SRC-04 (branch `SRC-04-daily-fetch`, uncommitted; contract check, site client, daily fetch, its tables and tests) | Codex | triaged: 11 accepted and fixed |
 
 <!-- One section per batch:
 
@@ -164,3 +165,21 @@ Fixes on branch `ENV-05-database-scheduler`, not committed yet.
 | RV11-05 | accepted and fixed | Tests where a new engine step waits next to an unknown or renamed step of the idea: the refusal comes first and the new step's table is not made |
 | RV11-06 | accepted and fixed | Test where the step's SQL works but its record is refused (a trigger the step itself makes): the table and the trigger are undone too |
 | RV11-07 | accepted and fixed | Fake-timer tests: a job runs at 07:00 Cairo and again the next day after failing; its time is skipped while a run by hand is going and while its own last run is going; nothing runs after stop |
+
+## Batch 12: SRC-04
+
+Fixes on branch `SRC-04-daily-fetch`, not committed yet.
+
+| Finding | Verdict | What was done |
+|---|---|---|
+| RV12-01 | accepted and fixed | Every reason the daily fetch writes (log, alert, `tender_fetches.reason`) has the secret replaced by "[the secret]" first. The contract check quotes a value from the answer only when it is 18 characters or shorter, otherwise only its length, so even part of a long secret is never repeated. Tests: errors that carry the secret, and an answer with the secret as `access`; neither alert, log nor database holds it |
+| RV12-02 | accepted and fixed | The status decides before the body is read, and a refused answer's body is cancelled: a 401 or 404 whose body never comes stays not tried again. Test with a real localhost server that sends a 401 and never the body |
+| RV12-03 | accepted and fixed | The Cairo day, `since` and the contract's "today" are taken again on each try; the fetch is recorded under the day of its last try. Test: a try at 23:59 fails, the next at 00:04 asks for the new `since`, accepts a tender of the new day and is recorded under it |
+| RV12-04 | accepted and fixed | `public_url` must be http(s) with a path ending in `/s/{id}` of the same tender and no query or fragment; the host stays each system's own. Tests: another id, another path, `/s/17` and `/xs/7` for 7, a query |
+| RV12-05 | accepted and fixed | `meta.generated_at` is read as a time and must give back the same Cairo day, hour and minute it states: an impossible day or hour, a negative offset and the other season's offset are refused |
+| RV12-06 | accepted and fixed | The top of the answer must have exactly `data` and `meta`, and `meta` exactly `system` and `generated_at` |
+| RV12-07 | accepted and fixed | The one-line fields (`title`, `type`, `category`, `sector`, `entity`, `city`) refuse repeated spaces, tabs and line breaks; `details` refuses HTML tags and entities but keeps its line breaks and a plain "<" |
+| RV12-08 | accepted and fixed | A currency is any one-line mark ("ج.م", "$", "€"); it no longer needs a letter |
+| RV12-09 | accepted and fixed | The `limit` asked for reaches the check: more tenders are refused. A free answer must be newest first (equal days allowed); a paid one is not checked, since its order comes from a deposit the site does not send |
+| RV12-10 | accepted and fixed | Tests with the program's own wait: `stop()` ends the real five-minute wait at once. A test pins 3 tries, 5 minutes and 30 seconds. A real localhost server whose body stops coming: the time limit counts it as no answer and tries again, and `stop()` ends the reading |
+| RV12-11 | accepted and fixed | A 429 on the first try is followed by a successful second; the paid test covers all four hidden fields through the exported `PAID_HIDDEN` |
