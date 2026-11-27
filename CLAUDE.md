@@ -86,7 +86,7 @@ Format of every file: `docs/conventions.md`.
 
 ## Commands
 
-- Install: `npm install`; settings: copy `.env.example` to `.env`
+- Install: `npm install` (install scripts are off in `.npmrc`, ADR-019); settings: copy `.env.example` to `.env`
 - Run: `npm start` (board on `http://127.0.0.1:4300`, `/health` answers)
 - Type check: `npm run typecheck`; tests: `npm test` (`npm run test:watch` while working)
 - Start at logon: `powershell -ExecutionPolicy Bypass -File scripts	ask-install.ps1 -StartNow`; remove: `scripts	ask-remove.ps1`
