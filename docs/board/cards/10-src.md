@@ -110,7 +110,7 @@ Fixed in `F:\Biztech\Projects\Tender\TenderEgypt` (`app/Services/LegacyImport`) 
 - 2026-11-25 [approved] The supervisor approved the merge of branch `SRC-07-import-sectors` (one local pull request for SRC-01, SRC-05, ENV-03, SRC-02, SRC-06, SRC-07). The code stays on the new site's branch `SRC-07-import-category-sectors`, not pushed or merged, by the supervisor's choice
 
 ## SRC-03 · Contract check between the two systems
-> status: review | priority: P1 | layer: core, infra | size: S | phase: 2 | depends: SRC-02, ENV-01
+> status: done | priority: P1 | layer: core, infra | size: S | phase: 2 | depends: SRC-02, ENV-01
 
 - [x] Before the comparison the new system's trial import is run again with SRC-07's fix, with the supervisor's agreement, and the copier category is checked to sit under "اجهزة حاساب و برمجيات" there
 - [x] `npm run contract:check` asks both systems with the same `since` (both `access` values) and the same archive date, and lists every tender and field that differs
@@ -131,6 +131,7 @@ Read as (to confirm): a sector missing from a list of five is allowed when its c
 - 2026-11-27 [progress] The supervisor agreed to run the trial import again and said the new system only has to show its API works (it is not live yet; the old one matters), and that its pages not opening until FE-38 is fine. The `master` step from the new site's branch `SRC-07-import-category-sectors` on the local `tender_trial_2026_11_03` (source `aws_tender_live_2026_10_31`): dry run then run, `category_sector_set: 1`; "توريد وصيانة ماكينات تصوير" (id 317) now sits under "اجهزة حاساب و برمجيات"
 - 2026-11-27 [decision] ADR-021: the old site's tender page asks a visitor to log in (its route is in the `auth` group); the check accepts a link that passes through the tender's own page and ends at `/login` on the same site, and follows each redirect itself to see it
 - 2026-11-27 [note] Real run, both systems served locally over HTTP on the same data (old: a clean worktree of `002-gcs-tender-sync` on `aws_tender_live_2026_10_31`; new: `SRC-06-social-archive-api` on `tender_trial_2026_11_03`; the same link host on both, `https://tenderegypt.com`): `--since 2026-10-01` and 15 archive days (2026-10-01 to 2026-11-02). Free 9 and paid 69 tenders, the same ids, order and fields on both; 13 archive days the same, 2 within ADR-011 (computers +1 on 2026-10-01 and 2026-10-10, the tenders with no category), 2 days with no archive on either. The old tender link opens the tender's page, then `/login` (ADR-021); every old archive link opens its page. Left: the new system's tender and archive pages answer 404, since its front end is not served (FE-38), which the supervisor accepts, so the run exits 1 on those 14 lines only
+- 2026-11-27 [approved] The supervisor merged pull request #13
 
 ## SRC-04 · Daily fetch at 07:00
 > status: done | priority: P0 | layer: core | size: S | phase: 3 | depends: SRC-01, ENV-05

@@ -64,8 +64,8 @@ Assumptions, waiting for the supervisor:
 ## CNT-03 · Feed design rendered from HTML
 > status: review | priority: P0 | layer: core, ui | size: M | phase: 3 | depends: CNT-02, CNT-04
 
-- [ ] 1080×1350 PNG in the approved style: logo, type badge, title, sub-line, sector image, three cards (city, deadline, deposit or booklet), navy strip with site and WhatsApp (built; waits for the logo file, the sector images of CNT-04 and the supervisor's look at the samples)
-- [x] Colors `#E8792B` and `#1F2A44`, light beige background, local Cairo or Tajawal font
+- [ ] 1080×1350 PNG in the approved style: logo, type badge, title, sub-line, sector image, three cards (city, deadline, deposit or booklet), navy strip with site and WhatsApp (built, with the company logo; waits for the sector images of CNT-04 and the supervisor's look at the samples)
+- [x] Colors `#F55601` (the logo's, ADR-022) and `#1F2A44`, light beige background, local Cairo or Tajawal font
 - [x] A long title shrinks to fit at most two lines
 - [x] A test proves every number and date in the image text equals the API value
 
@@ -78,6 +78,8 @@ Assumptions (to confirm): until the logo file is given (`assets/brand/logo.svg` 
 - 2026-11-27 [done] `templates/feed.html` (the design, Cairo font embedded) filled by `src/tenders/render/feed.ts` (`feedText`, `feedHtml`, `createRenderer`: one Chromium for many posts, the title fitted to two lines and a card's value shrunk then wrapped, never cut). `npm run feed:samples` writes three samples to `data/samples/`. Test: `npm test` (`test/feed.test.ts`, CNT-03), then `npm run feed:samples` and open the PNGs
 - 2026-11-27 [fix] RV14-01 to RV14-06: one-pass slot filling; text cut only between whole words; a post whose text cannot be shown whole is refused with `RenderError`; an unknown currency left out (review batch 14)
 - 2026-11-27 [note] The supervisor merged pull request #12; the card stays in review for the logo, the CNT-04 images and the supervisor's look at the samples
+- 2026-11-27 [progress] Branch `CNT-03-logo`: the company logo from the supervisor's file (`New_tender_logo.png`, a transparent PNG), its empty margins cut and scaled to 252 px high (three times the 84 px it is shown at), is `assets/brand/logo.png`, which the post shows in place of the wordmark. Test: `npm run feed:samples`, then look at `data/samples/`
+- 2026-11-27 [decision] ADR-022: the design's orange is the logo's `#F55601` (was `#E8792B`), so the post shows one orange
 
 ## CNT-04 · Sector image library
 > status: todo | priority: P1 | layer: core | size: S | phase: 3 | depends: ENV-01
