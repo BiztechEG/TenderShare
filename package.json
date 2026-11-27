@@ -13,7 +13,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "feed:samples": "node src/tenders/render/samples.ts",
-    "contract:check": "node src/tenders/site/contract-check-cli.ts"
+    "contract:check": "node src/tenders/site/contract-check-cli.ts",
+    "images:check": "node src/tenders/render/check-images.ts"
   },
   "devDependencies": {
     "@types/better-sqlite3": "^9.6.0",

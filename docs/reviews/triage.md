@@ -22,6 +22,7 @@
 | 14 | CNT-03 (branch `CNT-03-feed-design`, uncommitted; the feed template, the renderer, its tests and the CI step) | Codex | triaged: 6 accepted and fixed, 1 partly accepted |
 | 15 | SRC-03 (branch `SRC-03-contract-check`, uncommitted; `npm run contract:check`, the archive reader, its settings and tests) | Codex | triaged: 8 accepted and fixed |
 | 16 | APR-01 (branch `APR-01-approval-board`, uncommitted; the posts component, the board, schema step 2; CNT-09, CNT-10 and ADR-023 docs) | Codex | triaged: 6 accepted and fixed |
+| 17 | CNT-04 (branch `CNT-04-sector-images`, uncommitted; the sector image library, its check, rotation and schema step 3) | Codex | triaged: 2 accepted and fixed, 1 partly accepted |
 
 <!-- One section per batch:
 
@@ -241,3 +242,13 @@ Fixes on branch `APR-01-approval-board`, not committed yet.
 | RV16-04 | accepted and fixed | A time must name a real day and minute: 2026-02-30, 2026-04-31, 2025-02-29, month 13, day 0, 24:00 and :60 are refused; 2028-02-29 is taken. The same item twice in a post is refused too. Tests |
 | RV16-05 | accepted and fixed | Tests that make the events insert fail part way (a trigger): an approval, a swap after its items were rewritten, and a new post each leave the post, its items, targets, revision and events as they were |
 | RV16-06 | accepted and fixed | Test that opens a database made with engine step 1 and holding a setting: step 2 runs once, the setting stays, the four tables are there, and the next start runs nothing |
+
+## Batch 17: CNT-04
+
+Fixes on branch `CNT-04-sector-images`, not committed yet.
+
+| Finding | Verdict | What was done |
+|---|---|---|
+| RV17-01 | accepted and fixed | Reading the library never throws: a file in place of the library or of a sector's folder, a folder or file that cannot be read, are each named in the problems and left out, so the start only warns. Tests: a file named `water` in place of its folder, a file in place of the library |
+| RV17-02 | partly accepted | Each image is read whole and checked from start to end: a JPEG must end with its end marker, a PNG with its IEND chunk, a WebP's size must match the file; a copy cut short is left out and named. The test fixtures are now whole files by those rules, with cut JPEG, PNG and WebP cases. Not done: decoding the pixels, which needs an image library (a new package needs an ADR); every image is seen by the admin on the board before a post is approved, and the 60 images in the project pass |
+| RV17-03 | accepted and fixed | The start's warning comes from `libraryWarning()`, which `main` logs; tests: an incomplete library gives the warning, a complete one none. The project's own library is now tested as complete |

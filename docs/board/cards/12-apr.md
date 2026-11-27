@@ -14,7 +14,7 @@ description: Requirements from docs/requirements.md, APR module. Nothing is publ
 - [x] Approve, reject, regenerate the image, swap the tender for another candidate (the engine side; the tender idea's regenerate and swap come with CNT-10)
 - [x] Reachable only from the machine itself
 
-Assumption: "never posted before" (CNT-01) counts a tender in any post, even one rejected or expired, so a tender shown once is not offered again; a swapped-out tender can be offered again.
+"Never posted before" (CNT-01) counts a tender in any post, even one rejected or expired, so a tender shown once is not offered again; a swapped-out tender can be offered again (the supervisor confirmed on 2026-11-27).
 
 #### Log
 - 2026-11-23 [created]

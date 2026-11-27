@@ -92,6 +92,7 @@ Format of every file: `docs/conventions.md`.
 - Start at logon: `powershell -ExecutionPolicy Bypass -File scripts	ask-install.ps1 -StartNow`; remove: `scripts	ask-remove.ps1`
 - Contract check between the two systems (SRC-03): `npm run contract:check -- --since YYYY-MM-DD --date YYYY-MM-DD` (`CHECK_*` settings in `.env`)
 - Feed image samples: `npm run feed:samples` (PNGs in `data/samples/`)
+- Sector image library (CNT-04): `npm run images:check` lists what `assets/sectors/` still lacks
 - Board: `node tools/board/build-board.mjs` (prints the next card; `--check` validates only)
 - Checks before a pull request and a merge: `node tools/checks/run-checks.mjs` (`--list` shows them; they live in `.project/config.json` → `delivery.checks`)
 - Review batch: `/devflow:review` (runs `bash tools/review/run-review.sh <n…>`; Codex usage: `node tools/review/usage.mjs`)

@@ -38,5 +38,17 @@ export const TENDERS_SCHEMA: SchemaOwner = {
       // How many tenders a successful fetch left out for their own problems (SRC-08, ADR-020)
       sql: 'ALTER TABLE tender_fetches ADD COLUMN left_out INTEGER',
     },
+    {
+      step: 3,
+      name: 'image_usage',
+      sql: `CREATE TABLE image_usage (
+        id INTEGER PRIMARY KEY,
+        -- The library image, relative to assets/sectors (CNT-04)
+        image TEXT NOT NULL,
+        tender_id INTEGER NOT NULL,
+        used_at TEXT NOT NULL
+      );
+      CREATE INDEX image_usage_image ON image_usage (image);`,
+    },
   ],
 };
