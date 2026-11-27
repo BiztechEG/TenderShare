@@ -50,5 +50,21 @@ export const TENDERS_SCHEMA: SchemaOwner = {
       );
       CREATE INDEX image_usage_image ON image_usage (image);`,
     },
+    {
+      step: 4,
+      name: 'prepared_days and swapped_out',
+      // A Cairo day whose posts were made after its fetch (CNT-10), written with them: a day is prepared once.
+      // A tender the admin swapped out of a post is never picked again, as one already in a post is not.
+      sql: `CREATE TABLE prepared_days (
+        day TEXT PRIMARY KEY,
+        prepared_at TEXT NOT NULL,
+        post_count INTEGER NOT NULL
+      );
+      CREATE TABLE swapped_out (
+        tender_id INTEGER PRIMARY KEY,
+        post_id INTEGER NOT NULL,
+        swapped_at TEXT NOT NULL
+      );`,
+    },
   ],
 };

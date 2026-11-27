@@ -13,6 +13,8 @@ export interface Config {
   entityNameMode: EntityNameMode;
   /** Single posts a day per platform (CNT-01) */
   postsPerDay: Record<Platform, number>;
+  /** Each platform's post times, "HH:MM" Cairo time, earliest first: the day's first post takes the first (CNT-10) */
+  postTimes: Record<Platform, string[]>;
   /** Tenders in the 09:00 Telegram digest (PUB-01) */
   digestSize: number;
   /** Tender types that are not an open call, never selected (CNT-01) */
@@ -73,6 +75,20 @@ export function loadConfig(env: Env, rootDir: string): Config {
   const postsPerDay = Object.fromEntries(
     PLATFORMS.map((p) => [p, wholeNumber(`POSTS_PER_DAY_${p.toUpperCase()}`, DEFAULT_POSTS_PER_DAY[p], 0, 10)]),
   ) as Record<Platform, number>;
+  const postTimes = Object.fromEntries(
+    PLATFORMS.map((p) => {
+      const name = `POST_TIMES_${p.toUpperCase()}`;
+      const text = value(name) ?? DEFAULT_POST_TIMES[p];
+      const times = text.split(',').map((t) => t.trim()).filter((t) => t !== '');
+      const bad = times.find((t) => !/^([01]\d|2[0-3]):[0-5]\d$/.test(t));
+      if (bad !== undefined) problems.push(`${name} must be times like 10:00 separated by commas, got "${bad}"`);
+      else if (times.some((t, i) => i > 0 && t <= times[i - 1]!)) problems.push(`${name} must list its times earliest first, each once, got "${text}"`);
+      else if (Number.isInteger(postsPerDay[p]) && times.length < postsPerDay[p]) {
+        problems.push(`${name} has ${times.length} times but POSTS_PER_DAY_${p.toUpperCase()} is ${postsPerDay[p]}: give a time for each post`);
+      }
+      return [p, times];
+    }),
+  ) as Record<Platform, string[]>;
   const digestSize = wholeNumber('TELEGRAM_DIGEST_SIZE', 5, 3, 5);
   const skippedTenderTypes = (value('SKIPPED_TENDER_TYPES') ?? 'استدراك,نتيجة')
     .split(',')
@@ -108,6 +124,7 @@ export function loadConfig(env: Env, rootDir: string): Config {
     boardPort,
     entityNameMode: entityNameMode as EntityNameMode,
     postsPerDay,
+    postTimes,
     digestSize,
     skippedTenderTypes,
     telegram: telegramToken === undefined ? null : { token: telegramToken, chatIds: [...new Set(chatIds)] },
@@ -147,6 +164,8 @@ export function loadCheckConfig(env: Env): CheckConfig {
 
 /** CNT-01: 3 for Facebook, Instagram and Telegram (10:00, 14:30, 20:00, PUB-01); 1 for LinkedIn and WhatsApp (PUB-04). */
 const DEFAULT_POSTS_PER_DAY: Record<Platform, number> = { telegram: 3, facebook: 3, instagram: 3, linkedin: 1, whatsapp: 1 };
+/** PUB-01: 10:00, 14:30 and 20:00; LinkedIn's and WhatsApp's one post is the day's first, at 10:00 (CNT-10, the supervisor on 2026-11-27). */
+const DEFAULT_POST_TIMES: Record<Platform, string> = { telegram: '10:00,14:30,20:00', facebook: '10:00,14:30,20:00', instagram: '10:00,14:30,20:00', linkedin: '10:00', whatsapp: '10:00' };
 
 function isHttpUrl(text: string): boolean {
   try {

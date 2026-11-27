@@ -292,3 +292,27 @@ describe('APR-02 the bot in the program', () => {
     expect(warnings).toEqual(['Alert: الجلب فشل']);
   });
 });
+
+describe("CNT-10 the idea's actions in the program", () => {
+  it("are made with the program's database and posts, and the board offers their buttons", async () => {
+    const port = await freePort();
+    const given: unknown[] = [];
+    const program = await startProgram({
+      dataDir: tempDir(),
+      boardPort: port,
+      version: 't',
+      log: quiet,
+      kinds: TEST_KINDS,
+      actions: (engine) => {
+        given.push(engine);
+        return { regenerate: async () => null, swap: async () => null };
+      },
+    });
+    cleanup.push(() => program.board.server.listening && program.stop());
+    expect(given).toEqual([{ db: program.db, posts: program.posts, log: quiet }]);
+    program.posts.create(ready({ endsAt: null, targets: [{ platform: 'telegram', at: '2099-01-01T10:00' }] }));
+    const html = await (await fetch(`http://127.0.0.1:${port}/`)).text();
+    expect(html).toContain('hx-post="/posts/1/regenerate"');
+    expect(html).toContain('hx-post="/posts/1/swap"');
+  });
+});

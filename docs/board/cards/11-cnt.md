@@ -184,17 +184,20 @@ Confirmed by the supervisor on 2026-11-27: the same image serves every platform 
 - 2026-11-27 [note] The supervisor confirmed the three assumptions
 
 ## CNT-10 · Prepare the day's posts after the fetch
-> status: todo | priority: P0 | layer: core | size: M | phase: 3 | depends: APR-01, SRC-04, CNT-01, CNT-02, CNT-03
+> status: review | priority: P0 | layer: core | size: M | phase: 3 | depends: APR-01, SRC-04, CNT-01, CNT-02, CNT-03
 
 Found while starting APR-01: no card turned the morning's fetch into posts, which phase 3's goal needs (`docs/plan.md`). It goes on APR-01's branch, once the posts component exists.
 
-- [ ] After the day's successful fetch (SRC-04), the selection (CNT-01) picks the day's tenders; each gets its captions (CNT-02) and its feed image (CNT-03), saved under `<DATA_DIR>/images/<day>/`, and goes to the engine as a ready post with one target per chosen platform at that platform's time for its place in the day
-- [ ] Each platform's post times are a setting (Facebook, Instagram and Telegram 10:00, 14:30, 20:00 by default, PUB-01); a time already past when the day is prepared is not used
-- [ ] A day is prepared once: a restart, or a second fetch the same day, makes no second set of posts; "never posted before" comes from the engine's items (CNT-01)
-- [ ] Swap on the board (APR-01) gives the post the next candidate of the day not yet in a post, with its captions and image as a new revision; none left, the board says so
-- [ ] Tests: a fetched day becomes its posts with the right targets and times; preparing twice makes nothing more; swap; every number and date in the captions and the image comes from the stored tender (ADR-003)
+- [x] After the day's successful fetch (SRC-04), the selection (CNT-01) picks the day's tenders; each gets its captions (CNT-02) and its feed image (CNT-03), saved under `<DATA_DIR>/images/<day>/`, and goes to the engine as a ready post with one target per chosen platform at that platform's time for its place in the day
+- [x] Each platform's post times are a setting (Facebook, Instagram and Telegram 10:00, 14:30, 20:00 by default, PUB-01); a time already past when the day is prepared is not used
+- [x] A day is prepared once: a restart, or a second fetch the same day, makes no second set of posts; "never posted before" comes from the engine's items (CNT-01)
+- [x] Swap on the board (APR-01) gives the post the next candidate of the day not yet in a post, with its captions and image as a new revision; none left, the board says so
+- [x] Tests: a fetched day becomes its posts with the right targets and times; preparing twice makes nothing more; swap; every number and date in the captions and the image comes from the stored tender (ADR-003)
 
-Assumptions (to confirm): LinkedIn's and WhatsApp's one post a day (PUB-04, PUB-05) is the day's first post, at 10:00; regenerating the image waits for CNT-04 and CNT-09, until then the board says no other image exists yet.
+Confirmed by the supervisor on 2026-11-27: LinkedIn's and WhatsApp's one post a day (PUB-04, PUB-05) is the day's first post, at 10:00; a time whose approval has closed is dropped; "new image" takes the sector's next library image (CNT-04) until CNT-09.
 
 #### Log
 - 2026-11-27 [created] Found while starting APR-01: nothing prepared the day's posts from the morning fetch
+- 2026-11-27 [start] Branch `CNT-10-day-posts`, made from `APR-02-telegram-bot` (the bot's swap button uses the same actions)
+- 2026-11-27 [note] The supervisor confirmed: LinkedIn's and WhatsApp's one post is the day's first, at 10:00 (a setting); a time whose approval has already closed when the day is prepared is dropped, not moved; "new image" takes the next image of the sector's library (CNT-04) until CNT-09 brings the API's images
+- 2026-11-27 [done] `src/tenders/day-posts.ts`: `prepare()` makes the day's free posts once its fetch is ok (selection, captions, image rendered into `<DATA_DIR>/images/<day>/`, a target per platform at its n-th time; a time whose approval closed is dropped, a tender whose text does not fit is passed over; all posts and the `prepared_days` row in one transaction); swap (the best tender left, captions for the post's platforms, new image; the one swapped out kept in `swapped_out`), new image (the sector's next library image, none when it has only the one shown), describe. Tenders schema step 4. Settings `POST_TIMES_<PLATFORM>` (`src/config.ts`, `.env.example`). `program` takes an `actions` factory made with the posts; `main` prepares after an ok fetch and at start, and alerts a failure. Test: `npm test` (`test/day-posts.test.ts`, `test/config.test.ts` CNT-10, `test/program.test.ts` CNT-10); live: `npm start` after 07:00 with the site API reachable, then the board shows the day's posts and the bot sends them
