@@ -1,8 +1,8 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { Update } from 'grammy/types';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Logger } from '../src/engine/logger.ts';
 import type { IdeaActions } from '../src/engine/posts/actions.ts';
 import { createPosts } from '../src/engine/posts/posts.ts';
@@ -23,7 +23,10 @@ afterEach(() => {
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
-/** A bot on a fake Telegram: every call is recorded and answered; `refuse` makes Telegram refuse a method for a chat */
+/**
+ * A bot on a fake Telegram: every call is recorded and answered; `refused` makes Telegram refuse a method for a chat
+ * (403 unless `codes` gives another), `incoming` holds the updates its polling gets next
+ */
 function setup(options: { actions?: IdeaActions; image?: boolean; chats?: number[] } = {}) {
   const db = postsDb();
   let clock = new Date('2026-11-27T08:00');
@@ -34,14 +37,24 @@ function setup(options: { actions?: IdeaActions; image?: boolean; chats?: number
 
   const calls: Call[] = [];
   const refused = new Map<string, string>();
+  const codes = new Map<string, number>();
+  const incoming: Update[] = [];
+  let confirmFails = false;
   let down: Error | null = null;
   let nextMessage = 500;
   approval.bot.api.config.use(async (_prev, method, payload) => {
     const p = payload as Record<string, unknown>;
     calls.push({ method, payload: p });
     if (down) throw down;
-    const description = refused.get(`${method} ${String(p.chat_id)}`);
-    if (description) return { ok: false, error_code: 403, description } as never;
+    if (method === 'getUpdates') {
+      // The stop confirms the updates taken with one last call of limit 1.
+      if (p.limit === 1 && confirmFails) throw new Error('network down');
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      return { ok: true, result: incoming.splice(0) } as never;
+    }
+    const key = `${method} ${String(p.chat_id)}`;
+    const description = refused.get(key);
+    if (description) return { ok: false, error_code: codes.get(key) ?? 403, description } as never;
     const result = method === 'sendMessage' || method === 'sendPhoto' ? { message_id: nextMessage++, date: 0, chat: { id: Number(p.chat_id), type: 'private' } } : true;
     return { ok: true, result } as never;
   });
@@ -57,11 +70,12 @@ function setup(options: { actions?: IdeaActions; image?: boolean; chats?: number
 
   let update = 1;
   const chatOf = (id: number) => ({ id, type: 'private' as const, first_name: 'Admin' });
-  const press = (data: string, chat = ADMIN, messageId = 500) =>
-    approval.bot.handleUpdate({
+  const pressUpdate = (data: string, chat = ADMIN, messageId = 500) =>
+    ({
       update_id: update++,
       callback_query: { id: `q${update}`, from: { id: chat, is_bot: false, first_name: 'Admin' }, chat_instance: 'c', data, message: { message_id: messageId, date: 0, chat: chatOf(chat), text: 'x' } },
-    } as Update);
+    }) as Update;
+  const press = (data: string, chat = ADMIN, messageId = 500) => approval.bot.handleUpdate(pressUpdate(data, chat, messageId));
   const say = (text: string, chat = ADMIN) =>
     approval.bot.handleUpdate({
       update_id: update++,
@@ -73,7 +87,8 @@ function setup(options: { actions?: IdeaActions; image?: boolean; chats?: number
   const keys = (call: Call) =>
     ((call.payload.reply_markup as { inline_keyboard: { text: string; callback_data: string }[][] }).inline_keyboard.flat()).map((b) => b.callback_data);
   return {
-    db, posts, approval, calls, logs, refused, of, states, keys, create, press, say,
+    db, posts, approval, calls, logs, refused, codes, incoming, of, states, keys, create, press, pressUpdate, say,
+    failConfirm: () => (confirmFails = true),
     at: (local: string) => (clock = new Date(local)),
     goDown: (err: Error | null) => (down = err),
     clear: () => calls.splice(0),
@@ -289,5 +304,112 @@ describe('APR-02 when Telegram fails', () => {
       ['222', '⚠️ الجلب فشل'],
     ]);
     expect(logs).toEqual(["error Telegram: an alert could not be sent to chat 222: Call to 'sendMessage' failed! (403: Bad Request: chat not found)"]);
+  });
+});
+
+describe('APR-02 review batch 19', () => {
+  it('stop waits for a press still being handled, and nothing is sent after it (RV19-01)', async () => {
+    let started = false;
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const { approval, posts, calls, incoming, create, pressUpdate, clear } = setup({
+      chats: [ADMIN],
+      actions: {
+        swap: async () => {
+          started = true;
+          await held;
+          return { items: [{ kind: 'tender', id: '777' }], captions: { telegram: 'بديل', facebook: 'بديل' } };
+        },
+      },
+    });
+    const id = create();
+    await approval.offer();
+    incoming.push(pressUpdate(`swap:${id}:1`));
+    approval.start();
+    await vi.waitFor(() => expect(started).toBe(true));
+
+    let stopped = false;
+    const stopping = approval.stop().then(() => (stopped = true));
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(stopped).toBe(false);
+    release();
+    await stopping;
+    expect(posts.get(id)!.items).toEqual([{ kind: 'tender', id: '777' }]);
+
+    clear();
+    await approval.offer();
+    expect(calls).toEqual([]);
+  });
+
+  it('Telegram not answering the stop is logged and the stop still ends (RV19-06)', async () => {
+    const { approval, logs, failConfirm } = setup();
+    approval.start();
+    await vi.waitFor(() => expect(logs).toContain('info Telegram bot @tendershare_test_bot started'));
+    failConfirm();
+    await approval.stop();
+    expect(logs.at(-1)).toMatch(/^warn Telegram: stopping could not tell Telegram which updates were taken; .*network down/);
+  });
+
+  it('buttons Telegram could not take off for now (429) stay to do, and come off at the next round; a gone message is done (RV19-02)', async () => {
+    const { db, approval, posts, of, refused, codes, create, clear } = setup();
+    const id = create();
+    await approval.offer();
+    posts.approve(id, 1, 'board', 'board');
+    refused.set('editMessageReplyMarkup 111', 'Too Many Requests: retry after 5');
+    codes.set('editMessageReplyMarkup 111', 429);
+    refused.set('editMessageReplyMarkup 222', 'Bad Request: message to edit not found');
+    codes.set('editMessageReplyMarkup 222', 400);
+    await approval.offer();
+    const open = () => db.prepare('SELECT chat_id FROM bot_messages WHERE closed_at IS NULL').all();
+    expect(open()).toEqual([{ chat_id: '111' }]);
+
+    refused.clear();
+    clear();
+    await approval.offer();
+    expect(of('editMessageReplyMarkup').map((c) => c.payload.chat_id)).toEqual(['111']);
+    expect(open()).toEqual([]);
+  });
+
+  it('a photo sent whose message failed is not sent again with the message (RV19-03)', async () => {
+    const { approval, of, refused, codes, create, clear } = setup({ image: true, chats: [ADMIN] });
+    create();
+    refused.set('sendMessage 111', 'Internal Server Error');
+    codes.set('sendMessage 111', 500);
+    await approval.offer();
+    expect(of('sendPhoto')).toHaveLength(1);
+    refused.clear();
+    clear();
+    await approval.offer();
+    expect(of('sendPhoto')).toHaveLength(0);
+    expect(of('sendMessage')).toHaveLength(1);
+  });
+
+  it('an image that cannot be read costs only its photo: the post goes without it, and the next post still goes (RV19-04)', async () => {
+    const { approval, of, logs, create } = setup({ chats: [ADMIN] });
+    const folder = mkdtempSync(path.join(tmpdir(), 'tendershare-bot-'));
+    dirs.push(folder);
+    const unreadable = path.join(folder, 'a-folder.png');
+    mkdirSync(unreadable);
+    const first = create({ image: unreadable });
+    const second = create({ items: [{ kind: 'tender', id: '502' }] });
+    await approval.offer();
+    await approval.offer();
+    const texts = of('sendMessage').map((c) => String(c.payload.text));
+    expect(texts.map((t) => t.split(' ')[1])).toEqual([String(first), String(second)]);
+    expect(texts[0]).toContain('(صورة البوست مش موجودة على الجهاز: بص عليه في البورد)');
+    expect(logs.filter((l) => l.startsWith('error'))).toEqual([expect.stringMatching(new RegExp(`^error Telegram: the image of post ${first} could not be read; sent without it: `))]);
+  });
+
+  it('a late "back" on a message whose buttons came off does not give them back (RV19-05)', async () => {
+    const { approval, posts, of, keys, create, press, clear } = setup({ chats: [ADMIN] });
+    const id = create();
+    await approval.offer();
+    await press(`ask-reject:${id}:1`);
+    posts.approve(id, 1, 'board', 'board');
+    await approval.offer();
+    clear();
+    await press(`back:${id}:1`);
+    expect(of('answerCallbackQuery').at(-1)!.payload.text).toBe(`البوست ${id} مبقاش مستني موافقتك`);
+    expect(of('editMessageReplyMarkup').map(keys)).toEqual([[]]);
   });
 });

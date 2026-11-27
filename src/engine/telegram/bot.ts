@@ -1,4 +1,5 @@
-import { existsSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { Bot, type BotConfig, type Context, GrammyError, InlineKeyboard, InputFile } from 'grammy';
 import type { Db } from '../db/database.ts';
 import type { Logger } from '../logger.ts';
@@ -85,11 +86,42 @@ export function createApprovalBot(options: ApprovalBotOptions) {
     log.error(text);
   };
 
+  /** The image read now, so a file that cannot be read costs only its own photo, never the other posts (RV19-04) */
+  const imageOf = (post: Post): Buffer | null => {
+    try {
+      return readFileSync(post.image);
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'ENOENT') report(`image ${post.image}`, `Telegram: the image of post ${post.id} could not be read; sent without it: ${problem(err)}`);
+      return null;
+    }
+  };
+  // A photo already sent for a revision is not sent again when only its message failed (RV19-03).
+  const photosSent = new Set<string>();
+
   async function send(post: Post, chat: string): Promise<void> {
-    const hasImage = existsSync(post.image);
-    if (hasImage) await bot.api.sendPhoto(chat, new InputFile(post.image), { caption: `بوست ${post.id} · نسخة ${post.revision}` });
-    const message = await bot.api.sendMessage(chat, postText(post, !hasImage), { reply_markup: buttons(post) });
+    const key = `${post.id}:${post.revision}:${chat}`;
+    const image = imageOf(post);
+    if (image && !photosSent.has(key)) {
+      await bot.api.sendPhoto(chat, new InputFile(image, path.basename(post.image)), { caption: `بوست ${post.id} · نسخة ${post.revision}` });
+      photosSent.add(key);
+    }
+    const message = await bot.api.sendMessage(chat, postText(post, image === null), { reply_markup: buttons(post) });
     db.prepare('INSERT INTO bot_messages (post_id, revision, chat_id, message_id, sent_at) VALUES (?, ?, ?, ?, ?)').run(post.id, post.revision, chat, message.message_id, new Date().toISOString());
+    photosSent.delete(key);
+  }
+
+  /** Takes a message's buttons off; false when Telegram may try again later (too many requests, its own error) */
+  async function takeButtonsOff(chat: string, messageId: number): Promise<boolean> {
+    try {
+      await bot.api.editMessageReplyMarkup(chat, messageId, { reply_markup: new InlineKeyboard() });
+      return true;
+    } catch (err) {
+      if (!(err instanceof GrammyError)) throw err;
+      // 400 and 403: the message is gone, has no buttons already, or the chat blocked the bot; nothing left to take off (RV19-02).
+      if (err.error_code === 400 || err.error_code === 403) return true;
+      report(`close ${chat}:${messageId}`, `Telegram: the buttons of message ${messageId} in chat ${chat} could not be taken off; trying again in a minute: ${problem(err)}`);
+      return false;
+    }
   }
 
   /** Takes the buttons off messages whose post changed or has nothing waiting, then sends what has not been sent */
@@ -99,13 +131,7 @@ export function createApprovalBot(options: ApprovalBotOptions) {
       for (const row of open) {
         const post = posts.get(row.post_id);
         if (post && post.revision === row.revision && post.targets.some((t) => t.state === 'prepared')) continue;
-        try {
-          await bot.api.editMessageReplyMarkup(row.chat_id, row.message_id, { reply_markup: new InlineKeyboard() });
-        } catch (err) {
-          // Telegram answered (the message is gone, or has no buttons already): there is nothing left to take off.
-          if (!(err instanceof GrammyError)) throw err;
-        }
-        db.prepare('UPDATE bot_messages SET closed_at = ? WHERE id = ?').run(new Date().toISOString(), row.id);
+        if (await takeButtonsOff(row.chat_id, row.message_id)) close.run(new Date().toISOString(), row.id);
       }
       const sent = db.prepare('SELECT 1 FROM bot_messages WHERE post_id = ? AND revision = ? AND chat_id = ?');
       for (const post of posts.list().filter((p) => p.targets.some((t) => t.state === 'prepared'))) {
@@ -126,9 +152,15 @@ export function createApprovalBot(options: ApprovalBotOptions) {
     }
   }
 
-  // One sync at a time: the minute job and a press never send the same post twice.
+  const close = db.prepare('UPDATE bot_messages SET closed_at = ? WHERE id = ?');
+  const openMessage = db.prepare('SELECT 1 FROM bot_messages WHERE post_id = ? AND revision = ? AND chat_id = ? AND message_id = ? AND closed_at IS NULL');
+
+  // One sync at a time: the minute job and a press never send the same post twice. A press that changes a message's
+  // buttons waits its turn too, so it never gives back buttons a sync has just taken off (RV19-05). None after the stop.
   let syncing: Promise<void> = Promise.resolve();
-  const offer = (): Promise<void> => (syncing = syncing.then(sync));
+  let closed = false;
+  const queue = (work: () => Promise<void>): Promise<void> => (closed ? syncing : (syncing = syncing.then(work)));
+  const offer = (): Promise<void> => queue(sync);
 
   // Only the admin's chats are answered; another chat's ID is logged so it can be added to the settings (APR-02).
   bot.use(async (ctx, next) => {
@@ -149,10 +181,20 @@ export function createApprovalBot(options: ApprovalBotOptions) {
     const revision = Number(revisionText);
 
     if (action === 'ask-reject' || action === 'back') {
-      const post = posts.get(id);
-      if (!post || post.revision !== revision) return void (await ctx.answerCallbackQuery({ text: `البوست ${id} اتغيّر: بص على آخر رسالة ليه` }));
-      await ctx.answerCallbackQuery();
-      await ctx.editMessageReplyMarkup({ reply_markup: action === 'back' ? buttons(post) : confirmReject(post) });
+      const chat = String(ctx.chat?.id);
+      const messageId = ctx.callbackQuery.message?.message_id;
+      await queue(async () => {
+        const post = posts.get(id);
+        if (!post || post.revision !== revision) return void (await ctx.answerCallbackQuery({ text: `البوست ${id} اتغيّر: بص على آخر رسالة ليه` }));
+        // A message whose buttons were taken off (its post approved meanwhile, say) never gets them back.
+        if (messageId === undefined || !openMessage.get(id, revision, chat, messageId) || !post.targets.some((t) => t.state === 'prepared')) {
+          await ctx.answerCallbackQuery({ text: `البوست ${id} مبقاش مستني موافقتك` });
+          if (messageId !== undefined) await takeButtonsOff(chat, messageId);
+          return;
+        }
+        await ctx.answerCallbackQuery();
+        await ctx.editMessageReplyMarkup({ reply_markup: action === 'back' ? buttons(post) : confirmReject(post) });
+      });
       return;
     }
 
@@ -176,9 +218,11 @@ export function createApprovalBot(options: ApprovalBotOptions) {
 
   let stopped = false;
   let again: NodeJS.Timeout | undefined;
+  // Ends once polling has stopped and the presses it took have been handled: grammY's stop does not wait for them (RV19-01).
+  let polling: Promise<void> = Promise.resolve();
   /** Starts taking presses; a start that fails (no network for long, a wrong token) is logged and tried again later */
   function start(): void {
-    bot
+    polling = bot
       .start({ allowed_updates: ['message', 'callback_query'], onStart: (me) => log.info(`Telegram bot @${me.username} started`) })
       .catch((err: unknown) => {
         if (stopped) return;
@@ -203,11 +247,20 @@ export function createApprovalBot(options: ApprovalBotOptions) {
         }
       }
     },
-    /** Stops taking presses and waits for a sync still going */
+    /**
+     * Stops taking presses and waits for the presses being handled and a sync still going; after it nothing more is
+     * sent, so the database can be closed. Telegram not answering the stop never keeps the rest from closing (RV19-06).
+     */
     async stop(): Promise<void> {
       stopped = true;
       clearTimeout(again);
-      if (bot.isRunning()) await bot.stop();
+      try {
+        if (bot.isRunning()) await bot.stop();
+      } catch (err) {
+        log.warn(`Telegram: stopping could not tell Telegram which updates were taken; they may come again at the next start: ${problem(err)}`);
+      }
+      await polling;
+      closed = true;
       await syncing;
     },
   };

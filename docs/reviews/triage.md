@@ -24,6 +24,7 @@
 | 16 | APR-01 (branch `APR-01-approval-board`, uncommitted; the posts component, the board, schema step 2; CNT-09, CNT-10 and ADR-023 docs) | Codex | triaged: 6 accepted and fixed |
 | 17 | CNT-04 (branch `CNT-04-sector-images`, uncommitted; the sector image library, its check, rotation and schema step 3) | Codex | triaged: 2 accepted and fixed, 1 partly accepted |
 | 18 | APR-03 (branch `APR-03-approval-rules`, uncommitted; approval deadlines per post kind, expiry, `due` and `claim`) | Codex | triaged: 4 accepted and fixed |
+| 19 | APR-02 (commit `332f6ac` on branch `APR-02-telegram-bot`; the Telegram approval bot, the shared admin actions, engine schema step 3) | Codex | triaged: 5 accepted and fixed, 1 partly accepted |
 
 <!-- One section per batch:
 
@@ -264,3 +265,16 @@ Fixes on branch `APR-03-approval-rules`, not committed yet. Codex could not run 
 | RV18-02 | accepted and fixed | `create` refuses a post's end that is not a real "YYYY-MM-DDTHH:MM" minute (seconds, text, 2026-02-30, a space). Test |
 | RV18-03 | accepted and fixed | Posts take an `onExpired` callback, called once after the transaction is saved, by `expire` and by a late `approve` alike; the program sends each alert from it, and an alert that throws is logged without undoing the approval. Tests: a late approval before the tick is told once and the tick adds nothing; through the program, one alert per late approval and a failing alert logged |
 | RV18-04 | accepted and fixed | The board shows an expired target the day its `expired` event was written (Cairo day), not by its planned day, so a post from yesterday expired at today's start stays on the board to be given a new time. Tests: that case, and a target expiring on the next day's tick shows that day only |
+
+## Batch 19: APR-02
+
+Fixes on branch `APR-02-telegram-bot`, not committed yet. For about a minute of the run (21:22) the working tree held the uncommitted CNT-10 work while it was committed on its own branch; none of the findings is about that work, and each was checked against the APR-02 code. Every fix has a test that fails on `332f6ac` and passes now (`test/approval-bot.test.ts`, "APR-02 review batch 19").
+
+| Finding | Verdict | What was done |
+|---|---|---|
+| RV19-01 | accepted and fixed | grammY's `stop()` does not wait for the presses being handled (its own docs say so; its polling loop does). The bot keeps the promise of `bot.start()` and `stop()` waits for it, then for the sync still going; after the stop no sync is queued, so nothing touches the database once the program closes it. Test: a swap held while the bot stops, the stop ends only after it, and `offer()` after it sends nothing |
+| RV19-02 | accepted and fixed | Taking buttons off counts as done only on success, or Telegram's 400 (the message is gone or has no buttons) and 403 (the chat blocked the bot). Any other refusal (429, 5xx) leaves the message open, is logged once, and is tried again at the next round, without stopping the round. Test: 429 kept and closed the next minute, 400 closed |
+| RV19-03 | partly accepted | A photo that went out whose message then failed is not sent again with the message (kept in memory per post, revision and chat until the message is recorded). Not taken: a message Telegram accepted but whose answer was lost is sent again, since the bot cannot know it arrived and a post that never reaches the admin is worse than one sent twice; the copy's buttons carry the same revision, and once the post changes or is approved, a press on them is refused by the revision and target checks (RV19-05). Test: the photo once, the message on the second round |
+| RV19-04 | accepted and fixed | The image is read before the send; a file that cannot be read (a folder, no permission) is logged once and the post goes without its photo, with the board note, so it no longer stops the round for the posts after it. A missing file stays as before. Test: an unreadable image, then a second post, both sent |
+| RV19-05 | accepted and fixed | "Reject" and "back" change buttons only on an open message of this revision whose post still has a target waiting, and wait their turn with the sync so they never undo a sync that just took the buttons off; otherwise the admin is told the post is no longer waiting and the buttons are taken off. Test: a late "back" after the board approved the post |
+| RV19-06 | accepted and fixed | A failure of grammY's last `getUpdates` on stopping is logged as a warning, and the stop goes on: the presses and the sync are waited for and the program closes the board and the database. Test: that call failing, the stop ends with the warning |
