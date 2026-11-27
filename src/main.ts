@@ -7,6 +7,8 @@ import { BOARD_HOST } from './engine/board/server.ts';
 import { ENGINE_SCHEMA } from './engine/db/steps.ts';
 import { type Program, StartError, startProgram } from './program.ts';
 import { TENDERS_SCHEMA } from './tenders/db/steps.ts';
+import { LIBRARY_DIR } from './tenders/render/check-images.ts';
+import { libraryWarning } from './tenders/render/sector-images.ts';
 import { createDailyFetch, FETCH_JOB } from './tenders/site/daily-fetch.ts';
 
 // Every time in the program is Cairo time; set before any Date is made.
@@ -65,6 +67,9 @@ if (dailyFetch.dueAtStart()) {
   log.info('No fetch has succeeded today and 07:00 has passed: fetching now');
   void program.scheduler.runNow(FETCH_JOB);
 }
+// The posts take their images from here (CNT-04); until it is complete, say so once at start.
+const imageWarning = libraryWarning(LIBRARY_DIR);
+if (imageWarning) log.warn(imageWarning);
 
 const stop = async (signal: string) => {
   log.info(`Stopping (${signal})`);

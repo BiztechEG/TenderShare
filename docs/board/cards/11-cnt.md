@@ -82,15 +82,25 @@ Assumptions (to confirm): until the logo file is given (`assets/brand/logo.svg` 
 - 2026-11-27 [decision] ADR-022: the design's orange is the logo's `#F55601` (was `#E8792B`), so the post shows one orange
 
 ## CNT-04 · Sector image library
-> status: todo | priority: P1 | layer: core | size: S | phase: 3 | depends: ENV-01
+> status: review | priority: P1 | layer: core | size: S | phase: 3 | depends: ENV-01
 
-- [ ] 3 to 5 images per main sector, generated once with AI and kept in the project
-- [ ] The program rotates them so an image does not repeat back to back
-- [ ] The supervisor approved the images
+- [x] 3 to 5 images per main sector, generated once with AI and kept in the project (`assets/sectors/<main sector>/`)
+- [x] The site's 39 sectors are grouped into 13 main sectors, plus `general` for a tender with no sector or an unknown one; the supervisor approved the grouping
+- [x] The program rotates them so an image does not repeat back to back: of the sector's images, one never used yet, else the one used longest ago; each use is recorded in `image_usage`
+- [x] `npm run images:check` lists what the library still lacks; a file that is not a usable image is left out and named; the start logs a warning while the library is not complete
+- [x] The supervisor approved the images
+
+The supervisor made the images once with an AI image tool from the prompts in `assets/sectors/README.md`: landscape 1536×1024, at most 1 MB each.
 
 #### Log
 - 2026-11-23 [created]
+- 2026-11-27 [start] Branch `CNT-04-sector-images`. The reference spec allows stock or AI images, 3 to 5 per main sector; the code, the grouping and the prompts are done here, the images come from the supervisor
+- 2026-11-27 [note] The supervisor approved the 13 main sectors (`IMAGE_GROUPS`). The card waits for the images; SRC-08 goes meanwhile
 - 2026-11-27 [decision] ADR-023: each day's post image comes from OpenAI's image API (CNT-09); this library stays, made once by the supervisor from its prompts, as the fallback
+- 2026-11-27 [progress] The supervisor's 60 images (`E:Advs WorksTenderEgyptTenderEgypt_Sector_Photos`) copied as they are into `assets/sectors/`: 14 folders, 4 or 5 each, all 1536×1024 JPEG, the largest 880 KB; `npm run images:check` says the library is complete. `npm run feed:samples` now shows each sample with its main sector's first image (the samples use the site's real sector names). Waits for the supervisor's look at the samples
+- 2026-11-27 [note] The supervisor approved the images after looking at the samples
+- 2026-11-27 [fix] Review batch 17: reading the library never throws, a folder or file it cannot read is named (RV17-01); an image cut short is left out (RV17-02, start and end checked, pixels not decoded); the start's warning tested through `libraryWarning()` (RV17-03)
+- 2026-11-27 [done] `src/tenders/render/sector-images.ts`: the 39 sectors in 13 main sectors plus `general` (`IMAGE_GROUPS`), the library reader and its checks, `pickSectorImage` (never used first, else the one used longest ago, each use in `image_usage`, tenders schema step 3). `npm run images:check` (`check-images.ts`); `main` warns at start while the library is not complete. `assets/sectors/`: the supervisor's 60 images and the prompts README. `npm run feed:samples` shows each sample with its sector's image. Test: `npm test` (`test/sector-images.test.ts`, CNT-04), `npm run images:check` (says complete), `npm run feed:samples` and open `data/samples/`. The daily post takes its image when CNT-10 prepares posts
 
 ## CNT-05 · Question: name the entity or not
 > status: done | priority: P1 | layer: docs | size: S | phase: 3

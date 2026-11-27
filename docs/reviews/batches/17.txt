@@ -1,0 +1,6 @@
+Batch 17: CNT-04, the sector image library (card in docs/board/cards/11-cnt.md; ADR-023 keeps the library as the fallback for CNT-09).
+The work is not committed. Review the working tree: `git diff HEAD` plus these new files:
+src/tenders/render/sector-images.ts, src/tenders/render/check-images.ts, test/sector-images.test.ts, assets/sectors/README.md.
+Changed: src/tenders/db/steps.ts (step 3, image_usage), src/main.ts (warning at start), src/tenders/render/samples.ts, test/daily-fetch.test.ts, package.json (images:check), CLAUDE.md, the CNT-04 card.
+Look for: the grouping of the site's 39 sectors (compare with src/tenders/content/sectors.ts), the rotation rule (an image never twice in a row while its sector has another; recorded in image_usage), how a bad or missing file is handled, the schema step on an existing database, the engine boundary (ADR-017), missing tests for a rule.
+Skip the image files themselves (assets/sectors/*/*.jpg) and docs/board/board.html. Run no builds or tests.
