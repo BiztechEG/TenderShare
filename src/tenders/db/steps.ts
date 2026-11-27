@@ -97,5 +97,22 @@ export const TENDERS_SCHEMA: SchemaOwner = {
         at TEXT NOT NULL
       );`,
     },
+    {
+      step: 7,
+      name: 'generated_images and rendered_images.generated_image, fallback',
+      // Each image the image API made, on the Cairo day it was made: the daily cap counts them (CNT-09, ADR-026).
+      // A post image shows a generated image or a library one; `fallback` says why it is not generated (`off`, `cap`
+      // or `failed`), so the board can say so.
+      sql: `CREATE TABLE generated_images (
+        id INTEGER PRIMARY KEY,
+        day TEXT NOT NULL,
+        tender_id INTEGER NOT NULL,
+        file TEXT NOT NULL,
+        made_at TEXT NOT NULL
+      );
+      CREATE INDEX generated_images_day ON generated_images (day);
+      ALTER TABLE rendered_images ADD COLUMN generated_image TEXT;
+      ALTER TABLE rendered_images ADD COLUMN fallback TEXT CHECK (fallback IN ('off', 'cap', 'failed'));`,
+    },
   ],
 };

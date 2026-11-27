@@ -5,6 +5,10 @@ export const TIMEZONE = 'Africa/Cairo';
 
 export type EntityNameMode = 'real' | 'generic';
 
+/** OpenAI's image quality (ADR-026) */
+export const IMAGE_QUALITIES = ['low', 'medium', 'high', 'auto'] as const;
+export type ImageQuality = (typeof IMAGE_QUALITIES)[number];
+
 export interface Config {
   siteApiUrl: string;
   socialApiSecret: string;
@@ -25,6 +29,11 @@ export interface Config {
   skippedTenderTypes: string[];
   /** The approval bot (APR-02); null when no token is set, so the bot is off */
   telegram: { token: string; chatIds: string[] } | null;
+  /**
+   * The post image from OpenAI's image API (CNT-09, ADR-023, ADR-026): the key, the model, the quality and the images
+   * a Cairo day may make. Null when no key is set or the cap is 0: the posts take library images (CNT-04).
+   */
+  images: { apiKey: string; model: string; quality: ImageQuality; perDay: number } | null;
 }
 
 export class ConfigError extends Error {
@@ -134,6 +143,15 @@ export function loadConfig(env: Env, rootDir: string): Config {
   // finds their chat ID.
   if (telegramToken === undefined && chatIds.length > 0) problems.push('TELEGRAM_BOT_TOKEN is required when TELEGRAM_CHAT_IDS is set');
 
+  // The key is a secret: a problem with it never repeats its value.
+  const openAiKey = value('OPENAI_API_KEY');
+  if (openAiKey !== undefined && /\s/.test(openAiKey)) problems.push('OPENAI_API_KEY must be one word, with no spaces');
+  const imageModel = value('OPENAI_IMAGE_MODEL') ?? 'gpt-image-2';
+  if (!/^[\w.-]+$/.test(imageModel)) problems.push(`OPENAI_IMAGE_MODEL must be a model name like gpt-image-2, got "${imageModel}"`);
+  const imageQuality = value('OPENAI_IMAGE_QUALITY') ?? 'medium';
+  if (!(IMAGE_QUALITIES as readonly string[]).includes(imageQuality)) problems.push(`OPENAI_IMAGE_QUALITY must be one of ${IMAGE_QUALITIES.join(', ')}, got "${imageQuality}"`);
+  const imagesPerDay = wholeNumber('OPENAI_IMAGES_PER_DAY', 10, 0, 100);
+
   // Runtime data (database, browser profiles, logs) must never reach Git: inside the project only data/ is ignored.
   const dataDir = path.resolve(rootDir, value('DATA_DIR') ?? 'data');
   if (isInside(rootDir, dataDir) && !isInside(path.join(rootDir, 'data'), dataDir)) {
@@ -155,6 +173,7 @@ export function loadConfig(env: Env, rootDir: string): Config {
     digestSize,
     skippedTenderTypes,
     telegram: telegramToken === undefined ? null : { token: telegramToken, chatIds: [...new Set(chatIds)] },
+    images: openAiKey === undefined || imagesPerDay === 0 ? null : { apiKey: openAiKey, model: imageModel, quality: imageQuality as ImageQuality, perDay: imagesPerDay },
   };
 }
 
@@ -189,10 +208,10 @@ export function loadCheckConfig(env: Env): CheckConfig {
   return { legacy, new: next };
 }
 
-/** CNT-01: 3 for Facebook, Instagram and Telegram (10:00, 14:30, 20:00, PUB-01); 1 for LinkedIn and WhatsApp (PUB-04). */
 /** A Cairo clock time, HH:MM */
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 
+/** CNT-01: 3 for Facebook, Instagram and Telegram (10:00, 14:30, 20:00, PUB-01); 1 for LinkedIn and WhatsApp (PUB-04). */
 const DEFAULT_POSTS_PER_DAY: Record<Platform, number> = { telegram: 3, facebook: 3, instagram: 3, linkedin: 1, whatsapp: 1 };
 /** PUB-01: 10:00, 14:30 and 20:00; LinkedIn's and WhatsApp's one post is the day's first, at 10:00 (CNT-10, the supervisor on 2026-11-27). */
 const DEFAULT_POST_TIMES: Record<Platform, string> = { telegram: '10:00,14:30,20:00', facebook: '10:00,14:30,20:00', instagram: '10:00,14:30,20:00', linkedin: '10:00', whatsapp: '10:00' };

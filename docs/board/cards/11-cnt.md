@@ -175,15 +175,15 @@ Decided with the supervisor on 2026-11-24 (ADR-008). Measured: the old site's ar
 - 2026-11-28 [fix] Review batch 22 (`docs/reviews/triage.md`, review agent): a check after the window with the day undecided writes `missing` and alerts once (RV22-01, RV22-02); a one-word sector name too long is cut letter by letter (RV22-03); the image of a post that could not be saved is deleted, more tests (RV22-04); the last "no archive" alert points at the endpoint and `SITE_API_URL` (RV22-05); `ARCHIVE_MIN_TENDERS` from 1 (RV22-06)
 
 ## CNT-09 · Daily post image from OpenAI's image API
-> status: todo | priority: P1 | layer: core | size: M | phase: 3 | depends: CNT-03, CNT-04
+> status: review | priority: P1 | layer: core | size: M | phase: 3 | depends: CNT-03, CNT-04
 
 Asked by the supervisor on 2026-11-27 (ADR-023): the sector library (CNT-04) is made once by the supervisor from its prompts; the image of each day's post comes from the API.
 
-- [ ] For each tender chosen for the day, the program asks OpenAI's image API for one landscape image from a prompt built from the tender's title, category and sector and the fixed style of `assets/sectors/README.md`; the prompt carries no number or date (digits are taken out of the title) and not the entity field
-- [ ] The key, the model and a daily cap on images are settings (`src/config.ts`, `.env.example`, tests); the key lives only in `.env`
-- [ ] When the API fails, times out, is not set or the day's cap is reached, the post takes a sector library image instead and the board says so; a post never waits on the API
-- [ ] The image is saved in the data folder with the post and shown on the board for approval with the rest of the post; "regenerate the image" (APR-01) asks again
-- [ ] Tests with a fake API cover the prompt, the fallback, the cap and that the key never reaches a log
+- [x] For each tender chosen for the day, the program asks OpenAI's image API for one landscape image from a prompt built from the tender's title, category and sector and the fixed style of `assets/sectors/README.md`; the prompt carries no number or date (digits are taken out of the title) and not the entity field
+- [x] The key, the model and a daily cap on images are settings (`src/config.ts`, `.env.example`, tests); the key lives only in `.env`
+- [x] When the API fails, times out, is not set or the day's cap is reached, the post takes a sector library image instead and the board says so; a post never waits on the API
+- [x] The image is saved in the data folder with the post and shown on the board for approval with the rest of the post; "regenerate the image" (APR-01) asks again
+- [x] Tests with a fake API cover the prompt, the fallback, the cap and that the key never reaches a log
 
 Confirmed by the supervisor on 2026-11-27: the same image serves every platform of that tender; the daily cap starts at 10; the image is made when the day's posts are prepared, after the 07:00 fetch.
 
@@ -191,6 +191,9 @@ Confirmed by the supervisor on 2026-11-27: the same image serves every platform 
 - 2026-11-27 [created] The supervisor asked for the daily post images to come from an image API, OpenAI's, while the sector library stays made by hand from its prompts
 - 2026-11-27 [decision] ADR-023: OpenAI's image API makes each day's post image; the sector library is the fallback
 - 2026-11-27 [note] The supervisor confirmed the three assumptions
+- 2026-11-28 [start] Branch `CNT-09-ai-post-image` from main, after CNT-08 was merged
+- 2026-11-28 [decision] ADR-026: `gpt-image-2` at `medium` quality (settings), the cap counts every image of the day, a failure pauses the API for 10 minutes, and the board names a library fallback and its reason
+- 2026-11-28 [done] Each day's post gets its own image from OpenAI (`gpt-image-2`, medium, 1536×1024 JPEG): the prompt is the title, category and sector with every number taken out, never the entity, then the library's style; it is asked only once the tender's text fits; at most `OPENAI_IMAGES_PER_DAY` (10) a Cairo day, a 2-minute limit per request and a 10-minute pause after a failure; otherwise a library image, and the board and the bot name the reason; "new image" asks OpenAI again. Files: `src/tenders/render/generated-images.ts` (new), `src/tenders/day-posts.ts`, `src/tenders/db/steps.ts` (step 7: `generated_images`, `rendered_images.generated_image` and `fallback`), `src/config.ts`, `.env.example`, `src/main.ts`, ADR-026, `docs/architecture/overview.md`; tests `test/generated-images.test.ts` (new), `test/day-posts.test.ts`, `test/config.test.ts`. Test: `npm test`; live: put `OPENAI_API_KEY` in `.env`, `npm start`, and after the day's posts are made the board shows each post with its own image (the start log names the model, quality and cap)
 
 ## CNT-10 · Prepare the day's posts after the fetch
 > status: review | priority: P0 | layer: core | size: M | phase: 3 | depends: APR-01, SRC-04, CNT-01, CNT-02, CNT-03

@@ -27,6 +27,7 @@ describe('ENV-01 settings', () => {
       digestSize: 5,
       skippedTenderTypes: ['استدراك', 'نتيجة'],
       telegram: null,
+      images: null,
     });
   });
 
@@ -189,6 +190,44 @@ describe('CNT-08 archive post settings', () => {
       [{ ARCHIVE_MIN_TENDERS: '0' }, /ARCHIVE_MIN_TENDERS must be a whole number from 1 to 10000/],
     ] as const) {
       expect(() => loadConfig({ ...valid, ...env }, root), JSON.stringify(env)).toThrow(problem);
+    }
+  });
+});
+
+describe('CNT-09 the post image settings (ADR-026)', () => {
+  const KEY = 'sk-proj-TESTKEY1234567890abcdef';
+
+  it('reads the key, the model, the quality and the daily cap; gpt-image-2, medium and 10 by default', () => {
+    expect(loadConfig({ ...valid, OPENAI_API_KEY: ` ${KEY} ` }, root).images).toEqual({ apiKey: KEY, model: 'gpt-image-2', quality: 'medium', perDay: 10 });
+    expect(
+      loadConfig({ ...valid, OPENAI_API_KEY: KEY, OPENAI_IMAGE_MODEL: 'gpt-image-1.5', OPENAI_IMAGE_QUALITY: 'low', OPENAI_IMAGES_PER_DAY: '25' }, root).images,
+    ).toEqual({ apiKey: KEY, model: 'gpt-image-1.5', quality: 'low', perDay: 25 });
+  });
+
+  it('is off without a key or with a cap of 0: every post takes a library image', () => {
+    expect(loadConfig({ ...valid, OPENAI_API_KEY: ' ' }, root).images).toBeNull();
+    expect(loadConfig({ ...valid, OPENAI_API_KEY: KEY, OPENAI_IMAGES_PER_DAY: '0' }, root).images).toBeNull();
+  });
+
+  it('refuses an unknown quality, a model name that is not one word, and a cap outside 0 to 100', () => {
+    for (const [env, problem] of [
+      [{ OPENAI_IMAGE_QUALITY: 'ultra' }, 'OPENAI_IMAGE_QUALITY must be one of low, medium, high, auto, got "ultra"'],
+      [{ OPENAI_IMAGE_MODEL: 'gpt image 2' }, 'OPENAI_IMAGE_MODEL must be a model name like gpt-image-2, got "gpt image 2"'],
+      [{ OPENAI_IMAGES_PER_DAY: '101' }, 'OPENAI_IMAGES_PER_DAY must be a whole number from 0 to 100, got "101"'],
+      [{ OPENAI_IMAGES_PER_DAY: '-1' }, 'OPENAI_IMAGES_PER_DAY must be a whole number from 0 to 100, got "-1"'],
+    ] as const) {
+      expect(() => loadConfig({ ...valid, OPENAI_API_KEY: KEY, ...env }, root), JSON.stringify(env)).toThrow(problem);
+    }
+  });
+
+  it('refuses a key with a space in it without repeating the key', () => {
+    const wrong = 'sk-proj-SECRET part';
+    try {
+      loadConfig({ ...valid, OPENAI_API_KEY: wrong }, root);
+      expect.unreachable();
+    } catch (err) {
+      expect((err as ConfigError).problems).toEqual(['OPENAI_API_KEY must be one word, with no spaces']);
+      expect((err as Error).message).not.toContain('SECRET');
     }
   });
 });
