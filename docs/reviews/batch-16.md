@@ -1,0 +1,20 @@
+# مراجعة: الدفعة 16
+
+راجعت الـ working tree والملفات الجديدة بالقراءة فقط؛ من غير تعديل ملفات أو تشغيل builds أو tests أو installs.
+
+| # | الخطورة | المكان | الملاحظة | الدليل | الاقتراح |
+|---|---|---|---|---|---|
+| RV16-01 | عالية | `src/engine/board/server.ts:41–58` | مفيش حماية من **clickjacking**. موقع تاني يقدر يضمّن البورد في `iframe` ويخدع المستخدم يضغط «موافقة». الطلب وقتها صادر من البورد نفسها، فـ `Host` و`Origin` و`HX-Request` يعدّوا الفحص. | رد الـ HTML بيضيف بس `.header('cache-control', 'no-store')`؛ مفيش `frame-ancestors` أو `X-Frame-Options` في السيرفر. | إضافة `Content-Security-Policy: frame-ancestors 'none'` و`X-Frame-Options: DENY`، واختبار وجودهم في رد الصفحة. |
+| RV16-02 | متوسطة | `src/engine/board/page.ts:62–89`؛ `docs/board/cards/12-apr.md:13` | كروت `published` و`failed` و`unknown` مش بتعرض الـ caption أصلًا؛ عرضه موجود بس داخل نموذج التعديل للحالات المفتوحة. ده يخالف معيار إن كل كارت يعرض الـ caption، وبيمنع مراجعة نص البوست بعد النشر أو الفشل. | `const editing = open`، وتعريف `open` محصور في `prepared` و`approved`؛ ظهور النص الوحيد هو `${esc(post.captions[t.platform] ?? '')}` داخل النموذج. الكارت بيطلب: “Each card shows the image, caption, time and platforms”. | عرض الـ caption لكل منصة في كل الحالات، مع إتاحة التعديل للحالات المسموحة بس. إضافة tests للكروت المنشورة والفاشلة والحالات المختلطة. |
+| RV16-03 | متوسطة | `src/engine/board/server.ts:76–82`؛ `src/engine/board/page.ts:31–45` | أي خطأ غير `PostRefused` أثناء action بيرجع كـ HTTP 500 من غير رسالة ظاهرة على البورد. مثلًا فشل كتابة SQLite أو رفض Promise من callback؛ الصفحة مفيهاش معالجة لأخطاء htmx، فالمستخدم يشوفها ثابتة ومش يعرف نتيجة العملية. | `if (!(err instanceof PostRefused)) throw err;`؛ الصفحة بتحمّل htmx من غير error handler. | عرض رسالة عربية عامة عند فشل الطلب، وتسجيل التفاصيل داخليًا من غير تسريبها للمستخدم. اختبار action بيرمي خطأ غير متوقع. |
+| RV16-04 | متوسطة | `src/engine/posts/posts.ts:151–153,258` | التحقق من الميعاد بيقبل أيام مش موجودة؛ `Date` بيطبّع تواريخ زي `2026-02-30T10:00` بدل ما يرجع `NaN`، وبعدها الكود بيخزّن النص غير الصحيح نفسه. ده يدخل مواعيد غير صالحة للـ scheduler. | `Number.isNaN(new Date(at).getTime())` ثم `.run(at, target.id)` من غير مطابقة أجزاء التاريخ بعد التحويل. | التحقق من صحة اليوم والشهر والسنة والوقت فعليًا، وإضافة tests لـ 30 فبراير و31 أبريل والسنة الكبيسة. |
+| RV16-05 | متوسطة | `test/posts.test.ts:19–227`؛ `src/engine/posts/posts.ts:218–220,302–308` | مفيش test يثبت إن تغييرات البوست والـ targets والـ events بترجع كلها لو حصل خطأ **بعد بدء الكتابة**. اختبارات الرفض الحالية بتفشل قبل الكتابة؛ بالتالي قاعدة atomic transactions الأساسية مش متغطية وفق `docs/testing.md` §2. | الاختبار الحالي يفحص `items: []`، بينما المسار الفعلي يعمل `UPDATE posts` ثم `DELETE FROM post_items` ثم inserts و`newRevision`. | اختبار فشل تسجيل event أثناء approval، واختبار duplicate items أثناء replacement؛ التأكد إن المحتوى والـ revision والـ approvals والـ events فضلوا زي ما كانوا. |
+| RV16-06 | متوسطة | `test/database.test.ts:159–163`؛ `test/fixtures/posts.ts:24–29` | الـ schema step 2 متجرب على قواعد جديدة بس؛ مفيش اختبار لترقية قاعدة فيها step 1 وبيانات سابقة. اختبار الـ migrations العام بجداول وهمية مش بيغطي ترقية الـ schema الفعلية المطلوبة في `docs/testing.md` §2. | الاختبار يبدأ بـ `const d = db();` ثم `runSchemaSteps(d, [ENGINE_SCHEMA])`؛ والـ fixture بتعمل نفس الشيء. المطلوب: “Every data change … is tried on a copy of realistic data”. | تجهيز fixture صناعية بالـ schema السابقة وبيانات `settings_state` وبيانات tender، ثم تطبيق step 2 والتحقق من بقاء البيانات وعدم إعادة تنفيذ الخطوة عند التشغيل التالي. |
+
+## ما يبدو سليمًا
+
+- فحص الـ revision وتعديل المحتوى وإلغاء الموافقات بيحصلوا داخل transactions واحدة.
+- تعديل المحتوى مرفوض عند وجود target في `publishing` أو `published` أو `unknown`.
+- التشغيل الفعلي بيربط البورد بـ `127.0.0.1`، مع فحص `Host` واشتراط `HX-Request` ورفض الـ Origins الخارجية المعتادة.
+- النصوص الديناميكية المعروضة بتمر على HTML escaping، وhtmx بيتقدّم محليًا.
+- فصل الـ engine عن الـ tender idea محفوظ؛ وCNT-09 وCNT-10 متسجلين كعمل لاحق، مش تنفيذ مكتمل.

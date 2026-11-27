@@ -21,6 +21,7 @@
 | 13 | SRC-08 and ADR-020 (branch `SRC-08-skip-bad-tender`, uncommitted; a malformed tender left out, the left_out column) | Codex | triaged: 5 accepted and fixed |
 | 14 | CNT-03 (branch `CNT-03-feed-design`, uncommitted; the feed template, the renderer, its tests and the CI step) | Codex | triaged: 6 accepted and fixed, 1 partly accepted |
 | 15 | SRC-03 (branch `SRC-03-contract-check`, uncommitted; `npm run contract:check`, the archive reader, its settings and tests) | Codex | triaged: 8 accepted and fixed |
+| 16 | APR-01 (branch `APR-01-approval-board`, uncommitted; the posts component, the board, schema step 2; CNT-09, CNT-10 and ADR-023 docs) | Codex | triaged: 6 accepted and fixed |
 
 <!-- One section per batch:
 
@@ -227,3 +228,16 @@ Fixes on branch `SRC-03-contract-check`, not committed yet.
 | RV15-06 | accepted and fixed | A check that could not open a tender link (no tender sent by both, or the same address for both) lists it under "Not checked" and exits 1: passing means everything was checked |
 | RV15-07 | accepted and fixed | The command checks a day as the contract does (`isDay` in `src/tenders/dates.ts`): 2026-02-30, 2025-02-29 and 2026-11-31 stop it with exit 2 before any request |
 | RV15-08 | accepted and fixed | Every faked request must be a GET; the archive reader's rules each have a case (fraction and zero counts, a name with two spaces, a sector twice, a negative total, a wrong `meta`); the command itself is run against a local server: its defaults (two days back, yesterday), exit 0, 1 and 2, only GET requests |
+
+## Batch 16: APR-01
+
+Fixes on branch `APR-01-approval-board`, not committed yet.
+
+| Finding | Verdict | What was done |
+|---|---|---|
+| RV16-01 | accepted and fixed | Every answer of the board carries `Content-Security-Policy: frame-ancestors 'none'` and `X-Frame-Options: DENY` (and `nosniff`), so no other site's page can show it in a frame and have the admin click in it. Test on `/` and `/health` |
+| RV16-02 | accepted and fixed | A card in "published" or "failed" shows each of its platforms' captions read only, under "الكابشن"; editing stays for waiting and approved targets. Test: one platform published and one failed, both captions shown escaped, no edit form |
+| RV16-03 | accepted and fixed | An unexpected error in an action is written to the log (the board takes `main`'s logger) and the admin sees "حصل خطأ مش متوقع والبوست متغيّرش" instead of a silent 500; the page also says so when a request gets no board back (program stopped, or refused). Tests: a regenerate that throws, the page's error line and handlers |
+| RV16-04 | accepted and fixed | A time must name a real day and minute: 2026-02-30, 2026-04-31, 2025-02-29, month 13, day 0, 24:00 and :60 are refused; 2028-02-29 is taken. The same item twice in a post is refused too. Tests |
+| RV16-05 | accepted and fixed | Tests that make the events insert fail part way (a trigger): an approval, a swap after its items were rewritten, and a new post each leave the post, its items, targets, revision and events as they were |
+| RV16-06 | accepted and fixed | Test that opens a database made with engine step 1 and holding a setting: step 2 runs once, the setting stays, the four tables are there, and the next start runs nothing |

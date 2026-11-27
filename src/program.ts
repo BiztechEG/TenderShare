@@ -1,8 +1,9 @@
 import type { FastifyInstance } from 'fastify';
-import { BOARD_HOST, buildBoardServer } from './engine/board/server.ts';
+import { BOARD_HOST, type BoardActions, buildBoardServer } from './engine/board/server.ts';
 import { type Db, openDatabase, runSchemaSteps, type SchemaOwner } from './engine/db/database.ts';
 import { ENGINE_SCHEMA } from './engine/db/steps.ts';
 import type { Logger } from './engine/logger.ts';
+import { createPosts, type Posts } from './engine/posts/posts.ts';
 import { createScheduler, type Scheduler } from './engine/schedule/scheduler.ts';
 
 export interface ProgramOptions {
@@ -12,10 +13,13 @@ export interface ProgramOptions {
   log: Logger;
   /** The engine's schema steps first, then the tender idea's (overview §3); the idea's come with SRC-04. */
   schema?: readonly SchemaOwner[];
+  /** What the idea does for the board's "new image" and "swap" buttons (CNT-10) */
+  actions?: BoardActions;
 }
 
 export interface Program {
   db: Db;
+  posts: Posts;
   scheduler: Scheduler;
   board: FastifyInstance;
   /** Stops the jobs and waits for a run still going, then closes the board and the database */
@@ -30,7 +34,7 @@ export class StartError extends Error {}
  * was already open and throws a StartError, so the board never answers on a database that is not ready.
  */
 export async function startProgram(options: ProgramOptions): Promise<Program> {
-  const { dataDir, boardPort, version, log, schema = [ENGINE_SCHEMA] } = options;
+  const { dataDir, boardPort, version, log, schema = [ENGINE_SCHEMA], actions } = options;
 
   let db: Db;
   try {
@@ -46,7 +50,8 @@ export async function startProgram(options: ProgramOptions): Promise<Program> {
   }
 
   const scheduler = createScheduler(log);
-  const board = buildBoardServer(version);
+  const posts = createPosts(db);
+  const board = buildBoardServer({ version, posts, log, ...(actions ? { actions } : {}) });
   try {
     await board.listen({ host: BOARD_HOST, port: boardPort });
   } catch (err) {
@@ -58,6 +63,7 @@ export async function startProgram(options: ProgramOptions): Promise<Program> {
 
   return {
     db,
+    posts,
     scheduler,
     board,
     async stop() {

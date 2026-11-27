@@ -16,6 +16,7 @@ Every requirement of TenderShare with a stable ID. Format: [conventions.md](conv
 | S4 | Supervisor's decision on the import differences found by the SRC-02 and SRC-06 comparisons | 2026-11-24 |
 | S5 | Supervisor's decisions on review batch 5 (architecture overview) | 2026-11-26 |
 | S6 | Supervisor's answer on refusing a malformed site answer: either way, the more suitable one (ADR-020) | 2026-11-27 |
+| S7 | Conversation with the supervisor: each day's post images made through OpenAI's image API (ADR-023) | 2026-11-27 |
 
 ## SRC · Site data API
 
@@ -42,6 +43,8 @@ Every requirement of TenderShare with a stable ID. Format: [conventions.md](conv
 | CNT-06 | What happens on a day with fewer free tenders than the daily count: post fewer, or reach back to older ones? Answer: post fewer | question | S1 | agreed |
 | CNT-07 | Paid-tender teasers: a share of each day's posts (1 in 3 to start, a setting) shows a paid tender with only its public fields (title, type, sector, city, dates, link), a lock badge and a call to subscribe; the site API never sends the entity, deposit, booklet or details of a paid tender (ADR-007) | feature | S3 | agreed |
 | CNT-08 | Daily archive post: once the site's archive of the day exists, a fixed-template post (no generated image) with the date, the number of tenders, the top sectors and the archive link goes for approval on Telegram and is published once approved; no post below a minimum count (ADR-008) | feature | S3 | agreed |
+| CNT-09 | Each day's feed post gets its own illustrative image, made through OpenAI's image API from the tender's subject and the fixed style, with no text, numbers or logos; the sector library (CNT-04) is the fallback when the API fails, is not set or reaches the daily cap; the image is approved with the post (ADR-023) | feature | S7 | agreed |
+| CNT-10 | Every morning, after the day's fetch, the program prepares the day's posts: the selection (CNT-01), each post's captions (CNT-02) and image (CNT-03), handed to the engine with a target per platform at that platform's set time, so they wait on the board for approval; a day is prepared once | feature | S2 | agreed |
 
 ## APR · Approval
 

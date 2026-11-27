@@ -56,7 +56,10 @@ describe('ENV-05 the program starts on a ready database', () => {
     const dir = tempDir();
     const port = await freePort();
     const program = await start(dir, port);
-    expect(program.db.prepare('SELECT step, name FROM schema_steps').all()).toEqual([{ step: 1, name: 'settings_state' }]);
+    expect(program.db.prepare('SELECT step, name FROM schema_steps').all()).toEqual([
+      { step: 1, name: 'settings_state' },
+      { step: 2, name: 'posts, post_items, post_targets and events' },
+    ]);
     expect(await answers(port)).toBe(true);
 
     await program.stop();

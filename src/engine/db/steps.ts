@@ -14,5 +14,54 @@ export const ENGINE_SCHEMA: SchemaOwner = {
         changed_at TEXT NOT NULL
       )`,
     },
+    {
+      step: 2,
+      name: 'posts, post_items, post_targets and events',
+      // Times are local (the program runs in Cairo time): planned_at and ends_at "YYYY-MM-DDTHH:MM", other stamps ISO.
+      sql: `CREATE TABLE posts (
+        id INTEGER PRIMARY KEY,
+        kind TEXT NOT NULL,
+        ends_at TEXT,
+        revision INTEGER NOT NULL DEFAULT 1,
+        -- {"telegram": "…", "facebook": "…"}: the caption per platform, JSON
+        captions TEXT NOT NULL,
+        image TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      );
+      CREATE TABLE post_items (
+        post_id INTEGER NOT NULL REFERENCES posts (id),
+        item_kind TEXT NOT NULL,
+        item_id TEXT NOT NULL,
+        PRIMARY KEY (post_id, item_kind, item_id)
+      );
+      CREATE INDEX post_items_item ON post_items (item_kind, item_id);
+      CREATE TABLE post_targets (
+        id INTEGER PRIMARY KEY,
+        post_id INTEGER NOT NULL REFERENCES posts (id),
+        platform TEXT NOT NULL,
+        planned_at TEXT NOT NULL,
+        state TEXT NOT NULL CHECK (state IN ('prepared', 'approved', 'rejected', 'expired', 'publishing', 'published', 'failed', 'unknown')),
+        approved_revision INTEGER,
+        approved_by TEXT,
+        approved_at TEXT,
+        external_id TEXT,
+        attempts INTEGER NOT NULL DEFAULT 0,
+        last_error TEXT,
+        screenshot TEXT,
+        UNIQUE (post_id, platform)
+      );
+      CREATE INDEX post_targets_state ON post_targets (state, planned_at);
+      CREATE TABLE events (
+        id INTEGER PRIMARY KEY,
+        at TEXT NOT NULL,
+        post_id INTEGER NOT NULL REFERENCES posts (id),
+        target_id INTEGER REFERENCES post_targets (id),
+        revision INTEGER NOT NULL,
+        source TEXT NOT NULL,
+        action TEXT NOT NULL,
+        detail TEXT
+      );
+      CREATE INDEX events_post ON events (post_id);`,
+    },
   ],
 };

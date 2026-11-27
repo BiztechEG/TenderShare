@@ -1,0 +1,7 @@
+Batch 16: APR-01, the approval board and the posts component it stands on (card in docs/board/cards/12-apr.md; rules in docs/architecture/overview.md sections 2 and 3; ADR-010 local board, ADR-017 engine boundary). Also the docs-only CNT-09 and CNT-10 requests and ADR-023.
+The work is not committed. Review the working tree: `git diff HEAD` plus these new files:
+src/engine/posts/posts.ts, src/engine/board/page.ts, test/posts.test.ts, test/fixtures/posts.ts, docs/adr/023-daily-image-from-openai.md.
+Changed: src/engine/board/server.ts, src/engine/db/steps.ts (step 2), src/engine/platforms.ts, src/program.ts, test/board.test.ts, test/database.test.ts, test/program.test.ts, docs/requirements.md, docs/board/cards/11-cnt.md and 12-apr.md, docs/architecture/overview.md, README.md, package.json (htmx.org).
+Look for: revision and approval rules (an approval is for one revision; any edit resets approved targets; content fixed once a target is publishing/published/unknown), transactions and events, the board's local-only checks (Host, HX-Request, Origin) and anything that would let another site or machine act, HTML escaping, missing tests for a rule.
+Out of scope: deadlines, expiry and the 30-minute rule (APR-03), kill switch (APR-04), the tender idea's regenerate and swap (CNT-10).
+Skip package-lock.json and docs/board/board.html. Run no builds or tests.

@@ -90,6 +90,7 @@ Assumptions (to confirm): until the logo file is given (`assets/brand/logo.svg` 
 
 #### Log
 - 2026-11-23 [created]
+- 2026-11-27 [decision] ADR-023: each day's post image comes from OpenAI's image API (CNT-09); this library stays, made once by the supervisor from its prompts, as the fallback
 
 ## CNT-05 · Question: name the entity or not
 > status: done | priority: P1 | layer: docs | size: S | phase: 3
@@ -153,3 +154,37 @@ Decided with the supervisor on 2026-11-24 (ADR-008). Measured: the old site's ar
 
 #### Log
 - 2026-11-24 [created]
+
+## CNT-09 · Daily post image from OpenAI's image API
+> status: todo | priority: P1 | layer: core | size: M | phase: 3 | depends: CNT-03, CNT-04
+
+Asked by the supervisor on 2026-11-27 (ADR-023): the sector library (CNT-04) is made once by the supervisor from its prompts; the image of each day's post comes from the API.
+
+- [ ] For each tender chosen for the day, the program asks OpenAI's image API for one landscape image from a prompt built from the tender's title, category and sector and the fixed style of `assets/sectors/README.md`; the prompt carries no number or date (digits are taken out of the title) and not the entity field
+- [ ] The key, the model and a daily cap on images are settings (`src/config.ts`, `.env.example`, tests); the key lives only in `.env`
+- [ ] When the API fails, times out, is not set or the day's cap is reached, the post takes a sector library image instead and the board says so; a post never waits on the API
+- [ ] The image is saved in the data folder with the post and shown on the board for approval with the rest of the post; "regenerate the image" (APR-01) asks again
+- [ ] Tests with a fake API cover the prompt, the fallback, the cap and that the key never reaches a log
+
+Confirmed by the supervisor on 2026-11-27: the same image serves every platform of that tender; the daily cap starts at 10; the image is made when the day's posts are prepared, after the 07:00 fetch.
+
+#### Log
+- 2026-11-27 [created] The supervisor asked for the daily post images to come from an image API, OpenAI's, while the sector library stays made by hand from its prompts
+- 2026-11-27 [decision] ADR-023: OpenAI's image API makes each day's post image; the sector library is the fallback
+- 2026-11-27 [note] The supervisor confirmed the three assumptions
+
+## CNT-10 · Prepare the day's posts after the fetch
+> status: todo | priority: P0 | layer: core | size: M | phase: 3 | depends: APR-01, SRC-04, CNT-01, CNT-02, CNT-03
+
+Found while starting APR-01: no card turned the morning's fetch into posts, which phase 3's goal needs (`docs/plan.md`). It goes on APR-01's branch, once the posts component exists.
+
+- [ ] After the day's successful fetch (SRC-04), the selection (CNT-01) picks the day's tenders; each gets its captions (CNT-02) and its feed image (CNT-03), saved under `<DATA_DIR>/images/<day>/`, and goes to the engine as a ready post with one target per chosen platform at that platform's time for its place in the day
+- [ ] Each platform's post times are a setting (Facebook, Instagram and Telegram 10:00, 14:30, 20:00 by default, PUB-01); a time already past when the day is prepared is not used
+- [ ] A day is prepared once: a restart, or a second fetch the same day, makes no second set of posts; "never posted before" comes from the engine's items (CNT-01)
+- [ ] Swap on the board (APR-01) gives the post the next candidate of the day not yet in a post, with its captions and image as a new revision; none left, the board says so
+- [ ] Tests: a fetched day becomes its posts with the right targets and times; preparing twice makes nothing more; swap; every number and date in the captions and the image comes from the stored tender (ADR-003)
+
+Assumptions (to confirm): LinkedIn's and WhatsApp's one post a day (PUB-04, PUB-05) is the day's first post, at 10:00; regenerating the image waits for CNT-04 and CNT-09, until then the board says no other image exists yet.
+
+#### Log
+- 2026-11-27 [created] Found while starting APR-01: nothing prepared the day's posts from the morning fetch
