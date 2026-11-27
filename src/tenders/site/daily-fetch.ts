@@ -45,7 +45,7 @@ export interface DailyFetch {
   job: Job;
   /** One fetch of the free tenders with its tries, then of the paid ones when asked; the outcome is the free fetch's */
   run(): Promise<FetchOutcome>;
-  /** At start: it is 07:00 or later in Cairo and today has no successful fetch yet */
+  /** At start: it is 07:00 or later in Cairo and today's fetch is not done (CNT-07: the paid one too, when asked) */
   dueAtStart(): boolean;
   /** Ends a wait between tries and the request in flight, so the program can stop */
   stop(): void;
@@ -92,6 +92,8 @@ export function createDailyFetch(options: DailyFetchOptions): DailyFetch {
     let day = '';
     let since = '';
     const finish = (outcome: Extract<FetchOutcome, { reason: string }>): FetchOutcome => {
+      // No paid tender is teased from an older answer: the teasers' places take free tenders (RV21-01).
+      if (access === 'paid') unrank.run();
       record.run({
         day,
         access,
@@ -162,10 +164,21 @@ export function createDailyFetch(options: DailyFetchOptions): DailyFetch {
     dueAtStart() {
       const { day, hour } = inCairo(now());
       if (hour < FETCH_HOUR) return false;
-      return db.prepare("SELECT 1 FROM tender_fetches WHERE day = ? AND access = 'free' AND outcome = 'ok'").get(day) === undefined;
+      // A stop between the free and the paid fetch leaves the day to fetch again (RV21-02).
+      return !fetchDone(db, day, paid);
     },
     stop() {
       stopping.abort();
     },
   };
+}
+
+/**
+ * Today's fetch is done: the free one succeeded and, when teasers are on, the paid one ended without being stopped,
+ * with its tenders or with none to tease (CNT-07, RV21-02). The day's posts wait for it.
+ */
+export function fetchDone(db: Db, day: string, paid: boolean): boolean {
+  const ended = (access: string, outcomes: string) =>
+    db.prepare(`SELECT 1 FROM tender_fetches WHERE day = ? AND access = ? AND outcome IN (${outcomes})`).get(day, access) !== undefined;
+  return ended('free', "'ok'") && (!paid || ended('paid', "'ok', 'failed', 'refused'"));
 }

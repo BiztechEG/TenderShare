@@ -100,7 +100,7 @@ program.scheduler.add({
 });
 program.scheduler.add({ name: DAY_POSTS_JOB, pattern: DAY_POSTS_PATTERN, run: prepareDay });
 if (dailyFetch.dueAtStart()) {
-  log.info('No fetch has succeeded today and 07:00 has passed: fetching now');
+  log.info("Today's fetch is not done and 07:00 has passed: fetching now");
   void program.scheduler.runNow(FETCH_JOB);
 } else {
   // Today was fetched before a stop that came ahead of its posts: they are made now.

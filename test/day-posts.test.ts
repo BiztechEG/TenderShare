@@ -72,6 +72,8 @@ const FIVE = [5000, 4000, 3000, 2000, 1000].map((amount, i) => tender({ id: 101 
 interface SetupOptions {
   tenders?: Tender[];
   fetched?: boolean;
+  /** How today's paid fetch ended, 'ok' by default; null when it has not run (CNT-07) */
+  paidFetch?: 'ok' | 'failed' | 'refused' | 'stopped' | null;
   /** The Cairo day the clock is on, DAY by default */
   day?: string;
   at?: string;
@@ -94,9 +96,11 @@ function setup(options: SetupOptions = {}) {
   // The paid tenders take their places in the order given, as the paid fetch stores the site's order (CNT-07).
   let rank = 0;
   for (const t of options.tenders ?? FIVE) store.run(t.id, t.access, t.published_on, t.deadline, JSON.stringify(t), 'a', 'a', t.access === 'paid' ? ++rank : null);
-  const fetch = db.prepare("INSERT INTO tender_fetches (day, started_at, finished_at, access, since, outcome, tries) VALUES (?, 'a', 'a', 'free', '2026-11-25', ?, 1)");
-  fetch.run(today, 'failed');
-  if (options.fetched ?? true) fetch.run(today, 'ok');
+  const fetch = db.prepare("INSERT INTO tender_fetches (day, started_at, finished_at, access, since, outcome, tries) VALUES (?, 'a', 'a', ?, '2026-11-25', ?, 1)");
+  fetch.run(today, 'free', 'failed');
+  if (options.fetched ?? true) fetch.run(today, 'free', 'ok');
+  const paidFetch = options.paidFetch === undefined ? 'ok' : options.paidFetch;
+  if (paidFetch !== null) fetch.run(today, 'paid', paidFetch);
 
   let clock = new Date(`${today}T${options.at ?? '07:05'}`);
   const posts = createPosts(db, { kinds: TENDER_KINDS, now: () => clock });
@@ -547,5 +551,35 @@ describe('CNT-07 paid teasers in the day posts', () => {
     expect(kinds()[2]).toBe('202 paid');
     expect(logged).toContain('Paid tender 201 came with entity, which the site must never send for it: it is not posted');
     expect(pages.join('')).not.toContain('جهة مسربة');
+  });
+});
+
+describe('CNT-07 review batch 21', () => {
+  it("waits for today's paid fetch to end: not while it runs, nor after a stop; after a failure it makes the day (RV21-02)", async () => {
+    for (const paidFetch of [null, 'stopped'] as const) {
+      const { day, made } = setup({ tenders: [...FIVE, ...PAID], paidFetch });
+      expect(await day.prepare(), String(paidFetch)).toBeNull();
+      expect(made()).toEqual([]);
+    }
+    for (const paidFetch of ['failed', 'refused'] as const) {
+      const { day } = setup({ paidFetch });
+      expect(await day.prepare(), paidFetch).toBe(3);
+    }
+    // With teasers off, there is no paid fetch to wait for.
+    const off = setup({ paidFetch: null, rules: { ...RULES, paidEvery: 0 } });
+    expect(await off.day.prepare()).toBe(3);
+  });
+
+  it('shares one mix of sectors between the free and the paid posts of the day (RV21-03)', async () => {
+    const tenders = [
+      tender({ id: 101, sector: 'قطاع أ', deposit: { amount: 2000, currency: 'جنيه' } }),
+      tender({ id: 102, sector: 'قطاع ب', deposit: { amount: 1000, currency: 'جنيه' } }),
+      paidTender({ id: 201, sector: 'قطاع ب' }),
+      paidTender({ id: 202, sector: 'قطاع ج' }),
+    ];
+    const { day, kinds } = setup({ tenders });
+    await day.prepare();
+    // The site puts 201 first, but its sector was just used by a free post while 202's is not used yet.
+    expect(kinds()).toEqual(['101 free', '102 free', '202 paid']);
   });
 });

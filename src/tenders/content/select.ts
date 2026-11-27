@@ -18,6 +18,11 @@ export interface SelectionRules {
    * first, a deposit it does not send (ADR-007)
    */
   access?: Tender['access'];
+  /**
+   * The day's posts already chosen, in order, of either kind: their sectors count in the mix, so free and paid posts
+   * share it (RV21-03). Give them in `postedIds` too, so none is chosen again.
+   */
+  after?: readonly Tender[];
 }
 
 export interface Selection {
@@ -50,7 +55,7 @@ export function selectTenders(tenders: readonly Tender[], rules: SelectionRules)
 
   const postCount = Math.max(0, ...Object.values(rules.postsPerDay));
   const ranked = access === 'free' ? unique(candidates).sort(byRank) : unique(candidates);
-  const picked = mixSectors(ranked, Math.max(postCount, rules.digestSize));
+  const picked = mixSectors(ranked, Math.max(postCount, rules.digestSize), rules.after ?? []);
 
   const platforms = Object.keys(rules.postsPerDay) as Platform[];
   return {
@@ -76,15 +81,19 @@ function byRank(a: Tender, b: Tender): number {
  * Takes `count` tenders in rank order, but a sector is used again only when every sector left has been used as often:
  * no two posts of one sector on a day while another sector is available. When a sector has to repeat, it is not the
  * one just picked if another can be, so one sector never comes twice in a row while another is left.
- * Tenders with no sector count as one sector.
+ * Tenders with no sector count as one sector. `after` were picked before, in order, and count as picked.
  */
-function mixSectors(ranked: Tender[], count: number): Tender[] {
+function mixSectors(ranked: Tender[], count: number, after: readonly Tender[]): Tender[] {
   const left = [...ranked];
   const used = new Map<string, number>();
   const sectorOf = (t: Tender) => normalize(t.sector ?? '');
   const uses = (t: Tender) => used.get(sectorOf(t)) ?? 0;
   const picked: Tender[] = [];
   let last: string | undefined;
+  for (const t of after) {
+    last = sectorOf(t);
+    used.set(last, uses(t) + 1);
+  }
   while (picked.length < count && left.length > 0) {
     const fewest = Math.min(...left.map(uses));
     const best = (t: Tender) => uses(t) === fewest;

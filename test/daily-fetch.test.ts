@@ -513,3 +513,45 @@ describe('CNT-07 the paid fetch', () => {
     expect(lines.filter((l) => l.startsWith('warn'))).toEqual([]);
   });
 });
+
+describe('CNT-07 review batch 21', () => {
+  it.each([
+    ['fails', [new Error('socket hang up'), json({}, 503), json({}, 503)]],
+    ['is refused', [ok([{ ...paidTender({ id: 30 }), deposit: { amount: 5, currency: 'جنيه' } }])]],
+  ])('a paid fetch that %s leaves no paid tender of an older answer to tease (RV21-01)', async (_, replies) => {
+    const db = database();
+    await setup([ok([]), ok([paidTender({ id: 10 }), paidTender({ id: 20 })])], { paid: true, db }).daily.run();
+    const later = setup([ok([]), ...(replies as Reply[])], { paid: true, db, now: new Date('2026-11-28T05:00:00Z') });
+    expect((await later.daily.run()).outcome).toBe('ok');
+    expect(ranks(db)).toEqual([
+      { id: 10, access: 'paid', site_rank: null },
+      { id: 20, access: 'paid', site_rank: null },
+    ]);
+  });
+
+  it('a stop between the free and the paid fetch leaves the day to fetch at the next start (RV21-02)', async () => {
+    const db = database();
+    const first = setup([ok([tender({ id: 1 })]), 'hang'], { paid: true, db });
+    const running = first.daily.run();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    first.daily.stop();
+    expect((await running).outcome).toBe('ok');
+    expect(fetches(db).map((f) => [f.access, f.outcome])).toEqual([
+      ['free', 'ok'],
+      ['paid', 'stopped'],
+    ]);
+    expect(setup([], { paid: true, db }).daily.dueAtStart()).toBe(true);
+    // Without teasers the free fetch is the whole day's fetch.
+    expect(setup([], { db }).daily.dueAtStart()).toBe(false);
+  });
+
+  it('a paid fetch that failed ends the day\'s fetch: nothing to fetch again at start (RV21-02)', async () => {
+    const db = database();
+    await setup([ok([]), json({}, 400)], { paid: true, db }).daily.run();
+    expect(fetches(db).map((f) => [f.access, f.outcome])).toEqual([
+      ['free', 'ok'],
+      ['paid', 'failed'],
+    ]);
+    expect(setup([], { paid: true, db }).daily.dueAtStart()).toBe(false);
+  });
+});

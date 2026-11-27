@@ -205,3 +205,11 @@ describe('CNT-07 paid tenders', () => {
     expect(postIds(list, { access: 'paid', postedIds: new Set([7]) })).toEqual([1, 3, 2]);
   });
 });
+
+describe('CNT-07 review batch 21', () => {
+  it('counts the sectors of the posts chosen before, in order, in the mix (RV21-03)', () => {
+    const before = [tender({ id: 1, sector: 'أ' }), tender({ id: 2, sector: 'ب' })];
+    const list = [paidTender({ id: 10, sector: 'ب' }), paidTender({ id: 11, sector: 'أ' }), paidTender({ id: 12, sector: 'ج' })];
+    expect(postIds(list, { access: 'paid', after: before })).toEqual([12, 10, 11]);
+  });
+});
