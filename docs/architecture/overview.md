@@ -31,7 +31,7 @@ One Node process (`src/main.ts`) holds every part; they share one SQLite file. T
 - **The engine** (`src/engine/`) knows posts, approval and publishing, but not what a post is about. It could run another idea without a change.
 - **The tender idea** (`src/tenders/`) knows the site, the tenders and how a tender post is written and drawn. It hands the engine ready posts.
 
-`src/config.ts`, `src/log.ts` and `src/main.ts` stay at `src/` and wire the two: `main` reads the settings, makes the logger and hands each part what it needs. Nothing under `src/engine/` imports a local file outside it, not even the settings or the log; a test in `npm test` fails if one does. `src/tenders/` may import the engine. Each part is one folder, added by the card that builds it. Paths below written `<DATA_DIR>/…` are under the folder set by `DATA_DIR` (`data/` by default, ENV-01).
+`src/config.ts`, `src/log.ts`, `src/program.ts` and `src/main.ts` stay at `src/` and wire the two: `main` reads the settings, makes the logger and hands each part what it needs; `program` opens the database, runs its schema steps, then starts the scheduler and the board, and stops them in the reverse order once the running jobs finish. Nothing under `src/engine/` imports a local file outside it, not even the settings or the log; a test in `npm test` fails if one does. `src/tenders/` may import the engine. Each part is one folder, added by the card that builds it. Paths below written `<DATA_DIR>/…` are under the folder set by `DATA_DIR` (`data/` by default, ENV-01).
 
 | Component | Folder | Responsibility | Requirements |
 |---|---|---|---|
@@ -94,6 +94,7 @@ The engine's tables:
 | `post_targets` | One row per post and platform: planned time, state, the revision it was approved at, who approved it and when, the platform's external ID, attempts, last error, screenshot path for browser publishers |
 | `events` | Every state change and publish attempt with its time and source (board, bot, scheduler, restore): the publish log |
 | `settings_state` | Values the admin changes while it runs and the engine's own marks: the kill switch, the last successful backup |
+| `schema_steps` | Each schema step run, by owner (`engine`, `tenders`), number and name. A database holding a step the program does not know, or a known step under another name, stops the start (ENV-05) |
 
 The tender idea's tables:
 

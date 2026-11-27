@@ -16,6 +16,7 @@
 | 8 | ARC-03 and ADR-017 (branch `ARC-03-engine-boundary`, uncommitted; overview §2 and §3, boundary test) | Codex | triaged: 4 accepted and fixed |
 | 9 | CNT-01 (branch `CNT-01-selection`, uncommitted; selection, its settings and tests) | Codex | triaged: 3 accepted and fixed |
 | 10 | CNT-02 and CNT-05 (branch `CNT-02-caption`, uncommitted; caption, sector map and tests) | Codex | triaged: 2 accepted and fixed, 1 supervisor decision (ADR-018) |
+| 11 | ENV-05 (branch `ENV-05-database-scheduler`, uncommitted; database, schema steps, scheduler, start and stop) | Codex | triaged: 7 accepted and fixed |
 
 <!-- One section per batch:
 
@@ -149,3 +150,17 @@ Fixes on branch `CNT-02-caption`, not committed yet.
 | RV10-01 | accepted and fixed | `Intl.NumberFormat` with `maximumFractionDigits: 2` rounded `123.456` to `123.46`. Amounts are now written from the API's number as it is, with thousands commas only. A test with `123.456`, `0.001`, `1,000.125` and `1,250,000.5` fails on the old format |
 | RV10-02 | supervisor decision | With no type the sentence says "طارحة عملية لـ…", a word the template does not have; dropping it gives "طارحة لـ…", which does not read. The supervisor kept "عملية" on 2026-11-26: ADR-018 |
 | RV10-03 | accepted and fixed | The number test only checked that each number was among the allowed values, and Arabic-Indic digits became `NaN`. It now compares every number of the caption, as text in order, with what the API fields put in each line, so a dropped, added, changed or swapped number fails. New cases with Arabic-Indic digits in the title, type and city |
+
+## Batch 11: ENV-05
+
+Fixes on branch `ENV-05-database-scheduler`, not committed yet.
+
+| Finding | Verdict | What was done |
+|---|---|---|
+| RV11-01 | accepted and fixed | `scheduler.stop()` now refuses new runs and waits for the runs already going; the program's stop closes the board and the database only after it. Tests: a job held open delays stop, writes to the database, then the database closes; with fake timers nothing runs after stop |
+| RV11-02 | accepted and fixed | `main` makes the logger in a `try`: a `DATA_DIR` that cannot hold the log folder logs the reason to `data/` of the program and exits 1. Test runs `node src/main.ts` with `DATA_DIR` pointing to a file |
+| RV11-03 | accepted and fixed | A job's failure is logged as the Error's message or the thrown value as text (`null`, a string, `undefined`). While fixing it, a job that threw at once could stay marked as running forever (its entry was removed before it was set); the entry is now removed after it is set. Test: `null` and `undefined` rejected, a string thrown at once, each logged and the next run going ahead |
+| RV11-04 | accepted and fixed | The start moved from `main` to `startProgram` in `src/program.ts`, so it can be tested: a corrupt file, an unknown step and a taken board port each throw `StartError`, the board never answers and the database file is closed; a normal start answers `/health` and stop closes both. Two tests run `node src/main.ts` and check exit 1 with the reason in the log |
+| RV11-05 | accepted and fixed | Tests where a new engine step waits next to an unknown or renamed step of the idea: the refusal comes first and the new step's table is not made |
+| RV11-06 | accepted and fixed | Test where the step's SQL works but its record is refused (a trigger the step itself makes): the table and the trigger are undone too |
+| RV11-07 | accepted and fixed | Fake-timer tests: a job runs at 07:00 Cairo and again the next day after failing; its time is skipped while a run by hand is going and while its own last run is going; nothing runs after stop |

@@ -1,0 +1,21 @@
+# مراجعة: الدفعة 11
+
+راجعت `git diff HEAD` والملفات الجديدة والسياق المطلوب، مع استبعاد `package-lock.json`. ما عدّلتش ملفات وما شغّلتش builds أو tests أو installs.
+
+| # | الخطورة | المكان | الملاحظة | الدليل | الاقتراح |
+|---|---|---|---|---|---|
+| RV11-01 | متوسطة | `src/engine/schedule/scheduler.ts:64–66`؛ `src/main.ts:58–61` | الإيقاف ما بيستناش الـ jobs اللي بدأت بالفعل. لو job مستنية API، ممكن الاتصال بالـ database يتقفل أو الـ process ينتهي قبل ما تحفظ النتيجة. ده مهم قبل توصيل fetch والـ publishers بالـ scheduler. | `for (const cron of jobs.values()) cron.stop();` وبعدها في `main`: `db.close();` و`process.exit(0);`؛ مفيش انتظار للـ Promise بتاعة التشغيل الجاري. | امنع تشغيل jobs جديدة، واستنى التشغيل الجاري يخلص قبل قفل الـ database. اختبر الإيقاف أثناء job معلّقة. |
+| RV11-02 | متوسطة | `src/main.ts:32–40`؛ `src/log.ts:14–15` | لو `DATA_DIR` غير قابل للوصول أو بيشير لملف بدل directory، إنشاء الـ logger بيفشل قبل دخول معالجة فشل الـ database. البداية بتقف، لكن السبب مش بيتسجل في log محفوظ زي ما ENV-05 طالب. | `const log = createLogger(config.dataDir);` خارج `try`؛ والـ logger بينفّذ `mkdirSync(dir, { recursive: true });`. | ضم إنشاء الـ logger لمسار معالجة فشل البداية، مع fallback لمكان logging متاح. غطّي حالة directory غير صالح باختبار. |
+| RV11-03 | متوسطة | `src/engine/schedule/scheduler.ts:50–51` | معالجة فشل الـ job بتفترض إن أي thrown value هو `Error`. `throw null` أو رفض Promise بـ `undefined` بيخلّي الـ catch نفسه يرمي exception بدل تسجيل اسم الـ job وسبب فشلها؛ والـ string بيتسجل كـ `undefined`. | `log.error(`…`${(err as Error).message}`…`);` | حوّل `unknown` لنص بأمان باستخدام `instanceof Error` و`String(err)`، واختبر rejection بـ `null` وstring مع استمرار التشغيل التالي. |
+| RV11-04 | متوسطة | `test/database.test.ts:38–131`؛ `docs/board/cards/02-env.md`، ENV-05 `[done]` | مفيش اختبار لمسار `main` يثبت إن فشل فتح الـ database أو schema step يمنع تشغيل الـ board ويسجل السبب، ولا اختبار يثبت قفل الاتصال عند stop. الاختبارات بتستدعي دوال الـ database مباشرة؛ والخطوة اليدوية بتغطي البداية الناجحة بس. حذف الربط من `main` مش هيفشّل الاختبارات دي. | `const d = openDatabase(dir);`؛ والتنظيف داخل الاختبار: `if (db.open) db.close();`. الخطوة اليدوية: “`npm start` makes `<DATA_DIR>/tendershare.db` and logs the step run”. | أضف اختبارات lifecycle للبداية الفاشلة والإيقاف، تشمل السبب المسجّل، عدم بدء الـ board، وتنظيف الاتصال بعد فشل schema وبعد stop. |
+| RV11-05 | متوسطة | `test/database.test.ts:104–117` | اختبارات unknown/renamed steps ما بتثبتش الرفض **قبل أي step جديدة**: كل الـ steps المعروفة في السيناريوهات دي متنفذة أصلًا. لو فحص التوافق اتحرك بعد تنفيذ الخطوات الجديدة، الاختبارات هتفضل تعدّي. | `runSchemaSteps(d, [engine, idea]);` ثم الاختبار باستخدام `older`؛ واختبار rename يبدأ بـ `runSchemaSteps(d, [engine]);`. | حط pending engine step جنب unknown أو renamed step لمالك تاني، وتأكد بعد الرفض إن جدولها وسجلها ما اتعملوش. |
+| RV11-06 | متوسطة | `test/database.test.ts:90–101` | اختبار rollback بيكسر SQL قبل الوصول لكتابة سجل الخطوة؛ مش بيكشف لو `record.run` خرج برّه الـ transaction. ساعتها فشل تسجيل خطوة ناجحة ممكن يسيب تعديل schema من غير سجل، بعكس ENV-05. | SQL الفاشل: `CREATE TABLE half (id INTEGER); INSERT INTO nowhere VALUES (1)`؛ بعدها التحقق من غياب `half`. | أضف حالة SQL ناجحة مع فشل متعمّد عند إدخال سجلها في `schema_steps`، وتأكد إن تعديل الـ schema اتراجع كمان. |
+| RV11-07 | متوسطة | `test/scheduler.test.ts:52–98` | الاختبارات ما بتثبتش التنفيذ التلقائي بعد الفشل، ولا منع التداخل بين scheduled run و`runNow`، ولا وقف المؤقّت. اختبار stop يثبت حذف الاسم من الـ Map بس؛ حذف `cron.stop()` من التنفيذ مش هيكسره. | اختبار الفشل والتداخل بيستخدم `await scheduler.runNow('fetch');`؛ واختبار stop يكتفي بـ `expect(() => scheduler.nextRun('fetch')).toThrow(...)`. | استخدم fake timers لعبور مواعيد فعلية: تشغيل بعد فشل، scheduled↔scheduled وscheduled↔runNow أثناء job معلّقة، وعدم استدعاء callback بعد stop. |
+
+## ما يبدو سليمًا
+
+- اسم ملف الـ database ومكانه وتهيئة WAL وforeign keys مطابقين لـ ENV-05.
+- التنفيذ الحالي بيحط SQL وسجل كل خطوة في transaction واحدة، وبيفحص unknown/renamed steps قبل تشغيل الخطوات.
+- أول engine step بتنشئ `settings_state` بالحقول المطلوبة.
+- `Africa/Cairo` مثبتة على كل job، وفيه assertions للشتا والصيف ولاختلاف process timezone.
+- الملفات الجديدة ملتزمة بحدود ADR-017، واختبار الـ boundary بيفحص مجلدات الـ engine بشكل recursive.

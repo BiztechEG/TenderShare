@@ -1,0 +1,9 @@
+Review card ENV-05 (docs/board/cards/02-env.md): the SQLite database and its schema steps, and the croner scheduler.
+The work is not committed. Review the working tree: `git diff HEAD` plus these new files: src/engine/db/database.ts, src/engine/db/steps.ts, src/engine/schedule/scheduler.ts, src/engine/logger.ts, test/database.test.ts, test/scheduler.test.ts.
+Read against: docs/architecture/overview.md §2 and §3, docs/adr/009-runtime-and-tools.md, docs/adr/017-engine-and-tender-idea-apart.md (the engine imports nothing outside src/engine/), docs/testing.md.
+Check:
+- every criterion of ENV-05 is implemented exactly: the file and its pragmas, steps per owner in order, one transaction per step with its record, refusal of unknown or renamed steps before anything runs, closing on failure and on stop;
+- the scheduler runs on Cairo time whatever the process TZ, summer time included; a failed job is logged and kept; no run overlaps the last one, scheduled or run now;
+- src/main.ts stops the start with a logged reason when the database cannot be opened;
+- the tests cover every rule and would fail if one broke.
+Skip package-lock.json. Run no builds or tests.

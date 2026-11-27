@@ -35,7 +35,7 @@ Assumptions, to confirm with the supervisor:
 - 2026-11-26 [note] `depends: SRC-04` removed: the selection needs only the contract's tender shape (`src/tenders/site/tender.ts`), not the fetch; it is the 07:00 prepare step that will call it on the fetched tenders
 
 ## CNT-02 · Caption from the approved template
-> status: review | priority: P0 | layer: core | size: S | phase: 3 | depends: CNT-01
+> status: done | priority: P0 | layer: core | size: S | phase: 3 | depends: CNT-01
 
 The template is in the original specification, section 5, and does not change without the supervisor's approval.
 
@@ -59,6 +59,7 @@ Assumptions, waiting for the supervisor:
 - 2026-11-26 [fix] RV10-01: amounts are written exactly as the API sends them, never rounded
 - 2026-11-26 [fix] RV10-03: the number test compares every number in order, Arabic-Indic digits included
 - 2026-11-26 [decision] ADR-018: with no type the opening sentence says "طارحة عملية لـ…" (RV10-02, the supervisor)
+- 2026-11-26 [approved] The supervisor merged pull request #8; the sector map wording and the listed assumptions still wait for confirmation
 
 ## CNT-03 · Feed design rendered from HTML
 > status: todo | priority: P0 | layer: core, ui | size: M | phase: 3 | depends: CNT-02, CNT-04

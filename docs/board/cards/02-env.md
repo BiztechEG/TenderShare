@@ -88,3 +88,25 @@ Found while writing the architecture overview (ARC-01): the database lives only 
 - 2026-11-26 [note] RV5-03, RV5-04, RV5-10, RV5-11: ADR-014 and the criteria now give the hourly catch-up, the restore steps and paths under `DATA_DIR`
 - 2026-11-26 [note] RV6-01: posts made after the copy are recorded on a restore page before the kill switch goes off; depends on APR-01 for the board
 
+## ENV-05 · Database and scheduler
+> status: review | priority: P0 | layer: core, infra | size: M | phase: 3 | depends: ENV-01
+
+Found while planning SRC-04: no card owned the SQLite file, its schema steps or the croner jobs (overview §2 and §3, ADR-009). Only the frame is built here; each table comes with the card that uses it.
+
+- [x] At start the program opens `<DATA_DIR>/tendershare.db` with better-sqlite3 (made if missing, WAL, foreign keys on) and closes it on stop; a database that cannot be opened stops the start with the reason logged
+- [x] Schema steps are numbered per owner, the engine's (`src/engine/db/`) first, then the tender idea's (`src/tenders/db/`), and recorded in `schema_steps`; each runs once, in one transaction with its record, so a failed step leaves nothing behind and stops the start with its owner, number and name logged
+- [x] A database holding a step this program does not know (made by a newer version), or a known step under another name, stops the start
+- [x] The engine's first step creates `settings_state` (key, value, when it changed)
+- [x] The scheduler (`src/engine/schedule/`) runs each job at its fixed Cairo time with croner, `Africa/Cairo` set on the job itself, summer time included; a job that fails is logged with its name and still runs next time; a run still going when its next time comes is skipped with a warning; two jobs with one name are refused
+- [x] Tests for each rule; the boundary test covers the new engine folders
+
+#### Log
+- 2026-11-26 [created]
+- 2026-11-26 [start] Branch `ENV-05-database-scheduler`. Installed `better-sqlite3`, `croner` and `@types/better-sqlite3` (ADR-009)
+- 2026-11-26 [issue] A file that is not a database left its connection open and locked; `openDatabase` now closes it before failing (found by its test)
+- 2026-11-26 [note] croner's `protect` does not cover `trigger()`, so the scheduler keeps its own guard against a run overlapping the last one
+- 2026-11-26 [done] `src/engine/db/database.ts` (open, schema steps), `src/engine/db/steps.ts` (`settings_state`), `src/engine/schedule/scheduler.ts`, `src/engine/logger.ts`; the start and stop in `src/program.ts`, called by `src/main.ts`; `schema_steps` in overview §3. Test: `npm test`, `test/database.test.ts`, `test/scheduler.test.ts` and `test/program.test.ts` (30 tests, `ENV-05`); `npm start` makes `<DATA_DIR>/tendershare.db` and logs the step run
+- 2026-11-26 [fix] RV11-01, RV11-03: stop waits for a running job; any thrown value is logged, and a job that throws at once no longer stays marked as running
+- 2026-11-26 [fix] RV11-02, RV11-04: the start is `startProgram`, tested on each failure; a `DATA_DIR` that cannot hold the log folder is logged
+- 2026-11-26 [issue] The `checks` job failed at `npm ci`: it adds `node-gyp rebuild` for `better-sqlite3`, and the runner has no Visual Studio. Reproduced with a fresh clone (CRLF) and `npm ci`
+- 2026-11-26 [decision] ADR-019: `.npmrc` turns install scripts off; `better-sqlite3` loads its bundled binary. The fresh clone then passes every check. The supervisor accepted it on 2026-11-27
