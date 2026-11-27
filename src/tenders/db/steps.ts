@@ -52,10 +52,19 @@ export const TENDERS_SCHEMA: SchemaOwner = {
     },
     {
       step: 4,
-      name: 'prepared_days and swapped_out',
+      name: 'prepared_days, swapped_out and rendered_images',
       // A Cairo day whose posts were made after its fetch (CNT-10), written with them: a day is prepared once.
       // A tender the admin swapped out of a post is never picked again, as one already in a post is not.
-      sql: `CREATE TABLE prepared_days (
+      // Each post image made, with the tender as it was drawn and the library image it shows: a new image is drawn
+      // from the same record as the post's captions, never a later fetch, and never shows the same library image (RV20-03).
+      sql: `CREATE TABLE rendered_images (
+        file TEXT PRIMARY KEY,
+        tender_id INTEGER NOT NULL,
+        record TEXT NOT NULL,
+        library_image TEXT,
+        rendered_at TEXT NOT NULL
+      );
+      CREATE TABLE prepared_days (
         day TEXT PRIMARY KEY,
         prepared_at TEXT NOT NULL,
         post_count INTEGER NOT NULL

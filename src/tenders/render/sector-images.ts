@@ -123,20 +123,32 @@ export function libraryWarning(dir: string): string | null {
 }
 
 /**
- * Picks the image for a tender's post and records the use: of its main sector's images (the general ones when it has
- * none), one never used yet, else the one used longest ago. So an image never comes twice in a row while its sector
- * has another. Null when neither the sector nor the general images exist.
+ * The image for a tender's post: of its main sector's images (the general ones when it has none), one never used yet,
+ * else the one used longest ago, so an image never comes twice in a row while its sector has another. `shown`, the
+ * image the post shows now, is not picked again while the sector has another (RV20-04). Null when neither the sector
+ * nor the general images exist. Nothing is recorded: `recordImageUse` does that once the post is made (RV20-05).
  */
-export function pickSectorImage(db: Db, library: ImageLibrary, sector: string | null, tenderId: number, now: Date): string | null {
+export function chooseSectorImage(db: Db, library: ImageLibrary, sector: string | null, shown: string | null = null): string | null {
   const own = library.get(groupOf(sector)) ?? [];
-  const images = own.length > 0 ? own : (library.get(GENERAL) ?? []);
+  const all = own.length > 0 ? own : (library.get(GENERAL) ?? []);
+  const images = all.length > 1 ? all.filter((i) => i !== shown) : all;
   if (images.length === 0) return null;
 
   const lastUse = new Map(
     (db.prepare('SELECT image, MAX(id) AS last FROM image_usage GROUP BY image').all() as { image: string; last: number }[]).map((r) => [r.image, r.last]),
   );
   // Never used first, in name order; then the oldest use. The row id orders uses even within one second.
-  const image = [...images].sort((a, b) => (lastUse.get(a) ?? 0) - (lastUse.get(b) ?? 0))[0]!;
+  return [...images].sort((a, b) => (lastUse.get(a) ?? 0) - (lastUse.get(b) ?? 0))[0]!;
+}
+
+/** Records that a post shows this image, for the turn of `chooseSectorImage` */
+export function recordImageUse(db: Db, image: string, tenderId: number, now: Date): void {
   db.prepare('INSERT INTO image_usage (image, tender_id, used_at) VALUES (?, ?, ?)').run(image, tenderId, now.toISOString());
+}
+
+/** Chooses the image and records its use at once (CNT-04) */
+export function pickSectorImage(db: Db, library: ImageLibrary, sector: string | null, tenderId: number, now: Date): string | null {
+  const image = chooseSectorImage(db, library, sector);
+  if (image !== null) recordImageUse(db, image, tenderId, now);
   return image;
 }

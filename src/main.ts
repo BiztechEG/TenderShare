@@ -6,7 +6,7 @@ import { createLogger, type Logger } from './log.ts';
 import { BOARD_HOST } from './engine/board/server.ts';
 import { ENGINE_SCHEMA } from './engine/db/steps.ts';
 import { type Program, StartError, startProgram } from './program.ts';
-import { createDayPosts, type DayPosts } from './tenders/day-posts.ts';
+import { createDayPosts, DAY_POSTS_JOB, DAY_POSTS_PATTERN, type DayPosts } from './tenders/day-posts.ts';
 import { TENDERS_SCHEMA } from './tenders/db/steps.ts';
 import { TENDER_KINDS } from './tenders/kinds.ts';
 import { LIBRARY_DIR } from './tenders/render/check-images.ts';
@@ -78,14 +78,18 @@ else if (config.telegram.chatIds.length === 0) {
 const alert = program.alert;
 const dailyFetch = createDailyFetch({ db: program.db, siteApiUrl: config.siteApiUrl, secret: config.socialApiSecret, log, alert });
 const days = dayPosts!;
-// The day's posts are made once its fetch succeeds (CNT-10); a failure is told and tried again at the next start.
+// The day's posts are made once its fetch succeeds (CNT-10). A failure is logged each time and told once a day; the
+// job tries again every 15 minutes while it lasts (RV20-02), and does nothing once the day is done.
+let failedDay = '';
 const prepareDay = async () => {
   try {
     await days.prepare();
   } catch (err) {
     const why = err instanceof Error ? err.message : String(err);
-    log.error(`Today's posts could not be made: ${why}`);
-    alert(`بوستات النهارده ماتعملتش: ${why}`);
+    log.error(`Today's posts could not be made; trying again within 15 minutes: ${why}`);
+    const day = new Date().toDateString();
+    if (failedDay !== day) alert(`بوستات النهارده ماتعملتش، وهحاول تاني كل ربع ساعة: ${why}`);
+    failedDay = day;
   }
 };
 program.scheduler.add({
@@ -94,6 +98,7 @@ program.scheduler.add({
     if ((await dailyFetch.run()).outcome === 'ok') await prepareDay();
   },
 });
+program.scheduler.add({ name: DAY_POSTS_JOB, pattern: DAY_POSTS_PATTERN, run: prepareDay });
 if (dailyFetch.dueAtStart()) {
   log.info('No fetch has succeeded today and 07:00 has passed: fetching now');
   void program.scheduler.runNow(FETCH_JOB);

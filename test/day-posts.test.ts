@@ -7,7 +7,7 @@ import { type Db, openDatabase, runSchemaSteps } from '../src/engine/db/database
 import { ENGINE_SCHEMA } from '../src/engine/db/steps.ts';
 import type { Logger } from '../src/engine/logger.ts';
 import { adminActions } from '../src/engine/posts/actions.ts';
-import { createPosts, PostRefused } from '../src/engine/posts/posts.ts';
+import { createPosts, PostRefused, type Posts, type ReadyPost } from '../src/engine/posts/posts.ts';
 import { buildCaption } from '../src/tenders/content/caption.ts';
 import { createDayPosts } from '../src/tenders/day-posts.ts';
 import { TENDERS_SCHEMA } from '../src/tenders/db/steps.ts';
@@ -68,7 +68,23 @@ function library(names: string[]): string {
 /** Five tenders, best first by deposit; `over` changes some of them */
 const FIVE = [5000, 4000, 3000, 2000, 1000].map((amount, i) => tender({ id: 101 + i, deposit: { amount, currency: 'جنيه' } }));
 
-function setup(options: { tenders?: Tender[]; fetched?: boolean; at?: string; images?: string[]; render?: Renderer['render'] } = {}) {
+interface SetupOptions {
+  tenders?: Tender[];
+  fetched?: boolean;
+  /** The Cairo day the clock is on, DAY by default */
+  day?: string;
+  at?: string;
+  images?: string[];
+  rules?: typeof RULES;
+  render?: Renderer['render'];
+  /** Runs before each render, with the page's HTML */
+  onRender?: (html: string) => void;
+  /** Stands in for the posts component given to the day posts */
+  wrapPosts?: (posts: Posts) => Posts;
+}
+
+function setup(options: SetupOptions = {}) {
+  const today = options.day ?? DAY;
   const dataDir = tempDir('day-posts');
   const db: Db = openDatabase(dataDir);
   cleanup.push(() => db.close());
@@ -76,21 +92,27 @@ function setup(options: { tenders?: Tender[]; fetched?: boolean; at?: string; im
   const store = db.prepare('INSERT INTO tenders (id, access, published_on, deadline, record, first_fetched_at, last_fetched_at) VALUES (?, ?, ?, ?, ?, ?, ?)');
   for (const t of options.tenders ?? FIVE) store.run(t.id, t.access, t.published_on, t.deadline, JSON.stringify(t), 'a', 'a');
   const fetch = db.prepare("INSERT INTO tender_fetches (day, started_at, finished_at, access, since, outcome, tries) VALUES (?, 'a', 'a', 'free', '2026-11-25', ?, 1)");
-  fetch.run(DAY, 'failed');
-  if (options.fetched ?? true) fetch.run(DAY, 'ok');
+  fetch.run(today, 'failed');
+  if (options.fetched ?? true) fetch.run(today, 'ok');
 
-  let clock = new Date(`${DAY}T${options.at ?? '07:05'}`);
+  let clock = new Date(`${today}T${options.at ?? '07:05'}`);
   const posts = createPosts(db, { kinds: TENDER_KINDS, now: () => clock });
   const browsers = { opened: 0, closed: 0 };
+  const pages: string[] = [];
   const renderer = async (): Promise<Renderer> => {
     browsers.opened++;
+    const render: Renderer['render'] =
+      options.render ??
+      (async (html) => {
+        if (html.includes(TOO_LONG)) throw new RenderError('The post cannot show its text: the title is too long');
+        return { png: Buffer.from(`png ${browsers.opened}`), titleLines: 2 };
+      });
     return {
-      render:
-        options.render ??
-        (async (html) => {
-          if (html.includes(TOO_LONG)) throw new RenderError('The post cannot show its text: the title is too long');
-          return { png: Buffer.from(`png ${browsers.opened}`), titleLines: 2 };
-        }),
+      render: async (html) => {
+        pages.push(html);
+        options.onRender?.(html);
+        return render(html);
+      },
       close: async () => {
         browsers.closed++;
       },
@@ -98,7 +120,9 @@ function setup(options: { tenders?: Tender[]; fetched?: boolean; at?: string; im
   };
   const logged: string[] = [];
   const log: Logger = { info: (m) => logged.push(m), warn: (m) => logged.push(m), error: (m) => logged.push(m) };
-  const day = createDayPosts({ db, posts, log, dataDir, rules: RULES, libraryDir: library(options.images ?? ['1.jpg', '2.jpg', '3.jpg']), renderer, now: () => clock });
+  const libraryDir = library(options.images ?? ['1.jpg', '2.jpg', '3.jpg']);
+  const make = (on: Db, given: Posts) => createDayPosts({ db: on, posts: given, log, dataDir, rules: options.rules ?? RULES, libraryDir, renderer, now: () => clock });
+  const day = make(db, options.wrapPosts ? options.wrapPosts(posts) : posts);
   const made = () => posts.list().map((p) => ({ tender: Number(p.items[0]!.id), targets: p.targets.map((t) => `${t.platform} ${t.at.slice(11)}`) }));
   return {
     db,
@@ -108,9 +132,16 @@ function setup(options: { tenders?: Tender[]; fetched?: boolean; at?: string; im
     browsers,
     logged,
     made,
+    pages,
     admin: adminActions(posts, day.actions, 'board'),
+    /** The program started again: a new connection to the same database, and nothing kept in memory */
+    restart: () => {
+      const again = openDatabase(dataDir);
+      cleanup.push(() => again.close());
+      return make(again, createPosts(again, { kinds: TENDER_KINDS, now: () => clock }));
+    },
     at: (time: string) => {
-      clock = new Date(`${DAY}T${time}`);
+      clock = new Date(`${today}T${time}`);
     },
   };
 }
@@ -277,5 +308,137 @@ describe('CNT-10 swap and new image', () => {
     const { day, posts } = setup();
     await day.prepare();
     expect(day.actions.describe!(posts.list()[0]!)).toBe('مناقصة 101 · قطاع تجريبي: مناقصة تجريبية 101');
+  });
+});
+
+describe('CNT-10 review batch 20', () => {
+  it('two swaps at once never give the same tender (RV20-01)', async () => {
+    const { day, posts, admin } = setup();
+    await day.prepare();
+    const [a, b] = posts.list();
+    await Promise.all([admin.swap(a!.id, 1), admin.swap(b!.id, 1)]);
+    expect([a, b].map((p) => posts.get(p!.id)!.items[0]!.id).sort()).toEqual(['104', '105']);
+  });
+
+  it('a time whose approval closes while the images are made is dropped then; the rest of the day is kept (RV20-02)', async () => {
+    let renders = 0;
+    const t = setup({
+      at: '09:25',
+      onRender: () => {
+        if (++renders === 1) t.at('09:31');
+      },
+    });
+    expect(await t.day.prepare()).toBe(2);
+    expect(t.made()).toEqual([
+      { tender: 102, targets: ['telegram 14:30', 'facebook 14:30', 'instagram 14:30'] },
+      { tender: 103, targets: ['telegram 20:00', 'facebook 20:00', 'instagram 20:00'] },
+    ]);
+    expect(t.logged).toContain("Today's posts made: 2; 1 whose times had passed were dropped");
+  });
+
+  it("new image is drawn from the record the post's captions came from, not a later fetch (RV20-03)", async () => {
+    const { day, posts, admin, db, pages } = setup();
+    await day.prepare();
+    db.prepare('UPDATE tenders SET record = ? WHERE id = 101').run(JSON.stringify({ ...FIVE[0]!, deposit: { amount: 7777, currency: 'جنيه' } }));
+    const first = posts.list()[0]!;
+    await admin.regenerate(first.id, 1);
+    expect(pages.at(-1)).toContain('5,000 جنيه');
+    expect(pages.at(-1)).not.toContain('7,777');
+  });
+
+  it('new image takes another image of the sector even when each one is in a post today (RV20-04)', async () => {
+    const { day, posts, admin, db } = setup();
+    await day.prepare();
+    const first = posts.list()[0]!;
+    expect(await admin.regenerate(first.id, 1)).toBe(`البوست ${first.id}: صورة جديدة`);
+    expect(db.prepare('SELECT library_image FROM rendered_images WHERE file = ?').get(posts.get(first.id)!.image)).toEqual({ library_image: 'general/2.jpg' });
+  });
+
+  it('an image counts as used only once its post image is made: a failed render leaves the turn as it was (RV20-05)', async () => {
+    let fail = false;
+    const { day, posts, admin, db } = setup({
+      images: ['1.jpg', '2.jpg', '3.jpg', '4.jpg'],
+      render: async () => {
+        if (fail) throw new Error('browser crashed');
+        return { png: Buffer.from('png'), titleLines: 1 };
+      },
+    });
+    await day.prepare();
+    const uses = () => (db.prepare('SELECT image FROM image_usage ORDER BY id').all() as { image: string }[]).map((r) => r.image);
+    const before = uses();
+    const first = posts.list()[0]!;
+    fail = true;
+    await expect(admin.regenerate(first.id, 1)).rejects.toThrow('browser crashed');
+    expect(uses()).toEqual(before);
+    fail = false;
+    await admin.regenerate(first.id, 1);
+    expect(uses()).toEqual([...before, 'general/4.jpg']);
+  });
+
+  it('a tender passed over leaves the sectors mixed (RV20-06)', async () => {
+    const money = (amount: number) => ({ amount, currency: 'جنيه' });
+    const tenders = [
+      tender({ id: 1, sector: 'قطاع أ', deposit: money(5000) }),
+      tender({ id: 2, sector: 'قطاع ب', deposit: money(4000), title: TOO_LONG }),
+      tender({ id: 3, sector: 'قطاع أ', deposit: money(3000) }),
+      tender({ id: 4, sector: 'قطاع ب', deposit: money(2000) }),
+    ];
+    const { day, made } = setup({ tenders });
+    expect(await day.prepare()).toBe(3);
+    expect(made().map((p) => p.tender)).toEqual([1, 4, 3]);
+  });
+
+  it('a restart does not make the day again: its mark is in the database (RV20-07)', async () => {
+    const { day, made, restart } = setup();
+    await day.prepare();
+    expect(await restart().prepare()).toBeNull();
+    expect(made()).toHaveLength(3);
+  });
+
+  it('a post refused after the first was made saves none of the day, and the day stays to do (RV20-07)', async () => {
+    let creates = 0;
+    const { day, made, db } = setup({
+      wrapPosts: (p) =>
+        ({
+          ...p,
+          create: (ready: ReadyPost) => {
+            if (++creates === 2) throw new PostRefused('مرفوض للتجربة');
+            return p.create(ready);
+          },
+        }) as Posts,
+    });
+    await expect(day.prepare()).rejects.toThrow('مرفوض للتجربة');
+    expect(made()).toEqual([]);
+    expect(db.prepare('SELECT COUNT(*) AS n FROM prepared_days').get()).toEqual({ n: 0 });
+  });
+
+  it("follows each platform's own count and times (RV20-07)", async () => {
+    const rules = {
+      ...RULES,
+      postsPerDay: { telegram: 2, facebook: 1, instagram: 0, linkedin: 1, whatsapp: 0 },
+      postTimes: { ...RULES.postTimes, telegram: ['09:00', '18:00'], facebook: ['12:00'], linkedin: ['08:00'] },
+    };
+    const { day, made } = setup({ rules });
+    expect(await day.prepare()).toBe(2);
+    expect(made()).toEqual([
+      { tender: 101, targets: ['telegram 09:00', 'facebook 12:00', 'linkedin 08:00'] },
+      { tender: 102, targets: ['telegram 18:00'] },
+    ]);
+  });
+
+  it('a time in the hour Cairo repeats when its clock goes back is given (RV20-07)', async () => {
+    const tenders = FIVE.map((t) => ({ ...t, published_on: '2026-10-28', deadline: '2026-11-20' }));
+    const rules = { ...RULES, postTimes: { ...RULES.postTimes, telegram: ['10:00', '14:30', '23:30'] } };
+    const { day, posts } = setup({ tenders, rules, day: '2026-10-29' });
+    expect(await day.prepare()).toBe(3);
+    expect(posts.list()[2]!.targets.map((t) => `${t.platform} ${t.at}`)).toContain('telegram 2026-10-29T23:30');
+  });
+
+  it("the image shows the stored tender's numbers and dates, as the API sent them (ADR-003, RV20-07)", async () => {
+    const { day, pages } = setup();
+    await day.prepare();
+    expect(pages[0]).toContain('5,000 جنيه');
+    expect(pages[0]).toContain('15 ديسمبر 2026');
+    expect(pages[0]).toContain('مناقصة تجريبية 101');
   });
 });
