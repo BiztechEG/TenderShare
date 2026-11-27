@@ -44,7 +44,7 @@ interface Picture {
 
 /** The board's and the bot's note on a post whose image came from the library (ADR-026) */
 export const FALLBACK_NOTES: Record<Fallback, string> = {
-  off: 'صورة من المكتبة: مفيش مفتاح OpenAI',
+  off: 'صورة من المكتبة: OpenAI مقفول (مفيش مفتاح أو الحد اليومي صفر)',
   cap: 'صورة من المكتبة: صور النهارده من OpenAI خلصت',
   failed: 'صورة من المكتبة: OpenAI ماردش بصورة',
 };
@@ -131,10 +131,22 @@ export function createDayPosts(options: DayPostsOptions): DayPosts {
   };
   const libraryImage = (tender: Tender, shown: string | null = null) => chooseSectorImage(db, readImageLibrary(libraryDir).library, tender.sector, shown);
   const fromLibrary = (image: string | null, fallback: Fallback): Picture => ({ file: image && path.join(libraryDir, image), library: image, generated: null, fallback });
+  const ownImage = (file: string): Picture => ({ file, library: null, generated: file, fallback: null });
+  // A generated image whose post was not saved (the day's posts failed after it was made, or the post image could not
+  // be made from it), by tender: the tender's next post image uses it rather than pay for another (RV23-01).
+  const unshown = new Map<number, string>();
+  /** A generated image no post shows yet: one left from before, else a new one from the image API */
+  const generated = async (tender: Tender, day: string): Promise<{ file: string } | { fallback: Fallback }> => {
+    const kept = unshown.get(tender.id);
+    if (kept !== undefined && existsSync(kept)) return { file: kept };
+    const made = await images.make(tender, day);
+    if ('file' in made) unshown.set(tender.id, made.file);
+    return made;
+  };
   /** The tender's own image from the image API (CNT-09), else a library image and why (ADR-026) */
   const picture = async (tender: Tender, day: string): Promise<Picture> => {
-    const made = await images.make(tender, day);
-    return 'file' in made ? { file: made.file, library: null, generated: made.file, fallback: null } : fromLibrary(libraryImage(tender), made.fallback);
+    const made = await generated(tender, day);
+    return 'file' in made ? ownImage(made.file) : fromLibrary(libraryImage(tender), made.fallback);
   };
 
   /**
@@ -219,6 +231,7 @@ export function createDayPosts(options: DayPostsOptions): DayPosts {
       for (const post of ready) posts.create(post, 'idea');
       markPrepared.run(day, now().toISOString(), ready.length);
     })();
+    for (const post of ready) unshown.delete(Number(post.items[0]!.id));
     const fewer = made.length < slots.length ? ` of ${slots.length} (not enough tenders)` : '';
     const late = made.length - ready.length;
     const dropped = count - slots.length + late;
@@ -275,17 +288,25 @@ export function createDayPosts(options: DayPostsOptions): DayPosts {
           if (!drawn) return null;
           const tender = JSON.parse(drawn.record) as Tender;
           const day = dayOf(post);
-          const made = await images.make(tender, day);
-          let next: Picture;
-          if ('file' in made) next = { file: made.file, library: null, generated: made.file, fallback: null };
-          else {
+          // A new image is paid for only once the browser is open, so none is lost when it cannot be (RV23-02); one
+          // made and left unshown is used by the next ask (RV23-01). With no API to ask, the picture costs nothing and
+          // is chosen first: with no other library image, no browser is opened.
+          const choose = async (): Promise<Picture | null> => {
+            const made = await generated(tender, day);
+            if ('file' in made) return ownImage(made.file);
             const image = libraryImage(tender, drawn.library_image);
-            if (image === null || image === drawn.library_image) return null;
-            next = fromLibrary(image, made.fallback);
-          }
+            return image === null || image === drawn.library_image ? null : fromLibrary(image, made.fallback);
+          };
+          const free = !images.ready() && !unshown.has(tender.id);
+          const chosen = free ? await choose() : undefined;
+          if (chosen === null) return null;
           const browser = await renderer();
           try {
-            return { image: await render(browser, tender, day, next) };
+            const next = chosen ?? (await choose());
+            if (next === null) return null;
+            const image = await render(browser, tender, day, next);
+            unshown.delete(tender.id);
+            return { image };
           } finally {
             await browser.close();
           }
@@ -306,6 +327,7 @@ export function createDayPosts(options: DayPostsOptions): DayPosts {
           }
           if (!next) return null;
           given.add(next.tender.id);
+          unshown.delete(next.tender.id);
           if (old !== null) markSwapped.run(old, post.id, now().toISOString());
           return {
             captions: captionsFor(next.tender, post.targets.map((t) => t.platform)),

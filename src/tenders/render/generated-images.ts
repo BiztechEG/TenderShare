@@ -41,11 +41,14 @@ export function imagePrompt(tender: Tender): string {
   const title = part(tender.title);
   const category = part(tender.category);
   const sector = part(tender.sector);
+  // The Arabic is given for its meaning only, never quoted: an image model tends to write out a quoted text (RV23-06).
+  const about = title || category || sector;
   return [
     'An illustrative photograph for a public tender in Egypt.',
-    title && `The tender, in Arabic: "${title}".`,
-    category && `Its category: ${category}.`,
-    sector && `Its sector: ${sector}.`,
+    about && 'What it is about is given in Arabic, for its meaning only; write none of these words in the image.',
+    title && `Title: ${title}.`,
+    category && `Category: ${category}.`,
+    sector && `Sector: ${sector}.`,
     'Show the work, the goods or the place the tender is about.',
     IMAGE_STYLE,
   ]
@@ -61,7 +64,14 @@ export interface ImageApi {
 }
 
 /** The image API gave no image; the message never carries the key */
-export class ImageApiError extends Error {}
+export class ImageApiError extends Error {
+  /** No answer came in time: OpenAI may still have made the image, and billed it */
+  readonly timedOut: boolean;
+  constructor(message: string, timedOut = false) {
+    super(message);
+    this.timedOut = timedOut;
+  }
+}
 
 export interface OpenAiImagesOptions {
   apiKey: string;
@@ -91,13 +101,15 @@ export function openAiImages(options: OpenAiImagesOptions): ImageApi {
           signal: timeout,
         });
       } catch (err) {
-        throw new ImageApiError(timeout.aborted ? `OpenAI gave no answer within ${timeoutMs / 1000} seconds` : safe(`OpenAI gave no answer: ${(err as Error).message}`));
+        if (timeout.aborted) throw new ImageApiError(`OpenAI gave no answer within ${timeoutMs / 1000} seconds`, true);
+        throw new ImageApiError(safe(`OpenAI gave no answer: ${(err as Error).message}`));
       }
       let body: unknown;
       try {
         body = await response.json();
       } catch {
-        throw new ImageApiError(timeout.aborted ? `OpenAI gave no answer within ${timeoutMs / 1000} seconds` : `OpenAI answered ${response.status} with no JSON`);
+        if (timeout.aborted) throw new ImageApiError(`OpenAI gave no answer within ${timeoutMs / 1000} seconds`, true);
+        throw new ImageApiError(`OpenAI answered ${response.status} with no JSON`);
       }
       if (!response.ok) {
         const message = (body as { error?: { message?: unknown } } | null)?.error?.message;
@@ -175,6 +187,8 @@ export function createGeneratedImages(options: GeneratedImagesOptions): Generate
         record.run(today, tender.id, file, now().toISOString());
         return { file };
       } catch (err) {
+        // A request that timed out counts in the cap: OpenAI may have made the image and billed it (RV23-04).
+        if (err instanceof ImageApiError && err.timedOut) record.run(today, tender.id, null, now().toISOString());
         pausedUntil = now().getTime() + PAUSE_AFTER_FAILURE_MS;
         const why = err instanceof ImageApiError ? err.message : `the image could not be saved: ${(err as Error).message}`;
         log.warn(`No generated image for tender ${tender.id}; the image API is left alone for 10 minutes and the post takes a library image: ${why}`);

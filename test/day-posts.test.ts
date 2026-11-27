@@ -322,7 +322,7 @@ describe('CNT-10 swap and new image', () => {
   it('names the tender for the admin', async () => {
     const { day, posts } = setup();
     await day.prepare();
-    expect(day.actions.describe!(posts.list()[0]!)).toBe('مناقصة 101 · قطاع تجريبي: مناقصة تجريبية 101 · 🖼️ صورة من المكتبة: مفيش مفتاح OpenAI');
+    expect(day.actions.describe!(posts.list()[0]!)).toBe('مناقصة 101 · قطاع تجريبي: مناقصة تجريبية 101 · 🖼️ صورة من المكتبة: OpenAI مقفول (مفيش مفتاح أو الحد اليومي صفر)');
   });
 });
 
@@ -545,8 +545,8 @@ describe('CNT-07 paid teasers in the day posts', () => {
     const { day, posts } = setup({ tenders: [...FIVE, ...PAID] });
     await day.prepare();
     const [free, , teaser] = posts.list();
-    expect(day.actions.describe!(teaser!)).toBe('🔒 مدفوعة · مناقصة 201 · قطاع تجريبي: مناقصة تجريبية 201 · 🖼️ صورة من المكتبة: مفيش مفتاح OpenAI');
-    expect(day.actions.describe!(free!)).toBe('مناقصة 101 · قطاع تجريبي: مناقصة تجريبية 101 · 🖼️ صورة من المكتبة: مفيش مفتاح OpenAI');
+    expect(day.actions.describe!(teaser!)).toBe('🔒 مدفوعة · مناقصة 201 · قطاع تجريبي: مناقصة تجريبية 201 · 🖼️ صورة من المكتبة: OpenAI مقفول (مفيش مفتاح أو الحد اليومي صفر)');
+    expect(day.actions.describe!(free!)).toBe('مناقصة 101 · قطاع تجريبي: مناقصة تجريبية 101 · 🖼️ صورة من المكتبة: OpenAI مقفول (مفيش مفتاح أو الحد اليومي صفر)');
   });
 
   it('refuses a paid tender that came with a hidden field: it is passed over and logged, the next one is taken', async () => {
@@ -668,5 +668,58 @@ describe('CNT-09 generated images in the day posts', () => {
     expect(made().map((m) => m.tender)).toEqual([102, 103, 104]);
     expect(prompts).toHaveLength(3);
     expect(prompts.some((p) => p.includes(TOO_LONG))).toBe(false);
+  });
+
+  it("pays for no image twice when the day's posts fail after their images were made: the retry uses them (RV23-01)", async () => {
+    const { api, prompts } = fakeApi();
+    let renders = 0;
+    let crash = true;
+    // Each post is rendered twice (its fit, then with its image): the 4th render is the second post with its image.
+    const render: Renderer['render'] = async () => {
+      if (++renders === 4 && crash) throw new Error('The browser crashed');
+      return { png: Buffer.from(`png ${renders}`), titleLines: 2 };
+    };
+    const { day, posts, db, dataDir } = setup({ generated: generatedBy(api), render });
+    await expect(day.prepare()).rejects.toThrow('The browser crashed');
+    expect(prompts).toHaveLength(2);
+    crash = false;
+    expect(await day.prepare()).toBe(3);
+    expect(prompts).toHaveLength(3);
+    const showing = posts.list().map((p) => (db.prepare('SELECT generated_image FROM rendered_images WHERE file = ?').get(p.image) as { generated_image: string }).generated_image);
+    expect(showing).toEqual([101, 102, 103].map((id) => path.join(dataDir, 'images', DAY, 'generated', `${id}.jpg`)));
+  });
+
+  it('pays for no image twice when "new image" fails after it was made, and gives it on the next ask (RV23-01, RV23-02)', async () => {
+    const { api, prompts } = fakeApi();
+    let crash = false;
+    const render: Renderer['render'] = async () => {
+      if (crash) throw new Error('The browser crashed');
+      return { png: Buffer.from('png'), titleLines: 2 };
+    };
+    const { day, posts, admin, db, dataDir } = setup({ generated: generatedBy(api), render });
+    await day.prepare();
+    const first = posts.list()[0]!;
+    crash = true;
+    await expect(day.actions.regenerate!(first)).rejects.toThrow('The browser crashed');
+    expect(prompts).toHaveLength(4);
+    crash = false;
+    await admin.regenerate(first.id, 1);
+    expect(prompts).toHaveLength(4);
+    const now = db.prepare('SELECT generated_image FROM rendered_images WHERE file = ?').get(posts.get(first.id)!.image);
+    expect(now).toEqual({ generated_image: path.join(dataDir, 'images', DAY, 'generated', '101-2.jpg') });
+    // Once shown, the next "new image" is a new one.
+    await admin.regenerate(first.id, 2);
+    expect(prompts).toHaveLength(5);
+  });
+
+  it('gives "new image" a library image once the cap is reached, without asking the API, and the board says why', async () => {
+    const { api, prompts } = fakeApi();
+    const { day, posts, admin, db } = setup({ generated: generatedBy(api, 3) });
+    await day.prepare();
+    const first = posts.list()[0]!;
+    await admin.regenerate(first.id, 1);
+    expect(prompts).toHaveLength(3);
+    expect(shown(db).at(-1)).toMatchObject({ tender_id: 101, library_image: 'general/1.jpg', generated_image: null, fallback: 'cap' });
+    expect(day.actions.describe!(posts.get(first.id)!)).toContain('🖼️ صورة من المكتبة: صور النهارده من OpenAI خلصت');
   });
 });

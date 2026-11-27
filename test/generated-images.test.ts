@@ -29,14 +29,14 @@ describe('CNT-09 the image prompt (ADR-023)', () => {
   it("is built from the tender's title, category and sector, then the library's fixed style", () => {
     const prompt = imagePrompt(tender({ id: 1, title: 'توريد مواسير مياه', category: 'مواسير ومحابس', sector: 'شبكات المياة و الصرف' }));
     expect(prompt).toBe(
-      `An illustrative photograph for a public tender in Egypt. The tender, in Arabic: "توريد مواسير مياه". Its category: مواسير ومحابس. Its sector: شبكات المياة و الصرف. Show the work, the goods or the place the tender is about. ${IMAGE_STYLE}`,
+      `An illustrative photograph for a public tender in Egypt. What it is about is given in Arabic, for its meaning only; write none of these words in the image. Title: توريد مواسير مياه. Category: مواسير ومحابس. Sector: شبكات المياة و الصرف. Show the work, the goods or the place the tender is about. ${IMAGE_STYLE}`,
     );
   });
 
   it('carries no number or date: digits, dates and amounts are taken out, Western and Arabic-Indic alike', () => {
     const prompt = imagePrompt(tender({ id: 1, title: 'توريد 500 طن أسمنت بقيمة 1,250,000 جنيه حتى 2026/12/15 للعملية رقم ٤٥٦ (٢٠٢٦)', category: 'فئة 7', sector: 'قطاع 2' }));
     expect(prompt.replace(IMAGE_STYLE, '')).not.toMatch(/[0-9٠-٩۰-۹]/u);
-    expect(prompt).toContain('"توريد طن أسمنت بقيمة جنيه حتى للعملية رقم"');
+    expect(prompt).toContain('Title: توريد طن أسمنت بقيمة جنيه حتى للعملية رقم.');
     expect(withoutNumbers('بند 3.5 - 12:30 ، ١٢٣')).toBe('بند - ،');
   });
 
@@ -45,13 +45,19 @@ describe('CNT-09 the image prompt (ADR-023)', () => {
     const prompt = imagePrompt(t);
     for (const hidden of ['هيئة سرية', 'تفاصيل خاصة', 'جنيه']) expect(prompt).not.toContain(hidden);
     // A paid tender's teaser image is built the same way, from what the site sends for it.
-    expect(imagePrompt(paidTender({ id: 2, title: 'توريد أجهزة' }))).toContain('"توريد أجهزة"');
+    expect(imagePrompt(paidTender({ id: 2, title: 'توريد أجهزة' }))).toContain('Title: توريد أجهزة.');
+  });
+
+  it('never quotes the Arabic, and asks for none of it to be written in the image (RV23-06)', () => {
+    const prompt = imagePrompt(tender({ id: 1, title: 'توريد مواسير مياه' }));
+    expect(prompt).not.toMatch(/["“”«»]/u);
+    expect(prompt).toContain('write none of these words in the image');
   });
 
   it('leaves out a part with no value, and an unknown one ("غير محدد")', () => {
     const prompt = imagePrompt(tender({ id: 1, title: 'صيانة مصاعد', category: null, sector: 'غير محدد' }));
-    expect(prompt).not.toContain('Its category');
-    expect(prompt).not.toContain('Its sector');
+    expect(prompt).not.toContain('Category:');
+    expect(prompt).not.toContain('Sector:');
   });
 
   it('keeps the style word for word as the sector library\'s README gives it', () => {
@@ -114,10 +120,13 @@ describe('CNT-09 the OpenAI image API', () => {
           init.signal!.addEventListener('abort', () => reject(new Error('aborted')));
         }),
     });
-    await expect(slow.generate('p')).rejects.toThrow('OpenAI gave no answer within 0.02 seconds');
+    const late = (await slow.generate('p').catch((err: unknown) => err)) as ImageApiError;
+    expect(late.message).toBe('OpenAI gave no answer within 0.02 seconds');
+    expect(late.timedOut).toBe(true);
     const down = openAiImages({ apiKey: KEY, model: 'gpt-image-2', quality: 'medium', fetchFn: async () => Promise.reject(new Error(`connect refused for ${KEY}`)) });
     const error = (await down.generate('p').catch((err: unknown) => err)) as Error;
     expect(error.message).toBe('OpenAI gave no answer: connect refused for [the key]');
+    expect((error as ImageApiError).timedOut).toBe(false);
   });
 });
 
@@ -195,6 +204,35 @@ describe('CNT-09 the daily cap and the fallback (ADR-026)', () => {
     expect(images.ready()).toBe(true);
     expect(await images.make(tender({ id: 3 }), '2026-11-28')).toHaveProperty('file');
     expect(logged[0]).toBe('No generated image for tender 1; the image API is left alone for 10 minutes and the post takes a library image: OpenAI answered 500');
+  });
+
+  it('counts a request that timed out in the cap, as OpenAI may have made and billed it, but not a refused one (RV23-04)', async () => {
+    const answers = [new ImageApiError('OpenAI gave no answer within 120 seconds', true), new ImageApiError('OpenAI answered 400')];
+    const api: ImageApi = {
+      generate: async () => {
+        const next = answers.shift();
+        if (next) throw next;
+        return JPG;
+      },
+    };
+    const { images, at, db } = setup({ api, perDay: 2 });
+    expect(await images.make(tender({ id: 1 }), '2026-11-28')).toEqual({ fallback: 'failed' });
+    at('2026-11-28T07:20:00+02:00');
+    expect(await images.make(tender({ id: 2 }), '2026-11-28')).toEqual({ fallback: 'failed' });
+    expect(db.prepare('SELECT tender_id, file FROM generated_images').all()).toEqual([{ tender_id: 1, file: null }]);
+    at('2026-11-28T07:40:00+02:00');
+    expect(await images.make(tender({ id: 3 }), '2026-11-28')).toHaveProperty('file');
+    expect(await images.make(tender({ id: 4 }), '2026-11-28')).toEqual({ fallback: 'cap' });
+  });
+
+  it('keeps the day\'s count when the program starts again: it is read from the database', async () => {
+    let calls = 0;
+    const first = setup({ api: { generate: async () => (calls++, JPG) }, perDay: 1 });
+    await first.images.make(tender({ id: 1 }), '2026-11-28');
+    const again = createGeneratedImages({ db: first.db, dataDir: first.dataDir, log: { info: () => {}, warn: () => {}, error: () => {} }, api: { generate: async () => (calls++, JPG) }, perDay: 1, now: () => new Date('2026-11-28T09:00:00+02:00') });
+    expect(again.ready()).toBe(false);
+    expect(await again.make(tender({ id: 2 }), '2026-11-28')).toEqual({ fallback: 'cap' });
+    expect(calls).toBe(1);
   });
 
   it('never writes the key to the log, whatever the API answers', async () => {
