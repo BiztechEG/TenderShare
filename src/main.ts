@@ -4,7 +4,10 @@ import { fileURLToPath } from 'node:url';
 import { ConfigError, TIMEZONE, loadConfig } from './config.ts';
 import { createLogger, type Logger } from './log.ts';
 import { BOARD_HOST } from './engine/board/server.ts';
+import { ENGINE_SCHEMA } from './engine/db/steps.ts';
 import { type Program, StartError, startProgram } from './program.ts';
+import { TENDERS_SCHEMA } from './tenders/db/steps.ts';
+import { createDailyFetch, FETCH_JOB } from './tenders/site/daily-fetch.ts';
 
 // Every time in the program is Cairo time; set before any Date is made.
 process.env.TZ = TIMEZONE;
@@ -39,7 +42,13 @@ try {
 
 let program: Program;
 try {
-  program = await startProgram({ dataDir: config.dataDir, boardPort: config.boardPort, version, log });
+  program = await startProgram({
+    dataDir: config.dataDir,
+    boardPort: config.boardPort,
+    version,
+    log,
+    schema: [ENGINE_SCHEMA, TENDERS_SCHEMA],
+  });
 } catch (err) {
   if (!(err instanceof StartError)) throw err;
   log.error(err.message);
@@ -48,8 +57,18 @@ try {
 
 log.info(`TenderShare ${version} started; board on http://${BOARD_HOST}:${config.boardPort}; site API ${config.siteApiUrl}`);
 
+// The tender idea's jobs (SRC-04). Until the Telegram bot exists (APR-02), an alert is an error line in the log.
+const alert = (message: string) => log.error(`Alert for the admin: ${message}`);
+const dailyFetch = createDailyFetch({ db: program.db, siteApiUrl: config.siteApiUrl, secret: config.socialApiSecret, log, alert });
+program.scheduler.add(dailyFetch.job);
+if (dailyFetch.dueAtStart()) {
+  log.info('No fetch has succeeded today and 07:00 has passed: fetching now');
+  void program.scheduler.runNow(FETCH_JOB);
+}
+
 const stop = async (signal: string) => {
   log.info(`Stopping (${signal})`);
+  dailyFetch.stop();
   await program.stop();
   process.exit(0);
 };

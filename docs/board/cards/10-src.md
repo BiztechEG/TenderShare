@@ -125,11 +125,24 @@ Fixed in `F:\Biztech\Projects\Tender\TenderEgypt` (`app/Services/LegacyImport`) 
 - 2026-11-26 [note] The supervisor deployed the old site's branch (`SRC-01-social-tenders-api`) on the server; the new system is not tried yet, so this card still waits
 
 ## SRC-04 · Daily fetch at 07:00
-> status: todo | priority: P0 | layer: core | size: S | phase: 3 | depends: SRC-01, ENV-05
+> status: review | priority: P0 | layer: core | size: S | phase: 3 | depends: SRC-01, ENV-05
 
-- [ ] At 07:00 Cairo time the program asks `SITE_API_URL` for tenders since two days back and stores them
-- [ ] The answer is validated against the contract; a malformed answer is refused and reported
-- [ ] When the site does not answer it retries, then alerts the admin on Telegram
+- [x] At 07:00 Cairo time the program asks `SITE_API_URL` for the free tenders since two days back (`access=free`, `limit=200`, the secret as a Bearer token) and stores them in `tenders`: the record as the API sent it, the fields selection needs, when it was first and last fetched
+- [x] The answer is validated against the contract: every key of every tender with its type, dates as `YYYY-MM-DD`, `published_on` from `since` to today, `deadline` not passed, `access` as asked, amounts and `meta`. A malformed answer is refused whole, nothing of it is stored, and the alert lists what is wrong
+- [x] When the site does not answer (no connection, a timeout, a `5xx` or `429`) it tries again, then alerts the admin; a `401` or a malformed answer is not tried again, since it will not change by itself
+- [x] Each fetch is recorded in `tender_fetches` (when, `since`, the outcome, how many, the reason); an answer that reaches `limit` is logged as a warning, since more tenders may exist
+- [x] At start, after 07:00, when today has no successful fetch yet, the fetch runs at once (the machine may have been off at 07:00)
+- [x] The alert goes through a callback from `main`; until the Telegram bot exists (APR-02) it is an error line in the log
+- [x] Tests for each rule, with the site answer faked (no network)
+
+Assumptions, waiting for the supervisor:
+- Three tries in all, five minutes apart (07:00, 07:05, 07:10), each with a 30-second limit
+- A tender fetched again is updated to the site's latest values; a post already made keeps its own caption
+- Paid tenders (`access=paid`) are fetched by CNT-07, which uses them
+- A key the contract does not have refuses the answer too: the contract has no rule for added keys, so a change on the site is caught here before it reaches a post
 
 #### Log
 - 2026-11-23 [created]
+- 2026-11-27 [start] Branch `SRC-04-daily-fetch`. Criteria written out: the contract checks, which failures are tried again, the fetch record, the catch-up at start
+- 2026-11-27 [done] The 07:00 fetch with its tries, the contract check and the fetch at start. Files: `src/tenders/site/contract.ts` (the check), `src/tenders/site/client.ts` (the request and which failures are tried again), `src/tenders/site/daily-fetch.ts` (the job, storing, the alert, `dueAtStart`), `src/tenders/db/steps.ts` (`tenders`, `tender_fetches`), `src/tenders/dates.ts` (Cairo day, shared with selection), `src/main.ts` (wiring). Test: `npm test` (`test/contract.test.ts`, `test/daily-fetch.test.ts`); by hand, run `npm start` after 07:00 against a site with the endpoint: the log says "fetching now" then "Fetched N free tenders", `tenders` and `tender_fetches` have the rows, and a second start the same day does not fetch again. The wiring in `main` is checked only by hand, since it depends on the clock
+- 2026-11-27 [review] Batch 12 (Codex): 11 findings, all accepted and fixed. Worth noting: the secret is scrubbed from every reason (RV12-01), the status decides before the body is read (RV12-02), each try takes its own Cairo day (RV12-03), and the contract check is now as strict as the contract: `/s/{id}`, the Cairo offset, exact top-level and `meta` keys, one-line fields, no HTML in `details`, `limit` and newest first (RV12-04 to RV12-09)
