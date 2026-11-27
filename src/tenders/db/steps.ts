@@ -32,5 +32,11 @@ export const TENDERS_SCHEMA: SchemaOwner = {
         reason TEXT
       );`,
     },
+    {
+      step: 2,
+      name: 'tender_fetches.left_out',
+      // How many tenders a successful fetch left out for their own problems (SRC-08, ADR-020)
+      sql: 'ALTER TABLE tender_fetches ADD COLUMN left_out INTEGER',
+    },
   ],
 };

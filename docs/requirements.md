@@ -15,6 +15,7 @@ Every requirement of TenderShare with a stable ID. Format: [conventions.md](conv
 | S3 | Conversation with the supervisor: paid-tender teasers and the daily archive post | 2026-11-24 |
 | S4 | Supervisor's decision on the import differences found by the SRC-02 and SRC-06 comparisons | 2026-11-24 |
 | S5 | Supervisor's decisions on review batch 5 (architecture overview) | 2026-11-26 |
+| S6 | Supervisor's answer on refusing a malformed site answer: either way, the more suitable one (ADR-020) | 2026-11-27 |
 
 ## SRC · Site data API
 
@@ -27,6 +28,7 @@ Every requirement of TenderShare with a stable ID. Format: [conventions.md](conv
 | SRC-06 | The new site serves the same archive endpoint with an identical answer, and old archive links keep working after the cutover | feature | S3 | agreed |
 | SRC-07 | The new site's legacy import keeps the old tenders in their old sectors as far as the new site allows (ADR-011): the copier category the old site has in two sectors sits under computers, where most of its tenders were; the rest is a known, accepted difference | bug | S4 | agreed |
 | SRC-04 | Every day at 07:00 Cairo time the program fetches candidate tenders from `SITE_API_URL`; when the site does not answer it retries, then alerts the admin | feature | S1, S2 | agreed |
+| SRC-08 | A tender that breaks the contract is left out and reported, and the rest of the answer is kept; a break of the answer as a whole, or a sign that paid fields leak, still refuses all of it (ADR-020) | change | S6 | agreed |
 
 ## CNT · Post content
 

@@ -1,0 +1,10 @@
+Review card SRC-08 (docs/board/cards/10-src.md) and its decision docs/adr/020-malformed-tender-left-out.md: a tender that breaks the contract is left out instead of refusing the whole site answer.
+The work is not committed. Review the working tree: `git diff HEAD` plus the new file docs/adr/020-malformed-tender-left-out.md.
+Read against: docs/specs/api-contract.md, docs/adr/003-standalone-program-one-site-api.md, docs/adr/007-paid-teaser-fields-hidden-by-the-site.md, docs/architecture/overview.md §3, docs/testing.md.
+Check:
+- every criterion of SRC-08 and every rule of ADR-020 is implemented exactly: which problems leave out one tender, which still refuse the whole answer (shape, leaks), and that nothing of a left-out tender is stored or cleaned up;
+- the tenders kept keep the answer's order, and the order, duplicate and limit checks still see every tender, left out or not;
+- the alert, the log and tender_fetches (left_out, reason) say what was left out, never carry the secret, and a fetch that left tenders out still counts as the day's successful fetch;
+- the new schema step is safe on a database made by the step before it;
+- the tests cover every rule and would fail if one broke.
+Run no builds or tests.
