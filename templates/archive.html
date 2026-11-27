@@ -60,7 +60,8 @@
 </footer>
 <script>
   // Fits the post's text after the font has loaded: a sector's name is made smaller, then whole words are dropped
-  // with "…"; a number is never cut. Returns { titleLines, problems } as the feed post does.
+  // with "…", and a single word too long is cut letter by letter (RV22-03): one name never costs the day's post.
+  // A number is never cut. Returns { titleLines, problems } as the feed post does.
   window.fitPost = () => {
     const problems = [];
     const px = (el) => parseFloat(getComputedStyle(el).fontSize);
@@ -71,6 +72,11 @@
       while (wide(name) && words.length > 1) {
         words.pop();
         name.textContent = `${words.join(' ')} …`;
+      }
+      let letters = [...words[0]];
+      while (wide(name) && letters.length > 1) {
+        letters = letters.slice(0, -1);
+        name.textContent = `${letters.join('')}…`;
       }
       if (wide(name)) problems.push(`the sector name "${name.textContent}" does not fit`);
     }

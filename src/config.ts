@@ -109,7 +109,7 @@ export function loadConfig(env: Env, rootDir: string): Config {
     platforms: PLATFORMS.filter((p) => archivePlatforms.includes(p)),
     from: time('ARCHIVE_FROM', '08:00'),
     until: time('ARCHIVE_UNTIL', '15:00'),
-    minTenders: wholeNumber('ARCHIVE_MIN_TENDERS', 50, 0, 10000),
+    minTenders: wholeNumber('ARCHIVE_MIN_TENDERS', 50, 1, 10000),
   };
   if (TIME.test(archive.from) && TIME.test(archive.until) && archive.from >= archive.until) {
     problems.push(`ARCHIVE_FROM (${archive.from}) must be earlier than ARCHIVE_UNTIL (${archive.until})`);

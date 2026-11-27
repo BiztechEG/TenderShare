@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { Config } from '../config.ts';
 import type { Db } from '../engine/db/database.ts';
@@ -93,10 +93,18 @@ export function createArchivePost(options: ArchivePostOptions): ArchivePost {
     let file = path.join(dir, 'archive.png');
     for (let n = 2; existsSync(file); n++) file = path.join(dir, `archive-${n}.png`);
     writeFileSync(file, png);
+    // The post and the mark that the day is done, or neither; an image no post shows is not kept (RV22-04).
+    try {
+      return save(day, time, archive, file);
+    } catch (err) {
+      rmSync(file, { force: true });
+      throw err;
+    }
+  }
 
+  function save(day: string, time: string, archive: Archive, file: string): number {
     const caption = buildArchiveCaption(archive);
     const platforms = PLATFORMS.filter((p) => rules.platforms.includes(p));
-    // The post and the mark that the day is done, or neither.
     return db.transaction(() => {
       const id = posts.create(
         {
@@ -118,22 +126,26 @@ export function createArchivePost(options: ArchivePostOptions): ArchivePost {
   async function checkOnce(): Promise<ArchiveCheck> {
     const { day, hour, minute } = inCairo(now());
     const time = `${two(hour)}:${two(minute)}`;
-    if (time < rules.from || time > rules.until || stopping.signal.aborted) return { outcome: 'outside' };
+    if (time < rules.from || stopping.signal.aborted) return { outcome: 'outside' };
     if (decided.get(day)) return { outcome: 'done' };
-    // No check of the job falls inside the window after this one.
-    const last = (Math.floor((hour * 60 + minute) / EVERY_MINUTES) + 1) * EVERY_MINUTES > minutes(rules.until);
     const gaveUp = (why: string): ArchiveCheck => {
       decide(day, 'missing', null, why);
       log.warn(`No archive post today: ${why}`);
       alert(`مفيش بوست أرشيف النهارده: ${why}`);
       return { outcome: 'missing' };
     };
+    // The window has passed with the day undecided: the program was stopped or asleep at its last check, or that check
+    // did not finish. The first check after it, the job's or the start's, tells the admin, once (RV22-01).
+    if (time > rules.until) return gaveUp(`no archive post was made by ${rules.until}: the program was stopped, or its last check did not finish`);
+    // No check of the job falls inside the window after this one.
+    const last = (Math.floor((hour * 60 + minute) / EVERY_MINUTES) + 1) * EVERY_MINUTES > minutes(rules.until);
 
     let archive: Archive;
     try {
       const answer = await getArchive({ baseUrl: siteApiUrl, secret, timeoutMs, fetchFn, signal: stopping.signal, date: day });
       if (answer === null) {
-        if (last) return gaveUp(`the site had no archive for ${day} by ${rules.until}`);
+        // Every day without one may mean the endpoint is not served there at all (RV22-05).
+        if (last) return gaveUp(`the site had no archive for ${day} by ${rules.until} (if this happens every day, check that the site serves /api/social/archive and SITE_API_URL)`);
         log.info(`Today's archive is not on the site yet; asking again within ${EVERY_MINUTES} minutes`);
         return { outcome: 'waiting' };
       }
