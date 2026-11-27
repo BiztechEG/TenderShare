@@ -97,6 +97,37 @@ export function loadConfig(env: Env, rootDir: string): Config {
   };
 }
 
+/** The two systems `npm run contract:check` compares (SRC-03); not used by the program itself. */
+export interface CheckConfig {
+  /** `site`: where that system's pages are opened, in place of the links' own host (RV15-03); null opens the links as sent */
+  legacy: { url: string; secret: string; site: string | null };
+  new: { url: string; secret: string; site: string | null };
+}
+
+/** Reads the contract check's settings; each secret falls back to SOCIAL_API_SECRET. Reports every problem at once. */
+export function loadCheckConfig(env: Env): CheckConfig {
+  const problems: string[] = [];
+  const value = (name: string): string | undefined => {
+    const raw = env[name]?.trim();
+    return raw === '' ? undefined : raw;
+  };
+  const system = (name: 'LEGACY' | 'NEW') => {
+    const url = value(`CHECK_${name}_URL`);
+    if (url === undefined) problems.push(`CHECK_${name}_URL is required`);
+    else if (!isHttpUrl(url)) problems.push(`CHECK_${name}_URL must be a whole http:// or https:// address, got "${url}"`);
+    const secret = value(`CHECK_${name}_SECRET`) ?? value('SOCIAL_API_SECRET');
+    if (secret === undefined) problems.push(`CHECK_${name}_SECRET (or SOCIAL_API_SECRET) is required`);
+    const site = value(`CHECK_${name}_SITE_URL`);
+    if (site !== undefined && !isHttpUrl(site)) problems.push(`CHECK_${name}_SITE_URL must be a whole http:// or https:// address, got "${site}"`);
+    return { url: (url ?? '').replace(/\/+$/, ''), secret: secret ?? '', site: site?.replace(/\/+$/, '') ?? null };
+  };
+  const legacy = system('LEGACY');
+  const next = system('NEW');
+  if (problems.length === 0 && legacy.url === next.url) problems.push('CHECK_LEGACY_URL and CHECK_NEW_URL are the same address');
+  if (problems.length > 0) throw new ConfigError(problems);
+  return { legacy, new: next };
+}
+
 /** CNT-01: 3 for Facebook, Instagram and Telegram (10:00, 14:30, 20:00, PUB-01); 1 for LinkedIn and WhatsApp (PUB-04). */
 const DEFAULT_POSTS_PER_DAY: Record<Platform, number> = { telegram: 3, facebook: 3, instagram: 3, linkedin: 1, whatsapp: 1 };
 

@@ -1,0 +1,11 @@
+Review card SRC-03 (docs/board/cards/10-src.md): `npm run contract:check`, which asks the legacy and the new site the same questions and reports every difference, with the two import differences ADR-011 accepts.
+The work is not committed. Review the working tree: `git diff HEAD` plus these new files: src/tenders/site/compare.ts, src/tenders/site/contract-check.ts, src/tenders/site/contract-check-cli.ts, test/contract-check.test.ts.
+Read against: docs/specs/api-contract.md (the archive endpoint and "ازاي نتأكد إن النظامين متطابقين"), docs/adr/011-*.md, docs/adr/008-*.md, docs/adr/003-*.md, the SRC-03 card's criteria, docs/testing.md.
+Check:
+- every SRC-03 criterion and ADR-011 allowance is implemented exactly: nothing more is allowed than the card says, nothing it allows is refused;
+- the archive answer check (readArchiveAnswer) matches the contract; getArchive's 404 and error handling; the refactor of client.ts keeps getTenders' behaviour (SRC-04 retries and refusals);
+- the link checks really prove a tender page and an archive page, and cannot pass on an error page;
+- the secret never reaches the report or an error message; the check sends only GET requests;
+- the exit codes and the CLI defaults; the new settings in src/config.ts and .env.example;
+- the tests cover every rule and would fail if one broke.
+Run no builds or tests.

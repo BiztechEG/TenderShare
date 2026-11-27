@@ -1,4 +1,4 @@
-import { ContractError, readTendersAnswer, type TendersAnswer } from './contract.ts';
+import { type ArchiveAnswer, ContractError, readArchiveAnswer, readTendersAnswer, type TendersAnswer } from './contract.ts';
 import type { Tender } from './tender.ts';
 
 export type FetchFn = (url: string, init: RequestInit) => Promise<Response>;
@@ -14,19 +14,27 @@ export class SiteError extends Error {
   }
 }
 
-export interface TendersRequest {
+interface SiteRequest {
   /** `SITE_API_URL`, without a trailing slash */
   baseUrl: string;
   secret: string;
+  timeoutMs: number;
+  fetchFn: FetchFn;
+  /** Aborts the request when the program stops */
+  signal?: AbortSignal;
+}
+
+export interface TendersRequest extends SiteRequest {
   access: Tender['access'];
   since: string;
   /** Today in Cairo, for the contract's date checks */
   today: string;
   limit: number;
-  timeoutMs: number;
-  fetchFn: FetchFn;
-  /** Aborts the request when the program stops */
-  signal?: AbortSignal;
+}
+
+export interface ArchiveRequest extends SiteRequest {
+  /** The archive's day, YYYY-MM-DD */
+  date: string;
 }
 
 /**
@@ -35,8 +43,22 @@ export interface TendersRequest {
  * The secret goes only in the Authorization header, never in a message.
  */
 export async function getTenders(request: TendersRequest): Promise<TendersAnswer> {
-  const { baseUrl, secret, access, since, today, limit, timeoutMs, fetchFn, signal } = request;
-  const url = `${baseUrl}/api/social/tenders?${new URLSearchParams({ since, access, limit: String(limit) })}`;
+  const { access, since, today, limit } = request;
+  const body = await ask(request, `/api/social/tenders?${new URLSearchParams({ since, access, limit: String(limit) })}`, false);
+  return readTendersAnswer(body, { access, since, today, limit });
+}
+
+/** Asks `GET /api/social/archive` for a day; null when that day's archive does not exist yet (404). */
+export async function getArchive(request: ArchiveRequest): Promise<ArchiveAnswer | null> {
+  const body = await ask(request, `/api/social/archive?${new URLSearchParams({ date: request.date })}`, true);
+  return body === NOT_FOUND ? null : readArchiveAnswer(body, request.date);
+}
+
+const NOT_FOUND = Symbol('not found');
+
+/** The answer's JSON body; NOT_FOUND for a 404 when `notFoundIsAnswer`. */
+async function ask(request: SiteRequest, path: string, notFoundIsAnswer: boolean): Promise<unknown> {
+  const { baseUrl, secret, timeoutMs, fetchFn, signal } = request;
   const timeout = AbortSignal.timeout(timeoutMs);
   const noAnswer = (err: unknown) => {
     const what = timeout.aborted ? `no answer within ${timeoutMs / 1000} seconds` : `no answer: ${describe(err)}`;
@@ -45,7 +67,7 @@ export async function getTenders(request: TendersRequest): Promise<TendersAnswer
 
   let response: Response;
   try {
-    response = await fetchFn(url, {
+    response = await fetchFn(`${baseUrl}${path}`, {
       headers: { Authorization: `Bearer ${secret}`, Accept: 'application/json' },
       signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
     });
@@ -59,6 +81,10 @@ export async function getTenders(request: TendersRequest): Promise<TendersAnswer
     return error;
   };
   if (response.status === 401) throw refused(new SiteError('The site refused the secret (401): check SOCIAL_API_SECRET on both sides', false));
+  if (response.status === 404 && notFoundIsAnswer) {
+    response.body?.cancel().catch(() => {});
+    return NOT_FOUND;
+  }
   if (response.status === 429 || response.status >= 500) throw refused(new SiteError(`The site answered ${response.status}`, true));
   if (!response.ok) throw refused(new SiteError(`The site answered ${response.status}`, false));
 
@@ -68,13 +94,11 @@ export async function getTenders(request: TendersRequest): Promise<TendersAnswer
   } catch (err) {
     throw noAnswer(err);
   }
-  let body: unknown;
   try {
-    body = JSON.parse(text);
+    return JSON.parse(text);
   } catch {
     throw new ContractError(['the answer is not JSON']);
   }
-  return readTendersAnswer(body, { access, since, today, limit });
 }
 
 function describe(err: unknown): string {

@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { ConfigError, loadConfig } from '../src/config.ts';
+import { ConfigError, loadCheckConfig, loadConfig } from '../src/config.ts';
 
 const root = path.resolve('/tendershare');
 const valid = { SITE_API_URL: 'https://example.test/', SOCIAL_API_SECRET: 'test-secret' };
@@ -88,5 +88,38 @@ describe('CNT-01 selection settings', () => {
     ] as const) {
       expect(() => loadConfig({ ...valid, [name]: text }, root), `${name}=${text}`).toThrow(new RegExp(name));
     }
+  });
+});
+
+describe('SRC-03 contract check settings', () => {
+  const urls = { CHECK_LEGACY_URL: 'http://localhost/Laravel6/public/', CHECK_NEW_URL: 'http://127.0.0.1:8000' };
+
+  it('reads both systems, each secret falling back to SOCIAL_API_SECRET', () => {
+    expect(loadCheckConfig({ ...urls, SOCIAL_API_SECRET: 's', CHECK_NEW_SECRET: 'n', CHECK_NEW_SITE_URL: 'https://new.tenderegypt.test/' })).toEqual({
+      legacy: { url: 'http://localhost/Laravel6/public', secret: 's', site: null },
+      new: { url: 'http://127.0.0.1:8000', secret: 'n', site: 'https://new.tenderegypt.test' },
+    });
+  });
+
+  it('reports every missing or wrong setting at once', () => {
+    try {
+      loadCheckConfig({ CHECK_NEW_URL: 'ftp://x' });
+      expect.unreachable();
+    } catch (err) {
+      expect((err as ConfigError).problems).toEqual([
+        'CHECK_LEGACY_URL is required',
+        'CHECK_LEGACY_SECRET (or SOCIAL_API_SECRET) is required',
+        'CHECK_NEW_URL must be a whole http:// or https:// address, got "ftp://x"',
+        'CHECK_NEW_SECRET (or SOCIAL_API_SECRET) is required',
+      ]);
+    }
+  });
+
+  it('refuses a site address that is not a whole http address', () => {
+    expect(() => loadCheckConfig({ ...urls, SOCIAL_API_SECRET: 's', CHECK_LEGACY_SITE_URL: 'tenderegypt.com' })).toThrow(/CHECK_LEGACY_SITE_URL must be/);
+  });
+
+  it('refuses the same address for both systems', () => {
+    expect(() => loadCheckConfig({ CHECK_LEGACY_URL: 'http://a.test/', CHECK_NEW_URL: 'http://a.test', SOCIAL_API_SECRET: 's' })).toThrow(/the same address/);
   });
 });
