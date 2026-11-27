@@ -8,13 +8,13 @@ import { ENGINE_SCHEMA } from '../src/engine/db/steps.ts';
 import type { Logger } from '../src/engine/logger.ts';
 import { adminActions } from '../src/engine/posts/actions.ts';
 import { createPosts, PostRefused, type Posts, type ReadyPost } from '../src/engine/posts/posts.ts';
-import { buildCaption } from '../src/tenders/content/caption.ts';
+import { buildCaption, SUBSCRIBE_LINE } from '../src/tenders/content/caption.ts';
 import { createDayPosts } from '../src/tenders/day-posts.ts';
 import { TENDERS_SCHEMA } from '../src/tenders/db/steps.ts';
 import { TENDER_KINDS } from '../src/tenders/kinds.ts';
 import { RenderError, type Renderer } from '../src/tenders/render/feed.ts';
 import type { Tender } from '../src/tenders/site/tender.ts';
-import { tender } from './fixtures/tenders.ts';
+import { paidTender, tender } from './fixtures/tenders.ts';
 
 // A whole JPG as far as the library checks it (start and end markers).
 const JPG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0x10, 0x4a, 0x46, 0x49, 0x46, 0, 1, 0x11, 0x22, 0xff, 0xd9]);
@@ -22,7 +22,7 @@ const JPG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0x10, 0x4a, 0x46, 0x49, 0x46
 const TOO_LONG = 'عنوان مايظهرش كامل';
 const DAY = '2026-11-27';
 
-const RULES: Pick<Config, 'postsPerDay' | 'postTimes' | 'skippedTenderTypes' | 'entityNameMode'> = {
+const RULES: Pick<Config, 'postsPerDay' | 'postTimes' | 'paidEvery' | 'skippedTenderTypes' | 'entityNameMode'> = {
   postsPerDay: { telegram: 3, facebook: 3, instagram: 3, linkedin: 1, whatsapp: 1 },
   postTimes: {
     telegram: ['10:00', '14:30', '20:00'],
@@ -31,6 +31,7 @@ const RULES: Pick<Config, 'postsPerDay' | 'postTimes' | 'skippedTenderTypes' | '
     linkedin: ['10:00'],
     whatsapp: ['10:00'],
   },
+  paidEvery: 3,
   skippedTenderTypes: ['استدراك', 'نتيجة'],
   entityNameMode: 'real',
 };
@@ -89,8 +90,10 @@ function setup(options: SetupOptions = {}) {
   const db: Db = openDatabase(dataDir);
   cleanup.push(() => db.close());
   runSchemaSteps(db, [ENGINE_SCHEMA, TENDERS_SCHEMA]);
-  const store = db.prepare('INSERT INTO tenders (id, access, published_on, deadline, record, first_fetched_at, last_fetched_at) VALUES (?, ?, ?, ?, ?, ?, ?)');
-  for (const t of options.tenders ?? FIVE) store.run(t.id, t.access, t.published_on, t.deadline, JSON.stringify(t), 'a', 'a');
+  const store = db.prepare('INSERT INTO tenders (id, access, published_on, deadline, record, first_fetched_at, last_fetched_at, site_rank) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
+  // The paid tenders take their places in the order given, as the paid fetch stores the site's order (CNT-07).
+  let rank = 0;
+  for (const t of options.tenders ?? FIVE) store.run(t.id, t.access, t.published_on, t.deadline, JSON.stringify(t), 'a', 'a', t.access === 'paid' ? ++rank : null);
   const fetch = db.prepare("INSERT INTO tender_fetches (day, started_at, finished_at, access, since, outcome, tries) VALUES (?, 'a', 'a', 'free', '2026-11-25', ?, 1)");
   fetch.run(today, 'failed');
   if (options.fetched ?? true) fetch.run(today, 'ok');
@@ -124,6 +127,8 @@ function setup(options: SetupOptions = {}) {
   const make = (on: Db, given: Posts) => createDayPosts({ db: on, posts: given, log, dataDir, rules: options.rules ?? RULES, libraryDir, renderer, now: () => clock });
   const day = make(db, options.wrapPosts ? options.wrapPosts(posts) : posts);
   const made = () => posts.list().map((p) => ({ tender: Number(p.items[0]!.id), targets: p.targets.map((t) => `${t.platform} ${t.at.slice(11)}`) }));
+  /** Each post's tender and kind, in order */
+  const kinds = () => posts.list().map((p) => `${p.items[0]!.id} ${p.kind}`);
   return {
     db,
     dataDir,
@@ -132,6 +137,7 @@ function setup(options: SetupOptions = {}) {
     browsers,
     logged,
     made,
+    kinds,
     pages,
     admin: adminActions(posts, day.actions, 'board'),
     /** The program started again: a new connection to the same database, and nothing kept in memory */
@@ -440,5 +446,106 @@ describe('CNT-10 review batch 20', () => {
     expect(pages[0]).toContain('5,000 جنيه');
     expect(pages[0]).toContain('15 ديسمبر 2026');
     expect(pages[0]).toContain('مناقصة تجريبية 101');
+  });
+});
+
+/** Three paid tenders in the site's order (highest deposit first, a deposit it does not send) */
+const PAID = [201, 202, 203].map((id) => paidTender({ id }));
+
+describe('CNT-07 paid teasers in the day posts', () => {
+  it('makes every third post a paid teaser: the 20:00 post; LinkedIn and WhatsApp keep their one free post (ADR-024)', async () => {
+    const { day, made, kinds, logged } = setup({ tenders: [...FIVE, ...PAID] });
+    expect(await day.prepare()).toBe(3);
+    expect(made()).toEqual([
+      { tender: 101, targets: ['telegram 10:00', 'facebook 10:00', 'instagram 10:00', 'linkedin 10:00', 'whatsapp 10:00'] },
+      { tender: 102, targets: ['telegram 14:30', 'facebook 14:30', 'instagram 14:30'] },
+      { tender: 201, targets: ['telegram 20:00', 'facebook 20:00', 'instagram 20:00'] },
+    ]);
+    expect(kinds()).toEqual(['101 free', '102 free', '201 paid']);
+    expect(logged).toContain("Today's posts made: 3 (1 paid)");
+  });
+
+  it("a teaser's captions and image show none of the entity, deposit, booklet or details, and call to subscribe", async () => {
+    const { day, posts, pages } = setup({ tenders: [...FIVE, ...PAID] });
+    await day.prepare();
+    const teaser = posts.list()[2]!;
+    expect(teaser.captions.facebook).toBe(buildCaption(PAID[0]!, 'real').feed);
+    for (const caption of Object.values(teaser.captions)) {
+      expect(caption).toContain(SUBSCRIBE_LINE);
+      expect(caption).not.toContain('جهة');
+      expect(caption).not.toContain('💰');
+    }
+    expect(pages[2]).toContain('للمشتركين');
+    expect(pages[2]).toContain('مناقصة تجريبية 201');
+    expect(pages[2]).not.toContain('جهة');
+  });
+
+  it("takes paid tenders in the site's order with CNT-01's rules: in the window, deadline far enough, never posted, sectors mixed", async () => {
+    const six = { ...RULES.postsPerDay, telegram: 6 };
+    const rules = { ...RULES, postsPerDay: six, postTimes: { ...RULES.postTimes, telegram: ['10:00', '11:00', '12:00', '13:00', '14:00', '20:00'] } };
+    const paid = [
+      paidTender({ id: 301, deadline: '2026-11-30' }), // its deadline is too near
+      paidTender({ id: 302, sector: 'قطاع أ' }),
+      paidTender({ id: 303, sector: 'قطاع أ' }),
+      paidTender({ id: 304, sector: 'قطاع ب' }),
+      paidTender({ id: 305, published_on: '2026-11-20' }), // published before the window
+    ];
+    const { day, kinds } = setup({ tenders: [...FIVE, tender({ id: 106 }), ...paid], rules });
+    await day.prepare();
+    // The site's order gives 302 first; then 304, since 303 is of the sector just used.
+    expect(kinds().filter((k) => k.endsWith('paid'))).toEqual(['302 paid', '304 paid']);
+  });
+
+  it('never takes a paid tender the last paid fetch did not return: the site no longer lists it', async () => {
+    const { db, day, kinds } = setup({ tenders: [...FIVE, ...PAID] });
+    db.prepare('UPDATE tenders SET site_rank = NULL WHERE id = 201').run();
+    await day.prepare();
+    expect(kinds()[2]).toBe('202 paid');
+  });
+
+  it('a teaser with no paid tender left takes a free one, and a free post with none left takes a paid one (ADR-024)', async () => {
+    const noPaid = setup();
+    await noPaid.day.prepare();
+    expect(noPaid.kinds()).toEqual(['101 free', '102 free', '103 free']);
+
+    const oneFree = setup({ tenders: [tender({ id: 101 }), ...PAID] });
+    await oneFree.day.prepare();
+    expect(oneFree.kinds()).toEqual(['101 free', '201 paid', '202 paid']);
+  });
+
+  it('makes no teaser with PAID_EVERY 0, even when the free tenders run out', async () => {
+    const { day, kinds } = setup({ tenders: [tender({ id: 101 }), ...PAID], rules: { ...RULES, paidEvery: 0 } });
+    expect(await day.prepare()).toBe(1);
+    expect(kinds()).toEqual(['101 free']);
+  });
+
+  it("swap keeps the post's kind: a teaser gets the next paid tender, a free post never a paid one (ADR-024)", async () => {
+    const { day, posts, admin } = setup({ tenders: [tender({ id: 101 }), tender({ id: 102 }), ...PAID.slice(0, 2)] });
+    await day.prepare();
+    const [first, , teaser] = posts.list();
+    expect(await admin.swap(teaser!.id, 1)).toBe(`البوست ${teaser!.id} اتبدّل`);
+    const swapped = posts.get(teaser!.id)!;
+    expect(swapped).toMatchObject({ kind: 'paid', items: [{ kind: 'tender', id: '202' }] });
+    expect(swapped.captions.telegram).toContain(SUBSCRIBE_LINE);
+    // No free tender is left: the free post is not given the paid one.
+    await expect(admin.swap(first!.id, 1)).rejects.toThrow(new PostRefused(`مفيش بديل تاني للبوست ${first!.id}`));
+    expect(posts.get(first!.id)!.items).toEqual(first!.items);
+  });
+
+  it('marks a teaser as paid for the admin, on the board and in the bot', async () => {
+    const { day, posts } = setup({ tenders: [...FIVE, ...PAID] });
+    await day.prepare();
+    const [free, , teaser] = posts.list();
+    expect(day.actions.describe!(teaser!)).toBe('🔒 مدفوعة · مناقصة 201 · قطاع تجريبي: مناقصة تجريبية 201');
+    expect(day.actions.describe!(free!)).toBe('مناقصة 101 · قطاع تجريبي: مناقصة تجريبية 101');
+  });
+
+  it('refuses a paid tender that came with a hidden field: it is passed over and logged, the next one is taken', async () => {
+    const leaked = paidTender({ id: 201, entity: 'جهة مسربة' });
+    const { day, kinds, logged, pages } = setup({ tenders: [...FIVE, leaked, PAID[1]!] });
+    await day.prepare();
+    expect(kinds()[2]).toBe('202 paid');
+    expect(logged).toContain('Paid tender 201 came with entity, which the site must never send for it: it is not posted');
+    expect(pages.join('')).not.toContain('جهة مسربة');
   });
 });

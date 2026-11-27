@@ -1,6 +1,6 @@
 <!doctype html>
 <!--
-  The feed post, 1080×1350 (CNT-03). Filled by src/tenders/render/feed.ts:
+  The feed post, 1080×1350 (CNT-03); a paid tender's teaser shows the lock badge and a locked card (CNT-07). Filled by src/tenders/render/feed.ts:
   A slot in two braces is text (escaped), in three braces markup the code builds. Every number and date comes from the API.
 -->
 <html lang="ar" dir="rtl">
@@ -28,12 +28,16 @@
   .photo { position: relative; flex: 1; min-height: 0; margin-top: 30px; border-radius: 36px; overflow: hidden; background: linear-gradient(135deg, #2B3A5C 0%, var(--navy) 55%, #14203A 100%); }
   .photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
   .photo .placeholder { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: rgba(255,255,255,0.22); font-size: 120px; font-weight: 900; }
+  .photo .lock { position: absolute; top: 26px; right: 26px; display: flex; align-items: center; gap: 12px; background: var(--navy); color: #fff; font-size: 38px; font-weight: 900; line-height: 1; padding: 16px 30px 20px; border-radius: 999px; box-shadow: 0 6px 18px rgba(0,0,0,0.25); }
+  .photo .lock .icon { width: 40px; height: 40px; color: var(--orange); }
   .photo .label { position: absolute; left: 24px; bottom: 22px; background: rgba(31,42,68,0.72); color: #fff; font-size: 22px; font-weight: 600; padding: 6px 18px 9px; border-radius: 999px; }
 
   .cards { display: flex; gap: 22px; margin-top: 30px; }
   .card { flex: 1; min-width: 0; background: var(--card); border-radius: 26px; padding: 20px 26px 24px; border-top: 8px solid var(--orange); box-shadow: 0 6px 18px rgba(31,42,68,0.08); }
   .card .k { font-size: 24px; font-weight: 700; color: var(--orange); line-height: 1.4; }
   .card .v { font-size: 33px; font-weight: 800; line-height: 1.35; white-space: nowrap; }
+  .card.locked { border-top-color: var(--navy); }
+  .card .v .icon { width: 30px; height: 30px; color: var(--orange); vertical-align: -3px; margin-left: 8px; }
   .card .v.wrap { white-space: normal; overflow-wrap: anywhere; }
 
   footer { height: 116px; background: var(--navy); color: #fff; display: flex; align-items: center; justify-content: space-between; padding: 0 56px 6px; font-size: 34px; font-weight: 700; }
@@ -49,7 +53,7 @@
   </div>
   <h1 class="title">{{title}}</h1>
   <p class="sub">{{sub}}</p>
-  <div class="photo">{{{photo}}}<span class="label">صورة توضيحية</span></div>
+  <div class="photo">{{{photo}}}{{{lock}}}<span class="label">صورة توضيحية</span></div>
   <div class="cards">{{{cards}}}</div>
 </main>
 <footer>

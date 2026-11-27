@@ -3,8 +3,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { type Browser, chromium } from 'playwright';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { GENERIC_ENTITY } from '../src/tenders/content/caption.ts';
-import { createRenderer, feedHtml, feedText, RenderError, type Renderer, WHATSAPP_NUMBER } from '../src/tenders/render/feed.ts';
+import { GENERIC_ENTITY, HiddenFieldsError } from '../src/tenders/content/caption.ts';
+import { createRenderer, feedHtml, feedText, LOCKED_CARD, RenderError, type Renderer, WHATSAPP_NUMBER } from '../src/tenders/render/feed.ts';
 import type { Tender } from '../src/tenders/site/tender.ts';
 import { tender } from './fixtures/tenders.ts';
 
@@ -53,6 +53,7 @@ describe('CNT-03 the post shows only the API values', () => {
         { label: 'آخر موعد · الخميس', value: '10 ديسمبر 2026' },
         { label: 'التأمين', value: '50,000 ج.م' },
       ],
+      lock: false,
       site: 'tenderegypt.com',
       whatsapp: '01211117218',
     });
@@ -222,4 +223,52 @@ describe('CNT-03 fitting the text', () => {
     expect(seen.whole).toBe(true);
     expect(seen.values).toEqual(['مدينة السادس من أكتوبر الجديدة', '10 ديسمبر 2026', '123,456,789,012.75 ج.م']);
   });
+});
+
+/** The contract's example as a paid tender: the site sends no entity, deposit, booklet or details (ADR-007) */
+const paidExample = (over: Partial<Tender> = {}) =>
+  example({ details: null, entity: null, deposit: null, document_price: null, access: 'paid', ...over });
+
+describe('CNT-07 the teaser design', () => {
+  it('shows the type, title, sector, city and deadline, the lock badge, and a locked card in place of the deposit', () => {
+    expect(feedText(paidExample(), 'real')).toEqual({
+      badge: 'مناقصة عامة',
+      title: 'توريد أجهزة كمبيوتر ومستلزماتها',
+      sub: 'اجهزة حاساب و برمجيات',
+      cards: [
+        { label: 'المحافظة', value: 'القاهرة' },
+        { label: 'آخر موعد · الخميس', value: '10 ديسمبر 2026' },
+        { label: 'التأمين والكراسة', value: 'للمشتركين', locked: true },
+      ],
+      lock: true,
+      site: 'tenderegypt.com',
+      whatsapp: '01211117218',
+    });
+  });
+
+  it('the page shows no entity (not even the generic one), no amount, and the lock badge and card', () => {
+    const html = feedHtml(paidExample(), { entityNameMode: 'generic', image: null });
+    const shown = shownText(html);
+    expect(shown).not.toContain(GENERIC_ENTITY);
+    expect(shown.match(/\d[\d,.]*\d|\d/g)).toEqual(['10', '2026', WHATSAPP_NUMBER]);
+    expect(html).toContain('<span class="lock">');
+    expect(html).toContain('<div class="card locked">');
+    expect(shown).toContain(`${LOCKED_CARD.label} ${LOCKED_CARD.value}`);
+    // A free post has neither.
+    expect(feedHtml(example(), plain)).not.toMatch(/class="lock"|card locked/);
+  });
+
+  it('refuses a paid tender that came with a hidden field (ADR-007)', () => {
+    expect(() => feedHtml(paidExample({ deposit: egp(50000) }), plain)).toThrow(HiddenFieldsError);
+  });
+
+  it('renders whole, with a long city, at 1080×1350', async () => {
+    const renderer = await createRenderer();
+    try {
+      const { png } = await renderer.render(feedHtml(paidExample({ city: 'مدينة السادس من أكتوبر الجديدة' }), plain));
+      expect(size(png)).toEqual({ width: 1080, height: 1350 });
+    } finally {
+      await renderer.close();
+    }
+  }, 60_000);
 });

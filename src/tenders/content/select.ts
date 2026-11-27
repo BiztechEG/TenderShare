@@ -13,6 +13,11 @@ export interface SelectionRules {
   digestSize: number;
   /** Tender types that are not an open call */
   skippedTypes: readonly string[];
+  /**
+   * Free tenders by default, ranked by CNT-01; paid ones (CNT-07) keep the order given, the site's: highest deposit
+   * first, a deposit it does not send (ADR-007)
+   */
+  access?: Tender['access'];
 }
 
 export interface Selection {
@@ -26,15 +31,16 @@ export interface Selection {
 export const WINDOW_DAYS = 2;
 export const MIN_DAYS_TO_DEADLINE = 5;
 
-/** Picks the day's free tenders by CNT-01's rules. Fewer candidates than the counts means fewer posts (CNT-06). */
+/** Picks the day's free (or paid) tenders by CNT-01's rules. Fewer candidates than the counts means fewer posts (CNT-06). */
 export function selectTenders(tenders: readonly Tender[], rules: SelectionRules): Selection {
+  const access = rules.access ?? 'free';
   const since = addDays(rules.today, -WINDOW_DAYS);
   const lastDeadline = addDays(rules.today, MIN_DAYS_TO_DEADLINE);
   const skipped = new Set(rules.skippedTypes.map(normalize));
 
   const candidates = tenders.filter(
     (t) =>
-      t.access === 'free' &&
+      t.access === access &&
       t.published_on >= since &&
       t.published_on <= rules.today &&
       t.deadline >= lastDeadline &&
@@ -43,7 +49,8 @@ export function selectTenders(tenders: readonly Tender[], rules: SelectionRules)
   );
 
   const postCount = Math.max(0, ...Object.values(rules.postsPerDay));
-  const picked = mixSectors(unique(candidates).sort(byRank), Math.max(postCount, rules.digestSize));
+  const ranked = access === 'free' ? unique(candidates).sort(byRank) : unique(candidates);
+  const picked = mixSectors(ranked, Math.max(postCount, rules.digestSize));
 
   const platforms = Object.keys(rules.postsPerDay) as Platform[];
   return {

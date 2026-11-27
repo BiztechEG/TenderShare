@@ -1,4 +1,5 @@
 import type { EntityNameMode } from '../../config.ts';
+import { PAID_HIDDEN } from '../site/contract.ts';
 import type { Money, Tender } from '../site/tender.ts';
 import { SECTORS } from './sectors.ts';
 
@@ -14,6 +15,9 @@ export const GENERIC_ENTITY = 'جهة كبيرة';
 /** Fixed lines of the approved template (publishing specification, section 5). */
 export const CTA_LINE = 'التفاصيل كاملة مجانًا على موقعنا 👇';
 export const WHATSAPP_LINE = '💬 واتساب: wa.me/201211117218';
+/** A paid tender's teaser (ADR-024): its opening, and its call to subscribe in place of the free call */
+export const TEASER_OPENING = '🔥 فرصة جديدة';
+export const SUBSCRIBE_LINE = '🔒 تفاصيل المناقصة كاملة للمشتركين، اشترك وشوفها 👇';
 const HASHTAG_FIRST = '#مناقصات_مصر';
 const HASHTAG_LAST = '#مناقصات';
 /** Used in the opening sentence when the API has no type, so the sentence still reads (ADR-018). */
@@ -25,10 +29,12 @@ const WEEKDAYS = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأر�
 const MONTHS = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
 
 /**
- * Writes a tender's caption with the approved template (CNT-02). A line with no value is dropped, or only its part
- * of the line; nothing is written as "غير محدد". Every number and date is the API's value, only formatted.
+ * Writes a tender's caption with the approved template (CNT-02), or a paid tender's teaser (CNT-07). A line with no
+ * value is dropped, or only its part of the line; nothing is written as "غير محدد". Every number and date is the
+ * API's value, only formatted.
  */
 export function buildCaption(tender: Tender, entityNameMode: EntityNameMode): Caption {
+  if (tender.access === 'paid') return buildTeaser(tender);
   const type = text(tender.type);
   const sector = text(tender.sector);
   const entity = (entityNameMode === 'real' ? text(tender.entity) : null) ?? GENERIC_ENTITY;
@@ -51,7 +57,47 @@ export function buildCaption(tender: Tender, entityNameMode: EntityNameMode): Ca
     WHATSAPP_LINE,
   ].filter((line): line is string => Boolean(line));
 
-  const hashtags = [HASHTAG_FIRST, wording && `#${wording.hashtag}`, HASHTAG_LAST].filter(Boolean).join(' ');
+  return withHashtags(lines, wording?.hashtag);
+}
+
+/**
+ * A paid tender's teaser (ADR-007, ADR-024): only the fields the site sends for it, and a call to subscribe. One that
+ * came with a hidden field filled is refused, though the contract check already refuses such an answer.
+ */
+function buildTeaser(tender: Tender): Caption {
+  refuseHiddenFields(tender);
+  const type = text(tender.type);
+  const sector = text(tender.sector);
+  const title = text(tender.title)?.replace(/[.،\s]+$/u, '');
+  const city = text(tender.city);
+  const wording = sector === null ? undefined : SECTORS[sector];
+  const header = known([type, sector], ' | ');
+
+  const lines = [
+    header && `⚡ ${header}`,
+    title && `${TEASER_OPENING}: ${title}.`,
+    city && `📍 ${city}`,
+    `📅 متاحة لحد: ${longDate(tender.deadline)}`,
+    wording?.audience,
+    SUBSCRIBE_LINE,
+    tender.public_url,
+    WHATSAPP_LINE,
+  ].filter((line): line is string => Boolean(line));
+  return withHashtags(lines, wording?.hashtag);
+}
+
+/** A paid tender came with a field only subscribers see: nothing is made of it (ADR-007) */
+export class HiddenFieldsError extends Error {}
+
+/** A paid tender must come with its entity, deposit, booklet and details empty (ADR-007) */
+export function refuseHiddenFields(tender: Tender): void {
+  const filled = PAID_HIDDEN.filter((key) => tender[key] !== null);
+  if (filled.length > 0) throw new HiddenFieldsError(`Paid tender ${tender.id} came with ${filled.join(', ')}, which the site must never send for it: it is not posted`);
+}
+
+/** The hashtag line ends the feed caption; Telegram's has none (CNT-02) */
+function withHashtags(lines: string[], hashtag: string | undefined): Caption {
+  const hashtags = [HASHTAG_FIRST, hashtag && `#${hashtag}`, HASHTAG_LAST].filter(Boolean).join(' ');
   return { feed: [...lines, hashtags].join('\n'), telegram: lines.join('\n') };
 }
 

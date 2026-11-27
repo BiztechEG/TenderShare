@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { selectTenders, type SelectionRules } from '../src/tenders/content/select.ts';
-import { tender } from './fixtures/tenders.ts';
+import { paidTender, tender } from './fixtures/tenders.ts';
 
 const TODAY = '2026-11-26';
 const rules = (over: Partial<SelectionRules> = {}): SelectionRules => ({
@@ -181,5 +181,27 @@ describe('CNT-06 a day with fewer candidates than the counts', () => {
 
   it('gives nothing when there is no candidate', () => {
     expect(selectTenders([], rules())).toEqual({ posts: [], digest: [] });
+  });
+});
+
+describe('CNT-07 paid tenders', () => {
+  it("takes only paid tenders when asked, in the order given (the site's), never ranked by deposit", () => {
+    const list = [paidTender({ id: 3 }), tender({ id: 9, deposit: egp(90000) }), paidTender({ id: 1 }), paidTender({ id: 2 })];
+    expect(postIds(list, { access: 'paid', postsPerDay: { telegram: 3, facebook: 0, instagram: 0, linkedin: 0, whatsapp: 0 } })).toEqual([3, 1, 2]);
+    // Free by default: the paid ones are never taken.
+    expect(postIds(list)).toEqual([9]);
+  });
+
+  it("keeps CNT-01's rules for paid tenders: window, deadline, never posted, skipped types, mixed sectors", () => {
+    const list = [
+      paidTender({ id: 1, sector: 'أ' }),
+      paidTender({ id: 2, sector: 'أ' }),
+      paidTender({ id: 3, sector: 'ب' }),
+      paidTender({ id: 4, deadline: '2026-11-30' }),
+      paidTender({ id: 5, published_on: '2026-11-23' }),
+      paidTender({ id: 6, type: 'نتيجة' }),
+      paidTender({ id: 7 }),
+    ];
+    expect(postIds(list, { access: 'paid', postedIds: new Set([7]) })).toEqual([1, 3, 2]);
   });
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildCaption, CTA_LINE, GENERIC_ENTITY, longDate, WHATSAPP_LINE } from '../src/tenders/content/caption.ts';
+import { buildCaption, CTA_LINE, GENERIC_ENTITY, HiddenFieldsError, longDate, SUBSCRIBE_LINE, WHATSAPP_LINE } from '../src/tenders/content/caption.ts';
 import { SECTORS } from '../src/tenders/content/sectors.ts';
 import type { Tender } from '../src/tenders/site/tender.ts';
 import { tender } from './fixtures/tenders.ts';
@@ -206,5 +206,61 @@ describe('CNT-02 the sector map', () => {
       expect(audience).toMatch(/^مناسبة ل\S/u);
       expect(hashtag).toMatch(/^[\p{L}\p{N}_]+$/u);
     }
+  });
+});
+
+/** The contract's example as a paid tender: the site sends no entity, deposit, booklet or details (ADR-007) */
+const paidExample = (over: Partial<Tender> = {}) =>
+  example({ details: null, entity: null, deposit: null, document_price: null, access: 'paid', ...over });
+
+describe('CNT-07 the teaser caption', () => {
+  it('writes the teaser template: title, type, sector, city, deadline and link, then the call to subscribe (ADR-024)', () => {
+    const caption = buildCaption(paidExample(), 'real');
+    expect(caption.feed).toBe(
+      [
+        '⚡ مناقصة عامة | اجهزة حاساب و برمجيات',
+        '🔥 فرصة جديدة: توريد أجهزة كمبيوتر ومستلزماتها.',
+        '📍 القاهرة',
+        '📅 متاحة لحد: الخميس 10 ديسمبر 2026',
+        SECTORS['اجهزة حاساب و برمجيات']!.audience,
+        SUBSCRIBE_LINE,
+        'https://tenderegypt.com/s/184233',
+        WHATSAPP_LINE,
+        `#مناقصات_مصر #${SECTORS['اجهزة حاساب و برمجيات']!.hashtag} #مناقصات`,
+      ].join('\n'),
+    );
+    expect(caption.telegram).toBe(lines(caption.feed).slice(0, -1).join('\n'));
+  });
+
+  it('never names an entity, not even the generic one, nor a deposit, booklet or the free call', () => {
+    for (const mode of ['real', 'generic'] as const) {
+      const { feed } = buildCaption(paidExample(), mode);
+      expect(feed).not.toContain(GENERIC_ENTITY);
+      expect(feed).not.toContain('طارحة');
+      expect(feed).not.toContain('💰');
+      expect(feed).not.toContain(CTA_LINE);
+    }
+  });
+
+  it('drops a missing line, and keeps the deadline, the call to subscribe and the link', () => {
+    const { feed } = buildCaption(paidExample({ type: null, sector: null, city: 'غير محدد' }), 'real');
+    expect(lines(feed)).toEqual([
+      '🔥 فرصة جديدة: توريد أجهزة كمبيوتر ومستلزماتها.',
+      '📅 متاحة لحد: الخميس 10 ديسمبر 2026',
+      SUBSCRIBE_LINE,
+      'https://tenderegypt.com/s/184233',
+      WHATSAPP_LINE,
+      '#مناقصات_مصر #مناقصات',
+    ]);
+  });
+
+  it.each([
+    ['entity', { entity: 'الهيئة القومية للأنفاق' }],
+    ['deposit', { deposit: egp(50000) }],
+    ['document_price', { document_price: egp(500) }],
+    ['details', { details: 'نص المناقصة' }],
+  ])('refuses a paid tender that came with its %s (ADR-007)', (key, over) => {
+    expect(() => buildCaption(paidExample(over), 'real')).toThrow(HiddenFieldsError);
+    expect(() => buildCaption(paidExample(over), 'real')).toThrow(`Paid tender 184233 came with ${key}, which the site must never send for it`);
   });
 });

@@ -6,7 +6,7 @@ import type { Logger } from '../engine/logger.ts';
 import { PLATFORMS, type Platform } from '../engine/platforms.ts';
 import type { IdeaActions } from '../engine/posts/actions.ts';
 import type { NewContent, Post, Posts, ReadyPost } from '../engine/posts/posts.ts';
-import { buildCaption } from './content/caption.ts';
+import { buildCaption, HiddenFieldsError } from './content/caption.ts';
 import { selectTenders, WINDOW_DAYS } from './content/select.ts';
 import { addDays, inCairo } from './dates.ts';
 import { APPROVAL_CLOSES_BEFORE_MINUTES } from './kinds.ts';
@@ -20,7 +20,7 @@ export interface DayPostsOptions {
   posts: Posts;
   log: Logger;
   dataDir: string;
-  rules: Pick<Config, 'postsPerDay' | 'postTimes' | 'skippedTenderTypes' | 'entityNameMode'>;
+  rules: Pick<Config, 'postsPerDay' | 'postTimes' | 'paidEvery' | 'skippedTenderTypes' | 'entityNameMode'>;
   /** The sector image library (CNT-04); assets/sectors by default */
   libraryDir?: string;
   /** Opens the browser that renders the posts; Playwright's Chromium by default */
@@ -30,8 +30,8 @@ export interface DayPostsOptions {
 
 export interface DayPosts {
   /**
-   * Makes today's free posts once its fetch has succeeded (CNT-10): the best tenders by CNT-01's rules, each with its
-   * captions, its image and a time per platform. Null when there is nothing to do (no fetch yet, or done already);
+   * Makes today's posts once its fetch has succeeded (CNT-10): the best tenders by CNT-01's rules, each with its
+   * captions, its image and a time per platform; every n-th is a paid tender's teaser (CNT-07, ADR-024). Null when there is nothing to do (no fetch yet, or done already);
    * else how many posts were made. Throws when the posts could not be made; the next call tries again.
    */
   prepare(): Promise<number | null>;
@@ -43,8 +43,8 @@ export interface DayPosts {
 export const DAY_POSTS_JOB = 'day-posts';
 export const DAY_POSTS_PATTERN = '*/15 7-21 * * *';
 
-const KIND = 'free';
 const ITEM = 'tender';
+type Access = Tender['access'];
 
 interface Rendered {
   tender: Tender;
@@ -54,10 +54,12 @@ interface Rendered {
 export function createDayPosts(options: DayPostsOptions): DayPosts {
   const { db, posts, log, dataDir, rules, libraryDir = LIBRARY_DIR, renderer = createRenderer, now = () => new Date() } = options;
 
-  const fetched = db.prepare("SELECT 1 FROM tender_fetches WHERE day = ? AND outcome = 'ok'");
+  const fetched = db.prepare("SELECT 1 FROM tender_fetches WHERE day = ? AND access = 'free' AND outcome = 'ok'");
   const prepared = db.prepare('SELECT 1 FROM prepared_days WHERE day = ?');
   const markPrepared = db.prepare('INSERT INTO prepared_days (day, prepared_at, post_count) VALUES (?, ?, ?)');
-  const stored = db.prepare("SELECT record FROM tenders WHERE access = 'free' AND published_on >= ? AND published_on <= ?");
+  // Paid tenders in the site's order (ADR-007), only those its last paid fetch returned; free ones CNT-01 ranks.
+  const stored = db.prepare(`SELECT record FROM tenders WHERE access = ? AND published_on >= ? AND published_on <= ?
+    AND (access = 'free' OR site_rank IS NOT NULL) ORDER BY site_rank, id`);
   const one = db.prepare('SELECT record FROM tenders WHERE id = ?');
   const swappedOut = db.prepare('SELECT tender_id FROM swapped_out');
   const markSwapped = db.prepare('INSERT OR IGNORE INTO swapped_out (tender_id, post_id, swapped_at) VALUES (?, ?, ?)');
@@ -71,13 +73,15 @@ export function createDayPosts(options: DayPostsOptions): DayPosts {
    * The tenders a post may be built on that day, best first, as CNT-01 ranks and mixes them; `passed` are left out.
    * The mix is greedy, so leaving out a tender not yet taken keeps the first ones as they were (RV20-06).
    */
-  const candidates = (day: string, passed: ReadonlySet<number>): Tender[] => {
-    const tenders = (stored.all(addDays(day, -WINDOW_DAYS), day) as { record: string }[]).map((r) => JSON.parse(r.record) as Tender);
+  const candidates = (day: string, access: Access, passed: ReadonlySet<number>): Tender[] => {
+    const tenders = (stored.all(access, addDays(day, -WINDOW_DAYS), day) as { record: string }[]).map((r) => JSON.parse(r.record) as Tender);
     const taken = new Set([...posts.itemsInPosts(ITEM)].map(Number));
     for (const r of swappedOut.all() as { tender_id: number }[]) taken.add(r.tender_id);
     for (const id of [...given, ...passed]) taken.add(id);
     const all = Object.fromEntries(PLATFORMS.map((p) => [p, tenders.length])) as Record<Platform, number>;
-    return selectTenders(tenders, { today: day, postedIds: taken, postsPerDay: all, digestSize: 0, skippedTypes: rules.skippedTenderTypes }).posts.map((p) => p.tender);
+    return selectTenders(tenders, { today: day, postedIds: taken, postsPerDay: all, digestSize: 0, skippedTypes: rules.skippedTenderTypes, access }).posts.map(
+      (p) => p.tender,
+    );
   };
 
   const captionsFor = (tender: Tender, platforms: Platform[]): Partial<Record<Platform, string>> => {
@@ -105,18 +109,20 @@ export function createDayPosts(options: DayPostsOptions): DayPosts {
   const libraryImage = (tender: Tender, shown: string | null = null) => chooseSectorImage(db, readImageLibrary(libraryDir).library, tender.sector, shown);
 
   /**
-   * The `index`-th tender of the day's list whose post renders whole; one whose text cannot be shown is passed over
-   * (CNT-03) and the list made again without it, so the sectors stay mixed (RV20-06)
+   * The `index`-th tender of the day's free or paid list whose post renders whole; one whose text cannot be shown is passed over
+   * (CNT-03) and the list made again without it, so the sectors stay mixed (RV20-06); so is a paid tender that came
+   * with a field only subscribers see (CNT-07), though the contract check already refuses such an answer
    */
-  const nthRendered = async (browser: Renderer, day: string, index: number, passed: Set<number>): Promise<Rendered | null> => {
+  const nthRendered = async (browser: Renderer, day: string, access: Access, index: number, passed: Set<number>): Promise<Rendered | null> => {
     for (;;) {
-      const tender = candidates(day, passed)[index];
+      const tender = candidates(day, access, passed)[index];
       if (!tender) return null;
       try {
         return { tender, file: await render(browser, tender, day, libraryImage(tender)) };
       } catch (err) {
-        if (!(err instanceof RenderError)) throw err;
-        log.warn(`Tender ${tender.id} was passed over: ${err.message}`);
+        if (err instanceof RenderError) log.warn(`Tender ${tender.id} was passed over: ${err.message}`);
+        else if (err instanceof HiddenFieldsError) log.error(err.message);
+        else throw err;
         passed.add(tender.id);
       }
     }
@@ -134,21 +140,31 @@ export function createDayPosts(options: DayPostsOptions): DayPosts {
 
     // Post i goes to each platform that has an i-th post a day, at that platform's i-th time; a slot whose approval
     // has already closed is dropped, and a post with none left is not made: the best tenders take the slots still open.
+    // Every n-th post is a paid tender's teaser, counted before any is dropped, so it keeps its time (ADR-024).
     const count = Math.max(0, ...PLATFORMS.map((p) => rules.postsPerDay[p]));
-    const slots = Array.from({ length: count }, (_, i) =>
-      PLATFORMS.filter((p) => i < rules.postsPerDay[p])
+    const slots = Array.from({ length: count }, (_, i) => ({
+      access: (rules.paidEvery > 0 && (i + 1) % rules.paidEvery === 0 ? 'paid' : 'free') as Access,
+      targets: PLATFORMS.filter((p) => i < rules.postsPerDay[p])
         .map((platform) => ({ platform, at: `${day}T${rules.postTimes[platform][i]}` }))
         .filter((t) => open(t.at)),
-    ).filter((targets) => targets.length > 0);
+    })).filter((slot) => slot.targets.length > 0);
 
     const made: { tender: Tender; file: string; targets: ReadyPost['targets'] }[] = [];
     if (slots.length > 0) {
       const passed = new Set<number>();
+      const taken: Record<Access, number> = { free: 0, paid: 0 };
+      // A post with no tender of its kind left takes one of the other kind (ADR-024); none are paid with teasers off.
+      const kinds = (access: Access): Access[] => (rules.paidEvery === 0 ? ['free'] : access === 'paid' ? ['paid', 'free'] : ['free', 'paid']);
       const browser = await renderer();
       try {
-        for (const targets of slots) {
-          const next = await nthRendered(browser, day, made.length, passed);
+        for (const { access, targets } of slots) {
+          let next: Rendered | null = null;
+          for (const kind of kinds(access)) {
+            next = await nthRendered(browser, day, kind, taken[kind], passed);
+            if (next) break;
+          }
           if (!next) break;
+          taken[next.tender.access]++;
           made.push({ ...next, targets });
         }
       } finally {
@@ -161,7 +177,7 @@ export function createDayPosts(options: DayPostsOptions): DayPosts {
       .map((m) => ({ ...m, targets: m.targets.filter((t) => open(t.at)) }))
       .filter((m) => m.targets.length > 0)
       .map((m) => ({
-        kind: KIND,
+        kind: m.tender.access,
         endsAt: null,
         captions: captionsFor(m.tender, m.targets.map((t) => t.platform)),
         image: m.file,
@@ -177,7 +193,8 @@ export function createDayPosts(options: DayPostsOptions): DayPosts {
     const fewer = made.length < slots.length ? ` of ${slots.length} (not enough tenders)` : '';
     const late = made.length - ready.length;
     const dropped = count - slots.length + late;
-    log.info(`Today's posts made: ${ready.length}${fewer}${dropped > 0 ? `; ${dropped} whose times had passed were dropped` : ''}`);
+    const paid = ready.filter((p) => p.kind === 'paid').length;
+    log.info(`Today's posts made: ${ready.length}${paid > 0 ? ` (${paid} paid)` : ''}${fewer}${dropped > 0 ? `; ${dropped} whose times had passed were dropped` : ''}`);
     return ready.length;
   }
 
@@ -214,7 +231,9 @@ export function createDayPosts(options: DayPostsOptions): DayPosts {
     actions: {
       describe(post) {
         const tender = tenderOf(post);
-        return tender ? `مناقصة ${tender.id} · ${tender.sector ?? 'من غير قطاع'}: ${tender.title}` : `بوست ${post.id}`;
+        // A teaser is marked as one on the board and in the bot (CNT-07).
+        const paid = post.kind === 'paid' ? '🔒 مدفوعة · ' : '';
+        return tender ? `${paid}مناقصة ${tender.id} · ${tender.sector ?? 'من غير قطاع'}: ${tender.title}` : `${paid}بوست ${post.id}`;
       },
       // Another image of the tender's sector, until CNT-09 makes new ones, drawn from the record the post's captions
       // came from (RV20-03); none when the sector has only the image the post shows.
@@ -232,7 +251,8 @@ export function createDayPosts(options: DayPostsOptions): DayPosts {
             await browser.close();
           }
         }),
-      // The best tender left for the post's day, with its captions for the post's platforms and its image.
+      // The best tender left for the post's day, of the post's kind (ADR-024), with its captions for the post's
+      // platforms and its image.
       swap: (post) =>
         inTurn(async (): Promise<NewContent | null> => {
           for (const id of [...given]) if (posts.itemsInPosts(ITEM).has(String(id))) given.delete(id);
@@ -241,7 +261,7 @@ export function createDayPosts(options: DayPostsOptions): DayPosts {
           const browser = await renderer();
           let next: Rendered | null;
           try {
-            next = await nthRendered(browser, day, 0, new Set(old === null ? [] : [old]));
+            next = await nthRendered(browser, day, post.kind === 'paid' ? 'paid' : 'free', 0, new Set(old === null ? [] : [old]));
           } finally {
             await browser.close();
           }

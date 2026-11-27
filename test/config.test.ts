@@ -22,6 +22,7 @@ describe('ENV-01 settings', () => {
         linkedin: ['10:00'],
         whatsapp: ['10:00'],
       },
+      paidEvery: 3,
       digestSize: 5,
       skippedTenderTypes: ['استدراك', 'نتيجة'],
       telegram: null,
@@ -154,6 +155,20 @@ describe('CNT-10 post times', () => {
       whatsapp: ['10:00', '18:00'],
     });
     expect(loadConfig({ ...valid, POSTS_PER_DAY_LINKEDIN: '0', POST_TIMES_LINKEDIN: ',' }, root).postTimes.linkedin).toEqual([]);
+  });
+});
+
+describe('CNT-07 the share of paid teasers', () => {
+  it('makes every third post a teaser by default, and reads PAID_EVERY', () => {
+    expect(loadConfig(valid, root).paidEvery).toBe(3);
+    expect(loadConfig({ ...valid, PAID_EVERY: ' 4 ' }, root).paidEvery).toBe(4);
+    expect(loadConfig({ ...valid, PAID_EVERY: '0' }, root).paidEvery).toBe(0);
+  });
+
+  it('refuses a PAID_EVERY that is not a whole number from 0 to 10', () => {
+    for (const bad of ['-1', '11', '2.5', 'third']) {
+      expect(() => loadConfig({ ...valid, PAID_EVERY: bad }, root), bad).toThrow(`PAID_EVERY must be a whole number from 0 to 10, got "${bad}"`);
+    }
   });
 });
 

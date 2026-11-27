@@ -34,6 +34,8 @@ const samples: [string, Tender][] = [
   ['short-title', base],
   ['long-title', { ...base, id: 184240, title: 'توريد وتركيب وتشغيل وصيانة محطة معالجة مياه الصرف الصحي بقرية الرياينة مركز أبو تيج محافظة أسيوط شاملة الأعمال المدنية والكهروميكانيكية', type: 'ممارسة محدودة', sector: 'شبكات المياة و الصرف', city: 'أسيوط', deposit: null, document_price: egp(1500) }],
   ['no-city-no-money', { ...base, id: 184251, title: 'أعمال نظافة وأمن مباني الإدارة التعليمية', type: 'مزايدة', sector: 'النظافة و شئون البيئة', city: null, deposit: null, document_price: null }],
+  // A paid tender's teaser (CNT-07): the site sends no entity, deposit, booklet or details for it.
+  ['paid-teaser', { ...base, id: 184262, title: 'توريد وتركيب مصاعد لمبنى إداري بالعاصمة الإدارية', sector: 'التشييد و البناء', city: 'القاهرة', details: null, entity: null, deposit: null, document_price: null, access: 'paid' }],
 ];
 
 const { library } = readImageLibrary(LIBRARY_DIR);

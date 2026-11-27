@@ -30,6 +30,8 @@ export interface DailyFetchOptions {
   log: Logger;
   /** Tells the admin; the Telegram bot takes it over with APR-02 */
   alert: (message: string) => void;
+  /** Also fetches the paid tenders, after the free ones, for the day's teasers (CNT-07) */
+  paid?: boolean;
   fetchFn?: FetchFn;
   /** Each request's limit; REQUEST_TIMEOUT_MS by default */
   timeoutMs?: number;
@@ -41,7 +43,7 @@ export interface DailyFetchOptions {
 export interface DailyFetch {
   /** The 07:00 job for the engine's scheduler */
   job: Job;
-  /** One fetch with its tries */
+  /** One fetch of the free tenders with its tries, then of the paid ones when asked; the outcome is the free fetch's */
   run(): Promise<FetchOutcome>;
   /** At start: it is 07:00 or later in Cairo and today has no successful fetch yet */
   dueAtStart(): boolean;
@@ -49,20 +51,24 @@ export interface DailyFetch {
   stop(): void;
 }
 
-/** The daily fetch of the free tenders (SRC-04). */
+/** The daily fetch of the free tenders (SRC-04), and of the paid ones for the teasers (CNT-07). */
 export function createDailyFetch(options: DailyFetchOptions): DailyFetch {
-  const { db, siteApiUrl, secret, log, alert, fetchFn = fetch, timeoutMs = REQUEST_TIMEOUT_MS, wait = (ms, signal) => sleep(ms, undefined, { signal }), now = () => new Date() } = options;
+  const { db, siteApiUrl, secret, log, alert, paid = false, fetchFn = fetch, timeoutMs = REQUEST_TIMEOUT_MS, wait = (ms, signal) => sleep(ms, undefined, { signal }), now = () => new Date() } = options;
   const stopping = new AbortController();
 
-  const upsert = db.prepare(`INSERT INTO tenders (id, access, published_on, deadline, record, first_fetched_at, last_fetched_at)
-    VALUES (@id, @access, @published_on, @deadline, @record, @at, @at)
+  const upsert = db.prepare(`INSERT INTO tenders (id, access, published_on, deadline, record, first_fetched_at, last_fetched_at, site_rank)
+    VALUES (@id, @access, @published_on, @deadline, @record, @at, @at, @site_rank)
     ON CONFLICT (id) DO UPDATE SET access = excluded.access, published_on = excluded.published_on,
-      deadline = excluded.deadline, record = excluded.record, last_fetched_at = excluded.last_fetched_at`);
+      deadline = excluded.deadline, record = excluded.record, last_fetched_at = excluded.last_fetched_at, site_rank = excluded.site_rank`);
   const record = db.prepare(`INSERT INTO tender_fetches (day, started_at, finished_at, access, since, outcome, tries, tender_count, left_out, reason)
-    VALUES (@day, @started_at, @finished_at, 'free', @since, @outcome, @tries, @tender_count, @left_out, @reason)`);
-  const store = db.transaction((tenders: Tender[], at: string, fetch: Record<string, unknown>) => {
-    for (const t of tenders) {
-      upsert.run({ id: t.id, access: t.access, published_on: t.published_on, deadline: t.deadline, record: JSON.stringify(t), at });
+    VALUES (@day, @started_at, @finished_at, @access, @since, @outcome, @tries, @tender_count, @left_out, @reason)`);
+  const unrank = db.prepare("UPDATE tenders SET site_rank = NULL WHERE access = 'paid'");
+  const store = db.transaction((tenders: Tender[], at: string, fetch: Record<string, unknown> & { access: Tender['access'] }) => {
+    // The paid tenders take their places in this answer; one it no longer returns keeps none.
+    if (fetch.access === 'paid') unrank.run();
+    for (const [i, t] of tenders.entries()) {
+      const site_rank = t.access === 'paid' ? i + 1 : null;
+      upsert.run({ id: t.id, access: t.access, published_on: t.published_on, deadline: t.deadline, record: JSON.stringify(t), at, site_rank });
     }
     record.run(fetch);
   });
@@ -73,6 +79,14 @@ export function createDailyFetch(options: DailyFetchOptions): DailyFetch {
   const safe = (text: string) => (secret ? text.replaceAll(secret, '[the secret]').replaceAll(escaped, '[the secret]') : text);
 
   async function run(): Promise<FetchOutcome> {
+    const free = await fetchTenders('free');
+    // The teasers wait for the free posts' fetch only: a failure here leaves today's teaser places to free tenders.
+    if (free.outcome === 'ok' && paid && !stopping.signal.aborted) await fetchTenders('paid');
+    return free;
+  }
+
+  async function fetchTenders(access: Tender['access']): Promise<FetchOutcome> {
+    const what = access === 'free' ? 'The daily fetch' : 'The daily fetch of paid tenders';
     const started = now().toISOString();
     // The Cairo day is taken again on each try: a try after midnight asks for, and checks against, the new day.
     let day = '';
@@ -80,6 +94,7 @@ export function createDailyFetch(options: DailyFetchOptions): DailyFetch {
     const finish = (outcome: Extract<FetchOutcome, { reason: string }>): FetchOutcome => {
       record.run({
         day,
+        access,
         started_at: started,
         since,
         finished_at: now().toISOString(),
@@ -99,7 +114,7 @@ export function createDailyFetch(options: DailyFetchOptions): DailyFetch {
         const { tenders, leftOut } = await getTenders({
           baseUrl: siteApiUrl,
           secret,
-          access: 'free',
+          access,
           since,
           today: day,
           limit: FETCH_LIMIT,
@@ -110,26 +125,27 @@ export function createDailyFetch(options: DailyFetchOptions): DailyFetch {
         const at = now().toISOString();
         // A tender left out for its own problems costs only itself (ADR-020); the alert names it.
         const reason = leftOut.length > 0 ? safe(leftOut.map((t) => `${t.at}: ${t.problems.join(', ')}`).join('; ')) : null;
-        store(tenders, at, { day, started_at: started, since, finished_at: at, outcome: 'ok', tries, tender_count: tenders.length, left_out: leftOut.length, reason });
+        store(tenders, at, { day, access, started_at: started, since, finished_at: at, outcome: 'ok', tries, tender_count: tenders.length, left_out: leftOut.length, reason });
         const kept = leftOut.length > 0 ? ` (${leftOut.length} left out)` : '';
-        log.info(`Fetched ${tenders.length} free tenders published since ${since}${kept}`);
-        if (reason) alert(`The daily fetch left out ${leftOut.length} tenders that break the contract. ${reason}`);
-        if (tenders.length + leftOut.length >= FETCH_LIMIT) log.warn(`The fetch reached its limit of ${FETCH_LIMIT}: more tenders may exist`);
+        log.info(`Fetched ${tenders.length} ${access} tenders published since ${since}${kept}`);
+        if (reason) alert(`${what} left out ${leftOut.length} tenders that break the contract. ${reason}`);
+        // The paid ones come highest deposit first, so the limit keeps the best of them.
+        if (access === 'free' && tenders.length + leftOut.length >= FETCH_LIMIT) log.warn(`The fetch reached its limit of ${FETCH_LIMIT}: more tenders may exist`);
         return { outcome: 'ok', count: tenders.length, leftOut: leftOut.length, tries };
       } catch (err) {
         if (stopping.signal.aborted) return finish({ outcome: 'stopped', reason: 'the program stopped', tries });
         const reason = safe(err instanceof Error ? err.message : String(err));
         if (err instanceof ContractError) {
-          alert(`The daily fetch refused the site's answer. ${reason}`);
+          alert(`${what} refused the site's answer. ${reason}`);
           return finish({ outcome: 'refused', reason, tries });
         }
         const again = err instanceof SiteError && err.retry && tries < FETCH_TRIES;
         if (!again) {
           const after = err instanceof SiteError && err.retry ? ` after ${tries} tries` : '';
-          alert(`The daily fetch failed${after}: ${reason}`);
+          alert(`${what} failed${after}: ${reason}${access === 'paid' ? "; today's teasers take free tenders" : ''}`);
           return finish({ outcome: 'failed', reason, tries });
         }
-        log.warn(`Fetch try ${tries} of ${FETCH_TRIES} failed (${reason}); trying again in ${RETRY_WAIT_MS / 60_000} minutes`);
+        log.warn(`${access === 'free' ? 'Fetch' : 'Paid fetch'} try ${tries} of ${FETCH_TRIES} failed (${reason}); trying again in ${RETRY_WAIT_MS / 60_000} minutes`);
         try {
           await wait(RETRY_WAIT_MS, stopping.signal);
         } catch {
@@ -146,7 +162,7 @@ export function createDailyFetch(options: DailyFetchOptions): DailyFetch {
     dueAtStart() {
       const { day, hour } = inCairo(now());
       if (hour < FETCH_HOUR) return false;
-      return db.prepare("SELECT 1 FROM tender_fetches WHERE day = ? AND outcome = 'ok'").get(day) === undefined;
+      return db.prepare("SELECT 1 FROM tender_fetches WHERE day = ? AND access = 'free' AND outcome = 'ok'").get(day) === undefined;
     },
     stop() {
       stopping.abort();
