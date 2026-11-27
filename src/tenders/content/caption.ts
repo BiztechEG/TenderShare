@@ -17,7 +17,7 @@ export const WHATSAPP_LINE = '💬 واتساب: wa.me/201211117218';
 const HASHTAG_FIRST = '#مناقصات_مصر';
 const HASHTAG_LAST = '#مناقصات';
 /** Used in the opening sentence when the API has no type, so the sentence still reads (ADR-018). */
-const GENERIC_TYPE = 'عملية';
+export const GENERIC_TYPE = 'عملية';
 /** Written by people for an unknown value; treated as no value. */
 const UNKNOWN = 'غير محدد';
 
@@ -63,7 +63,7 @@ export function longDate(date: string): string {
 }
 
 /** Trimmed, spaces collapsed; empty or "غير محدد" is no value. */
-function text(value: string | null): string | null {
+export function text(value: string | null): string | null {
   const clean = value?.trim().replace(/\s+/g, ' ') ?? '';
   return clean === '' || clean === UNKNOWN ? null : clean;
 }
@@ -75,7 +75,7 @@ function price(label: string, money: Money | null): string | null {
 }
 
 /** The API's amount with thousands commas; the fraction is kept exactly as sent, never rounded (RV10-01). */
-function amount(value: number): string {
+export function amount(value: number): string {
   const [whole = '', fraction] = String(value).split('.');
   const grouped = whole.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
   return fraction === undefined ? grouped : `${grouped}.${fraction}`;

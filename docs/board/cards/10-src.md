@@ -150,7 +150,7 @@ Assumptions, waiting for the supervisor:
 - 2026-11-27 [decision] ADR-020: a malformed tender will be left out instead of refusing the whole answer; the change is card SRC-08
 
 ## SRC-08 · A malformed tender is left out, not the whole answer
-> status: review | priority: P1 | layer: core | size: S | phase: 3 | depends: SRC-04
+> status: done | priority: P1 | layer: core | size: S | phase: 3 | depends: SRC-04
 
 - [x] A problem of one tender (a missing or extra key, a wrong value, a date out of range, a link that is not its `/s/{id}`) leaves out only that tender: it is not stored, the rest of the answer is, and the alert lists each tender left out and why
 - [x] A problem of the answer as a whole still refuses all of it: not JSON, the top keys or `meta`, more than `limit`, not newest first, a tender listed twice
@@ -164,3 +164,4 @@ Assumptions, waiting for the supervisor:
 - 2026-11-27 [start] Branch `SRC-08-skip-bad-tender`
 - 2026-11-27 [done] The contract check sorts each problem: a tender's own problem leaves it out (`leftOut`), a break of the answer's shape or a sign of a leak still throws. The daily fetch stores the rest, alerts with every tender left out (the secret scrubbed), and records `left_out` (schema step tenders 2). Files: `src/tenders/site/contract.ts`, `src/tenders/site/daily-fetch.ts`, `src/tenders/db/steps.ts`, `docs/architecture/overview.md` §3. Test: `npm test` (`test/contract.test.ts`, `test/daily-fetch.test.ts`, the SRC-08 cases); by hand, a site answer with one tender whose title has two spaces: the log says "(1 left out)", the alert names that tender, the other tender is in `tenders`
 - 2026-11-27 [note] Batch 13 (Codex): 5 findings, all accepted and fixed: the secret scrubbed in its JSON form too (RV13-01), a paid tender missing a hidden field is left out, not a leak (RV13-02), every tender left out is named (RV13-03), and tests for a left-out tender that breaks the shape and for the upgrade from step 1 (RV13-04, RV13-05)
+- 2026-11-27 [approved] The supervisor merged pull request #11

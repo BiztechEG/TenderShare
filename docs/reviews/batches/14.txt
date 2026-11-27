@@ -1,0 +1,11 @@
+Review card CNT-03 (docs/board/cards/11-cnt.md): the feed post (1080×1350 PNG) rendered by Playwright from an HTML template, with a temporary placeholder image until the sector images of CNT-04 exist.
+The work is not committed. Review the working tree: `git diff HEAD` plus these new files: templates/feed.html, src/tenders/render/feed.ts, src/tenders/render/samples.ts, test/feed.test.ts. Skip assets/fonts/Cairo.ttf (a font binary) and assets/fonts/OFL.txt (its licence).
+Read against: docs/requirements.md (CNT-03), docs/adr/003-standalone-program-one-site-api.md, docs/adr/005-*.md (entity name), src/tenders/content/caption.ts (the caption's formatting the post must match), docs/testing.md, docs/architecture/overview.md.
+Check:
+- every number and date shown comes from the API, formatted as the caption formats it; nothing is guessed or typed, and nothing shown can be cut in a way that changes a number;
+- API text is escaped everywhere it is put into the HTML, and the template's slots cannot be filled from API text;
+- a long title ends at two lines at most, and the line count the renderer returns is right;
+- missing values drop their card or part instead of writing "غير محدد"; the generic entity mode never leaks the real name;
+- the renderer closes its pages and browser on errors, and the CI workflow can render on windows-latest;
+- the tests cover every rule and would fail if one broke.
+Run no builds or tests.

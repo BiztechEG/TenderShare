@@ -1,0 +1,107 @@
+<!doctype html>
+<!--
+  The feed post, 1080×1350 (CNT-03). Filled by src/tenders/render/feed.ts:
+  A slot in two braces is text (escaped), in three braces markup the code builds. Every number and date comes from the API.
+-->
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<style>
+  @font-face { font-family: 'Cairo'; src: url(data:font/ttf;base64,{{{font}}}) format('truetype'); font-weight: 200 1000; }
+  :root { --orange: #E8792B; --navy: #1F2A44; --beige: #F6EFE4; --card: #FFFFFF; --muted: #5B6478; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 1080px; height: 1350px; }
+  body { font-family: 'Cairo', sans-serif; background: var(--beige); color: var(--navy); display: flex; flex-direction: column; overflow: hidden; }
+  main { flex: 1; display: flex; flex-direction: column; padding: 48px 56px 36px; min-height: 0; }
+
+  .top { display: flex; align-items: center; justify-content: space-between; gap: 32px; height: 84px; }
+  .logo { flex-shrink: 0; }
+  .logo img { height: 84px; width: auto; display: block; }
+  .wordmark { font-size: 44px; font-weight: 900; line-height: 1; }
+  .wordmark span { color: var(--orange); }
+  .badge { background: var(--orange); color: #fff; font-size: 30px; font-weight: 800; line-height: 1; padding: 14px 30px 18px; border-radius: 999px; white-space: nowrap; overflow: hidden; min-width: 0; }
+
+  /* A word longer than the line wraps inside itself instead of running out of sight. */
+  .title { margin-top: 34px; font-size: 66px; font-weight: 900; line-height: 1.32; overflow-wrap: anywhere; }
+  .sub { margin-top: 10px; font-size: 32px; font-weight: 600; color: var(--muted); line-height: 1.4; white-space: nowrap; overflow: hidden; }
+
+  .photo { position: relative; flex: 1; min-height: 0; margin-top: 30px; border-radius: 36px; overflow: hidden; background: linear-gradient(135deg, #2B3A5C 0%, var(--navy) 55%, #14203A 100%); }
+  .photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .photo .placeholder { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: rgba(255,255,255,0.22); font-size: 120px; font-weight: 900; }
+  .photo .label { position: absolute; left: 24px; bottom: 22px; background: rgba(31,42,68,0.72); color: #fff; font-size: 22px; font-weight: 600; padding: 6px 18px 9px; border-radius: 999px; }
+
+  .cards { display: flex; gap: 22px; margin-top: 30px; }
+  .card { flex: 1; min-width: 0; background: var(--card); border-radius: 26px; padding: 20px 26px 24px; border-top: 8px solid var(--orange); box-shadow: 0 6px 18px rgba(31,42,68,0.08); }
+  .card .k { font-size: 24px; font-weight: 700; color: var(--orange); line-height: 1.4; }
+  .card .v { font-size: 33px; font-weight: 800; line-height: 1.35; white-space: nowrap; }
+  .card .v.wrap { white-space: normal; overflow-wrap: anywhere; }
+
+  footer { height: 116px; background: var(--navy); color: #fff; display: flex; align-items: center; justify-content: space-between; padding: 0 56px 6px; font-size: 34px; font-weight: 700; }
+  footer .wa { direction: ltr; }
+  footer .wa span { color: var(--orange); }
+</style>
+</head>
+<body>
+<main>
+  <div class="top">
+    <div class="logo">{{{logo}}}</div>
+    <div class="badge">{{badge}}</div>
+  </div>
+  <h1 class="title">{{title}}</h1>
+  <p class="sub">{{sub}}</p>
+  <div class="photo">{{{photo}}}<span class="label">صورة توضيحية</span></div>
+  <div class="cards">{{{cards}}}</div>
+</main>
+<footer>
+  <div class="site">{{site}}</div>
+  <div class="wa"><span>WhatsApp</span> {{whatsapp}}</div>
+</footer>
+<script>
+  // Fits the post's text after the font has loaded. Text is never cut inside a word, so a number or a date is
+  // shown whole or not at all; what cannot be shown that way is a problem and the post is not made.
+  // Returns { titleLines, problems }.
+  window.fitPost = () => {
+    const problems = [];
+    const px = (el) => parseFloat(getComputedStyle(el).fontSize);
+    const lines = (el) => Math.round(el.clientHeight / parseFloat(getComputedStyle(el).lineHeight));
+    const wide = (el) => el.scrollWidth > el.clientWidth + 1;
+    const shrink = (el, from, to, tooBig) => {
+      for (let size = from; tooBig() && size > to; size -= 1) el.style.fontSize = `${size - 1}px`;
+    };
+    // Drops whole words from the end, with "…", until the text fits.
+    const dropWords = (el, name, tooBig) => {
+      const words = el.textContent.trim().split(' ');
+      while (tooBig() && words.length > 1) {
+        words.pop();
+        el.textContent = `${words.join(' ')} …`;
+      }
+      if (tooBig()) problems.push(`the ${name} does not fit`);
+    };
+
+    // The title: 66px down to 44px until it takes two lines at most, then whole words dropped.
+    const title = document.querySelector('.title');
+    const titleTooBig = () => lines(title) > 2;
+    shrink(title, px(title), 44, titleTooBig);
+    dropWords(title, 'title', titleTooBig);
+
+    // One-line texts: smaller, then whole words dropped.
+    const badge = document.querySelector('.badge');
+    shrink(badge, px(badge), 22, () => wide(badge));
+    dropWords(badge, 'type', () => wide(badge));
+    const sub = document.querySelector('.sub');
+    shrink(sub, px(sub), 24, () => wide(sub));
+    dropWords(sub, 'sub-line', () => wide(sub));
+
+    // A card's value (an amount, a date, a city) is never cut: smaller, then wrapped.
+    for (const value of document.querySelectorAll('.card .v')) {
+      shrink(value, px(value), 24, () => wide(value));
+      if (wide(value)) value.classList.add('wrap');
+      if (wide(value)) problems.push(`the card value "${value.textContent}" does not fit`);
+    }
+    const main = document.querySelector('main');
+    if (main.scrollHeight > main.clientHeight + 1) problems.push('the post is taller than its page');
+    return { titleLines: lines(title), problems };
+  };
+</script>
+</body>
+</html>

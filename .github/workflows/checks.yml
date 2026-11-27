@@ -26,4 +26,6 @@ jobs:
           node-version: '22'
           cache: npm
       - run: npm ci
+      # The feed images are rendered by Playwright's Chromium (CNT-03); install scripts are off (ADR-019).
+      - run: npx playwright install chromium
       - run: node tools/checks/run-checks.mjs

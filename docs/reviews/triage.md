@@ -19,6 +19,7 @@
 | 11 | ENV-05 (branch `ENV-05-database-scheduler`, uncommitted; database, schema steps, scheduler, start and stop) | Codex | triaged: 7 accepted and fixed |
 | 12 | SRC-04 (branch `SRC-04-daily-fetch`, uncommitted; contract check, site client, daily fetch, its tables and tests) | Codex | triaged: 11 accepted and fixed |
 | 13 | SRC-08 and ADR-020 (branch `SRC-08-skip-bad-tender`, uncommitted; a malformed tender left out, the left_out column) | Codex | triaged: 5 accepted and fixed |
+| 14 | CNT-03 (branch `CNT-03-feed-design`, uncommitted; the feed template, the renderer, its tests and the CI step) | Codex | triaged: 6 accepted and fixed, 1 partly accepted |
 
 <!-- One section per batch:
 
@@ -197,3 +198,16 @@ Fixes on branch `SRC-08-skip-bad-tender`, not committed yet.
 | RV13-04 | accepted and fixed | Tests where the tender that is listed twice, out of order or over the limit is also left out for its own problem: the whole answer is still refused, and the daily fetch stores nothing |
 | RV13-05 | accepted and fixed | Test that opens a database made with tenders step 1 and holding a tender and today's successful fetch: step 2 runs once, the rows stay, `left_out` is null and today still counts as fetched |
 
+## Batch 14: CNT-03
+
+Fixes on branch `CNT-03-feed-design`, not committed yet.
+
+| Finding | Verdict | What was done |
+|---|---|---|
+| RV14-01 | accepted and fixed | The template is filled in one pass over its own text, so braces in an API value (a city "مدينة {{title}}") are shown as they are and never read as a slot. Test with known and unknown slot names in the city and the entity |
+| RV14-02 | accepted and fixed | The CSS line clamp and ellipsis are gone: the title, the sub-line and the type badge drop whole words from the end with " …", so a number or a date is shown whole or not at all. Test: a title with numbers past the second line, measured in the page; the shown title is the original's first words |
+| RV14-03 | accepted and fixed | A word longer than the line wraps inside itself (`overflow-wrap: anywhere`), so it counts as lines instead of running out of sight; a title that still cannot fit two lines, even one word, stops the post with `RenderError` instead of showing it cut. Test with a 400-letter word |
+| RV14-04 | accepted and fixed | After a card's value shrinks and wraps, the page checks it fits its card and that the post is not taller than its page; otherwise `RenderError`. Test: a 15-digit amount with a fraction and a long city, shown whole |
+| RV14-05 | accepted and fixed | The currency goes through the caption's `text()`: "غير محدد" is left out and the amount stays. Test |
+| RV14-06 | accepted and fixed | The number test compares every number shown, in order, with the list expected from the fixture, for the deposit and for the booklet price with fractions and another date |
+| RV14-07 | partly accepted | Added: the title's lines counted apart from `fitPost()` from the text's own boxes, and a test that a failed render rejects and the renderer still renders the next post. Not added: a test that pages are closed on failure; `page.close()` sits in `finally` and proving it would need the renderer to expose its browser only for the test |
