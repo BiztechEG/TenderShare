@@ -6,6 +6,7 @@ import type { Logger } from './engine/logger.ts';
 import { PLATFORM_NAMES } from './engine/platforms.ts';
 import { createPosts, type Expired, type KindRule, type Posts } from './engine/posts/posts.ts';
 import { createScheduler, type Scheduler } from './engine/schedule/scheduler.ts';
+import { type ApprovalBot, type ApprovalBotOptions, createApprovalBot } from './engine/telegram/bot.ts';
 
 export interface ProgramOptions {
   dataDir: string;
@@ -18,7 +19,9 @@ export interface ProgramOptions {
   actions?: BoardActions;
   /** The rule of each post kind the idea makes (APR-03); a post of another kind is refused */
   kinds?: Readonly<Record<string, KindRule>>;
-  /** Tells the admin something went wrong; the log until the Telegram bot comes (APR-02) */
+  /** The approval bot's token and the admin's chats (APR-02); without it the bot is off and alerts go to the log only */
+  telegram?: Pick<ApprovalBotOptions, 'token' | 'chatIds' | 'config'> | undefined;
+  /** Tells the admin something went wrong; by default the log, and the bot's chats when it is on */
   alert?: (text: string) => void;
 }
 
@@ -27,7 +30,11 @@ export interface Program {
   posts: Posts;
   scheduler: Scheduler;
   board: FastifyInstance;
-  /** Stops the jobs and waits for a run still going, then closes the board and the database */
+  /** The approval bot, when its settings are given (APR-02) */
+  bot: ApprovalBot | null;
+  /** Tells the admin something went wrong, as the program does; the idea's jobs use it too */
+  alert: (text: string) => void;
+  /** Stops the jobs and waits for a run still going, then stops the bot, closes the board and the database */
   stop(): Promise<void>;
 }
 
@@ -39,7 +46,14 @@ export class StartError extends Error {}
  * was already open and throws a StartError, so the board never answers on a database that is not ready.
  */
 export async function startProgram(options: ProgramOptions): Promise<Program> {
-  const { dataDir, boardPort, version, log, schema = [ENGINE_SCHEMA], actions, kinds = {}, alert = (text: string) => log.warn(`Alert: ${text}`) } = options;
+  const { dataDir, boardPort, version, log, schema = [ENGINE_SCHEMA], actions, kinds = {}, telegram } = options;
+  let bot: ApprovalBot | null = null;
+  const alert =
+    options.alert ??
+    ((text: string) => {
+      log.warn(`Alert: ${text}`);
+      void bot?.alert(text);
+    });
 
   let db: Db;
   try {
@@ -66,7 +80,9 @@ export async function startProgram(options: ProgramOptions): Promise<Program> {
     }
   };
   const posts = createPosts(db, { kinds, onExpired });
-  // Expiry runs before the board takes any action, then every minute (APR-03).
+  // Made before expiry so the start's alerts reach the admin's chats; it takes presses only once the board listens.
+  if (telegram) bot = createApprovalBot({ ...telegram, db, posts, actions, log });
+  // Expiry runs before the board and the bot take any action, then every minute (APR-03).
   const expire = () => {
     posts.expire();
   };
@@ -87,14 +103,24 @@ export async function startProgram(options: ProgramOptions): Promise<Program> {
     db.close();
     throw new StartError(`The board could not start on port ${boardPort}: ${reason(err)}`);
   }
+  if (bot) {
+    const approvalBot = bot;
+    approvalBot.start();
+    // Posts waiting for approval are sent now, then every minute: a new post, or a new revision of one (APR-02).
+    void approvalBot.offer();
+    scheduler.add({ name: BOT_JOB, pattern: '* * * * *', run: () => approvalBot.offer() });
+  }
 
   return {
     db,
     posts,
     scheduler,
     board,
+    bot,
+    alert,
     async stop() {
       await scheduler.stop();
+      await bot?.stop();
       await board.close();
       db.close();
     },
@@ -103,6 +129,8 @@ export async function startProgram(options: ProgramOptions): Promise<Program> {
 
 /** The one-minute job that closes targets whose approval has closed (APR-03) */
 export const EXPIRY_JOB = 'approval-expiry';
+/** The one-minute job that sends the bot's chats the posts waiting for approval (APR-02) */
+export const BOT_JOB = 'telegram-offer';
 
 /** The admin's alert for a target that will not go out */
 export function expiredText({ post, target, closedAt }: Expired): string {

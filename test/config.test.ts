@@ -17,6 +17,7 @@ describe('ENV-01 settings', () => {
       postsPerDay: { telegram: 3, facebook: 3, instagram: 3, linkedin: 1, whatsapp: 1 },
       digestSize: 5,
       skippedTenderTypes: ['استدراك', 'نتيجة'],
+      telegram: null,
     });
   });
 
@@ -53,6 +54,35 @@ describe('ENV-01 settings', () => {
     expect(loadConfig({ ...valid, SITE_API_URL: 'http://localhost:8080/Laravel6/public/' }, root).siteApiUrl).toBe(
       'http://localhost:8080/Laravel6/public',
     );
+  });
+});
+
+describe('APR-02 the approval bot settings', () => {
+  // Made up for the test: the shape of a BotFather token, not a real one.
+  const TOKEN = `123456789:${'A'.repeat(35)}`;
+
+  it('reads the token and the chat IDs, comma separated, negative ones too, each once', () => {
+    const config = loadConfig({ ...valid, TELEGRAM_BOT_TOKEN: TOKEN, TELEGRAM_CHAT_IDS: ' 111222333, -1001234567890,111222333 ' }, root);
+    expect(config.telegram).toEqual({ token: TOKEN, chatIds: ['111222333', '-1001234567890'] });
+  });
+
+  it('is off with neither, on with a token alone, and refuses chat IDs without a token', () => {
+    expect(loadConfig({ ...valid, TELEGRAM_BOT_TOKEN: ' ', TELEGRAM_CHAT_IDS: '' }, root).telegram).toBeNull();
+    // A token alone starts the bot answering no chat, so the admin can find their chat ID in the log.
+    expect(loadConfig({ ...valid, TELEGRAM_BOT_TOKEN: TOKEN }, root).telegram).toEqual({ token: TOKEN, chatIds: [] });
+    expect(() => loadConfig({ ...valid, TELEGRAM_CHAT_IDS: '111' }, root)).toThrow(/TELEGRAM_BOT_TOKEN is required when TELEGRAM_CHAT_IDS is set/);
+  });
+
+  it('refuses a chat ID that is not a whole number, and a token of the wrong shape without repeating it', () => {
+    expect(() => loadConfig({ ...valid, TELEGRAM_BOT_TOKEN: TOKEN, TELEGRAM_CHAT_IDS: '111,@admin' }, root)).toThrow(/TELEGRAM_CHAT_IDS must be chat IDs .* got "@admin"/);
+    const wrong = 'not-a-token-value';
+    try {
+      loadConfig({ ...valid, TELEGRAM_BOT_TOKEN: wrong, TELEGRAM_CHAT_IDS: '111' }, root);
+      expect.unreachable();
+    } catch (err) {
+      expect((err as ConfigError).problems).toEqual(['TELEGRAM_BOT_TOKEN does not look like a bot token from BotFather (digits, a colon, then letters and digits)']);
+      expect((err as Error).message).not.toContain(wrong);
+    }
   });
 });
 

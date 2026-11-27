@@ -9,8 +9,9 @@ import { DB_FILE, openDatabase, runSchemaSteps } from '../src/engine/db/database
 import { ENGINE_SCHEMA } from '../src/engine/db/steps.ts';
 import type { Logger } from '../src/engine/logger.ts';
 import { createPosts } from '../src/engine/posts/posts.ts';
-import { EXPIRY_JOB, type Program, StartError, startProgram } from '../src/program.ts';
+import { BOT_JOB, EXPIRY_JOB, type Program, StartError, startProgram } from '../src/program.ts';
 import { ready, TEST_KINDS } from './fixtures/posts.ts';
+import { BOT_INFO, TOKEN } from './fixtures/telegram.ts';
 
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const cleanup: (() => unknown)[] = [];
@@ -62,6 +63,7 @@ describe('ENV-05 the program starts on a ready database', () => {
     expect(program.db.prepare('SELECT step, name FROM schema_steps').all()).toEqual([
       { step: 1, name: 'settings_state' },
       { step: 2, name: 'posts, post_items, post_targets and events' },
+      { step: 3, name: 'bot_messages' },
     ]);
     expect(await answers(port)).toBe(true);
 
@@ -217,5 +219,76 @@ describe('APR-03 expiry at start', () => {
     expect(errors).toEqual(['An expiry alert could not be sent: telegram down']);
     expect(program.posts.expire()).toEqual([]);
     expect(alerts).toHaveLength(2);
+  });
+});
+
+/** Telegram as far as the program talks to it: every method answered, getUpdates waiting a little with nothing */
+function fakeTelegram() {
+  const calls: { method: string; body: Record<string, unknown> | null }[] = [];
+  let message = 900;
+  const fetch = async (url: string, init: { body?: unknown; signal?: AbortSignal }) => {
+    const method = String(url).split('/').pop()!;
+    calls.push({ method, body: typeof init.body === 'string' ? (JSON.parse(init.body) as Record<string, unknown>) : null });
+    if (method === 'getUpdates') {
+      await new Promise<void>((resolve) => {
+        const wait = setTimeout(resolve, 50);
+        init.signal?.addEventListener('abort', () => {
+          clearTimeout(wait);
+          resolve();
+        });
+      });
+      return new Response(JSON.stringify({ ok: true, result: [] }));
+    }
+    const result = method === 'sendMessage' || method === 'sendPhoto' ? { message_id: message++, date: 0, chat: { id: 111, type: 'private' } } : true;
+    return new Response(JSON.stringify({ ok: true, result }));
+  };
+  return { calls, fetch: fetch as unknown as typeof globalThis.fetch };
+}
+
+describe('APR-02 the bot in the program', () => {
+  it("sends the start's alerts and the posts waiting to the admin chat, takes presses, and stops with the program", async () => {
+    const dir = tempDir();
+    const day = (offset: number) => {
+      const d = new Date(Date.now() + offset * 24 * 3600_000);
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    };
+    // Yesterday's post was never approved (it expires at start); tomorrow's waits for approval.
+    const db = openDatabase(dir);
+    runSchemaSteps(db, [ENGINE_SCHEMA]);
+    const maker = createPosts(db, { kinds: TEST_KINDS, now: () => new Date(`${day(-1)}T08:00`) });
+    maker.create(ready({ endsAt: null, targets: [{ platform: 'telegram', at: `${day(-1)}T10:00` }] }));
+    maker.create(ready({ endsAt: null, items: [{ kind: 'tender', id: '2' }], targets: [{ platform: 'telegram', at: `${day(1)}T10:00` }] }));
+    db.close();
+
+    const telegram = fakeTelegram();
+    const program = await startProgram({
+      dataDir: dir,
+      boardPort: await freePort(),
+      version: 't',
+      log: quiet,
+      kinds: TEST_KINDS,
+      telegram: { token: TOKEN, chatIds: ['111'], config: { botInfo: BOT_INFO, client: { fetch: telegram.fetch } } },
+    });
+    cleanup.push(() => program.board.server.listening && program.stop());
+    await program.bot!.offer();
+
+    const texts = telegram.calls.filter((c) => c.method === 'sendMessage').map((c) => String(c.body!.text));
+    expect(texts).toContain(`⚠️ البوست 1 على تليجرام (ميعاده ${day(-1)} 10:00) ماتوافقش عليه قبل ${day(-1)} 09:30: مش هيتنشر. تقدر تديله ميعاد جديد من البورد`);
+    expect(texts.some((t) => t.startsWith('بوست 2 · نسخة 1: مستني موافقتك'))).toBe(true);
+    expect(telegram.calls.some((c) => c.method === 'getUpdates')).toBe(true);
+    expect(program.scheduler.nextRun(BOT_JOB)).not.toBeNull();
+
+    await program.stop();
+    expect(program.bot!.bot.isRunning()).toBe(false);
+  });
+
+  it('without its settings there is no bot, and alerts go to the log', async () => {
+    const warnings: string[] = [];
+    const program = await startProgram({ dataDir: tempDir(), boardPort: await freePort(), version: 't', log: { ...quiet, warn: (m) => warnings.push(m) } });
+    cleanup.push(() => program.board.server.listening && program.stop());
+    expect(program.bot).toBeNull();
+    expect(() => program.scheduler.nextRun(BOT_JOB)).toThrow(`No job named "${BOT_JOB}"`);
+    program.alert('الجلب فشل');
+    expect(warnings).toEqual(['Alert: الجلب فشل']);
   });
 });
