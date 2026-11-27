@@ -49,6 +49,7 @@ One Node process (`src/main.ts`) holds every part; they share one SQLite file. T
 | Contract check | `src/tenders/site/compare.ts`, `contract-check.ts`; `npm run contract:check` | Asks the old and new system the same questions (free and paid tenders, archive days) and lists every field that differs, with ADR-011's two allowances; opens one tender link and each archive link on each; exit 1 on any difference. Settings `CHECK_LEGACY_URL`, `CHECK_NEW_URL`, their secrets, and `CHECK_<SYSTEM>_SITE_URL` where each system's pages are opened; passes only when everything was checked | SRC-03 |
 | Selection | `src/tenders/content/` | Picks the day's free tenders, paid teasers and the 09:00 Telegram digest's 3 to 5 tenders by the rules, per platform | CNT-01, CNT-06, CNT-07, PUB-01 |
 | Captions | `src/tenders/content/` | Fills the approved templates from API values only. A line whose value is missing is dropped, except the entity of a free tender: `null` gives the generic wording (ADR-005). Telegram and LinkedIn versions; the paid teaser and archive templates are separate (ADR-007, ADR-008). Builds each link: `public_url`, plus the platform once click tracking is live in both sites (EXT-03) | CNT-02, CNT-05, CNT-07, CNT-08, EXT-03 |
+| Day posts | `src/tenders/day-posts.ts` | Once the day's fetch has succeeded (after the 07:00 fetch, at start, and every 15 minutes from 07:00 to 21:45 while a failure lasts; one alert a day), makes the day's free posts once: the best tenders by the selection, each with its captions, its feed image (saved in `<DATA_DIR>/images/<day>/`) and one target per platform, the n-th post of the day at that platform's n-th time (`POST_TIMES_<PLATFORM>`). A time whose approval has already closed is dropped, also one that closed while the images were made; a tender whose post cannot show its text is passed over and the list made again without it, so the sectors stay mixed. Prepare, swap and new image run one at a time. All of the day's posts and the mark that the day is done are saved in one transaction. Gives the board and the bot swap (the best tender left, never one another swap has just given; one swapped out never comes back) and new image (another image of the sector than the one shown, drawn from the same record as the captions, until CNT-09) | CNT-10 |
 | Images | `src/tenders/render/` | HTML template (`templates/feed.html`) to PNG with Playwright (feed 1080×1350): the title fitted to two lines, the Cairo font and the image embedded; `npm run feed:samples` writes samples to `data/samples/`. Rotates the sector image library | CNT-03, CNT-04, CNT-07 |
 
 ### How the idea and the engine work together
@@ -57,7 +58,7 @@ What the idea gives the engine, once at start:
 
 - **Its jobs:** for tenders, the 07:00 fetch and prepare and the 08:00 to 15:00 archive checks (SRC-04, CNT-08). The engine's scheduler runs them.
 - **A rule per post kind:** whether a post of that kind waits for its time or goes out as soon as it is approved, and for one that waits, how long before its time approval closes. For tenders (`src/tenders/kinds.ts`): `free`, `paid` and `digest` wait for their time and close 30 minutes before it (APR-03); `archive` goes out once approved (ADR-008). The engine applies the rule to every new time too, and refuses a post of a kind it was not given.
-- **Regenerate and swap:** the engine calls the idea back when the admin asks for one on the board or the bot. The idea answers with the post's new content (and for a swap its new items), which the engine saves as a new revision.
+- **Regenerate and swap:** the engine calls the idea back when the admin asks for one on the board or the bot. The idea answers with the post's new content (and for a swap its new items), which the engine saves as a new revision. `program` makes them once the posts exist (`actions`), so the idea's code can use the program's database and posts.
 
 What the idea gives the engine for each post: a **ready post**, with the kind, the caption per platform, the image file, the platform and time of each target, the items it is built on (an item is a kind and the idea's ID for it: for tenders, `tender` with the tender's ID, or `archive_day` with the date), and, when it has one, its **end**: a fixed time after which none of its targets is approved or published. For tenders, an archive post ends at the end of its archive day (ADR-008); the other kinds have none.
 
@@ -104,7 +105,10 @@ The tender idea's tables:
 | `tenders` | Each tender as the API returned it (the JSON and the fields selection needs), with when it was fetched. Captions and images are built from this, never from a later fetch |
 | `tender_fetches` | Each fetch: its Cairo day, `since`, the outcome (`ok`, `failed`, `refused`, `stopped`), tries, how many tenders were stored and how many left out for their own problems (SRC-08, ADR-020), and the reason. The fetch at start looks here for today's successful one (SRC-04) |
 | `archives` | Each day's archive answer and whether its post was made |
-| `image_usage` | Which library image was used when, so an image does not repeat back to back (CNT-04) |
+| `image_usage` | Which library image was used when, so an image does not repeat back to back (CNT-04); written once the post image is made |
+| `prepared_days` | Each Cairo day whose posts were made, when, and how many: a day is prepared once (CNT-10) |
+| `swapped_out` | Each tender the admin swapped out of a post, so no later selection takes it (CNT-10) |
+| `rendered_images` | Each post image made: the tender record it was drawn from and the library image it shows, so a new image uses the same record as the captions and another library image (CNT-10) |
 
 States of a post on one platform (`post_targets.state`):
 

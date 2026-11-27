@@ -15,6 +15,13 @@ describe('ENV-01 settings', () => {
       boardPort: 4300,
       entityNameMode: 'real',
       postsPerDay: { telegram: 3, facebook: 3, instagram: 3, linkedin: 1, whatsapp: 1 },
+      postTimes: {
+        telegram: ['10:00', '14:30', '20:00'],
+        facebook: ['10:00', '14:30', '20:00'],
+        instagram: ['10:00', '14:30', '20:00'],
+        linkedin: ['10:00'],
+        whatsapp: ['10:00'],
+      },
       digestSize: 5,
       skippedTenderTypes: ['استدراك', 'نتيجة'],
       telegram: null,
@@ -118,6 +125,35 @@ describe('CNT-01 selection settings', () => {
     ] as const) {
       expect(() => loadConfig({ ...valid, [name]: text }, root), `${name}=${text}`).toThrow(new RegExp(name));
     }
+  });
+});
+
+describe('CNT-10 post times', () => {
+  it("reads each platform's times, comma separated", () => {
+    const config = loadConfig({ ...valid, POST_TIMES_LINKEDIN: ' 09:15 ', POST_TIMES_FACEBOOK: '08:00, 13:00 ,21:45,' }, root);
+    expect(config.postTimes.linkedin).toEqual(['09:15']);
+    expect(config.postTimes.facebook).toEqual(['08:00', '13:00', '21:45']);
+  });
+
+  it('refuses a time that is not HH:MM, times out of order or twice, and fewer times than posts', () => {
+    for (const [env, problem] of [
+      [{ POST_TIMES_TELEGRAM: '10:00,9:30,20:00' }, /POST_TIMES_TELEGRAM must be times like 10:00 .* got "9:30"/],
+      [{ POST_TIMES_TELEGRAM: '10:00,24:00,20:00' }, /got "24:00"/],
+      [{ POST_TIMES_INSTAGRAM: '14:30,10:00,20:00' }, /POST_TIMES_INSTAGRAM must list its times earliest first, each once/],
+      [{ POST_TIMES_FACEBOOK: '10:00,10:00,20:00' }, /POST_TIMES_FACEBOOK must list its times earliest first, each once/],
+      [{ POST_TIMES_FACEBOOK: '10:00,14:30' }, /POST_TIMES_FACEBOOK has 2 times but POSTS_PER_DAY_FACEBOOK is 3/],
+      [{ POSTS_PER_DAY_WHATSAPP: '2' }, /POST_TIMES_WHATSAPP has 1 times but POSTS_PER_DAY_WHATSAPP is 2/],
+    ] as const) {
+      expect(() => loadConfig({ ...valid, ...env }, root), JSON.stringify(env)).toThrow(problem);
+    }
+  });
+
+  it('allows more times than posts, and no times for a platform with no posts', () => {
+    expect(loadConfig({ ...valid, POSTS_PER_DAY_LINKEDIN: '0', POST_TIMES_LINKEDIN: ' ', POST_TIMES_WHATSAPP: '10:00,18:00' }, root).postTimes).toMatchObject({
+      linkedin: ['10:00'],
+      whatsapp: ['10:00', '18:00'],
+    });
+    expect(loadConfig({ ...valid, POSTS_PER_DAY_LINKEDIN: '0', POST_TIMES_LINKEDIN: ',' }, root).postTimes.linkedin).toEqual([]);
   });
 });
 

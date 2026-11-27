@@ -1,9 +1,10 @@
 import type { FastifyInstance } from 'fastify';
-import { BOARD_HOST, type BoardActions, buildBoardServer } from './engine/board/server.ts';
+import { BOARD_HOST, buildBoardServer } from './engine/board/server.ts';
 import { type Db, openDatabase, runSchemaSteps, type SchemaOwner } from './engine/db/database.ts';
 import { ENGINE_SCHEMA } from './engine/db/steps.ts';
 import type { Logger } from './engine/logger.ts';
 import { PLATFORM_NAMES } from './engine/platforms.ts';
+import type { IdeaActions } from './engine/posts/actions.ts';
 import { createPosts, type Expired, type KindRule, type Posts } from './engine/posts/posts.ts';
 import { createScheduler, type Scheduler } from './engine/schedule/scheduler.ts';
 import { type ApprovalBot, type ApprovalBotOptions, createApprovalBot } from './engine/telegram/bot.ts';
@@ -15,8 +16,8 @@ export interface ProgramOptions {
   log: Logger;
   /** The engine's schema steps first, then the tender idea's (overview §3); the idea's come with SRC-04. */
   schema?: readonly SchemaOwner[];
-  /** What the idea does for the board's "new image" and "swap" buttons (CNT-10) */
-  actions?: BoardActions;
+  /** What the idea does for the board's and the bot's "new image" and "swap" buttons, made once the posts exist (CNT-10) */
+  actions?: (engine: { db: Db; posts: Posts; log: Logger }) => IdeaActions;
   /** The rule of each post kind the idea makes (APR-03); a post of another kind is refused */
   kinds?: Readonly<Record<string, KindRule>>;
   /** The approval bot's token and the admin's chats (APR-02); without it the bot is off and alerts go to the log only */
@@ -46,7 +47,7 @@ export class StartError extends Error {}
  * was already open and throws a StartError, so the board never answers on a database that is not ready.
  */
 export async function startProgram(options: ProgramOptions): Promise<Program> {
-  const { dataDir, boardPort, version, log, schema = [ENGINE_SCHEMA], actions, kinds = {}, telegram } = options;
+  const { dataDir, boardPort, version, log, schema = [ENGINE_SCHEMA], kinds = {}, telegram } = options;
   let bot: ApprovalBot | null = null;
   const alert =
     options.alert ??
@@ -80,6 +81,7 @@ export async function startProgram(options: ProgramOptions): Promise<Program> {
     }
   };
   const posts = createPosts(db, { kinds, onExpired });
+  const actions = options.actions?.({ db, posts, log });
   // Made before expiry so the start's alerts reach the admin's chats; it takes presses only once the board listens.
   if (telegram) bot = createApprovalBot({ ...telegram, db, posts, actions, log });
   // Expiry runs before the board and the bot take any action, then every minute (APR-03).
