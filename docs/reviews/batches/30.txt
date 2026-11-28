@@ -1,0 +1,11 @@
+Batch 30: card PUB-06 (retries, posts left publishing at start, settling failed and unknown targets), ADR-033.
+Read the diff `git diff main...PUB-06-retries` (one commit on the branch).
+Main files: src/engine/publish/publisher.ts (retries, stop), src/engine/posts/posts.ts (retry, dropRetry, interrupted,
+markPublished, setTime, reject, due, claim), src/program.ts (start, the job, the stop), src/engine/board/page.ts and
+server.ts (the new buttons and the /published action), and test/retries.test.ts, test/publish.test.ts, test/program.test.ts.
+Docs: docs/adr/033-retries-in-the-publishing-run.md, docs/board/cards/13-pub.md, docs/architecture/overview.md.
+Check especially against ADR-016, ADR-027, ADR-030 and ADR-033: no path sends a target twice (two runs, a retry, a
+restart, a stop, a send again); a retry happens only after NothingPublished and never with the kill switch on; the
+stop never loses or doubles a target; a restored copy (ENV-06) is not disturbed; a failed or unknown target sent again
+needs a new revision and approval; the board's new actions check the revision and the state. Engine imports stay in
+src/engine (ADR-017). Skip docs/board/board.html. Run no builds or tests.

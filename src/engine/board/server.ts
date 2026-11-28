@@ -111,6 +111,12 @@ export function buildBoardServer(options: BoardOptions): FastifyInstance {
     posts.setTime(id, revision, p, form.get('at') ?? '', 'board');
     return `البوست ${id}: ميعاد ${PLATFORM_NAMES[p]} اتحفظ`;
   });
+  // An unknown target the admin found on its platform (PUB-06, ADR-016)
+  act('published', (id, revision, form) => {
+    const p = platform(form);
+    posts.markPublished(id, revision, p, form.get('link') ?? '', 'board');
+    return `البوست ${id}: اتسجل إنه اتنشر على ${PLATFORM_NAMES[p]}، ومش هيتبعت تاني`;
+  });
   act('platforms', (id, revision, form) => {
     const chosen = form.getAll('platform');
     const bad = chosen.find((p) => !(PLATFORMS as readonly string[]).includes(p));

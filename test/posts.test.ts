@@ -211,7 +211,8 @@ describe('APR-01 the content is fixed once a target starts publishing', () => {
       db.prepare('UPDATE post_targets SET state = ? WHERE post_id = ? AND platform = ?').run(started, id, 'telegram');
       expect(() => posts.setCaption(id, 1, 'facebook', 'جديد', 'board')).toThrow(/بدأ يتنشر على تليجرام/);
       expect(() => posts.replaceContent(id, 1, { image: 'x.png' }, 'board', 'image regenerated')).toThrow(/بدأ يتنشر/);
-      expect(() => posts.setTime(id, 1, 'telegram', '2026-11-27T14:30', 'board')).toThrow(/ينفع ميعاده يتغيّر/);
+      // An unknown target is sent again with a new time (PUB-06): a new revision, approved again.
+      if (started !== 'unknown') expect(() => posts.setTime(id, 1, 'telegram', '2026-11-27T14:30', 'board')).toThrow(/ينفع ميعاده يتغيّر/);
       expect(posts.get(id)!.revision).toBe(1);
     });
   }

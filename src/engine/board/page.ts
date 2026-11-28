@@ -100,11 +100,19 @@ function card(post: Post, targets: Target[], states: readonly TargetState[], opt
   const lines = targets.map((t) => {
     const when = `${t.at.slice(11)} · ${t.at.slice(0, 10)}`;
     const state = open ? '' : ` · ${esc(STATE_NAMES[t.state])}${t.lastError ? ` (${esc(t.lastError)})` : ''}`;
-    // An expired target can be given a new time whose approval is still open (APR-03).
-    const edit = open || t.state === 'expired'
-      ? `<form hx-post="/posts/${post.id}/time" class="inline"><input type="hidden" name="revision" value="${post.revision}"><input type="hidden" name="platform" value="${t.platform}"><input type="datetime-local" name="at" value="${esc(t.at)}"${post.endsAt ? ` max="${esc(post.endsAt)}"` : ''} required><button>غيّر الميعاد</button></form>`
-      : '';
-    return `<li><b>${esc(PLATFORM_NAMES[t.platform])}</b> ${esc(when)}${state}${edit}</li>`;
+    // An expired target can be given a new time whose approval is still open (APR-03); a failed or unknown one is sent
+    // again that way (PUB-06, ADR-016). An unknown one may be out already: the admin is asked, and can record its link.
+    const again = t.state === 'failed' || t.state === 'unknown';
+    const confirm = t.state === 'unknown' ? ` hx-confirm="اتأكدت إنه مش على ${esc(PLATFORM_NAMES[t.platform])}؟ لو كان اتنشر هيتنشر مرتين."` : '';
+    const edit =
+      open || t.state === 'expired' || again
+        ? `<form hx-post="/posts/${post.id}/time" class="inline"${confirm}><input type="hidden" name="revision" value="${post.revision}"><input type="hidden" name="platform" value="${t.platform}"><input type="datetime-local" name="at" value="${esc(t.at)}"${post.endsAt ? ` max="${esc(post.endsAt)}"` : ''} required><button>${again ? 'ابعته تاني في الميعاد ده' : 'غيّر الميعاد'}</button></form>`
+        : '';
+    const found =
+      t.state === 'unknown'
+        ? `<form hx-post="/posts/${post.id}/published" class="inline"><input type="hidden" name="revision" value="${post.revision}"><input type="hidden" name="platform" value="${t.platform}"><input type="url" name="link" placeholder="لينك البوست على ${esc(PLATFORM_NAMES[t.platform])}" required><button>لقيته: اتنشر</button></form>`
+        : '';
+    return `<li><b>${esc(PLATFORM_NAMES[t.platform])}</b> ${esc(when)}${state}${found}${edit}</li>`;
   });
 
   const captions = open
@@ -128,8 +136,8 @@ ${post.targets
 
   const buttons = open
     ? `<div class="actions">${states.includes('prepared') ? action('approve', 'موافقة', ' class="approve"') : ''}${action('reject', 'رفض', ' class="reject" hx-confirm="ترفض البوست ده على كل المنصات اللي لسه مانشرتش؟"')}${options.canRegenerate ? action('regenerate', 'صورة جديدة') : ''}${options.canSwap ? action('swap', 'بدّل بغيره') : ''}</div>`
-    : // A missed target stays until given a new time or taken off here (ADR-031).
-      targets.some(isMissed)
+    : // A missed, failed or unknown target stays until given a new time or taken off here (ADR-031, PUB-06).
+      targets.some((t) => isMissed(t) || t.state === 'failed' || t.state === 'unknown')
       ? `<div class="actions">${action('reject', 'شيله', ' class="reject" hx-confirm="تشيل البوست ده من البورد؟ مش هيتنشر على أي منصة لسه مانشرتش."')}</div>`
       : '';
 
