@@ -1,0 +1,245 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { type Claimed, createPosts } from '../src/engine/posts/posts.ts';
+import { createFacebookPublisher, FACEBOOK_GRAPH_VERSION } from '../src/engine/publish/facebook.ts';
+import { createPublishing, NothingPublished } from '../src/engine/publish/publisher.ts';
+import { postsDb, ready, TEST_KINDS } from './fixtures/posts.ts';
+
+/** Made up for the tests: the shape of a page token, not a real one */
+const TOKEN = `EAAG${'x'.repeat(60)}`;
+const PAGE = '102938475610293';
+
+const dirs: string[] = [];
+afterEach(() => {
+  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+function imageFile(name = '501.png'): string {
+  const dir = mkdtempSync(path.join(tmpdir(), 'tendershare-facebook-'));
+  dirs.push(dir);
+  const file = path.join(dir, name);
+  writeFileSync(file, Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]));
+  return file;
+}
+
+interface Sent {
+  url: string;
+  init: RequestInit;
+}
+
+/** A fetch that answers for Meta with `answer` (a status and a body, or an error it throws) and keeps each request */
+function meta(answer: { status: number; body: unknown } | Error = { status: 200, body: { id: '555', post_id: `${PAGE}_777` } }) {
+  const sent: Sent[] = [];
+  const fake = (async (url: string | URL | Request, init?: RequestInit) => {
+    sent.push({ url: String(url), init: init ?? {} });
+    if (answer instanceof Error) throw answer;
+    return new Response(typeof answer.body === 'string' ? answer.body : JSON.stringify(answer.body), { status: answer.status });
+  }) as typeof fetch;
+  return { sent, fetch: fake };
+}
+
+/** The Facebook target of an approved post with an image, as a run would claim it */
+function claimed(over: Parameters<typeof ready>[0] = {}): Claimed {
+  const posts = createPosts(postsDb(), { kinds: TEST_KINDS, now: () => new Date('2026-11-27T08:00') });
+  const id = posts.create(ready({ image: imageFile(), ...over }));
+  const post = posts.get(id)!;
+  return { post, target: post.targets.find((t) => t.platform === 'facebook')! };
+}
+
+async function failure(promise: Promise<unknown>): Promise<Error> {
+  try {
+    await promise;
+  } catch (err) {
+    return err as Error;
+  }
+  throw new Error('it did not fail');
+}
+
+describe('PUB-02 the Facebook page publisher', () => {
+  it('uploads the image to the page as a published photo with its Facebook caption, the token in the body only, and gives back the post link', async () => {
+    const { sent, fetch } = meta();
+    const publisher = createFacebookPublisher({ pageId: PAGE, token: TOKEN, version: FACEBOOK_GRAPH_VERSION, fetch });
+    const target = claimed();
+
+    expect(await publisher.publish(target)).toBe(`https://www.facebook.com/${PAGE}_777`);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]!.url).toBe(`https://graph.facebook.com/v26.0/${PAGE}/photos`);
+    expect(sent[0]!.url).not.toContain(TOKEN);
+    expect(sent[0]!.init.method).toBe('POST');
+    expect(sent[0]!.init.signal).toBeInstanceOf(AbortSignal);
+    const form = sent[0]!.init.body as FormData;
+    expect(form.get('message')).toBe('كابشن فيسبوك');
+    // ADR-015: published now, never scheduled inside Facebook.
+    expect(form.get('published')).toBe('true');
+    expect(form.has('scheduled_publish_time')).toBe(false);
+    expect(form.get('access_token')).toBe(TOKEN);
+    const source = form.get('source') as File;
+    expect(source.name).toBe('501.png');
+    expect(source.type).toBe('image/png');
+    expect(Buffer.from(await source.arrayBuffer())).toEqual(Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]));
+    expect(publisher.browser).toBeUndefined();
+  });
+
+  it("takes the photo's ID as the link when Meta gives no post ID", async () => {
+    const { fetch } = meta({ status: 200, body: { id: '555' } });
+    expect(await createFacebookPublisher({ pageId: PAGE, token: TOKEN, version: 'v26.0', fetch }).publish(claimed())).toBe('https://www.facebook.com/555');
+  });
+
+  it('publishes nothing for a post with no image or an image that cannot be read, and sends nothing', async () => {
+    const { sent, fetch } = meta();
+    const publisher = createFacebookPublisher({ pageId: PAGE, token: TOKEN, version: 'v26.0', fetch });
+    const none = claimed();
+    expect(await failure(publisher.publish({ ...none, post: { ...none.post, image: '' } }))).toBeInstanceOf(NothingPublished);
+    const missing = await failure(publisher.publish({ ...none, post: { ...none.post, image: path.join(tmpdir(), 'no-such-image.png') } }));
+    expect(missing).toBeInstanceOf(NothingPublished);
+    expect(missing.message).toContain('صورة البوست مش موجودة');
+    expect(sent).toEqual([]);
+  });
+
+  it("a 4xx answer with Meta's error is NothingPublished with its message, the token hidden", async () => {
+    const { fetch } = meta({ status: 400, body: { error: { message: `(#200) Permissions error for ${TOKEN}`, type: 'OAuthException', code: 200 } } });
+    const err = await failure(createFacebookPublisher({ pageId: PAGE, token: TOKEN, version: 'v26.0', fetch }).publish(claimed()));
+    expect(err).toBeInstanceOf(NothingPublished);
+    expect(err.message).toBe('فيسبوك رفض: (#200) Permissions error for <token>');
+  });
+
+  it('an expired or revoked page token says to make a new one', async () => {
+    const { fetch } = meta({ status: 400, body: { error: { message: 'Error validating access token: Session has expired', type: 'OAuthException', code: 190 } } });
+    const err = await failure(createFacebookPublisher({ pageId: PAGE, token: TOKEN, version: 'v26.0', fetch }).publish(claimed()));
+    expect(err).toBeInstanceOf(NothingPublished);
+    expect(err.message).toContain('FACEBOOK_PAGE_TOKEN');
+    expect(err.message).toContain('Session has expired');
+  });
+
+  it('a 5xx answer, a 4xx with no error, a success with no ID, a timeout and a lost answer may have gone out: not NothingPublished, token hidden', async () => {
+    const answers = [
+      { status: 500, body: { error: { message: 'An unknown error occurred', code: 1 } } },
+      { status: 503, body: 'Service Unavailable' },
+      { status: 404, body: '<html>Not found</html>' },
+      { status: 200, body: { success: true } },
+      Object.assign(new Error('The operation was aborted due to timeout'), { name: 'TimeoutError' }),
+      Object.assign(new TypeError('fetch failed'), { cause: Object.assign(new Error(`socket hang up ${TOKEN}`), { code: 'ECONNRESET' }) }),
+    ];
+    for (const answer of answers) {
+      const { fetch } = meta(answer);
+      const err = await failure(createFacebookPublisher({ pageId: PAGE, token: TOKEN, version: 'v26.0', fetch }).publish(claimed()));
+      expect(err, JSON.stringify(answer)).not.toBeInstanceOf(NothingPublished);
+      expect(err.message).not.toContain(TOKEN);
+    }
+  });
+
+  it('a connection that never reached Meta is NothingPublished', async () => {
+    for (const code of ['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'ENETUNREACH', 'EHOSTUNREACH']) {
+      const { fetch } = meta(Object.assign(new TypeError('fetch failed'), { cause: Object.assign(new Error(code), { code }) }));
+      const err = await failure(createFacebookPublisher({ pageId: PAGE, token: TOKEN, version: 'v26.0', fetch }).publish(claimed()));
+      expect(err, code).toBeInstanceOf(NothingPublished);
+      expect(err.message).toBe(`فيسبوك مش بيرد (${code})`);
+    }
+  });
+});
+
+describe('PUB-02 Facebook in the minute publishing', () => {
+  function approved(answer?: Parameters<typeof meta>[0], killSwitch = false) {
+    const db = postsDb();
+    let clock = new Date('2026-11-27T08:00');
+    const posts = createPosts(db, { kinds: TEST_KINDS, now: () => clock, killSwitch });
+    const id = posts.create(ready({ image: imageFile(), targets: [{ platform: 'facebook', at: '2026-11-27T10:00' }] }));
+    posts.approve(id, 1, 'board', 'admin');
+    clock = new Date('2026-11-27T10:00');
+    const { sent, fetch } = meta(answer);
+    const alerts: string[] = [];
+    const publishing = createPublishing({
+      posts,
+      publishers: { facebook: createFacebookPublisher({ pageId: PAGE, token: TOKEN, version: 'v26.0', fetch }) },
+      log: { info: () => {}, error: () => {} },
+      alert: (t) => alerts.push(t),
+      retryWaits: [0, 0],
+    });
+    return { publishing, sent, alerts, target: () => posts.get(id)!.targets[0]! };
+  }
+
+  it('publishes an approved post at its time once, with its link saved', async () => {
+    const { publishing, sent, target } = approved();
+    await publishing.run();
+    await publishing.run();
+    expect(sent).toHaveLength(1);
+    expect(target()).toMatchObject({ state: 'published', externalId: `https://www.facebook.com/${PAGE}_777` });
+  });
+
+  it('sends nothing to Facebook while the kill switch is on (APR-04)', async () => {
+    const { publishing, sent, target } = approved(undefined, true);
+    await publishing.run();
+    expect(sent).toEqual([]);
+    expect(target().state).toBe('approved');
+  });
+
+  it('a refusal is tried twice more, then failed with one alert; a 5xx is unknown at once and never sent again (ADR-016, ADR-033)', async () => {
+    const refused = approved({ status: 400, body: { error: { message: '(#368) temporarily blocked', code: 368 } } });
+    await refused.publishing.run();
+    expect(refused.sent).toHaveLength(3);
+    expect(refused.target()).toMatchObject({ state: 'failed', lastError: 'فيسبوك رفض: (#368) temporarily blocked' });
+    expect(refused.alerts).toHaveLength(1);
+
+    const lost = approved({ status: 502, body: 'Bad Gateway' });
+    await lost.publishing.run();
+    await lost.publishing.run();
+    expect(lost.sent).toHaveLength(1);
+    expect(lost.target().state).toBe('unknown');
+  });
+});
+
+describe('PUB-02 review batch 31', () => {
+  /** Meta answers with `status`, then the body cannot be read: the connection drops with `code` */
+  const cutOff = (status: number, code: string) => {
+    let calls = 0;
+    const fake = (async () => {
+      calls++;
+      return {
+        ok: status < 300,
+        status,
+        text: async () => {
+          throw Object.assign(new TypeError('terminated'), { cause: Object.assign(new Error(code), { code }) });
+        },
+      } as unknown as Response;
+    }) as typeof fetch;
+    return { fetch: fake, calls: () => calls };
+  };
+
+  it('RV31-01 an answer whose body is cut off may have gone out, even with a never-sent code, and is not retried', async () => {
+    for (const status of [200, 400]) {
+      const { fetch } = cutOff(status, 'EHOSTUNREACH');
+      const err = await failure(createFacebookPublisher({ pageId: PAGE, token: TOKEN, version: 'v26.0', fetch }).publish(claimed()));
+      expect(err, String(status)).not.toBeInstanceOf(NothingPublished);
+      expect(err.message).toContain('اتقطع');
+    }
+
+    const db = postsDb();
+    let clock = new Date('2026-11-27T08:00');
+    const posts = createPosts(db, { kinds: TEST_KINDS, now: () => clock });
+    const id = posts.create(ready({ image: imageFile(), targets: [{ platform: 'facebook', at: '2026-11-27T10:00' }] }));
+    posts.approve(id, 1, 'board', 'admin');
+    clock = new Date('2026-11-27T10:00');
+    const { fetch, calls } = cutOff(200, 'ECONNREFUSED');
+    const publishing = createPublishing({
+      posts,
+      publishers: { facebook: createFacebookPublisher({ pageId: PAGE, token: TOKEN, version: 'v26.0', fetch }) },
+      log: { info: () => {}, error: () => {} },
+      alert: () => {},
+      retryWaits: [0, 0],
+    });
+    await publishing.run();
+    await publishing.run();
+    expect(calls()).toBe(1);
+    expect(posts.get(id)!.targets[0]!.state).toBe('unknown');
+  });
+
+  it('RV31-04 a token across the cut of a long answer leaves no part of it in the message', async () => {
+    for (const status of [200, 500]) {
+      const { fetch } = meta({ status, body: `${'-'.repeat(190)}${TOKEN}${'-'.repeat(50)}` });
+      const err = await failure(createFacebookPublisher({ pageId: PAGE, token: TOKEN, version: 'v26.0', fetch }).publish(claimed()));
+      expect(err.message, String(status)).not.toContain('EAAG');
+      expect(err.message).toContain('<token>');
+    }
+  });
+});

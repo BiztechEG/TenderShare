@@ -1,0 +1,11 @@
+Batch 31: card PUB-02 (the Facebook page publisher), ADR-034.
+Read the diff `git diff main...PUB-02-facebook-page` (one commit on the branch).
+Main files: src/engine/publish/facebook.ts (new), src/engine/publish/publisher.ts (notSentCode), src/engine/publish/telegram.ts
+(uses it), src/config.ts (FACEBOOK_PAGE_ID, FACEBOOK_PAGE_TOKEN, FACEBOOK_GRAPH_VERSION), src/main.ts (wiring), .env.example,
+test/facebook.test.ts (new), test/config.test.ts. Docs: docs/adr/034-facebook-page-publisher.md, README.md (Meta app and
+page token steps), docs/architecture/overview.md, docs/board/cards/13-pub.md.
+Check especially against ADR-015, ADR-016, ADR-032, ADR-033 and ADR-034: the request matches Meta's Page Photos API
+(multipart `source`, `message`, `published=true`); every answer that may have published is never NothingPublished (no
+double post through a retry); the token never reaches a log, an error, an alert or the URL; settings errors never repeat
+a secret; the README steps give a page token that works and does not expire. Engine imports stay in src/engine (ADR-017).
+Skip docs/board/board.html. Run no builds or tests.

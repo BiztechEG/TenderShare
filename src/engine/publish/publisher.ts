@@ -20,6 +20,16 @@ export class NothingPublished extends Error {
   }
 }
 
+/** Errors of a connection that never reached the platform: nothing can have been sent */
+const NOT_SENT = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'ENETUNREACH', 'EHOSTUNREACH']);
+
+/** The code of a network error that never reached the platform, on the error or its cause (Node's fetch puts it there) */
+export function notSentCode(err: unknown): string | undefined {
+  const e = err as { code?: unknown; cause?: { code?: unknown } } | null;
+  const value = e?.code ?? e?.cause?.code;
+  return typeof value === 'string' && NOT_SENT.has(value) ? value : undefined;
+}
+
 /** The waits before an API publisher's two retries (PUB-06, ADR-033): one minute, then five */
 export const RETRY_WAITS_MS: readonly number[] = [60_000, 300_000];
 

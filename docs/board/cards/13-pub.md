@@ -67,17 +67,21 @@ The rule lives in the engine (`due`, `claim` and start), so it is built before t
 - 2026-11-28 [fix] Review batch 28: RV28-01 a missed target listed until the admin acts, with "شيله" (the post's reject, which now takes missed targets and clears the note); RV28-02 tests for the expiry while the switch is still on and on a restored copy; RV28-03 `setPlatforms` clears the note of a platform put back. Files: `src/engine/posts/posts.ts` (`isMissed`, `list`, `reject`, `setPlatforms`), `src/engine/board/page.ts`, `test/missed.test.ts`, `test/restore.test.ts`, ADR-031
 
 ## PUB-02 · Facebook page
-> status: todo | priority: P0 | layer: core | size: M | phase: 4 | depends: PUB-06
+> status: review | priority: P0 | layer: core | size: M | phase: 4 | depends: PUB-06
 
 Needs a Meta app, full rights on the page and a long-lived page token. The scheduling window is checked against Meta's current documentation.
 
-- [ ] Approved posts are published to `/{page-id}/photos` at their time by the program, not scheduled inside Facebook (ADR-015)
+- [x] Approved posts are published to `/{page-id}/photos` at their time by the program, not scheduled inside Facebook (ADR-015)
 - [ ] A test post appears on the page at its time; with the kill switch on, it does not
 
 #### Log
 - 2026-11-23 [created]
 - 2026-11-28 [decision] ADR-033: the retries, the kill switch check before each and the stop live in the engine's publishing run; this publisher only sends once and throws `NothingPublished` when nothing went out
 - 2026-11-26 [decision] Published at its time by the program, not scheduled inside Facebook (ADR-015, review batch 5 RV5-02)
+- 2026-11-28 [start] Branch `PUB-02-facebook-page`
+- 2026-11-28 [decision] ADR-034: one multipart upload to `/{page-id}/photos` (`published=true`, the token in the body), the link from `post_id`; a 4xx with Meta's error is `NothingPublished`, a 5xx, a timeout or a lost answer is unknown; `FACEBOOK_PAGE_ID`, `FACEBOOK_PAGE_TOKEN`, `FACEBOOK_GRAPH_VERSION` (`v26.0`, Meta's latest Graph API version on 2026-11-28). The "scheduling window" above no longer applies (ADR-015)
+- 2026-11-28 [done] `createFacebookPublisher` sends a claimed target as one multipart `POST /{version}/{page-id}/photos` (`source` the image, `message` the Facebook caption, `published=true`, `access_token` in the body) and gives back `https://www.facebook.com/<post_id>`. A 4xx with Meta's error, a connection that never reached Meta, or a post with no readable image is `NothingPublished` (retried by the engine, ADR-033); an expired or revoked token says to make a new one; a 5xx, a success without an ID, a 120-second timeout or a lost answer is unknown. The token is cut out of every message. The never-sent network codes moved to `notSentCode` in `publisher.ts`, shared with Telegram. Settings `FACEBOOK_PAGE_ID`, `FACEBOOK_PAGE_TOKEN` (both or neither, never repeated in an error) and `FACEBOOK_GRAPH_VERSION` (`v26.0`); `main.ts` adds the publisher when both are set and says so at start. README: making the Meta app and the long-lived page token, and the test post. Files: `src/engine/publish/facebook.ts`, `src/engine/publish/publisher.ts`, `src/engine/publish/telegram.ts`, `src/config.ts`, `src/main.ts`, `.env.example`, `test/facebook.test.ts`, `test/config.test.ts`, ADR-034, `README.md`, `docs/architecture/overview.md`. Test: `npx vitest run test/facebook.test.ts test/config.test.ts`; by hand: the README's Facebook steps, then a post more than 30 minutes ahead appears on the page at its time, and with the kill switch on the next one does not. The second criterion waits for that test on the real page
+- 2026-11-28 [fix] Review batch 31: RV31-01 a body cut off after Meta answered may have gone out (unknown, never retried), even with a never-sent code; RV31-02 the `FACEBOOK_GRAPH_VERSION` error no longer repeats its value; RV31-03 the README switches the app to Live (in development mode the public does not see its posts) and checks the test post logged out; RV31-04 Meta's answer is hidden before it is cut short, so no part of the token is left. Files: `src/engine/publish/facebook.ts`, `src/config.ts`, `README.md`, `test/facebook.test.ts`, `test/config.test.ts`
 
 ## PUB-08 · Question: public image URL for Instagram
 > status: done | priority: P1 | layer: docs | size: S | phase: 4
