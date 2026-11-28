@@ -1,13 +1,11 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { Api, type ApiClientOptions, GrammyError, HttpError, InputFile } from 'grammy';
-import { NothingPublished, type Publisher } from './publisher.ts';
+import { NothingPublished, notSentCode, type Publisher } from './publisher.ts';
 
 /** Telegram's limits: a photo's caption, and a message's text */
 export const TELEGRAM_CAPTION_LIMIT = 1024;
 export const TELEGRAM_TEXT_LIMIT = 4096;
-/** Errors of a connection that never reached Telegram: nothing can have been sent */
-const NOT_SENT = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'ENETUNREACH', 'EHOSTUNREACH']);
 
 export interface TelegramPublisherOptions {
   /** The bot's token; a secret, never logged */
@@ -52,7 +50,7 @@ export function createTelegramPublisher({ token, channel, client }: TelegramPubl
         if (err instanceof NothingPublished) throw err;
         // Telegram answered with an error: it published nothing (ADR-016).
         if (err instanceof GrammyError) throw new NothingPublished(`تليجرام رفض: ${hide(err.description)}`);
-        if (err instanceof HttpError && NOT_SENT.has(code(err.error) ?? '')) throw new NothingPublished(`تليجرام مش بيرد (${code(err.error)})`);
+        if (err instanceof HttpError && notSentCode(err.error)) throw new NothingPublished(`تليجرام مش بيرد (${notSentCode(err.error)})`);
         // A timeout or a lost answer: it may have gone out.
         throw new Error(hide(err instanceof Error ? err.message : String(err)));
       }
@@ -65,11 +63,4 @@ function link(chat: { id: number; username?: string | undefined }, messageId: nu
   if (chat.username) return `https://t.me/${chat.username}/${messageId}`;
   // A channel's ID is -100 then the number its private links use.
   return `https://t.me/c/${String(chat.id).replace(/^-(100)?/, '')}/${messageId}`;
-}
-
-/** A network error's code, on it or on its cause (Node's fetch puts it there) */
-function code(err: unknown): string | undefined {
-  const e = err as { code?: unknown; cause?: { code?: unknown } } | null;
-  const value = e?.code ?? e?.cause?.code;
-  return typeof value === 'string' ? value : undefined;
 }

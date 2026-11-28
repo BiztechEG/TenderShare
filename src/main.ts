@@ -8,6 +8,7 @@ import { ENGINE_SCHEMA } from './engine/db/steps.ts';
 import { type Program, StartError, startProgram } from './program.ts';
 import { RESTORE_ITEMS } from './tenders/restore-items.ts';
 import { actionsByKind, ARCHIVE_KIND, type ArchivePost, createArchivePost } from './tenders/archive-post.ts';
+import { createFacebookPublisher } from './engine/publish/facebook.ts';
 import { createTelegramPublisher } from './engine/publish/telegram.ts';
 import { createDayPosts, DAY_POSTS_JOB, DAY_POSTS_PATTERN, DIGEST_KIND, type DayPosts } from './tenders/day-posts.ts';
 import { TENDERS_SCHEMA } from './tenders/db/steps.ts';
@@ -88,7 +89,11 @@ try {
     // A post recorded on the restore page is built on tenders, by their IDs, so they count as posted (ENV-06, CNT-01).
     restoreItems: RESTORE_ITEMS,
     // The channel (PUB-01): the approval bot's token, the bot an admin there with posting rights only.
-    publishers: config.telegram?.channel ? { telegram: createTelegramPublisher({ token: config.telegram.token, channel: config.telegram.channel }) } : {},
+    publishers: {
+      ...(config.telegram?.channel ? { telegram: createTelegramPublisher({ token: config.telegram.token, channel: config.telegram.channel }) } : {}),
+      // The page (PUB-02): a published photo at the post's time, nothing scheduled inside Facebook (ADR-015).
+      ...(config.facebook ? { facebook: createFacebookPublisher(config.facebook) } : {}),
+    },
   });
 } catch (err) {
   if (!(err instanceof StartError)) throw err;
@@ -105,6 +110,9 @@ else if (config.telegram.chatIds.length === 0) {
 
 if (!config.telegram?.channel) log.warn('TELEGRAM_CHANNEL is not set: approved posts are not published on Telegram, and are missed an hour after their time');
 else log.info(`Telegram posts go to ${config.telegram.channel}`);
+
+if (!config.facebook) log.warn('FACEBOOK_PAGE_ID is not set: approved posts are not published on Facebook, and are missed an hour after their time');
+else log.info(`Facebook posts go to page ${config.facebook.pageId} (Graph API ${config.facebook.version})`);
 
 if (!config.images) log.warn('OPENAI_API_KEY is not set (or OPENAI_IMAGES_PER_DAY is 0): every post takes a sector library image');
 else log.info(`Post images from OpenAI: ${config.images.model}, ${config.images.quality} quality, at most ${config.images.perDay} a day`);

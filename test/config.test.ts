@@ -29,6 +29,7 @@ describe('ENV-01 settings', () => {
       digestSize: 5,
       skippedTenderTypes: ['استدراك', 'نتيجة'],
       telegram: null,
+      facebook: null,
       images: null,
     });
   });
@@ -113,6 +114,51 @@ describe('APR-02 the approval bot settings', () => {
     } catch (err) {
       expect((err as ConfigError).problems).toEqual(['TELEGRAM_BOT_TOKEN does not look like a bot token from BotFather (digits, a colon, then letters and digits)']);
       expect((err as Error).message).not.toContain(wrong);
+    }
+  });
+});
+
+describe('PUB-02 the Facebook page settings (ADR-034)', () => {
+  // Made up for the test: the shape of a page token, not a real one.
+  const TOKEN = 'EAAG' + 'y'.repeat(60);
+  const errorOf = (env: Record<string, string>) => {
+    try {
+      loadConfig({ ...valid, ...env }, root);
+    } catch (err) {
+      return (err as Error).message;
+    }
+    return '';
+  };
+
+  it('is off with neither the ID nor the token, and on with both, Graph API v26.0 by default', () => {
+    expect(loadConfig(valid, root).facebook).toBeNull();
+    expect(loadConfig({ ...valid, FACEBOOK_PAGE_ID: ' ', FACEBOOK_PAGE_TOKEN: '' }, root).facebook).toBeNull();
+    expect(loadConfig({ ...valid, FACEBOOK_PAGE_ID: ' 102938475610293 ', FACEBOOK_PAGE_TOKEN: TOKEN }, root).facebook).toEqual({ pageId: '102938475610293', token: TOKEN, version: 'v26.0' });
+    expect(loadConfig({ ...valid, FACEBOOK_PAGE_ID: '102938475610293', FACEBOOK_PAGE_TOKEN: TOKEN, FACEBOOK_GRAPH_VERSION: 'v27.0' }, root).facebook?.version).toBe('v27.0');
+  });
+
+  it('refuses the ID without the token and the token without the ID', () => {
+    expect(errorOf({ FACEBOOK_PAGE_ID: '102938475610293' })).toContain('FACEBOOK_PAGE_TOKEN is required when FACEBOOK_PAGE_ID is set');
+    const alone = errorOf({ FACEBOOK_PAGE_TOKEN: TOKEN });
+    expect(alone).toContain('FACEBOOK_PAGE_ID is required when FACEBOOK_PAGE_TOKEN is set');
+    expect(alone).not.toContain(TOKEN);
+  });
+
+  it('refuses an ID that is not digits and a token of the wrong shape, never repeating either', () => {
+    // The token pasted in the ID's place is not written in the error.
+    const pasted = errorOf({ FACEBOOK_PAGE_ID: TOKEN, FACEBOOK_PAGE_TOKEN: TOKEN });
+    expect(pasted).toContain("FACEBOOK_PAGE_ID must be the page's ID (digits only); the value set (64 characters) is not");
+    expect(pasted).not.toContain(TOKEN);
+    const spaced = 'EAAG' + 'z'.repeat(30) + ' ' + 'z'.repeat(10);
+    const wrong = errorOf({ FACEBOOK_PAGE_ID: '102938475610293', FACEBOOK_PAGE_TOKEN: spaced });
+    expect(wrong).toContain('FACEBOOK_PAGE_TOKEN does not look like a page token');
+    expect(wrong).not.toContain('zzzzzzzzzz');
+    expect(errorOf({ FACEBOOK_PAGE_ID: '123', FACEBOOK_PAGE_TOKEN: TOKEN })).toContain('FACEBOOK_PAGE_ID must be');
+  });
+
+  it('refuses a Graph API version not like v26.0', () => {
+    for (const version of ['26.0', 'v26', 'latest', 'v2.0.1']) {
+      expect(errorOf({ FACEBOOK_GRAPH_VERSION: version }), version).toContain('FACEBOOK_GRAPH_VERSION must be a Graph API version like v26.0');
     }
   });
 });

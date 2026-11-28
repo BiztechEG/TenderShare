@@ -1,5 +1,6 @@
 import path from 'node:path';
 import { PLATFORMS, type Platform } from './engine/platforms.ts';
+import { FACEBOOK_GRAPH_VERSION } from './engine/publish/facebook.ts';
 
 export const TIMEZONE = 'Africa/Cairo';
 
@@ -36,6 +37,11 @@ export interface Config {
    * null when no token is set, so the bot is off and nothing is published on Telegram
    */
   telegram: { token: string; chatIds: string[]; channel: string | null } | null;
+  /**
+   * The Facebook page the approved posts go to (PUB-02, ADR-034): its ID, a long-lived page token (a secret) and the
+   * Graph API version. Null when neither the ID nor the token is set: nothing is published on Facebook.
+   */
+  facebook: { pageId: string; token: string; version: string } | null;
   /**
    * The post image from OpenAI's image API (CNT-09, ADR-023, ADR-026): the key, the model, the quality and the images
    * a Cairo day may make. Null when no key is set or the cap is 0: the posts take library images (CNT-04).
@@ -159,6 +165,16 @@ export function loadConfig(env: Env, rootDir: string): Config {
   }
   if (telegramToken === undefined && channel !== null) problems.push('TELEGRAM_BOT_TOKEN is required when TELEGRAM_CHANNEL is set');
 
+  // The token is a secret: a problem with it, or with the ID (a token pasted there by mistake), never repeats its value.
+  const pageId = value('FACEBOOK_PAGE_ID');
+  const pageToken = value('FACEBOOK_PAGE_TOKEN');
+  const graphVersion = value('FACEBOOK_GRAPH_VERSION') ?? FACEBOOK_GRAPH_VERSION;
+  if (pageId !== undefined && !/^\d{5,}$/.test(pageId)) problems.push(`FACEBOOK_PAGE_ID must be the page's ID (digits only); the value set (${pageId.length} characters) is not`);
+  if (pageToken !== undefined && !/^[A-Za-z0-9]{20,}$/.test(pageToken)) problems.push('FACEBOOK_PAGE_TOKEN does not look like a page token (letters and digits only, no spaces)');
+  if (pageId !== undefined && pageToken === undefined) problems.push('FACEBOOK_PAGE_TOKEN is required when FACEBOOK_PAGE_ID is set');
+  if (pageId === undefined && pageToken !== undefined) problems.push('FACEBOOK_PAGE_ID is required when FACEBOOK_PAGE_TOKEN is set');
+  if (!/^v\d{2,}\.\d$/.test(graphVersion)) problems.push(`FACEBOOK_GRAPH_VERSION must be a Graph API version like v26.0, got "${graphVersion}"`);
+
   // The key is a secret: a problem with it never repeats its value.
   const openAiKey = value('OPENAI_API_KEY');
   if (openAiKey !== undefined && /\s/.test(openAiKey)) problems.push('OPENAI_API_KEY must be one word, with no spaces');
@@ -198,6 +214,7 @@ export function loadConfig(env: Env, rootDir: string): Config {
     digestSize,
     skippedTenderTypes,
     telegram: telegramToken === undefined ? null : { token: telegramToken, chatIds: [...new Set(chatIds)], channel },
+    facebook: pageId === undefined || pageToken === undefined ? null : { pageId, token: pageToken, version: graphVersion },
     images: openAiKey === undefined || imagesPerDay === 0 ? null : { apiKey: openAiKey, model: imageModel, quality: imageQuality as ImageQuality, perDay: imagesPerDay },
   };
 }
