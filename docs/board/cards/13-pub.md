@@ -7,7 +7,7 @@ description: Requirements from docs/requirements.md, PUB module. Telegram first,
 ---
 
 ## PUB-01 · Telegram channel
-> status: todo | priority: P0 | layer: core | size: M | phase: 4 | depends: APR-03, ENV-04, PUB-07
+> status: todo | priority: P0 | layer: core | size: M | phase: 4 | depends: APR-03, ENV-04, ENV-06, PUB-07
 
 Needs the bot added as an admin of the channel with posting rights only. It comes after PUB-07, so no publisher ever runs before the one-hour rule for late posts (review batch 24 RV24-01).
 

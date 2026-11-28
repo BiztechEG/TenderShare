@@ -13,7 +13,7 @@ Needs Windows, Git and **Node.js 22.18 or later** (an LTS release; the program r
    git checkout v<version>
    npm install
    ```
-2. Copy `.env.example` to `.env` and fill it in. `SITE_API_URL` is the site the program reads (the old system today), `SOCIAL_API_SECRET` is the key the site's `.env` holds ([docs/specs/api-contract.md](docs/specs/api-contract.md)). `.env` and the `data/` folder never go to Git.
+2. Copy `.env.example` to `.env` and fill it in. `SITE_API_URL` is the site the program reads (the old system today), `SOCIAL_API_SECRET` is the key the site's `.env` holds ([docs/specs/api-contract.md](docs/specs/api-contract.md)). `.env` and the `data/` folder never go to Git. A variable of the same name set in Windows (System or User environment variables) wins over `.env`, so leave the program's settings out of Windows: an old `OPENAI_API_KEY` there once hid the one in `.env`.
    For the Telegram approval bot (APR-02): make a bot with BotFather, put its token in `TELEGRAM_BOT_TOKEN`, start the program, send the bot `/start` and read your chat ID in the log (`ignored an update from chat …`), then put it in `TELEGRAM_CHAT_IDS` and start again. Without a token the bot is off and alerts go to the log only.
 3. Check and test:
    ```
@@ -26,6 +26,29 @@ Needs Windows, Git and **Node.js 22.18 or later** (an LTS release; the program r
    powershell -ExecutionPolicy Bypass -File scripts\task-install.ps1 -StartNow
    ```
    It starts at logon and, if it stops, again within 5 minutes. To stop and remove it: `powershell -ExecutionPolicy Bypass -File scripts\task-remove.ps1`. Stopping the task alone is not enough: it leaves node running and the 5-minute repeat starts it again. So before running `npm start` by hand, run `task-remove.ps1`, and afterwards `task-install.ps1` again.
+
+## Backups and restoring a copy
+
+The program copies its database once a day (ENV-04, ADR-014): at start, then every hour until that day's copy succeeds. The copies are `tendershare-YYYY-MM-DD.db` in `BACKUP_DIR`; the last `BACKUP_KEEP` (14) are kept and older ones are deleted from that folder only. Set `BACKUP_DIR` to a OneDrive folder or another drive: left empty it is `<DATA_DIR>/backups`, on the same PC, and every start warns about it (ADR-028). A copy that fails is logged and alerted, and tried again the next hour. The browser profile is not copied; if it is lost, log in to LinkedIn and WhatsApp again once.
+
+To restore a copy (ADR-014), in PowerShell in the program's folder:
+
+1. Stop the program and remove its task, so the 5-minute repeat cannot start it during the restore:
+   ```
+   powershell -ExecutionPolicy Bypass -File scripts\task-remove.ps1
+   ```
+   Then check that no TenderShare `node` is left; this must print nothing:
+   ```
+   Get-CimInstance Win32_Process -Filter "Name='node.exe'" | Where-Object { $_.CommandLine -like '*TenderShare*' } | Select-Object ProcessId, CommandLine
+   ```
+   Wait 5 minutes and run that check again: it must still print nothing.
+2. Turn the kill switch on in `.env`: `KILL_SWITCH=on` (APR-04).
+3. In `<DATA_DIR>` (`data\` by default), put the copy in place of `tendershare.db`: rename the old file (for example `tendershare.db.broken`), copy `tendershare-YYYY-MM-DD.db` from `BACKUP_DIR` as `tendershare.db`, and delete any `tendershare.db-wal` or `tendershare.db-shm` next to it. Restore only the program's own copies: a copy made by hand does not know it is one (ADR-028).
+4. Start it again:
+   ```
+   powershell -ExecutionPolicy Bypass -File scripts\task-install.ps1 -StartNow
+   ```
+5. Before the kill switch goes off, go through every post on each platform since the copy's time and record each one on the board's restore page with its link and its tender or tenders, so its tenders count as posted and it is never sent again. Reject or give a new time to targets the copy shows as approved that are not among them. (The restore page, and the board showing the copy's time, come with ENV-06; until something is published, which starts with PUB-01, no post can be missing from a copy.) Then set `KILL_SWITCH=off` in `.env` and start the program again with steps 1 and 4.
 
 Before a pull request: `node tools/checks/run-checks.mjs` runs every check (`--list` shows them; `docs/testing.md` §4).
 

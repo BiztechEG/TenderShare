@@ -71,22 +71,39 @@ Found while testing SRC-01: in `I:\wamp64\www\Laravel6` no migration creates `us
 - 2026-11-25 [approved] The supervisor approved the merge of branch `SRC-07-import-sectors` (one local pull request for SRC-01, SRC-05, ENV-03, SRC-02, SRC-06, SRC-07). The code is on the old site's branch `SRC-01-social-tenders-api`
 
 ## ENV-04 · Daily database backup
-> status: todo | priority: P1 | layer: infra | size: S | phase: 4 | depends: SRC-04, APR-01
+> status: review | priority: P1 | layer: infra | size: S | phase: 4 | depends: SRC-04, APR-01
 
-Found while writing the architecture overview (ARC-01): the database lives only on the admin's PC. ADR-014.
+Found while writing the architecture overview (ARC-01): the database lives only on the admin's PC. ADR-014, ADR-028.
 
-- [ ] At start and every hour, when no copy has succeeded yet that Cairo day, the database is copied with SQLite's online backup into `BACKUP_DIR`, file name with the date; never two copies the same day; copies older than the last 14 (a setting) are deleted from that folder only
-- [ ] Tests: a start with today's copy already made, a start on a new day, a failed copy tried again the next hour, a non-default `DATA_DIR`
-- [ ] `BACKUP_DIR` and the number of copies are settings in `src/config.ts` and `.env.example`, with tests; `BACKUP_DIR` inside the project must be under `data/`
-- [ ] A failed copy is logged and alerted, and the program keeps running
-- [ ] README describes restoring a copy as ADR-014 lists it (task removed and no `node` left, kill switch on, copy in `<DATA_DIR>`, posts since the copy recorded before the switch goes off), followed as written once, including waiting past the 5-minute repeat
-- [ ] A restore page on the board records a post made after the copy (its link and its tender or tenders) as published, and the board shows the copy's time while the program runs restored. Test: a post made and published after the copy, recorded there, is not selected again (CNT-01) and its target is never sent again
+- [x] At start and every hour, when no copy has succeeded yet that Cairo day, the database is copied with SQLite's online backup into `BACKUP_DIR`, file name with the date; never two copies the same day; copies older than the last 14 (a setting) are deleted from that folder only
+- [x] Each copy holds, in its own `settings_state`, the time it was made (`backup_copy`) and that day as its last copy; the running database never gets `backup_copy` (ADR-028)
+- [x] Tests: a start with today's copy already made, a start on a new day, a failed copy tried again the next hour, a non-default `DATA_DIR`
+- [x] `BACKUP_DIR` and the number of copies are settings in `src/config.ts` and `.env.example`, with tests; `BACKUP_DIR` inside the project must be under `data/`; not set, it is `<DATA_DIR>/backups`, and a start with the copies inside `DATA_DIR` warns that they are on the same PC (ADR-028)
+- [x] A failed copy is logged and alerted, and the program keeps running
+- [x] README describes restoring a copy as ADR-014 lists it (task removed and no `node` left, kill switch on, copy in `<DATA_DIR>`, posts since the copy recorded before the switch goes off)
 
 #### Log
 - 2026-11-26 [created]
 - 2026-11-26 [decision] Daily copy to a folder in the settings, 14 kept, browser profile not copied (ADR-014)
 - 2026-11-26 [note] RV5-03, RV5-04, RV5-10, RV5-11: ADR-014 and the criteria now give the hourly catch-up, the restore steps and paths under `DATA_DIR`
 - 2026-11-26 [note] RV6-01: posts made after the copy are recorded on a restore page before the kill switch goes off; depends on APR-01 for the board
+- 2026-11-28 [start] Branch `ENV-04-daily-backup` from main, after APR-04 was merged
+- 2026-11-28 [decision] ADR-028: without `BACKUP_DIR` the copies go to `<DATA_DIR>/backups` with a start warning; each copy marks itself; the restore page, the automatic stop on a restored copy and the restore drill move to ENV-06 (the supervisor, 2026-11-28)
+- 2026-11-28 [done] `src/engine/db/backup.ts` (new): `createBackup(db, { dir, keep })`; `run()` makes the day's copy `tendershare-YYYY-MM-DD.db` with better-sqlite3's online `backup()` under a `.part` name, writes `backup_copy` and `last_backup` into the copy (one file, journal mode delete), renames it once whole, then records `last_backup` in the running database and deletes the program's copies past `keep`; any other file in the folder stays. `src/program.ts`: the `backup` option, the hourly job `database-backup` and a run at start; a failure is logged each time, alerted once a day, and never stops the program. `src/config.ts`: `BACKUP_DIR` (default `<DATA_DIR>/backups`, inside the project only under `data/`), `BACKUP_KEEP` (14, 1 to 365), `backupWarning`; `src/main.ts` warns at start when the copies are inside `DATA_DIR`. README: "Backups and restoring a copy" with ADR-014's steps (and the Windows environment note). ADR-028; `docs/architecture/overview.md`. Tests: `test/backup.test.ts` (new), `test/program.test.ts`, `test/config.test.ts` (names start "ENV-04"), passing in Cairo and UTC. How to test: `npm test`; live: `npm start`, the log says "Database copied to …" and the warning about the same PC; `data/backups/tendershare-<today>.db` exists; restart and no second copy is made
+
+## ENV-06 · Restore page and a restored copy that stops publishing
+> status: todo | priority: P1 | layer: core, ui | size: S | phase: 4 | depends: ENV-04, APR-04
+
+Split from ENV-04 (ADR-028). Needed before the first publisher (PUB-01): until something is published, no post can be missing from a copy.
+
+- [ ] While the database holds `backup_copy` (a restored copy), the kill switch is on with the reason `restored`, the start log says so, and the board shows the copy's time (ADR-028)
+- [ ] A restore page on the board records a post made after the copy (its platform, link, time and its tender or tenders) as published (source `restore`). Test: a post made and published after the copy, recorded there, is not selected again (CNT-01) and its target is never sent again
+- [ ] On the restore page the admin says every post since the copy is recorded (it asks first); that deletes `backup_copy` and lifts the stop, unless the setting or the board's switch still holds it
+- [ ] README's restore steps, followed as written once on a test `DATA_DIR`, including waiting past the 5-minute repeat
+
+#### Log
+- 2026-11-28 [created] Split from ENV-04 by the supervisor's choice (ADR-028)
+- 2026-11-28 [decision] ADR-028: a restored copy stops publishing by itself until the restore page is done
 
 ## ENV-05 · Database and scheduler
 > status: done | priority: P0 | layer: core, infra | size: M | phase: 3 | depends: ENV-01

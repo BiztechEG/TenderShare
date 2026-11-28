@@ -9,7 +9,7 @@ import { DB_FILE, openDatabase, runSchemaSteps } from '../src/engine/db/database
 import { ENGINE_SCHEMA } from '../src/engine/db/steps.ts';
 import type { Logger } from '../src/engine/logger.ts';
 import { createPosts } from '../src/engine/posts/posts.ts';
-import { BOT_JOB, EXPIRY_JOB, type Program, StartError, startProgram } from '../src/program.ts';
+import { BACKUP_JOB, BOT_JOB, EXPIRY_JOB, type Program, StartError, startProgram } from '../src/program.ts';
 import { ready, TEST_KINDS } from './fixtures/posts.ts';
 import { BOT_INFO, TOKEN } from './fixtures/telegram.ts';
 
@@ -308,6 +308,60 @@ describe('APR-04 the kill switch in the program', () => {
     cleanup.push(() => again.board.server.listening && again.stop());
     expect(again.posts.killSwitch()).toMatchObject({ on: true, bySetting: false, byBoard: true });
     expect(warnings[0]).toMatch(/^The kill switch is on \(from the board since .+\): nothing is published until it is off$/);
+  });
+});
+
+describe('ENV-04 the daily copy in the program', () => {
+  const day = () => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  };
+
+  it('copies the database of a non-default DATA_DIR at start, every hour after, and makes none again that day', async () => {
+    const root = tempDir();
+    const dataDir = path.join(root, 'live data');
+    const dir = path.join(root, 'copies');
+    const infos: string[] = [];
+    const log = { ...quiet, info: (m: string) => infos.push(m) };
+    const first = await startProgram({ dataDir, boardPort: await freePort(), version: 't', log, kinds: TEST_KINDS, backup: { dir, keep: 14 } });
+    first.posts.create(ready({ endsAt: null, targets: [{ platform: 'telegram', at: '2099-01-01T10:00' }] }));
+    expect(readdirSync(dir)).toEqual([`tendershare-${day()}.db`]);
+    expect(infos).toContain(`Database copied to ${path.join(dir, `tendershare-${day()}.db`)}`);
+    expect(first.scheduler.nextRun(BACKUP_JOB)?.getMinutes()).toBe(0);
+    await first.stop();
+    infos.length = 0;
+    const again = await startProgram({ dataDir, boardPort: await freePort(), version: 't', log, kinds: TEST_KINDS, backup: { dir, keep: 14 } });
+    cleanup.push(() => again.board.server.listening && again.stop());
+    await again.scheduler.runNow(BACKUP_JOB);
+    expect(readdirSync(dir)).toEqual([`tendershare-${day()}.db`]);
+    expect(infos.filter((m) => m.startsWith('Database copied'))).toEqual([]);
+  });
+
+  it('logs a failed copy each time, alerts it once a day, keeps running, and makes the copy at a later hour', async () => {
+    const root = tempDir();
+    const dir = path.join(root, 'copies');
+    writeFileSync(dir, 'a file where the folder should be');
+    const errors: string[] = [];
+    const alerts: string[] = [];
+    const port = await freePort();
+    const program = await startProgram({
+      dataDir: path.join(root, 'data'),
+      boardPort: port,
+      version: 't',
+      log: { ...quiet, error: (m: string) => errors.push(m) },
+      alert: (text) => alerts.push(text),
+      backup: { dir, keep: 14 },
+    });
+    cleanup.push(() => program.board.server.listening && program.stop());
+    expect(await answers(port)).toBe(true);
+    await program.scheduler.runNow(BACKUP_JOB);
+    expect(errors).toHaveLength(2);
+    expect(errors[0]!.startsWith(`The database could not be copied to ${dir}; trying again within the hour: `)).toBe(true);
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0]).toContain('النسخة الاحتياطية للداتابيز ماتعملتش');
+    rmSync(dir);
+    await program.scheduler.runNow(BACKUP_JOB);
+    expect(readdirSync(dir)).toEqual([`tendershare-${day()}.db`]);
   });
 });
 

@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { BOARD_HOST, buildBoardServer } from './engine/board/server.ts';
+import { createBackup } from './engine/db/backup.ts';
 import { type Db, openDatabase, runSchemaSteps, type SchemaOwner } from './engine/db/database.ts';
 import { ENGINE_SCHEMA } from './engine/db/steps.ts';
 import type { Logger } from './engine/logger.ts';
@@ -26,6 +27,8 @@ export interface ProgramOptions {
   alert?: (text: string) => void;
   /** The kill switch in the settings (APR-04, ADR-027): publishing stays stopped whatever the board says */
   killSwitch?: boolean;
+  /** The daily copy of the database (ENV-04, ADR-014): its folder and how many copies are kept; without it, no copy */
+  backup?: { dir: string; keep: number };
 }
 
 export interface Program {
@@ -117,6 +120,29 @@ export async function startProgram(options: ProgramOptions): Promise<Program> {
     void approvalBot.offer();
     scheduler.add({ name: BOT_JOB, pattern: '* * * * *', run: () => approvalBot.offer() });
   }
+  if (options.backup) {
+    // A copy at start, then a check every hour until one succeeds that day (ADR-014). A failure is logged each time
+    // and told once a day; it never stops the program.
+    const { dir } = options.backup;
+    const backup = createBackup(db, options.backup);
+    let failedDay = '';
+    scheduler.add({
+      name: BACKUP_JOB,
+      pattern: '0 * * * *',
+      run: async () => {
+        try {
+          const done = await backup.run();
+          if (done.made) log.info(`Database copied to ${done.made}${done.deleted.length > 0 ? `; older copies deleted: ${done.deleted.length}` : ''}`);
+        } catch (err) {
+          log.error(`The database could not be copied to ${dir}; trying again within the hour: ${reason(err)}`);
+          const day = new Date().toDateString();
+          if (failedDay !== day) alert(`النسخة الاحتياطية للداتابيز ماتعملتش في ${dir}، وهحاول تاني كل ساعة: ${reason(err)}`);
+          failedDay = day;
+        }
+      },
+    });
+    await scheduler.runNow(BACKUP_JOB);
+  }
 
   return {
     db,
@@ -136,6 +162,8 @@ export async function startProgram(options: ProgramOptions): Promise<Program> {
 
 /** The one-minute job that closes targets whose approval has closed (APR-03) */
 export const EXPIRY_JOB = 'approval-expiry';
+/** The hourly job that copies the database when today has no copy yet (ENV-04) */
+export const BACKUP_JOB = 'database-backup';
 /** The one-minute job that sends the bot's chats the posts waiting for approval (APR-02) */
 export const BOT_JOB = 'telegram-offer';
 
