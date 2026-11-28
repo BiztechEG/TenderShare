@@ -64,7 +64,9 @@ export interface DayPosts {
 export const DAY_POSTS_JOB = 'day-posts';
 export const DAY_POSTS_PATTERN = '*/15 7-21 * * *';
 
-const ITEM = 'tender';
+/** A post's item for a tender, by its ID: what "never posted before" counts (CNT-01) */
+export const TENDER_ITEM = 'tender';
+const ITEM = TENDER_ITEM;
 type Access = Tender['access'];
 
 interface Rendered {

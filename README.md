@@ -43,13 +43,19 @@ To restore a copy (ADR-014), in PowerShell in the program's folder:
    curl.exe -s http://127.0.0.1:4300/health
    ```
    The first must list no TenderShare `node` (a program started with `npm start` shows as `node src/main.ts`), and the second must print nothing, as no board answers (use your `BOARD_PORT` if you changed it). Wait 5 minutes and run both again: they must still show nothing.
-2. Turn the kill switch on in `.env`: `KILL_SWITCH=on` (APR-04).
-3. In `<DATA_DIR>` (`data\` by default), put the copy in place of `tendershare.db`: rename the old file (for example `tendershare.db.broken`), copy `tendershare-YYYY-MM-DD.db` from `BACKUP_DIR` as `tendershare.db`, and delete any `tendershare.db-wal` or `tendershare.db-shm` next to it. Restore only the program's own copies: a copy made by hand does not know it is one (ADR-028).
+2. Turn the kill switch on in `.env`: `KILL_SWITCH=on` (APR-04). A restored copy stops publishing by itself too (step 5); this is a second guard (ADR-028).
+3. In `<DATA_DIR>` (`data\` by default), put the copy in place of `tendershare.db`: rename the old file to `tendershare.db.broken`, and any `tendershare.db-wal` and `tendershare.db-shm` next to it to `tendershare.db.broken-wal` and `tendershare.db.broken-shm` (the `-wal` file holds the old database's last changes, so it stays with it). Then copy `tendershare-YYYY-MM-DD.db` from `BACKUP_DIR` as `tendershare.db`; no `-wal` or `-shm` file named `tendershare.db` may be left next to it. Restore only the program's own copies: a copy made by hand does not know it is one (ADR-028).
 4. Start it again:
    ```
    powershell -ExecutionPolicy Bypass -File scripts\task-install.ps1 -StartNow
    ```
-5. Before the kill switch goes off, go through every post on each platform since the copy's time and record each one on the board's restore page with its link and its tender or tenders, so its tenders count as posted and it is never sent again. Check each target the copy shows as approved or publishing too: one that is not on the platform did not go out, so reject it or give it a new time. (The restore page, and the board showing the copy's time, come with ENV-06; until something is published, which starts with PUB-01, no post can be missing from a copy.) Then set `KILL_SWITCH=off` in `.env` and start the program again with steps 1 and 4.
+5. Open the board (`http://127.0.0.1:4300`). A red bar says the program runs from a copy and when the copy was made, and nothing is published until you finish the restore page (ENV-06, ADR-028). Open the restore page from that bar (`/restore`) and go through every post on each platform since the copy's time:
+   - A post the page lists (the copy's posts that were waiting to go out) that you find on its platform: paste its link and press "اتنشر". It is saved as published and never sent again.
+   - A post the page shows as publishing that is not on its platform: press "ماتنشرش". It goes back to approved and waits for its time.
+   - A post the page lists as approved that is not on its platform did not go out: leave it, or reject it or give it a new time on the board.
+   - A post you find that the page does not list (made after the copy): record it with its platform, time, link and tender IDs. Its tenders then count as posted (CNT-01) and it is never sent again.
+
+   When every post is recorded, press "خلصت التسجيل". That lifts the copy's own stop. Then set `KILL_SWITCH=off` in `.env` and start the program again with steps 1 and 4. Until something is published, which starts with PUB-01, no post can be missing from a copy.
 
 Before a pull request: `node tools/checks/run-checks.mjs` runs every check (`--list` shows them; `docs/testing.md` §4).
 

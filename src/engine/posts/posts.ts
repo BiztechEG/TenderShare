@@ -1,3 +1,4 @@
+import { BACKUP_COPY_KEY } from '../db/backup.ts';
 import type { Db } from '../db/database.ts';
 import { PLATFORM_NAMES, PLATFORMS, type Platform } from '../platforms.ts';
 
@@ -132,6 +133,22 @@ export interface KillSwitch {
   byBoard: boolean;
   /** When the board's switch was last turned, ISO; null if never */
   changedAt: string | null;
+  /**
+   * When the copy this database was restored from was made, ISO; null when it is not a restored copy. Publishing
+   * stays stopped until the admin has recorded the posts since it on the restore page (ENV-06, ADR-028).
+   */
+  restored: string | null;
+}
+
+/** The kind of a post recorded on the restore page: one published while the program ran from a later database (ENV-06) */
+export const RESTORED_KIND = 'restored';
+
+/** A post the admin records on the restore page: where and when it went out, its link, and what it was built on */
+export interface RestoredPost {
+  platform: Platform;
+  at: string;
+  link: string;
+  items: Item[];
 }
 
 const KILL_SWITCH_KEY = 'kill_switch';
@@ -174,7 +191,26 @@ export function createPosts(db: Db, options: PostsOptions) {
   const killSwitch = (): KillSwitch => {
     const row = readSwitch.get(KILL_SWITCH_KEY) as { value: string; changed_at: string } | undefined;
     const byBoard = row?.value === 'on';
-    return { on: bySetting || byBoard, bySetting, byBoard, changedAt: row?.changed_at ?? null };
+    const restored = (readSwitch.get(BACKUP_COPY_KEY) as { value: string } | undefined)?.value ?? null;
+    return { on: bySetting || byBoard || restored !== null, bySetting, byBoard, changedAt: row?.changed_at ?? null, restored };
+  };
+  /** The restore page acts only on a restored copy, before the admin says it is done (ENV-06) */
+  const restoring = (): string => {
+    const restored = killSwitch().restored;
+    if (restored === null) throw new PostRefused('البرنامج مش شغال من نسخة احتياطية: مفيش حاجة تتسجل');
+    return restored;
+  };
+  const checkLink = (link: string): string => {
+    const text = link.trim();
+    let url: URL | null;
+    try {
+      url = new URL(text);
+    } catch {
+      url = null;
+    }
+    if (!url || (url.protocol !== 'https:' && url.protocol !== 'http:')) throw new PostRefused(`"${text}" مش لينك (لازم يبدأ بـ https://)`);
+    if (db.prepare('SELECT 1 FROM post_targets WHERE external_id = ?').get(text)) throw new PostRefused(`اللينك ده متسجل قبل كده: ${text}`);
+    return text;
   };
   const insertEvent = db.prepare('INSERT INTO events (at, post_id, target_id, revision, source, action, detail) VALUES (?, ?, ?, ?, ?, ?, ?)');
   const event = (postId: number, targetId: number | null, revision: number, source: Source, action: string, detail?: unknown) =>
@@ -437,6 +473,89 @@ export function createPosts(db: Db, options: PostsOptions) {
      */
     setKillSwitch(on: boolean): KillSwitch {
       if (killSwitch().byBoard !== on) writeSwitch.run(KILL_SWITCH_KEY, on ? 'on' : 'off', stamp());
+      return killSwitch();
+    },
+
+    /**
+     * Targets a restored copy shows as approved or publishing (ENV-06): each may have gone out after the copy was
+     * made, so the admin says which did before publishing resumes. Empty when the database is not a restored copy.
+     */
+    restoreCandidates(): Post[] {
+      if (killSwitch().restored === null) return [];
+      const rows = db
+        .prepare("SELECT p.* FROM posts p WHERE EXISTS (SELECT 1 FROM post_targets t WHERE t.post_id = p.id AND t.state IN ('approved', 'publishing')) ORDER BY p.id")
+        .all() as PostRow[];
+      return rows.map(toPost);
+    },
+
+    /** The posts recorded on the restore page, newest first (ENV-06) */
+    restoredPosts(): Post[] {
+      return (db.prepare('SELECT * FROM posts WHERE kind = ? ORDER BY id DESC').all(RESTORED_KIND) as PostRow[]).map(toPost);
+    },
+
+    /**
+     * The admin found a target of the copy on its platform (ENV-06): it is published with that link, so it is never
+     * sent again. Only on a restored copy, and only an approved or publishing target.
+     */
+    recordPublished: db.transaction((targetId: number, link: string): void => {
+      restoring();
+      const row = db.prepare('SELECT t.post_id, t.state, p.revision FROM post_targets t JOIN posts p ON p.id = t.post_id WHERE t.id = ?').get(targetId) as
+        | { post_id: number; state: TargetState; revision: number }
+        | undefined;
+      if (!row || (row.state !== 'approved' && row.state !== 'publishing')) throw new PostRefused('ده مش بوست مستني النشر في النسخة');
+      const url = checkLink(link);
+      db.prepare("UPDATE post_targets SET state = 'published', external_id = ? WHERE id = ?").run(url, targetId);
+      event(row.post_id, targetId, row.revision, 'restore', 'recorded published', { link: url, was: row.state });
+    }),
+
+    /**
+     * The admin did not find a publishing target of the copy on its platform (ENV-06): nothing went out, so it is back
+     * to approved, to be rejected or given a new time on the board like any other.
+     */
+    recordNotPublished: db.transaction((targetId: number): void => {
+      restoring();
+      const row = db.prepare("SELECT t.post_id, p.revision FROM post_targets t JOIN posts p ON p.id = t.post_id WHERE t.id = ? AND t.state = 'publishing'").get(targetId) as
+        | { post_id: number; revision: number }
+        | undefined;
+      if (!row) throw new PostRefused('ده مش بوست كان بيتنشر في النسخة');
+      db.prepare("UPDATE post_targets SET state = 'approved' WHERE id = ?").run(targetId);
+      event(row.post_id, targetId, row.revision, 'restore', 'recorded not published');
+    }),
+
+    /**
+     * A post that went out after the copy and that the copy does not have (ENV-06): saved as published with its link
+     * and items (source `restore`), so its items count as posted (CNT-01) and it is never sent again.
+     */
+    recordRestored: db.transaction((post: RestoredPost): number => {
+      restoring();
+      if (!PLATFORMS.includes(post.platform)) throw new PostRefused(`"${post.platform}" مش منصة`);
+      if (!isLocalTime(post.at)) throw new PostRefused(`"${post.at}" مش ميعاد صحيح`);
+      if (instant(post.at) > now().getTime()) throw new PostRefused(`الميعاد ${post.at.replace('T', ' ')} لسه مجاش: سجّل بس اللي اتنشر فعلاً`);
+      if (post.items.length === 0) throw new PostRefused('اكتب اللي البوست كان عليه (رقم مناقصة واحد على الأقل)');
+      checkItems(post.items);
+      const url = checkLink(post.link);
+      const id = Number(
+        db
+          .prepare('INSERT INTO posts (kind, ends_at, revision, captions, image, created_at) VALUES (?, NULL, 1, ?, ?, ?)')
+          .run(RESTORED_KIND, JSON.stringify({ [post.platform]: url }), '', stamp()).lastInsertRowid,
+      );
+      const item = db.prepare('INSERT INTO post_items (post_id, item_kind, item_id) VALUES (?, ?, ?)');
+      for (const i of post.items) item.run(id, i.kind, i.id);
+      const targetId = Number(
+        db.prepare("INSERT INTO post_targets (post_id, platform, planned_at, state, external_id) VALUES (?, ?, ?, 'published', ?)").run(id, post.platform, post.at, url).lastInsertRowid,
+      );
+      event(id, null, 1, 'restore', 'created', { kind: RESTORED_KIND, items: post.items, targets: [{ platform: post.platform, at: post.at }] });
+      event(id, targetId, 1, 'restore', 'recorded published', { link: url });
+      return id;
+    }),
+
+    /**
+     * The admin has recorded every post since the copy (ENV-06): the database is no longer a restored copy, and its
+     * stop is lifted; the setting's or the board's stays if on.
+     */
+    finishRestore(): KillSwitch {
+      restoring();
+      db.prepare('DELETE FROM settings_state WHERE key = ?').run(BACKUP_COPY_KEY);
       return killSwitch();
     },
 

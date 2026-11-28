@@ -31,19 +31,24 @@ export function esc(value: unknown): string {
 
 /** The whole page: htmx sends every action's answer, the board again, into #board */
 export function page(posts: Post[], options: PageOptions, flash?: Flash): string {
+  return shell('بورد الموافقة', 'board', board(posts, options, flash));
+}
+
+/** A page of the board: htmx puts every action's answer into the element `target` */
+function shell(title: string, target: string, body: string): string {
   return `<!doctype html>
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>TenderShare · بورد الموافقة</title>
+<title>TenderShare · ${esc(title)}</title>
 <script src="/static/htmx.js"></script>
 <style>${STYLE}</style>
 </head>
-<body hx-target="#board" hx-swap="outerHTML">
-<header><h1>بورد الموافقة</h1><p>مفيش حاجة بتتنشر من غير موافقتك.</p></header>
+<body hx-target="#${target}" hx-swap="outerHTML">
+<header><h1>${esc(title)}</h1><p>مفيش حاجة بتتنشر من غير موافقتك.</p></header>
 <p id="request-error" class="flash err" role="alert" hidden></p>
-${board(posts, options, flash)}
+${body}
 <script>${SCRIPT}</script>
 </body>
 </html>`;
@@ -71,13 +76,16 @@ function killSwitchBar(state: KillSwitch): string {
   const turn = (on: boolean, label: string, extra = '') => `<button hx-post="/kill-switch" hx-vals='{"on": "${on ? 'on' : 'off'}"}'${extra}>${esc(label)}</button>`;
   if (!state.on) return `<div class="kill off">${turn(true, '⛔ وقّف كل النشر', ' class="stop"')}</div>`;
   const since = state.changedAt ? ` من ${localTime(new Date(state.changedAt)).replace('T', ' ')}` : '';
-  const why = state.bySetting
-    ? 'متوقف من الإعدادات (KILL_SWITCH=on في .env): عشان يرجع، خليه off وشغّل البرنامج تاني.'
-    : `متوقف من البورد${since}.`;
+  const reasons: string[] = [];
+  if (state.restored !== null) reasons.push(`${esc(restoredLine(state.restored))} <a href="/restore">افتح صفحة الاسترجاع</a>.`);
+  if (state.bySetting) reasons.push(esc('متوقف من الإعدادات (KILL_SWITCH=on في .env): عشان يرجع، خليه off وشغّل البرنامج تاني.'));
+  if (state.byBoard) reasons.push(esc(`متوقف من البورد${since}.`));
+  // Turning off the board's switch while another reason holds says so; only the board's switch is turned here.
+  const others = state.bySetting || state.restored !== null;
   const resume = state.byBoard
-    ? turn(false, state.bySetting ? 'شيل إيقاف البورد' : 'رجّع النشر', ` hx-confirm="${state.bySetting ? 'إيقاف البورد هيتشال، بس النشر هيفضل متوقف من الإعدادات. تكمل؟' : 'النشر هيرجع: البوستات المتوافق عليها اللي ميعادها فات من أقل من ساعة هتتنشر على طول، واللي فات أكتر من ساعة هترجع البورد تستنى ميعاد جديد. تكمل؟'}"`)
+    ? turn(false, others ? 'شيل إيقاف البورد' : 'رجّع النشر', ` hx-confirm="${others ? 'إيقاف البورد هيتشال، بس النشر هيفضل واقف للسبب التاني. تكمل؟' : 'النشر هيرجع: البوستات المتوافق عليها اللي ميعادها فات من أقل من ساعة هتتنشر على طول، واللي فات أكتر من ساعة هترجع البورد تستنى ميعاد جديد. تكمل؟'}"`)
     : '';
-  return `<div class="kill on" role="alert"><p><b>⛔ النشر واقف: مفيش حاجة بتتنشر على أي منصة.</b> ${esc(why)} الموافقة والتعديل شغالين عادي.</p>${resume}</div>`;
+  return `<div class="kill on" role="alert"><p><b>⛔ النشر واقف: مفيش حاجة بتتنشر على أي منصة.</b> ${reasons.join(' ')} الموافقة والتعديل شغالين عادي.</p>${resume}</div>`;
 }
 
 function card(post: Post, targets: Target[], states: readonly TargetState[], options: PageOptions): string {
@@ -121,11 +129,79 @@ ${post.targets
 
   return `<article class="post" id="post-${post.id}">
 <h3>${esc(title)}</h3>
-<img src="/posts/${post.id}/image?r=${post.revision}" alt="" loading="lazy">
+${post.image ? `<img src="/posts/${post.id}/image?r=${post.revision}" alt="" loading="lazy">` : ''}
 <ul>${lines.join('')}</ul>
 ${captions}${editing}${buttons}
 <p class="meta">بوست ${post.id} · نسخة ${post.revision}${post.endsAt ? ` · آخره ${esc(post.endsAt.replace('T', ' '))}` : ''}</p>
 </article>`;
+}
+
+/** The restore page's notice of the copy the program runs from (ADR-028) */
+function restoredLine(restored: string): string {
+  return `البرنامج شغال من نسخة احتياطية اتعملت ${localTime(new Date(restored)).replace('T', ' ')}: سجّل كل بوست اتنشر بعدها قبل ما النشر يرجع.`;
+}
+
+/** What the restore page shows (ENV-06) */
+export interface RestoreView {
+  state: KillSwitch;
+  /** Posts of the copy with a target approved or publishing */
+  candidates: Post[];
+  /** Posts recorded on this page */
+  recorded: Post[];
+  describe?: ((post: Post) => string) | undefined;
+  /** What a recorded post's items are (the idea's): tenders, by their IDs; without it, only the copy's posts are recorded */
+  item?: { kind: string; label: string } | undefined;
+}
+
+/** The restore page (ENV-06, ADR-014 step 5) */
+export function restorePage(view: RestoreView, flash?: Flash): string {
+  return shell('صفحة الاسترجاع', 'restore', restoreBody(view, flash));
+}
+
+export function restoreBody(view: RestoreView, flash?: Flash): string {
+  const message = flash ? `<p class="flash ${flash.ok ? 'ok' : 'err'}" role="status">${esc(flash.text)}</p>` : '';
+  const back = '<p><a href="/">ارجع للبورد</a></p>';
+  if (view.state.restored === null) return `<main id="restore">${message}<p>البرنامج مش شغال من نسخة احتياطية: مفيش حاجة تتسجل هنا.</p>${back}</main>`;
+  const name = (post: Post) => (view.describe ? view.describe(post) : `${post.kind} · ${post.items.map((i) => `${i.kind} ${i.id}`).join('، ')}`);
+
+  const waiting = view.candidates.flatMap((post) =>
+    post.targets
+      .filter((t) => t.state === 'approved' || t.state === 'publishing')
+      .map((t) => {
+        const notOut =
+          t.state === 'publishing'
+            ? `<button hx-post="/restore/targets/${t.id}/not-published" hx-confirm="البوست ده مش على ${esc(PLATFORM_NAMES[t.platform])}؟ هيرجع متوافق عليه، وترفضه أو تديله ميعاد جديد من البورد.">ماتنشرش</button>`
+            : '';
+        return `<li><b>${esc(PLATFORM_NAMES[t.platform])}</b> ${esc(t.at.replace('T', ' '))} · ${esc(STATE_NAMES[t.state])} · ${esc(name(post))}
+<form hx-post="/restore/targets/${t.id}/published" class="inline"><input type="url" name="link" placeholder="لينك البوست على المنصة" required><button>اتنشر</button></form>${notOut}</li>`;
+      }),
+  );
+  const copyPosts = `<section><h2>بوستات النسخة اللي كانت مستنية النشر</h2>
+<p>لكل واحد: لو لقيته على المنصة، حط لينكه ودوس "اتنشر". لو مش موجود: اللي متوافق عليه ارفضه أو اديله ميعاد جديد من البورد، واللي كان بيتنشر دوس "ماتنشرش".</p>
+${waiting.length > 0 ? `<ul>${waiting.join('')}</ul>` : '<p class="empty">مفيش</p>'}</section>`;
+
+  const form = view.item
+    ? `<section><h2>بوست اتنشر ومش موجود في النسخة</h2>
+<p>كل بوست ظهر على أي منصة بعد وقت النسخة ومش في القايمة اللي فوق: سجّله هنا عشان مايتنشرش تاني.</p>
+<form hx-post="/restore/record">
+<label>المنصة <select name="platform" required>${PLATFORMS.map((p) => `<option value="${p}">${esc(PLATFORM_NAMES[p])}</option>`).join('')}</select></label>
+<label>اتنشر إمتى <input type="datetime-local" name="at" required></label>
+<label>اللينك <input type="url" name="link" required></label>
+<label>${esc(view.item.label)} (افصل بينهم بفاصلة) <input type="text" name="items" required></label>
+<button>سجّل</button>
+</form></section>`
+    : '';
+
+  const recorded = `<section><h2>اللي اتسجل</h2>${
+    view.recorded.length > 0
+      ? `<ul>${view.recorded.map((post) => post.targets.map((t) => `<li><b>${esc(PLATFORM_NAMES[t.platform])}</b> ${esc(t.at.replace('T', ' '))} · ${esc(name(post))} · <a href="${esc(t.externalId ?? '')}" rel="noreferrer">اللينك</a></li>`).join('')).join('')}</ul>`
+      : '<p class="empty">لسه مفيش</p>'
+  }</section>`;
+
+  const done = `<section><h2>خلصت؟</h2><p>دوس هنا بس لما تكون سجّلت كل بوست اتنشر من وقت النسخة على كل منصة.</p>
+<button class="stop" hx-post="/restore/done" hx-confirm="متأكد إنك سجّلت كل بوست اتنشر بعد النسخة على كل المنصات؟ بعدها النشر يرجع (لو مفيش إيقاف تاني)، واللي مش متسجل ممكن يتنشر تاني.">خلصت التسجيل</button></section>`;
+
+  return `<main id="restore">${message}<div class="kill on" role="alert"><p><b>⛔ النشر واقف.</b> ${esc(restoredLine(view.state.restored))}</p></div>${copyPosts}${form}${recorded}${done}${back}</main>`;
 }
 
 const STYLE = `
