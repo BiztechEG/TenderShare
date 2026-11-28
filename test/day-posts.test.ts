@@ -10,7 +10,8 @@ import type { Logger } from '../src/engine/logger.ts';
 import { adminActions } from '../src/engine/posts/actions.ts';
 import { createPosts, PostRefused, type Posts, type ReadyPost } from '../src/engine/posts/posts.ts';
 import { actionsByKind } from '../src/tenders/archive-post.ts';
-import { buildCaption, buildDigestCaption, SUBSCRIBE_LINE } from '../src/tenders/content/caption.ts';
+import type { Platform } from '../src/engine/platforms.ts';
+import { buildCaption, buildDigestCaption, SUBSCRIBE_LINE, trackedUrl } from '../src/tenders/content/caption.ts';
 import { createDayPosts, DIGEST_KIND } from '../src/tenders/day-posts.ts';
 import { TENDERS_SCHEMA } from '../src/tenders/db/steps.ts';
 import { TENDER_KINDS } from '../src/tenders/kinds.ts';
@@ -241,8 +242,14 @@ describe('CNT-10 the day posts', () => {
     const { day, posts } = setup();
     await day.prepare();
     const [first, second] = posts.list();
-    const caption = buildCaption(FIVE[0]!, 'real');
-    expect(first!.captions).toEqual({ telegram: caption.telegram, facebook: caption.feed, instagram: caption.feed, linkedin: caption.feed, whatsapp: caption.feed });
+    const on = (p: Platform) => buildCaption({ ...FIVE[0]!, public_url: trackedUrl(FIVE[0]!.public_url, p) }, 'real');
+    expect(first!.captions).toEqual({
+      telegram: on('telegram').telegram,
+      facebook: on('facebook').feed,
+      instagram: on('instagram').feed,
+      linkedin: on('linkedin').feed,
+      whatsapp: on('whatsapp').feed,
+    });
     expect(first!.captions.facebook).toContain('5,000');
     // A post gets captions only for the platforms it goes to.
     expect(Object.keys(second!.captions)).toEqual(['telegram', 'facebook', 'instagram']);
@@ -337,8 +344,12 @@ describe('CNT-10 swap and new image', () => {
     const second = posts.list()[1]!;
     expect(await admin.swap(second.id, 1)).toBe(`البوست ${second.id} اتبدّل`);
     const swapped = posts.get(second.id)!;
-    const caption = buildCaption(FIVE[3]!, 'real');
-    expect(swapped).toMatchObject({ revision: 2, items: [{ kind: 'tender', id: '104' }], captions: { telegram: caption.telegram, facebook: caption.feed, instagram: caption.feed } });
+    const on = (p: Platform) => buildCaption({ ...FIVE[3]!, public_url: trackedUrl(FIVE[3]!.public_url, p) }, 'real');
+    expect(swapped).toMatchObject({
+      revision: 2,
+      items: [{ kind: 'tender', id: '104' }],
+      captions: { telegram: on('telegram').telegram, facebook: on('facebook').feed, instagram: on('instagram').feed },
+    });
     expect(Object.keys(swapped.captions)).toEqual(['telegram', 'facebook', 'instagram']);
     expect(swapped.image).toBe(path.join(dataDir, 'images', DAY, '104.png'));
   });
@@ -538,7 +549,7 @@ describe('CNT-07 paid teasers in the day posts', () => {
     const { day, posts, pages } = setup({ tenders: [...FIVE, ...PAID] });
     await day.prepare();
     const teaser = posts.list()[2]!;
-    expect(teaser.captions.facebook).toBe(buildCaption(PAID[0]!, 'real').feed);
+    expect(teaser.captions.facebook).toBe(buildCaption({ ...PAID[0]!, public_url: trackedUrl(PAID[0]!.public_url, 'facebook') }, 'real').feed);
     for (const caption of Object.values(teaser.captions)) {
       expect(caption).toContain(SUBSCRIBE_LINE);
       expect(caption).not.toContain('جهة');
@@ -781,5 +792,19 @@ describe('CNT-09 generated images in the day posts', () => {
     expect(prompts).toHaveLength(3);
     expect(shown(db).at(-1)).toMatchObject({ tender_id: 101, library_image: 'general/1.jpg', generated_image: null, fallback: 'cap' });
     expect(day.actions.describe!(posts.get(first.id)!)).toContain('🖼️ صورة من المكتبة: صور النهارده من OpenAI خلصت');
+  });
+});
+
+describe('EXT-03 the platform in the post links', () => {
+  it("each platform's caption links to the tender with its own platform; nothing else in the caption changes", async () => {
+    const { day, posts } = setup();
+    await day.prepare();
+    const [first] = posts.list();
+    const url = FIVE[0]!.public_url;
+    for (const [platform, caption] of Object.entries(first!.captions)) {
+      const links = caption!.split('\n').filter((line) => line.startsWith('https://'));
+      expect(links, platform).toEqual([`${url}?s=${platform}`]);
+      expect(caption!.split(`${url}?s=${platform}`).join(url)).toBe(platform === 'telegram' ? buildCaption(FIVE[0]!, 'real').telegram : buildCaption(FIVE[0]!, 'real').feed);
+    }
   });
 });

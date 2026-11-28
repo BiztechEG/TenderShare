@@ -275,13 +275,22 @@ describe('PUB-01 the 09:00 Telegram digest (ADR-032)', () => {
     expect(text).toBe(
       [
         '📋 مناقصات النهارده',
-        '1️⃣ مناقصة عامة | قطاع تجريبي: توريد أجهزة كمبيوتر\n🔗 https://example.test/s/1',
-        '2️⃣ صيانة مباني\n🔗 https://example.test/s/2',
-        '3️⃣ مناقصة رقم 3\n🔗 https://example.test/s/3',
+        '1️⃣ مناقصة عامة | قطاع تجريبي: توريد أجهزة كمبيوتر\n🔗 https://example.test/s/1?s=telegram',
+        '2️⃣ صيانة مباني\n🔗 https://example.test/s/2?s=telegram',
+        '3️⃣ مناقصة رقم 3\n🔗 https://example.test/s/3?s=telegram',
         `التفاصيل كاملة مجانًا على موقعنا 👆\n${WHATSAPP_LINE}`,
       ].join('\n\n'),
     );
     expect(text).not.toContain('جهة تجريبية');
     expect(text).not.toContain('#');
+  });
+});
+
+describe('EXT-03 the platform in a tender link', () => {
+  it('adds s=<platform> to the link, keeping a query it already has', async () => {
+    const { trackedUrl } = await import('../src/tenders/content/caption.ts');
+    expect(trackedUrl('https://tenderegypt.com/s/184233', 'facebook')).toBe('https://tenderegypt.com/s/184233?s=facebook');
+    expect(trackedUrl('https://tenderegypt.com/s/184233?ref=x', 'whatsapp')).toBe('https://tenderegypt.com/s/184233?ref=x&s=whatsapp');
+    expect(trackedUrl('https://tenderegypt.com/s/184233?s=old', 'linkedin')).toBe('https://tenderegypt.com/s/184233?s=linkedin');
   });
 });

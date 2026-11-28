@@ -1,4 +1,5 @@
 import type { EntityNameMode } from '../../config.ts';
+import type { Platform } from '../../engine/platforms.ts';
 import { type Archive, PAID_HIDDEN } from '../site/contract.ts';
 import type { Money, Tender } from '../site/tender.ts';
 import { SECTORS } from './sectors.ts';
@@ -8,6 +9,16 @@ export interface Caption {
   feed: string;
   /** The same content without the hashtag line */
   telegram: string;
+}
+
+/**
+ * A tender's link for one platform (EXT-03, ADR-036): the site's `public_url` with `s=<platform>`, so the site can
+ * record which platform a click came from. A query the URL already has is kept.
+ */
+export function trackedUrl(publicUrl: string, platform: Platform): string {
+  const url = new URL(publicUrl);
+  url.searchParams.set('s', platform);
+  return url.toString();
 }
 
 /** Written instead of the entity's name in `generic` mode, or when the API has none (ADR-005). */
@@ -124,12 +135,13 @@ const DIGEST_NUMBERS = ['1️⃣', '2️⃣', '3️⃣', '4️⃣', '5️⃣'];
 
 /**
  * The 09:00 Telegram digest (PUB-01, ADR-032): a numbered line per tender (its type and sector, then its title) with its
- * link, then the call and the WhatsApp line. Free tenders only; no entity, so the entity mode does not apply.
+ * link (marked as Telegram's, EXT-03), then the call and the WhatsApp line. Free tenders only; no entity, so the
+ * entity mode does not apply.
  */
 export function buildDigestCaption(tenders: readonly Tender[]): string {
   const items = tenders.map((t, i) => {
     const line = known([known([text(t.type), text(t.sector)], ' | '), text(t.title)?.replace(/[.،\s]+$/u, '') ?? null], ': ') ?? `مناقصة رقم ${t.id}`;
-    return `${DIGEST_NUMBERS[i] ?? `${i + 1}.`} ${line}\n🔗 ${t.public_url}`;
+    return `${DIGEST_NUMBERS[i] ?? `${i + 1}.`} ${line}\n🔗 ${trackedUrl(t.public_url, 'telegram')}`;
   });
   return [DIGEST_OPENING, ...items, `${DIGEST_CTA}\n${WHATSAPP_LINE}`].join('\n\n');
 }
