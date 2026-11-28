@@ -53,7 +53,12 @@ export function buildBoardServer(options: BoardOptions): FastifyInstance {
   app.get('/health', async () => ({ status: 'ok', version }));
   if (!posts) return app;
 
-  const pageOptions: PageOptions = { describe: actions.describe?.bind(actions), canRegenerate: actions.regenerate !== undefined, canSwap: actions.swap !== undefined };
+  const pageOptions: PageOptions = {
+    describe: actions.describe?.bind(actions),
+    canRegenerate: actions.regenerate !== undefined,
+    canSwap: actions.swap !== undefined,
+    killSwitch: posts.killSwitch,
+  };
   const html = (reply: FastifyReply, text: string) => reply.type('text/html; charset=utf-8').header('cache-control', 'no-store').send(text);
 
   app.get('/', async (_request, reply) => html(reply, page(posts.list(), pageOptions)));
@@ -113,6 +118,17 @@ export function buildBoardServer(options: BoardOptions): FastifyInstance {
   });
   act('regenerate', (id, revision) => admin.regenerate(id, revision));
   act('swap', (id, revision) => admin.swap(id, revision));
+
+  // The kill switch (APR-04, ADR-027): the board's own, kept over a restart; a stop set in .env stays.
+  app.post('/kill-switch', async (request, reply) => {
+    const form = request.body instanceof URLSearchParams ? request.body : new URLSearchParams();
+    const value = form.get('on');
+    if (value !== 'on' && value !== 'off') return html(reply, board(posts.list(), pageOptions, { ok: false, text: `"${value ?? ''}" مش on ولا off` }));
+    const state = posts.setKillSwitch(value === 'on');
+    log?.warn(`The kill switch was turned ${value} from the board${state.bySetting ? '; KILL_SWITCH=on in .env still stops publishing' : ''}`);
+    const text = value === 'on' ? 'النشر وقف: مفيش حاجة هتتنشر لحد ما ترجّعه' : state.on ? 'إيقاف البورد اتشال، بس النشر لسه واقف من الإعدادات' : 'النشر رجع';
+    return html(reply, board(posts.list(), pageOptions, { ok: true, text }));
+  });
 
   return app;
 }

@@ -14,6 +14,8 @@ export interface Config {
   socialApiSecret: string;
   dataDir: string;
   boardPort: number;
+  /** The kill switch in the settings (APR-04, ADR-027): on stops all publishing, whatever the board says */
+  killSwitch: boolean;
   entityNameMode: EntityNameMode;
   /** Single posts a day per platform (CNT-01) */
   postsPerDay: Record<Platform, number>;
@@ -71,6 +73,9 @@ export function loadConfig(env: Env, rootDir: string): Config {
   if (!Number.isInteger(boardPort) || boardPort < 1024 || boardPort > 65535) {
     problems.push(`BOARD_PORT must be a whole number from 1024 to 65535, got "${portText}"`);
   }
+
+  const killSwitch = value('KILL_SWITCH') ?? 'off';
+  if (killSwitch !== 'on' && killSwitch !== 'off') problems.push(`KILL_SWITCH must be "on" or "off", got "${killSwitch}"`);
 
   const entityNameMode = value('ENTITY_NAME_MODE') ?? 'real';
   if (entityNameMode !== 'real' && entityNameMode !== 'generic') {
@@ -165,6 +170,7 @@ export function loadConfig(env: Env, rootDir: string): Config {
     socialApiSecret: socialApiSecret!,
     dataDir,
     boardPort,
+    killSwitch: killSwitch === 'on',
     entityNameMode: entityNameMode as EntityNameMode,
     postsPerDay,
     postTimes,

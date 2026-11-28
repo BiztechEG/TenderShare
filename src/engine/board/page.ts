@@ -1,5 +1,5 @@
 import { PLATFORM_NAMES, PLATFORMS } from '../platforms.ts';
-import { type Post, STATE_NAMES, type Target, type TargetState } from '../posts/posts.ts';
+import { type KillSwitch, localTime, type Post, STATE_NAMES, type Target, type TargetState } from '../posts/posts.ts';
 
 /** The board's columns by target state (APR-01); rejected targets are not shown, expired ones only the day they expire (APR-03) */
 export const COLUMNS: { title: string; states: readonly TargetState[] }[] = [
@@ -20,6 +20,8 @@ export interface PageOptions {
   /** Whether the idea can give a new image, or another item */
   canRegenerate: boolean;
   canSwap: boolean;
+  /** The kill switch as it is now (APR-04); without it the board shows no switch */
+  killSwitch?: (() => KillSwitch) | undefined;
 }
 
 /** Text put into HTML, escaped */
@@ -57,7 +59,25 @@ export function board(posts: Post[], options: PageOptions, flash?: Flash): strin
     return `<section class="column"><h2>${esc(column.title)} <span class="count">${cards.length}</span></h2>${cards.join('') || '<p class="empty">مفيش</p>'}</section>`;
   });
   const message = flash ? `<p class="flash ${flash.ok ? 'ok' : 'err'}" role="status">${esc(flash.text)}</p>` : '';
-  return `<main id="board">${message}<div class="columns">${columns.join('')}</div></main>`;
+  const stop = options.killSwitch ? killSwitchBar(options.killSwitch()) : '';
+  return `<main id="board">${stop}${message}<div class="columns">${columns.join('')}</div></main>`;
+}
+
+/**
+ * The kill switch (APR-04, ADR-027): turned on with one press, no question asked; turned off only after a question. A
+ * stop set in the settings is said so, and only `.env` lifts it.
+ */
+function killSwitchBar(state: KillSwitch): string {
+  const turn = (on: boolean, label: string, extra = '') => `<button hx-post="/kill-switch" hx-vals='{"on": "${on ? 'on' : 'off'}"}'${extra}>${esc(label)}</button>`;
+  if (!state.on) return `<div class="kill off">${turn(true, '⛔ وقّف كل النشر', ' class="stop"')}</div>`;
+  const since = state.changedAt ? ` من ${localTime(new Date(state.changedAt)).replace('T', ' ')}` : '';
+  const why = state.bySetting
+    ? 'متوقف من الإعدادات (KILL_SWITCH=on في .env): عشان يرجع، خليه off وشغّل البرنامج تاني.'
+    : `متوقف من البورد${since}.`;
+  const resume = state.byBoard
+    ? turn(false, state.bySetting ? 'شيل إيقاف البورد' : 'رجّع النشر', ` hx-confirm="${state.bySetting ? 'إيقاف البورد هيتشال، بس النشر هيفضل متوقف من الإعدادات. تكمل؟' : 'النشر هيرجع: البوستات المتوافق عليها اللي ميعادها فات من أقل من ساعة هتتنشر على طول، واللي فات أكتر من ساعة هترجع البورد تستنى ميعاد جديد. تكمل؟'}"`)
+    : '';
+  return `<div class="kill on" role="alert"><p><b>⛔ النشر واقف: مفيش حاجة بتتنشر على أي منصة.</b> ${esc(why)} الموافقة والتعديل شغالين عادي.</p>${resume}</div>`;
 }
 
 function card(post: Post, targets: Target[], states: readonly TargetState[], options: PageOptions): string {
@@ -134,6 +154,11 @@ button { font: inherit; padding: 4px 12px; border-radius: 6px; border: 1px solid
 button.approve { background: #1F7A3A; color: #fff; border-color: #1F7A3A; }
 button.reject { background: #fff; color: #B3261E; border-color: #B3261E; }
 .flash { padding: 10px 14px; border-radius: 8px; }
+.kill { margin-bottom: 12px; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.kill.on { background: #B3261E; color: #fff; padding: 12px 16px; border-radius: 8px; }
+.kill.on p { margin: 0; flex: 1; }
+.kill.off { justify-content: flex-end; }
+button.stop { color: #B3261E; border-color: #B3261E; font-weight: bold; }
 .flash.ok { background: #E3F4E8; }
 .flash.err { background: #FBE4E2; color: #8C1D18; }
 .meta { font-size: 12px; opacity: .6; margin: 6px 0 0; }

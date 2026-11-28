@@ -29,6 +29,7 @@
 | 21 | CNT-07 (commit `719c2b0` on branch `CNT-07-paid-teasers`; paid-tender teasers: the paid fetch and `site_rank`, teaser places and fallback, teaser caption and design, `PAID_EVERY`, tenders schema step 5) | Codex | triaged: 3 accepted and fixed |
 | 22 | CNT-08 (commit `14d193f` on branch `CNT-08-archive-post`; the daily archive post: the 30-minute check, the archive design and caption, `ARCHIVE_*`, tenders schema step 6) | review agent (`devflow:reviewer`; Codex's 5-hour limit was used up) | triaged: 5 accepted and fixed, 1 accepted (fixed by RV22-01) |
 | 23 | CNT-09 (commit `2896bab` on branch `CNT-09-ai-post-image`; each post's image from OpenAI: the prompt, the client, the daily cap and pause, the fallback note, `OPENAI_*`, tenders schema step 7) | review agent (`devflow:reviewer`; Codex's 5-hour limit was used up) | triaged: 5 accepted and fixed, 1 partly accepted, 1 rejected |
+| 24 | APR-04 (commit `763c4c1` on branch `APR-04-kill-switch`; the kill switch: `KILL_SWITCH`, the board's switch in `settings_state`, `due`/`claim`/`beforeRetry`, the red bar, ADR-027) | review agent (`devflow:reviewer`; Codex's 5-hour limit was used up) | triaged: 7 accepted and fixed, 1 partly accepted, 1 rejected |
 
 <!-- One section per batch:
 
@@ -333,3 +334,19 @@ Reviewed by the review agent, as the supervisor chose, while Codex's 5-hour limi
 | RV23-05 | rejected | "New image" is the admin asking for another image: a library image, with the board's note on why, is what the card says it gives when the API cannot (CNT-09 criterion 3), and the admin can ask again once the API is back. With nothing to give, the engine's "مفيش صورة تانية للبوست" is the answer every idea gives; a reason there needs the engine's `regenerate` to return one, for little gain. The cap case is now tested (RV23-07) |
 | RV23-06 | accepted and fixed | The prompt no longer quotes the Arabic: it says the title, category and sector are given in Arabic for their meaning only and none of their words are to be written in the image. Test: "never quotes the Arabic". Whether real images come out without text is checked on the first live day |
 | RV23-07 | accepted and fixed | Tests added: a failure after images were made (prepare and "new image"), "new image" once the cap is reached (a library image, no API call, the board's note), a restart keeping the day's count, and a timeout counted in the cap. A cap of 0 was tested already (config) |
+
+## Batch 24: APR-04
+
+Reviewed by the review agent, as the supervisor chose, while Codex's 5-hour limit was used up. No finding lets a target reach a publisher while the switch is on. Fixes on branch `APR-04-kill-switch`, not committed yet; their tests are in `test/kill-switch.test.ts`.
+
+| Finding | Verdict | What was done |
+|---|---|---|
+| RV24-01 | accepted and fixed | PUB-07 (the one-hour rule for late targets) now depends on APR-03 instead of PUB-01, and PUB-01 depends on PUB-07, so no publisher ever runs before the rule: a target the switch held for hours cannot go out late. The rule lives in the engine (`due`, `claim`, start), so it needs no publisher. ADR-027 is not rewritten; its "no publisher exists (phase 3)" stays true because of this order |
+| RV24-02 | partly accepted and fixed | `beforeRetry` moves a target back to `approved` only when it has no platform ID; one with an ID stays `publishing`, the answer is still false, and PUB-06 settles it. The same check in `claim` is already PUB-06's criterion ("approved, no external ID, kill switch off"); nothing sets `external_id` before PUB-06, so `claim` is left to it. Test: "stops a target that already has a platform ID but leaves it publishing" |
+| RV24-03 | rejected | `attempts` counts claims that really happened: the claim before the dropped retry did send a first attempt. The retry limit of PUB-06 is per run ("retry twice with a wait"), not read from `attempts`, so a held target loses no retry |
+| RV24-04 | accepted and fixed | PUB-06 has a criterion: every publisher, PUB-01 to PUB-05, calls `beforeRetry` before each retry, with a test per publisher. ADR-027's "PUB-02 to PUB-05" is corrected on the card, not in the accepted ADR |
+| RV24-05 | accepted and fixed | The confirm text says approved posts less than an hour late go out at once and those more than an hour late go back to the board for a new time |
+| RV24-06 | accepted and fixed | PUB-04 and PUB-05 have a criterion: right before the step that publishes, the browser publisher asks `beforeRetry`; with the switch on, nothing is sent and the target is back to `approved`. The name stays; its comment and `docs/architecture/overview.md` say it is also asked there |
+| RV24-07 | accepted and fixed | `.env.example` says a change there takes effect only at restart, and the board's switch stops at once. A blank value is `off` like every other setting's default; a wrong one already fails the start |
+| RV24-08 | accepted and fixed | Tests: with the switch on, `beforeRetry` on an `approved`, `published` or `unknown` target answers false, moves nothing and records no event |
+| RV24-09 | accepted and fixed | `setKillSwitch` writes nothing when the board's switch already is what was asked, so "since HH:MM" stays the time it was turned on. Tests: "keeps the time it was turned on", and turning off a switch never on writes nothing. The page has no auto refresh, as every board page; every press answers with the current bar |

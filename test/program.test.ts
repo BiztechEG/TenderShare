@@ -293,6 +293,24 @@ describe('APR-02 the bot in the program', () => {
   });
 });
 
+describe('APR-04 the kill switch in the program', () => {
+  it('passes KILL_SWITCH to the posts, and says at start that publishing is stopped, by the setting or the board', async () => {
+    const dir = tempDir();
+    const warnings: string[] = [];
+    const log = { ...quiet, warn: (m: string) => warnings.push(m) };
+    const first = await startProgram({ dataDir: dir, boardPort: await freePort(), version: 't', log, killSwitch: true });
+    expect(first.posts.killSwitch()).toMatchObject({ on: true, bySetting: true });
+    expect(warnings).toEqual(['The kill switch is on (KILL_SWITCH=on in .env): nothing is published until it is off']);
+    first.posts.setKillSwitch(true);
+    await first.stop();
+    warnings.length = 0;
+    const again = await startProgram({ dataDir: dir, boardPort: await freePort(), version: 't', log });
+    cleanup.push(() => again.board.server.listening && again.stop());
+    expect(again.posts.killSwitch()).toMatchObject({ on: true, bySetting: false, byBoard: true });
+    expect(warnings[0]).toMatch(/^The kill switch is on \(from the board since .+\): nothing is published until it is off$/);
+  });
+});
+
 describe("CNT-10 the idea's actions in the program", () => {
   it("are made with the program's database and posts, and the board offers their buttons", async () => {
     const port = await freePort();

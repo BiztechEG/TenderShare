@@ -7,9 +7,9 @@ description: Requirements from docs/requirements.md, PUB module. Telegram first,
 ---
 
 ## PUB-01 · Telegram channel
-> status: todo | priority: P0 | layer: core | size: M | phase: 4 | depends: APR-03, ENV-04
+> status: todo | priority: P0 | layer: core | size: M | phase: 4 | depends: APR-03, ENV-04, PUB-07
 
-Needs the bot added as an admin of the channel with posting rights only.
+Needs the bot added as an admin of the channel with posting rights only. It comes after PUB-07, so no publisher ever runs before the one-hour rule for late posts (review batch 24 RV24-01).
 
 - [ ] Approved posts go out with `sendPhoto` at the set times (10:00, 14:30, 20:00 by default, in the settings)
 - [ ] An approved archive post (CNT-08) goes out at once, not at a set time
@@ -28,19 +28,27 @@ Needs the bot added as an admin of the channel with posting rights only.
 - [ ] Sending a failed or unknown target again needs a new time (a new revision) and a new approval before its new deadline; an archive post only until the end of its day (ADR-016)
 - [ ] A target moves to `publishing` in one transaction (approved, no external ID, kill switch off); a post with an `external_id` for a platform is never sent to it again
 - [ ] Tests: lost answer, stop before the ID is saved, two runs at once, an ID already there, a failed and an unknown target sent again after their time, an archive post sent again after the end of its day
+- [ ] Every publisher (PUB-01 to PUB-05) calls `posts.beforeRetry(targetId)` before each retry and stops when it answers false; a test per publisher turns the kill switch on between an attempt and its retry (ADR-027, RV24-04)
 
 #### Log
 - 2026-11-23 [created]
+- 2026-11-28 [note] Review batch 24 RV24-04: ADR-027's "PUB-02 to PUB-05" leaves out Telegram; the criterion above covers PUB-01 too
+- 2026-11-28 [decision] ADR-027: each publisher calls `posts.beforeRetry(targetId)` before every retry; false means the kill switch is on, the target is back to `approved` and the retry is dropped (APR-04 built it)
 - 2026-11-26 [decision] Retries per publisher, browser publishers do not retry, unknown results never retried by themselves (ADR-016, review batch 5 RV5-01, RV5-06)
 
 ## PUB-07 · Posts missed while the machine was off
-> status: todo | priority: P1 | layer: core | size: S | phase: 4 | depends: PUB-01
+> status: todo | priority: P1 | layer: core | size: S | phase: 4 | depends: APR-03
+
+The rule lives in the engine (`due`, `claim` and start), so it is built before the first publisher (PUB-01).
 
 - [ ] At start, a post more than one hour past its time is not published; it returns to the board for a new time and the admin is told
 - [ ] A new time is a new revision and is approved again before it goes out; tests at exactly one hour, past one hour, and after the new time
+- [ ] The same rule holds for approved targets the kill switch held past their time, when it goes off (ADR-027)
 
 #### Log
 - 2026-11-23 [created]
+- 2026-11-28 [decision] ADR-027: targets the kill switch held past their time follow the same one-hour rule when it goes off
+- 2026-11-28 [note] Review batch 24 RV24-01: depends on APR-03 instead of PUB-01, and PUB-01 now depends on it, so the first publisher cannot send a post held for hours
 
 ## PUB-02 · Facebook page
 > status: todo | priority: P0 | layer: core | size: M | phase: 4 | depends: PUB-06
@@ -84,6 +92,7 @@ Needs an Instagram business account linked to the page and `instagram_content_pu
 - [ ] Approved posts go to the company page with human-like pauses; the daily limit is a setting (1 to start)
 - [ ] The limit counts the day's targets that are approved or reached `publishing`, with posts recorded after a restore; approving past it is refused, and it is checked again before publishing (docs/architecture/overview.md §2)
 - [ ] When the page looks different or posting fails, the post is marked failed with a screenshot, and not retried without the admin
+- [ ] Right before the step that publishes, it asks `posts.beforeRetry(targetId)`; when the kill switch went on during the pauses, nothing is sent and the target is back to `approved` (ADR-027, RV24-06)
 
 #### Log
 - 2026-11-23 [created]
@@ -93,6 +102,7 @@ Needs an Instagram business account linked to the page and `instagram_content_pu
 
 - [ ] The admin links WhatsApp Web once with the QR code in the program's browser profile
 - [ ] Approved posts go to the channel the same way as PUB-04, with the same limits and failure handling
+- [ ] Right before the step that publishes, it asks `posts.beforeRetry(targetId)` as in PUB-04, so a kill switch turned on during the pauses sends nothing (ADR-027, RV24-06)
 
 #### Log
 - 2026-11-23 [created]

@@ -13,6 +13,7 @@ describe('ENV-01 settings', () => {
       socialApiSecret: 'test-secret',
       dataDir: path.join(root, 'data'),
       boardPort: 4300,
+      killSwitch: false,
       entityNameMode: 'real',
       postsPerDay: { telegram: 3, facebook: 3, instagram: 3, linkedin: 1, whatsapp: 1 },
       postTimes: {
@@ -93,6 +94,15 @@ describe('APR-02 the approval bot settings', () => {
       expect((err as ConfigError).problems).toEqual(['TELEGRAM_BOT_TOKEN does not look like a bot token from BotFather (digits, a colon, then letters and digits)']);
       expect((err as Error).message).not.toContain(wrong);
     }
+  });
+});
+
+describe('APR-04 the kill switch setting', () => {
+  it('is off by default, on with KILL_SWITCH=on, and refuses any other value', () => {
+    expect(loadConfig(valid, root).killSwitch).toBe(false);
+    expect(loadConfig({ ...valid, KILL_SWITCH: ' on ' }, root).killSwitch).toBe(true);
+    expect(loadConfig({ ...valid, KILL_SWITCH: 'off' }, root).killSwitch).toBe(false);
+    expect(() => loadConfig({ ...valid, KILL_SWITCH: 'yes' }, root)).toThrow('KILL_SWITCH must be "on" or "off", got "yes"');
   });
 });
 
