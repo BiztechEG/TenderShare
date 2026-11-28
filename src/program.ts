@@ -118,22 +118,6 @@ export async function startProgram(options: ProgramOptions): Promise<Program> {
     db.close();
     throw new StartError(`Expired approvals could not be closed: ${reason(err)}`);
   }
-  // A target left `publishing` by a stop while it was sent is settled before anything is published (PUB-06, ADR-016).
-  let interrupted: Interrupted[];
-  try {
-    interrupted = posts.interrupted();
-  } catch (err) {
-    await scheduler.stop();
-    db.close();
-    throw new StartError(`The posts left publishing at the last stop could not be settled: ${reason(err)}`);
-  }
-  for (const found of interrupted) {
-    if (found.link !== null) log.info(`Post ${found.post.id} on ${found.target.platform} was being published at the last stop and had its link: published, ${found.link}`);
-    else {
-      log.warn(`Post ${found.post.id} on ${found.target.platform} was being published at the last stop: unknown, never sent again by itself`);
-      alert(interruptedText(found));
-    }
-  }
   scheduler.add({ name: EXPIRY_JOB, pattern: '* * * * *', run: expire });
   const board = buildBoardServer({ version, posts, log, ...(actions ? { actions } : {}), ...(options.restoreItems ? { restoreItems: options.restoreItems } : {}) });
   try {
@@ -143,6 +127,25 @@ export async function startProgram(options: ProgramOptions): Promise<Program> {
     await board.close();
     db.close();
     throw new StartError(`The board could not start on port ${boardPort}: ${reason(err)}`);
+  }
+  // A target left `publishing` by a stop while it was sent is settled before anything is published (PUB-06, ADR-016).
+  // Only once the board listens: a second program started on the same database stops at its port before it touches a
+  // target the first is sending (RV30-01). Nothing is published, nor any board request served, before this runs.
+  let interrupted: Interrupted[];
+  try {
+    interrupted = posts.interrupted();
+  } catch (err) {
+    await scheduler.stop();
+    await board.close();
+    db.close();
+    throw new StartError(`The posts left publishing at the last stop could not be settled: ${reason(err)}`);
+  }
+  for (const found of interrupted) {
+    if (found.link !== null) log.info(`Post ${found.post.id} on ${found.target.platform} was being published at the last stop and had its link: published, ${found.link}`);
+    else {
+      log.warn(`Post ${found.post.id} on ${found.target.platform} was being published at the last stop: unknown, never sent again by itself`);
+      alert(interruptedText(found));
+    }
   }
   if (bot) {
     const approvalBot = bot;
@@ -198,9 +201,9 @@ export async function startProgram(options: ProgramOptions): Promise<Program> {
     bot,
     alert,
     async stop() {
-      await scheduler.stop();
-      // Retries waiting are cut off (their targets approved again) and the sends going are waited for (PUB-06).
-      await publishing.stop();
+      // Both stop at once: a slow job must not let a waiting retry run out and send after the stop (RV30-03). Retries
+      // waiting are cut off (their targets approved again) and the sends going are waited for (PUB-06).
+      await Promise.all([scheduler.stop(), publishing.stop()]);
       await bot?.stop();
       await board.close();
       db.close();

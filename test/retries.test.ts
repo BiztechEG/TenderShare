@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { buildBoardServer } from '../src/engine/board/server.ts';
 import type { Platform } from '../src/engine/platforms.ts';
-import { type Claimed, createPosts, INTERRUPTED_NOTE } from '../src/engine/posts/posts.ts';
+import { type Claimed, createPosts, INTERRUPTED_NOTE, type Posts } from '../src/engine/posts/posts.ts';
 import { createPublishing, NothingPublished, type Publisher } from '../src/engine/publish/publisher.ts';
 import { interruptedText } from '../src/program.ts';
 import { postsDb, ready, TEST_KINDS } from './fixtures/posts.ts';
@@ -13,9 +13,12 @@ afterEach(async () => {
 
 /**
  * A post for 10:00 on Telegram and Facebook, approved at 08:00, the clock then at 10:00; Telegram's publisher answers
- * as `answer` says, attempt by attempt (a link, or an error to throw)
+ * as `answer` says, attempt by attempt (a link, or an error to throw); it can move the clock and act on the posts
  */
-function setup(answer: (attempt: number, claimed: Claimed) => string | Error, options: { waits?: readonly number[]; browser?: boolean } = {}) {
+function setup(
+  answer: (attempt: number, claimed: Claimed, during: { setClock: (to: string) => void; posts: Posts }) => string | Error,
+  options: { waits?: readonly number[]; browser?: boolean } = {},
+) {
   const db = postsDb();
   let clock = new Date('2026-11-27T08:00');
   const posts = createPosts(db, { kinds: TEST_KINDS, now: () => clock });
@@ -27,7 +30,7 @@ function setup(answer: (attempt: number, claimed: Claimed) => string | Error, op
   const publisher: Publisher = {
     publish: async (claimed) => {
       sent.push(claimed.post.id);
-      const got = answer(sent.length, claimed);
+      const got = answer(sent.length, claimed, { setClock: (to) => (clock = new Date(to)), posts });
       if (got instanceof Error) throw got;
       return got;
     },
@@ -250,6 +253,94 @@ describe('PUB-06 sending a failed or unknown target again needs a new time and a
   });
 });
 
+describe('PUB-06 review batch 30', () => {
+  it('RV30-02 no retry once the target is more than an hour past its time: it fails, and the admin is told', async () => {
+    const { publishing, sent, target, alerts } = setup((_attempt, _claimed, { setClock }) => (setClock('2026-11-27T11:01'), refused()));
+    await publishing.run();
+    expect(sent).toHaveLength(1);
+    expect(target()).toMatchObject({ state: 'failed', lastError: 'تليجرام مش بيرد (ECONNREFUSED)' });
+    expect(alerts).toEqual([
+      'البوست 1 على تليجرام (ميعاده 2026-11-27 10:00) ماتنشرش، ووقته خلص قبل المحاولة التالية: تليجرام مش بيرد (ECONNREFUSED). اديله ميعاد جديد من البورد لو عايزه يتبعت تاني',
+    ]);
+  });
+
+  it('RV30-02 no retry of an archive post once its day has ended', async () => {
+    const db = postsDb();
+    let clock = new Date('2026-11-27T23:58');
+    const posts = createPosts(db, { kinds: TEST_KINDS, now: () => clock });
+    const id = posts.create(ready({ kind: 'archive', endsAt: '2026-11-27T23:59', targets: [{ platform: 'telegram', at: '2026-11-27T23:58' }] }));
+    posts.approve(id, 1, 'board', 'admin');
+    const sent: number[] = [];
+    const publishing = createPublishing({
+      posts,
+      publishers: { telegram: { publish: async () => (sent.push(1), (clock = new Date('2026-11-28T00:00')), Promise.reject(refused())) } },
+      log: { info: () => {}, error: () => {} },
+      alert: () => {},
+      retryWaits: [0, 0],
+    });
+    await publishing.run();
+    expect(sent).toHaveLength(1);
+    expect(posts.get(id)!.targets[0]!.state).toBe('failed');
+  });
+
+  it('RV30-04 a retry dropped after the post changed waits for approval again, not approved at an old revision', async () => {
+    const { posts, id, publishing, target, events } = setup((attempt, _claimed, during) => {
+      if (attempt === 1) {
+        during.posts.setTime(id, 1, 'facebook', '2026-11-27T20:00', 'board');
+        during.posts.setKillSwitch(true);
+      }
+      return refused();
+    });
+    await publishing.run();
+    expect(posts.get(id)!.revision).toBe(2);
+    expect(target()).toMatchObject({ state: 'prepared', approvedRevision: null });
+    expect(events('retry dropped')).toEqual([{ detail: '{"reason":"kill switch","to":"prepared","revision":2}' }]);
+  });
+
+  it('RV30-05 a retry the database cannot record leaves the target failed, not publishing, and tells the admin', async () => {
+    const { posts, publishing, sent, target, alerts } = setup(() => refused());
+    posts.retry = (() => {
+      throw new Error('database is locked');
+    }) as unknown as typeof posts.retry;
+    await publishing.run();
+    expect(sent).toHaveLength(1);
+    expect(target()).toMatchObject({ state: 'failed', lastError: 'تليجرام مش بيرد (ECONNREFUSED)' });
+    expect(alerts).toEqual([
+      'البوست 1 على تليجرام (ميعاده 2026-11-27 10:00) ماتنشرش: تليجرام مش بيرد (ECONNREFUSED). المحاولة التالية ماتعملتش (database is locked): اديله ميعاد جديد من البورد لو عايزه يتبعت تاني',
+    ]);
+  });
+
+  it('RV30-05 a retry cut off by the stop that the database cannot record leaves the target failed', async () => {
+    const { posts, publishing, target } = setup(() => refused(), { waits: [60_000] });
+    posts.dropRetry = (() => {
+      throw new Error('database is locked');
+    }) as unknown as typeof posts.dropRetry;
+    const run = publishing.run();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    await publishing.stop();
+    await run;
+    expect(target().state).toBe('failed');
+  });
+
+  it('RV30-06 a dropped retry changes nothing when its event cannot be saved', () => {
+    const { db, posts, target } = setup(() => 'x');
+    posts.claim(target().id);
+    db.exec("CREATE TRIGGER no_drop BEFORE INSERT ON events WHEN NEW.action = 'retry dropped' BEGIN SELECT RAISE(ABORT, 'events are read-only'); END");
+    expect(() => posts.dropRetry(target().id, 'stopped')).toThrow('events are read-only');
+    expect(target().state).toBe('publishing');
+  });
+
+  it('RV30-07 a restored copy keeps its targets left publishing for the restore page', () => {
+    const { db, posts, target } = setup(() => 'x');
+    posts.claim(target('telegram').id);
+    posts.claim(target('facebook').id);
+    db.prepare("UPDATE post_targets SET external_id = 'https://facebook.com/1' WHERE id = ?").run(target('facebook').id);
+    db.prepare("INSERT INTO settings_state (key, value, changed_at) VALUES ('backup_copy', '2026-11-27T07:00:00.000Z', '2026-11-27T07:00:00.000Z')").run();
+    expect(posts.interrupted()).toEqual([]);
+    expect([target('telegram').state, target('facebook').state]).toEqual(['publishing', 'publishing']);
+  });
+});
+
 describe('PUB-06 the board settles failed and unknown targets', () => {
   function board(state: 'failed' | 'unknown') {
     const db = postsDb();
@@ -276,6 +367,10 @@ describe('PUB-06 the board settles failed and unknown targets', () => {
     expect(html).toContain('ابعته تاني في الميعاد ده');
     expect(html).toContain('لو كان اتنشر هيتنشر مرتين');
     expect(html).toContain('>شيله<');
+    // RV30-07: a stale revision is refused and changes nothing.
+    const stale = await act('published', { revision: '0', platform: 'telegram', link: 'https://t.me/tenders/2' });
+    expect(stale.body).toContain('اتغيّر من ساعة ما فتحته');
+    expect(posts.get(id)!.targets[0]).toMatchObject({ state: 'unknown', externalId: null });
     const res = await act('published', { revision: '1', platform: 'telegram', link: 'https://t.me/tenders/2' });
     expect(res.body).toContain('اتسجل إنه اتنشر على تليجرام');
     expect(posts.get(id)!.targets[0]).toMatchObject({ state: 'published', externalId: 'https://t.me/tenders/2' });

@@ -35,6 +35,7 @@
 | 27 | Re-review of the batch 26 fixes (commit `40680f0` on branch `ENV-06-restore-page`, diff against `d4142eb`; ADR-029) | Codex | triaged: 3 accepted and fixed |
 | 28 | PUB-07 (commit `e0cf7d7` on branch `PUB-07-missed-posts`; ADR-030) | Codex | triaged: 2 accepted and fixed, 1 supervisor decision (accepted and fixed, ADR-031) |
 | 29 | PUB-01 (commit `be1abd3` on branch `PUB-01-telegram-channel`; ADR-032) | Codex | triaged: 5 accepted and fixed |
+| 30 | PUB-06 (commit `d74baa5` on branch `PUB-06-retries`; ADR-033) | Codex | triaged: 7 accepted and fixed |
 
 <!-- One section per batch:
 
@@ -412,3 +413,17 @@ Fixes on branch `PUB-01-telegram-channel`, not committed yet; tests in `test/pub
 | RV29-03 | accepted and fixed | Checked: the `TELEGRAM_CHANNEL` error echoed the value, and `main` logs it, so a token pasted there would reach the log. The error now gives only the value's length. Test: the token set as the channel is not in the error |
 | RV29-04 | accepted and fixed | Checked: approval closes 30 minutes before the time (APR-03), so "a few minutes ahead" cannot be approved. README and the card's how-to-test now say a time more than 30 minutes ahead |
 | RV29-05 | accepted and fixed | The 4096-character text limit had no test. Added: 4096 is sent, 4097 is refused as nothing published with no call |
+
+## Batch 30: PUB-06
+
+Fixes on branch `PUB-06-retries`, not committed yet; tests in `test/retries.test.ts` ("PUB-06 review batch 30", and the board test's stale revision) and `test/program.test.ts` ("PUB-06 review batch 30 in the program"). All but RV30-07's fail without the fixes.
+
+| Finding | Verdict | What was done |
+|---|---|---|
+| RV30-01 | accepted and fixed | Checked: `interrupted()` ran before the board listened, so a second program on the same database (a manual `npm start` beside the logon task) turned the first one's live send `unknown` before failing on the port, and the first one's answer could then not be saved. It now runs right after the board listens: the port is taken, so a second program stops before it touches a target. A lock for two programs on different ports is not added: the port is the one the board and the task use. Test: "a second program on the same database stops at its port…" |
+| RV30-02 | accepted and fixed | Checked: a retry did not check the post's end or the missed hour. `posts.retry` now answers `late` for either, and the run marks the target `failed` with its last reason and an alert saying its time ran out. Tests: past the hour, and an archive post past the end of its day |
+| RV30-03 | accepted and fixed | Checked: `stop()` waited for every job before cutting off the retries, so a slow job (the day's posts) let a waiting retry run out and send. The scheduler and the publishing now stop at once. Test: "the stop cuts off a waiting retry at once, even while another job is still running" |
+| RV30-04 | accepted and fixed | Checked: a retry dropped after another platform's new time (a new revision) went back to `approved` at the old revision, which `due` never takes and the board cannot approve again. It now goes back to `prepared` (approval cleared) when the revisions differ, with that in its event |
+| RV30-05 | accepted and fixed | Checked: a database error in `retry` or `dropRetry` ended the send with a log line and left the target `publishing`. It is now saved `failed` with the last reason (nothing went out), through the same save that keeps an answer the database could not take (RV29-01), and the admin is told the next attempt was not made. Tests for both paths |
+| RV30-06 | accepted and fixed | `posts.dropRetry` is now one transaction. Test: an event that cannot be saved leaves the target `publishing` |
+| RV30-07 | accepted and fixed | Tests added: on a restored copy, targets left `publishing` (with and without a link) are left for the restore page; `/published` with a stale revision is refused and changes nothing |

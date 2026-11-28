@@ -103,14 +103,35 @@ export function createPublishing({ posts, publishers, log, alert, retryWaits = R
         const next = retries[attempt - 1];
         if (nothing && next !== undefined) {
           log.error(`Post ${post.id} on ${target.platform} was not published (attempt ${attempt}), trying again in ${Math.round(next / 1000)} s: ${why}`);
-          if (!(await wait(next))) {
-            posts.dropRetry(target.id, 'stopped');
-            log.info(`Post ${post.id} on ${target.platform}: its retry was cut off by the stop; it is approved again`);
+          // A database error here would leave the target `publishing`: it is saved failed instead, nothing having
+          // gone out (RV30-05).
+          let decision: 'go' | 'dropped' | 'late' | 'gone' | 'stopped';
+          try {
+            if (await wait(next)) decision = posts.retry(target.id, attempt + 1);
+            else {
+              posts.dropRetry(target.id, 'stopped');
+              decision = 'stopped';
+            }
+          } catch (dbErr) {
+            const dbWhy = dbErr instanceof Error ? dbErr.message : String(dbErr);
+            log.error(`Post ${post.id} on ${target.platform}: its retry could not be recorded: ${dbWhy}`);
+            if (save(target.id, { state: 'failed', error: why }, where)) tell(`${where} ماتنشرش: ${why}. المحاولة التالية ماتعملتش (${dbWhy}): اديله ميعاد جديد من البورد لو عايزه يتبعت تاني`);
+            return;
+          }
+          if (decision === 'stopped') {
+            log.info(`Post ${post.id} on ${target.platform}: its retry was cut off by the stop; it waits to go out again`);
             return;
           }
           // The kill switch on, or the target no longer ours: nothing more is sent (ADR-027).
-          if (!posts.retry(target.id, attempt + 1)) {
-            log.info(`Post ${post.id} on ${target.platform}: its retry was dropped (the kill switch is on); it is approved again`);
+          if (decision === 'dropped' || decision === 'gone') {
+            log.info(`Post ${post.id} on ${target.platform}: its retry was dropped (${decision === 'dropped' ? 'the kill switch is on' : 'it is no longer being published'})`);
+            return;
+          }
+          if (decision === 'late') {
+            // Not sent past the post's end or the missed hour (PUB-07, RV30-02): it failed with its last reason.
+            if (!save(target.id, { state: 'failed', error: why }, where)) return;
+            log.error(`Post ${post.id} on ${target.platform} was not published, and its time ran out before a retry: ${why}`);
+            tell(`${where} ماتنشرش${attempt > 1 ? ` بعد ${attempt} محاولات` : ''}، ووقته خلص قبل المحاولة التالية: ${why}. اديله ميعاد جديد من البورد لو عايزه يتبعت تاني`);
             return;
           }
           continue;

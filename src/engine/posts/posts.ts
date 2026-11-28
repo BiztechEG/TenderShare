@@ -346,12 +346,18 @@ export function createPosts(db: Db, options: PostsOptions) {
         "SELECT t.post_id, COALESCE(t.approved_revision, p.revision) AS revision FROM post_targets t JOIN posts p ON p.id = t.post_id WHERE t.id = ? AND t.state = 'publishing' AND t.external_id IS NULL",
       )
       .get(targetId) as { post_id: number; revision: number } | undefined;
-  /** A retry not made: nothing was sent for it, so the target is back to `approved` (ADR-016, ADR-027) */
+  /**
+   * A retry not made: nothing was sent for it, so the target is back to `approved` (ADR-016, ADR-027); or to
+   * `prepared` when the post changed while it was sent (another platform's new time): its approval was of an older
+   * revision, which `due` no longer takes, so it is approved again (RV30-04)
+   */
   const dropRetry = (targetId: number, reason: 'kill switch' | 'stopped') => {
     const row = publishingRow(targetId);
     if (!row) return;
-    db.prepare("UPDATE post_targets SET state = 'approved' WHERE id = ?").run(targetId);
-    event(row.post_id, targetId, row.revision, 'scheduler', 'retry dropped', { reason });
+    const current = (db.prepare('SELECT p.revision FROM post_targets t JOIN posts p ON p.id = t.post_id WHERE t.id = ?').get(targetId) as { revision: number }).revision;
+    if (row.revision === current) db.prepare("UPDATE post_targets SET state = 'approved' WHERE id = ?").run(targetId);
+    else db.prepare("UPDATE post_targets SET state = 'prepared', approved_revision = NULL, approved_by = NULL, approved_at = NULL WHERE id = ?").run(targetId);
+    event(row.post_id, targetId, row.revision, 'scheduler', 'retry dropped', { reason, ...(row.revision === current ? {} : { to: 'prepared', revision: current }) });
   };
 
   /** A new revision: approved targets back to `prepared`, and the change itself recorded */
@@ -541,24 +547,28 @@ export function createPosts(db: Db, options: PostsOptions) {
     }),
 
     /**
-     * Before an API publisher's retry (PUB-06, ADR-016): false when the kill switch is on (the target is back to
-     * `approved`, as `beforeRetry` does) or the target is no longer `publishing` with no platform ID; else the attempt
-     * is counted and logged, and the retry goes on.
+     * Before an API publisher's retry (PUB-06, ADR-016): `dropped` when the kill switch is on (the target back to
+     * `approved`, as `beforeRetry` does); `late` when the post has ended or the target is now more than an hour past its
+     * time (PUB-07): it is not sent late, and the caller marks it failed (RV30-02); `gone` when it is no longer
+     * `publishing` with no platform ID. Else the attempt is counted and logged, and the retry goes on (`go`).
      */
-    retry: db.transaction((targetId: number, attempt: number): boolean => {
+    retry: db.transaction((targetId: number, attempt: number): 'go' | 'dropped' | 'late' | 'gone' => {
       if (killSwitch().on) {
         dropRetry(targetId, 'kill switch');
-        return false;
+        return 'dropped';
       }
       const row = publishingRow(targetId);
-      if (!row) return false;
+      if (!row) return 'gone';
+      const post = load(row.post_id);
+      const target = post.targets.find((t) => t.id === targetId)!;
+      if (ended(post) || missed(post, target.at)) return 'late';
       db.prepare('UPDATE post_targets SET attempts = attempts + 1 WHERE id = ?').run(targetId);
       event(row.post_id, targetId, row.revision, 'scheduler', 'retrying', { attempt });
-      return true;
+      return 'go';
     }),
 
-    /** A retry the program's stop cut off (PUB-06): nothing was sent for it, so the target is back to `approved` */
-    dropRetry: (targetId: number, reason: 'kill switch' | 'stopped'): void => dropRetry(targetId, reason),
+    /** A retry the program's stop cut off (PUB-06): nothing was sent for it, so the target is back to `approved` (one transaction, RV30-06) */
+    dropRetry: db.transaction((targetId: number, reason: 'kill switch' | 'stopped'): void => dropRetry(targetId, reason)),
 
     /**
      * At start (PUB-06, ADR-016): every target still `publishing`, left by a stop while it was sent. One with its

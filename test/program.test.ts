@@ -10,6 +10,7 @@ import { DB_FILE, openDatabase, runSchemaSteps } from '../src/engine/db/database
 import { ENGINE_SCHEMA } from '../src/engine/db/steps.ts';
 import type { Logger } from '../src/engine/logger.ts';
 import { INTERRUPTED_NOTE, MISSED_NOTE, createPosts } from '../src/engine/posts/posts.ts';
+import { NothingPublished } from '../src/engine/publish/publisher.ts';
 import { BACKUP_JOB, BOT_JOB, EXPIRY_JOB, type Program, PUBLISH_JOB, StartError, startProgram } from '../src/program.ts';
 import { ready, TEST_KINDS } from './fixtures/posts.ts';
 import { BOT_INFO, TOKEN } from './fixtures/telegram.ts';
@@ -309,6 +310,77 @@ describe('PUB-06 a post left publishing at the last stop', () => {
     expect(alerts).toHaveLength(1);
     expect(alerts[0]).toContain('كان بيتنشر لما البرنامج وقف');
     expect(sent).toEqual([]);
+  });
+});
+
+describe('PUB-06 review batch 30 in the program', () => {
+  /** A database with an archive post approved for this minute, so it goes out as soon as the program starts */
+  function dueNow() {
+    const dir = tempDir();
+    const db = openDatabase(dir);
+    runSchemaSteps(db, [ENGINE_SCHEMA]);
+    const now = new Date();
+    const minute = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}T${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+    const maker = createPosts(db, { kinds: TEST_KINDS, now: () => now });
+    const id = maker.create(ready({ kind: 'archive', endsAt: null, targets: [{ platform: 'telegram', at: minute }] }));
+    maker.approve(id, 1, 'board', 'admin');
+    db.close();
+    return { dir, id };
+  }
+  const until = async (done: () => boolean) => {
+    for (let i = 0; i < 200 && !done(); i++) await new Promise((resolve) => setTimeout(resolve, 10));
+  };
+
+  it('RV30-01 a second program on the same database stops at its port and leaves the first one\'s send alone', async () => {
+    const { dir, id } = dueNow();
+    let answer: (link: string) => void = () => {};
+    const port = await freePort();
+    const first = await startProgram({
+      dataDir: dir,
+      boardPort: port,
+      version: 't',
+      log: quiet,
+      kinds: TEST_KINDS,
+      alert: () => {},
+      publishers: { telegram: { publish: () => new Promise<string>((resolve) => (answer = resolve)) } },
+    });
+    cleanup.push(() => first.board.server.listening && first.stop());
+    await until(() => first.posts.get(id)!.targets[0]!.state === 'publishing');
+    const alerts: string[] = [];
+    await expect(startProgram({ dataDir: dir, boardPort: port, version: 't', log: quiet, kinds: TEST_KINDS, alert: (t) => alerts.push(t) })).rejects.toThrow(StartError);
+    expect(first.posts.get(id)!.targets[0]!.state).toBe('publishing');
+    expect(alerts).toEqual([]);
+    answer('https://t.me/tenders/1');
+    await until(() => first.posts.get(id)!.targets[0]!.state === 'published');
+    expect(first.posts.get(id)!.targets[0]).toMatchObject({ state: 'published', externalId: 'https://t.me/tenders/1' });
+  });
+
+  it('RV30-03 the stop cuts off a waiting retry at once, even while another job is still running', async () => {
+    const { dir, id } = dueNow();
+    const sent: number[] = [];
+    const program = await startProgram({
+      dataDir: dir,
+      boardPort: await freePort(),
+      version: 't',
+      log: quiet,
+      kinds: TEST_KINDS,
+      alert: () => {},
+      retryWaits: [100, 100],
+      publishers: { telegram: { publish: async () => (sent.push(1), Promise.reject(new NothingPublished('تليجرام مش بيرد (ECONNREFUSED)'))) } },
+    });
+    cleanup.push(() => program.board.server.listening && program.stop());
+    await until(() => sent.length === 1);
+    let release: () => void = () => {};
+    program.scheduler.add({ name: 'slow', pattern: '0 0 1 1 *', run: () => new Promise<void>((resolve) => (release = resolve)) });
+    void program.scheduler.runNow('slow');
+    const stopping = program.stop();
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(sent).toHaveLength(1);
+    release();
+    await stopping;
+    const db = openDatabase(dir);
+    expect(db.prepare('SELECT state FROM post_targets WHERE post_id = ?').get(id)).toEqual({ state: 'approved' });
+    db.close();
   });
 });
 
