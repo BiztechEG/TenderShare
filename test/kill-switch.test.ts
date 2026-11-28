@@ -28,7 +28,7 @@ function setup(bySetting = false) {
 describe('APR-04 the kill switch stops all publishing', () => {
   it('turned on from the board: no target is due and none can be claimed; turned off, they are again', () => {
     const { posts, telegram } = setup();
-    expect(posts.killSwitch()).toEqual({ on: false, bySetting: false, byBoard: false, changedAt: null });
+    expect(posts.killSwitch()).toEqual({ on: false, bySetting: false, byBoard: false, changedAt: null, restored: null });
     expect(posts.due()).toHaveLength(2);
     expect(posts.setKillSwitch(true)).toMatchObject({ on: true, byBoard: true, changedAt: new Date('2026-11-27T10:00').toISOString() });
     expect(posts.due()).toEqual([]);
@@ -41,7 +41,7 @@ describe('APR-04 the kill switch stops all publishing', () => {
 
   it('set in the settings: publishing stays stopped whatever the board does', () => {
     const { posts, telegram } = setup(true);
-    expect(posts.killSwitch()).toEqual({ on: true, bySetting: true, byBoard: false, changedAt: null });
+    expect(posts.killSwitch()).toEqual({ on: true, bySetting: true, byBoard: false, changedAt: null, restored: null });
     expect(posts.setKillSwitch(false)).toMatchObject({ on: true, bySetting: true, byBoard: false });
     expect(posts.due()).toEqual([]);
     expect(posts.claim(telegram().id)).toBeNull();
@@ -121,7 +121,7 @@ describe('APR-04 turning the switch to what it already is', () => {
 
   it('writes nothing when the board turns off a switch that was never on', () => {
     const { posts } = setup();
-    expect(posts.setKillSwitch(false)).toEqual({ on: false, bySetting: false, byBoard: false, changedAt: null });
+    expect(posts.setKillSwitch(false)).toEqual({ on: false, bySetting: false, byBoard: false, changedAt: null, restored: null });
   });
 });
 

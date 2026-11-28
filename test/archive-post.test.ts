@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import type { Config } from '../src/config.ts';
+import { BACKUP_COPY_KEY } from '../src/engine/db/backup.ts';
 import { type Db, openDatabase, runSchemaSteps } from '../src/engine/db/database.ts';
 import { ENGINE_SCHEMA } from '../src/engine/db/steps.ts';
 import type { Logger } from '../src/engine/logger.ts';
@@ -119,6 +120,28 @@ function setup(options: { answers?: Answer[]; rules?: Config['archive']; at?: st
     },
   };
 }
+
+describe('ENV-06 the archive on a restored copy', () => {
+  const asCopy = (db: Db) => db.prepare('INSERT INTO settings_state (key, value, changed_at) VALUES (?, ?, ?)').run(BACKUP_COPY_KEY, '2026-11-26T07:00:00.000Z', 'a');
+
+  it('makes nothing and asks nothing until the restore page is done, then makes it (RV26-01)', async () => {
+    const { db, archive, posts, requests } = setup({ at: '10:17' });
+    asCopy(db);
+    expect(await archive.check()).toEqual({ outcome: 'restoring' });
+    expect(requests).toEqual([]);
+    posts.finishRestore();
+    expect(await archive.check()).toEqual({ outcome: 'posted', postId: 1 });
+  });
+
+  it("takes a day's archive recorded on the restore page as done, so it is not made again (RV26-03)", async () => {
+    const { db, archive, posts, requests } = setup({ at: '10:17' });
+    asCopy(db);
+    posts.recordRestored({ platform: 'telegram', at: `${DAY}T10:00`, link: 'https://t.me/c/archive', items: [{ kind: 'archive_day', id: DAY }] });
+    posts.finishRestore();
+    expect(await archive.check()).toEqual({ outcome: 'done' });
+    expect(requests).toEqual([]);
+  });
+});
 
 describe('CNT-08 the archive caption (ADR-025)', () => {
   it('is the list template: the date, the count, the top 3 sectors and the archive link, numbers from the endpoint', () => {

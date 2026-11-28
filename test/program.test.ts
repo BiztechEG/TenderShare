@@ -1,10 +1,11 @@
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
+import { createBackup } from '../src/engine/db/backup.ts';
 import { DB_FILE, openDatabase, runSchemaSteps } from '../src/engine/db/database.ts';
 import { ENGINE_SCHEMA } from '../src/engine/db/steps.ts';
 import type { Logger } from '../src/engine/logger.ts';
@@ -308,6 +309,28 @@ describe('APR-04 the kill switch in the program', () => {
     cleanup.push(() => again.board.server.listening && again.stop());
     expect(again.posts.killSwitch()).toMatchObject({ on: true, bySetting: false, byBoard: true });
     expect(warnings[0]).toMatch(/^The kill switch is on \(from the board since .+\): nothing is published until it is off$/);
+  });
+});
+
+describe('ENV-06 a restored copy in the program', () => {
+  it('says at start that it runs from a copy, with the restore page, and nothing is published', async () => {
+    const live = tempDir();
+    const db = openDatabase(live);
+    runSchemaSteps(db, [ENGINE_SCHEMA]);
+    const copies = tempDir();
+    const made = (await createBackup(db, { dir: copies, keep: 14, now: () => new Date('2026-11-27T09:00') }).run()).made!;
+    db.close();
+    const dataDir = path.join(tempDir(), 'restored');
+    mkdirSync(dataDir);
+    copyFileSync(made, path.join(dataDir, DB_FILE));
+    const warnings: string[] = [];
+    const port = await freePort();
+    const program = await startProgram({ dataDir, boardPort: port, version: 't', log: { ...quiet, warn: (m: string) => warnings.push(m) } });
+    cleanup.push(() => program.board.server.listening && program.stop());
+    expect(program.posts.killSwitch()).toMatchObject({ on: true, restored: new Date('2026-11-27T09:00').toISOString() });
+    expect(warnings).toEqual([
+      `The kill switch is on (running from a database copy made at ${new Date('2026-11-27T09:00').toISOString()}: record every post since it on the board's restore page, http://127.0.0.1:${port}/restore): nothing is published until it is off`,
+    ]);
   });
 });
 

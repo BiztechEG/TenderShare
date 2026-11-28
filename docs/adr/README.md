@@ -32,3 +32,4 @@ One file per decision. Format: [../conventions.md](../conventions.md) §4. New d
 | [ADR-026](026-openai-image-model-quality-and-fallback.md) | The post image uses gpt-image-2 at medium quality; a failure pauses the API and the board names the fallback | accepted | 2026-11-28 |
 | [ADR-027](027-kill-switch-sources-and-held-posts.md) | The kill switch: the board and `KILL_SWITCH` in `.env`, either stops, kept over a restart; posts it held follow PUB-07 | accepted | 2026-11-28 |
 | [ADR-028](028-backup-folder-default-and-restored-copy.md) | Copies go to `<DATA_DIR>/backups` when `BACKUP_DIR` is not set (with a warning); each copy marks itself, and a restored copy stops publishing until the restore page is done (ENV-06) | accepted | 2026-11-28 |
+| [ADR-029](029-no-new-posts-while-restoring.md) | No post is made or swapped while restoring; the restore page lists every unsettled target and records the idea's item kinds (tenders, the archive day) | accepted | 2026-11-28 |

@@ -31,6 +31,8 @@
 | 23 | CNT-09 (commit `2896bab` on branch `CNT-09-ai-post-image`; each post's image from OpenAI: the prompt, the client, the daily cap and pause, the fallback note, `OPENAI_*`, tenders schema step 7) | review agent (`devflow:reviewer`; Codex's 5-hour limit was used up) | triaged: 5 accepted and fixed, 1 partly accepted, 1 rejected |
 | 24 | APR-04 (commit `763c4c1` on branch `APR-04-kill-switch`; the kill switch: `KILL_SWITCH`, the board's switch in `settings_state`, `due`/`claim`/`beforeRetry`, the red bar, ADR-027) | review agent (`devflow:reviewer`; Codex's 5-hour limit was used up) | triaged: 7 accepted and fixed, 1 partly accepted, 1 rejected |
 | 25 | ENV-04 (commit `43cabad` on branch `ENV-04-daily-backup`; the daily copy: `src/engine/db/backup.ts`, the hourly job, `BACKUP_DIR` and `BACKUP_KEEP`, the README's restore steps, ADR-028) | Codex | triaged: 6 accepted and fixed |
+| 26 | ENV-06 (commit `d4142eb` on branch `ENV-06-restore-page`; the restore page, the automatic stop on a restored copy, the start warning, the README's restore steps) | Codex | triaged: 5 accepted and fixed |
+| 27 | Re-review of the batch 26 fixes (commit `40680f0` on branch `ENV-06-restore-page`, diff against `d4142eb`; ADR-029) | Codex | triaged: 3 accepted and fixed |
 
 <!-- One section per batch:
 
@@ -364,3 +366,25 @@ Fixes on branch `ENV-04-daily-backup`, not committed yet; their tests are in `te
 | RV25-04 | accepted and fixed | Every check deletes the `.part` files of the program's copy names (one check runs at a time, so none is being written then). Test: "deletes the part a stopped copy left on an earlier day" |
 | RV25-05 | accepted and fixed | Pruning runs at every check, also once today's copy exists, and never throws: a file it cannot delete is returned in `notDeleted`, logged as a warning that it is tried again within the hour, and the copy is not reported as failed. Test: "tries again at the next check an old copy it could not delete" (an open connection locks the old copy on Windows, where the checks run) |
 | RV25-06 | accepted and fixed | README step 5 names targets the copy shows as `approved` or `publishing`, as ADR-014 does: one not on the platform did not go out and is rejected or given a new time |
+
+## Batch 26: ENV-06
+
+Fixes on branch `ENV-06-restore-page`, not committed yet; the rules they add are ADR-029.
+
+| Finding | Verdict | What was done |
+|---|---|---|
+| RV26-01 | accepted and fixed | Three parts. The engine refuses to make a post or swap an item while the database is a restored copy; the day's posts and the archive check wait quietly and run after "done" (the day-posts job every 15 minutes, the archive check in its window). The restore page lists every target the copy shows not settled (`prepared`, `approved`, `publishing`, `failed`, `unknown`), and each can be recorded as published. A new record is refused when a listed post has the same item on the same platform. Tests in `test/restore.test.ts` ("lists a copy's post still waiting for approval…", "makes no post and swaps no item while restoring…"), `test/day-posts.test.ts` and `test/archive-post.test.ts` |
+| RV26-02 | accepted and fixed | `recordNotPublished` refuses a publishing target with a platform ID ("it went out: record it as published"), and the page shows "ماتنشرش" only for one with no ID. Tests: "keeps a publishing target the platform answered with an ID…" and "offers \"not published\" only…" |
+| RV26-03 | accepted and fixed | The idea gives the restore page its item kinds (`src/tenders/restore-items.ts`): tenders and the archive day. A recorded archive day counts as done for the archive check, so the day's archive is not made again. Tests: the board test records an archive day; "takes a day's archive recorded on the restore page as done…" |
+| RV26-04 | accepted and fixed | Each item kind reads its IDs: a tender is a whole number above 0, with Arabic and Persian digits read as ASCII; an archive day is a real YYYY-MM-DD date. Anything else is refused, naming the text. Tests: "reads a tender ID or an archive day…" and the board refusals |
+| RV26-05 | accepted and fixed | A trigger that refuses every event makes `recordRestored`, `recordPublished` and `recordNotPublished` fail after their first writes; the counts of posts, items, targets and events and both targets' states are unchanged. Test: "leaves nothing behind when a record fails part way" |
+
+## Batch 27: ENV-06, re-review of batch 26
+
+Fixes on branch `ENV-06-restore-page`, not committed yet; tests in `test/restore.test.ts` ("ENV-06 review batch 27").
+
+| Finding | Verdict | What was done |
+|---|---|---|
+| RV27-01 | accepted and fixed | `expire()` closes nothing while the database is a restored copy, so a copy's target past its approval stays prepared and listed until the admin settles it; the first run after "done" closes it. And approval is refused for an item a post recorded on the restore page already put on that platform, so a copy's target expired in the copy, revived with a new time after the restore, cannot repeat it. Tests: "closes nothing by itself while restoring…" and "never approves again an item recorded as published on that platform…" |
+| RV27-02 | accepted and fixed | The swap asks `posts.noNewWhileRestoring()` before calling the idea, so no pick starts on a copy (and after "done" nothing can be recorded, so no record can land during a pick). `replaceContent` also refuses new items recorded on one of the post's open platforms. Test: "refuses a swap on a copy before the idea picks…" |
+| RV27-03 | accepted and fixed | `tenderId` takes any whole number above 0 that is a safe integer, as the API contract's `Number.isInteger(value) && value > 0` does for the numbers it can carry; the 10-digit limit is gone. Test: `12345678901` is read, `9007199254740993` is refused |

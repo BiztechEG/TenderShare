@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import type { Config } from '../src/config.ts';
+import { BACKUP_COPY_KEY } from '../src/engine/db/backup.ts';
 import { type Db, openDatabase, runSchemaSteps } from '../src/engine/db/database.ts';
 import { ENGINE_SCHEMA } from '../src/engine/db/steps.ts';
 import type { Logger } from '../src/engine/logger.ts';
@@ -160,6 +161,18 @@ function setup(options: SetupOptions = {}) {
     },
   };
 }
+
+describe('ENV-06 the day posts on a restored copy', () => {
+  it('makes no post until the restore page is done, opening no browser; then the next run makes the day (RV26-01)', async () => {
+    const { db, day, posts, browsers } = setup();
+    db.prepare('INSERT INTO settings_state (key, value, changed_at) VALUES (?, ?, ?)').run(BACKUP_COPY_KEY, '2026-11-26T06:00:00.000Z', 'a');
+    expect(await day.prepare()).toBeNull();
+    expect(browsers.opened).toBe(0);
+    expect(posts.list()).toEqual([]);
+    posts.finishRestore();
+    expect(await day.prepare()).toBe(3);
+  });
+});
 
 describe('CNT-10 the day posts', () => {
   it("makes the day's posts after its fetch: the best tenders, each platform's n-th post at its n-th time", async () => {

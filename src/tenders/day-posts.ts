@@ -64,7 +64,9 @@ export interface DayPosts {
 export const DAY_POSTS_JOB = 'day-posts';
 export const DAY_POSTS_PATTERN = '*/15 7-21 * * *';
 
-const ITEM = 'tender';
+/** A post's item for a tender, by its ID: what "never posted before" counts (CNT-01) */
+export const TENDER_ITEM = 'tender';
+const ITEM = TENDER_ITEM;
 type Access = Tender['access'];
 
 interface Rendered {
@@ -180,6 +182,9 @@ export function createDayPosts(options: DayPostsOptions): DayPosts {
   async function prepareDay(): Promise<number | null> {
     const day = inCairo(now()).day;
     if (!fetchDone(db, day, rules.paidEvery > 0) || prepared.get(day)) return null;
+    // On a restored copy the day waits for the restore page: a tender posted after the copy is not known until it is
+    // recorded there. The job's next run after "done" makes the day (RV26-01).
+    if (posts.killSwitch().restored !== null) return null;
 
     // Post i goes to each platform that has an i-th post a day, at that platform's i-th time; a slot whose approval
     // has already closed is dropped, and a post with none left is not made: the best tenders take the slots still open.

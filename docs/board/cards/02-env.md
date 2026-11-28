@@ -93,18 +93,25 @@ Found while writing the architecture overview (ARC-01): the database lives only 
 - 2026-11-28 [fix] Review batch 25: RV25-01 a folder named `..backups` in the project is refused; RV25-03 only files holding a copy's mark are counted and deleted; RV25-04 leftover parts deleted; RV25-05 pruning at every check, a failed delete logged and tried again; RV25-02, RV25-06 README restore steps: a hand start stopped and checked by `main.ts` and `/health`, targets `approved` or `publishing`
 
 ## ENV-06 · Restore page and a restored copy that stops publishing
-> status: todo | priority: P1 | layer: core, ui | size: S | phase: 4 | depends: ENV-04, APR-04
+> status: review | priority: P1 | layer: core, ui | size: S | phase: 4 | depends: ENV-04, APR-04
 
 Split from ENV-04 (ADR-028). Needed before the first publisher (PUB-01): until something is published, no post can be missing from a copy.
 
-- [ ] While the database holds `backup_copy` (a restored copy), the kill switch is on with the reason `restored`, the start log says so, and the board shows the copy's time (ADR-028)
-- [ ] A restore page on the board records a post made after the copy (its platform, link, time and its tender or tenders) as published (source `restore`). Test: a post made and published after the copy, recorded there, is not selected again (CNT-01) and its target is never sent again
-- [ ] On the restore page the admin says every post since the copy is recorded (it asks first); that deletes `backup_copy` and lifts the stop, unless the setting or the board's switch still holds it
+- [x] While the database holds `backup_copy` (a restored copy), the kill switch is on with the reason `restored`, the start log says so, and the board shows the copy's time (ADR-028)
+- [x] A restore page on the board records a post made after the copy (its platform, link, time and its tender or tenders) as published (source `restore`). Test: a post made and published after the copy, recorded there, is not selected again (CNT-01) and its target is never sent again
+- [x] On the restore page the admin says every post since the copy is recorded (it asks first); that deletes `backup_copy` and lifts the stop, unless the setting or the board's switch still holds it
 - [ ] README's restore steps, followed as written once on a test `DATA_DIR`, including waiting past the 5-minute repeat
 
 #### Log
 - 2026-11-28 [created] Split from ENV-04 by the supervisor's choice (ADR-028)
 - 2026-11-28 [decision] ADR-028: a restored copy stops publishing by itself until the restore page is done
+- 2026-11-28 [start] Branch `ENV-06-restore-page`, made from `ENV-04-daily-backup` (its pull request is not merged yet); rebased on `main` once it is
+- 2026-11-28 [issue] Restore drill: a stopped program leaves `tendershare.db-wal` and `-shm` beside the old file, and README step 3 said to delete them, which drops the old database's last changes. Step 3 now renames them with the old file (`tendershare.db.broken-wal`)
+- 2026-11-28 [note] Restore drill run in a throwaway worktree with a test `.env` (port 4310, no tokens, a closed site port) and `node src/main.ts` by hand: steps 1 to 5 as written, including both checks again after 5 minutes, the start warning with both reasons, no second copy that day, the copy's post recorded with its link, a post made after the copy recorded, "done" leaving the stop to `KILL_SWITCH=on`, and publishing back after `KILL_SWITCH=off` and a restart. Registering a Task Scheduler task was refused by Claude Code's permission check, so steps 1 and 4 with `task-remove.ps1`/`task-install.ps1` wait for the supervisor (last criterion open)
+- 2026-11-28 [done] A restored copy stops publishing by itself: `killSwitch()` has a third reason, `restored` (the copy's time from `backup_copy`), the start log names it with the restore page's address, and the board's red bar shows the copy's time and links to `/restore`. The restore page lists the copy's approved or publishing posts (record a link: published, never sent again; "not published": back to approved), records a post made after the copy as a post of kind `restored` with one published target and its tender IDs (CNT-01 counts them), lists what was recorded, and "خلصت التسجيل" (asks first) deletes `backup_copy`. Files: `src/engine/posts/posts.ts`, `src/engine/board/page.ts`, `src/engine/board/server.ts`, `src/program.ts`, `src/main.ts`, `src/tenders/day-posts.ts`, `test/restore.test.ts`, `test/program.test.ts`, `test/kill-switch.test.ts`, README (restore steps 2, 3, 5), `docs/architecture/overview.md`. Test: `npm test`; by hand, the README restore steps on a test `DATA_DIR`, then open `/` and `/restore` on the board
+- 2026-11-28 [decision] ADR-029: no post is made or swapped while restoring; the restore page lists every unsettled target of the copy and records the idea's item kinds (tenders, the archive day)
+- 2026-11-28 [fix] Review batch 26 (Codex): RV26-01 nothing new while restoring, every unsettled target listed, a duplicate record of a listed post refused; RV26-02 "not published" refused for a target with a platform ID; RV26-03 an archive day can be recorded and counts as done; RV26-04 tender IDs and days checked, Arabic digits read; RV26-05 a record that fails part way leaves nothing (tests in `test/restore.test.ts`, `test/archive-post.test.ts`, `test/day-posts.test.ts`)
+- 2026-11-28 [fix] Review batch 27 (Codex, re-review of batch 26): RV27-01 nothing expires while restoring, and an item recorded on the restore page for a platform is never approved there again (a copy's target revived after cannot repeat it); RV27-02 the swap is refused on a copy before the idea picks, and never swaps in an item recorded on one of the post's platforms; RV27-03 a tender ID is any whole number above 0 that fits, as the API contract takes it
 
 ## ENV-05 · Database and scheduler
 > status: done | priority: P0 | layer: core, infra | size: M | phase: 3 | depends: ENV-01

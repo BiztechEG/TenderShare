@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { BOARD_HOST, buildBoardServer } from './engine/board/server.ts';
+import type { RestoreItem } from './engine/board/page.ts';
 import { createBackup } from './engine/db/backup.ts';
 import { type Db, openDatabase, runSchemaSteps, type SchemaOwner } from './engine/db/database.ts';
 import { ENGINE_SCHEMA } from './engine/db/steps.ts';
@@ -29,6 +30,8 @@ export interface ProgramOptions {
   killSwitch?: boolean;
   /** The daily copy of the database (ENV-04, ADR-014): its folder and how many copies are kept; without it, no copy */
   backup?: { dir: string; keep: number };
+  /** What a post recorded on the board's restore page is built on (ENV-06): the idea's item kind and its name there */
+  restoreItems?: readonly RestoreItem[];
 }
 
 export interface Program {
@@ -88,7 +91,14 @@ export async function startProgram(options: ProgramOptions): Promise<Program> {
   const posts = createPosts(db, { kinds, onExpired, killSwitch });
   // A stop outlasts a restart (ADR-027): said at start, so the log shows why nothing goes out.
   const stopped = posts.killSwitch();
-  if (stopped.on) log.warn(`The kill switch is on (${stopped.bySetting ? 'KILL_SWITCH=on in .env' : `from the board since ${stopped.changedAt}`}): nothing is published until it is off`);
+  if (stopped.on) {
+    const why = [
+      stopped.restored !== null && `running from a database copy made at ${stopped.restored}: record every post since it on the board's restore page, http://${BOARD_HOST}:${boardPort}/restore`,
+      stopped.bySetting && 'KILL_SWITCH=on in .env',
+      stopped.byBoard && `from the board since ${stopped.changedAt}`,
+    ].filter((reason) => reason !== false);
+    log.warn(`The kill switch is on (${why.join('; ')}): nothing is published until it is off`);
+  }
   const actions = options.actions?.({ db, posts, log });
   // Made before expiry so the start's alerts reach the admin's chats; it takes presses only once the board listens.
   if (telegram) bot = createApprovalBot({ ...telegram, db, posts, actions, log });
@@ -104,7 +114,7 @@ export async function startProgram(options: ProgramOptions): Promise<Program> {
     throw new StartError(`Expired approvals could not be closed: ${reason(err)}`);
   }
   scheduler.add({ name: EXPIRY_JOB, pattern: '* * * * *', run: expire });
-  const board = buildBoardServer({ version, posts, log, ...(actions ? { actions } : {}) });
+  const board = buildBoardServer({ version, posts, log, ...(actions ? { actions } : {}), ...(options.restoreItems ? { restoreItems: options.restoreItems } : {}) });
   try {
     await board.listen({ host: BOARD_HOST, port: boardPort });
   } catch (err) {

@@ -6,7 +6,7 @@ import type { Logger } from '../logger.ts';
 import { PLATFORM_NAMES, PLATFORMS, type Platform } from '../platforms.ts';
 import { adminActions, type IdeaActions } from '../posts/actions.ts';
 import { PostRefused, type Posts } from '../posts/posts.ts';
-import { board, type Flash, page, type PageOptions } from './page.ts';
+import { board, type Flash, page, type PageOptions, restoreBody, type RestoreItem, restorePage, type RestoreView } from './page.ts';
 
 /** The board listens on the loopback address only, so no other machine can open it. */
 export const BOARD_HOST = '127.0.0.1';
@@ -21,6 +21,8 @@ export interface BoardOptions {
   actions?: BoardActions;
   /** Where an action's unexpected failure is written; the admin sees only that it failed */
   log?: Logger;
+  /** What a post recorded on the restore page can be built on (the idea's, ENV-06): each item kind and how to read its IDs */
+  restoreItems?: readonly RestoreItem[];
 }
 
 const HTMX_FILE = createRequire(import.meta.url).resolve('htmx.org/dist/htmx.min.js');
@@ -34,7 +36,7 @@ const LOCAL_HOSTS = new Set(['127.0.0.1', 'localhost']);
  * site's page cannot send to it.
  */
 export function buildBoardServer(options: BoardOptions): FastifyInstance {
-  const { version, posts, actions = {}, log } = options;
+  const { version, posts, actions = {}, log, restoreItems = [] } = options;
   const app = Fastify({ logger: false });
 
   app.addHook('onRequest', async (request, reply) => {
@@ -128,6 +130,57 @@ export function buildBoardServer(options: BoardOptions): FastifyInstance {
     log?.warn(`The kill switch was turned ${value} from the board${state.bySetting ? '; KILL_SWITCH=on in .env still stops publishing' : ''}`);
     const text = value === 'on' ? 'النشر وقف: مفيش حاجة هتتنشر لحد ما ترجّعه' : state.on ? 'إيقاف البورد اتشال، بس النشر لسه واقف من الإعدادات' : 'النشر رجع';
     return html(reply, board(posts.list(), pageOptions, { ok: true, text }));
+  });
+
+  // The restore page (ENV-06, ADR-014 step 5, ADR-028): only while the program runs from a restored copy.
+  const view = (): RestoreView => ({
+    state: posts.killSwitch(),
+    candidates: posts.restoreCandidates(),
+    recorded: posts.restoredPosts(),
+    describe: actions.describe?.bind(actions),
+    items: restoreItems,
+  });
+  app.get('/restore', async (_request, reply) => html(reply, restorePage(view())));
+  const restoreAct = (url: string, run: (params: { id?: string }, form: URLSearchParams) => string) =>
+    app.post<{ Params: { id?: string } }>(url, async (request, reply) => {
+      const form = request.body instanceof URLSearchParams ? request.body : new URLSearchParams();
+      let flash: Flash;
+      try {
+        flash = { ok: true, text: run(request.params, form) };
+      } catch (err) {
+        if (err instanceof PostRefused) flash = { ok: false, text: err.message };
+        else {
+          log?.error(`Restore action ${url} failed: ${err instanceof Error ? (err.stack ?? err.message) : String(err)}`);
+          flash = { ok: false, text: 'حصل خطأ مش متوقع ومفيش حاجة اتسجلت. التفاصيل في اللوج.' };
+        }
+      }
+      return html(reply, restoreBody(view(), flash));
+    });
+  restoreAct('/restore/targets/:id/published', (params, form) => {
+    posts.recordPublished(Number(params.id), form.get('link') ?? '');
+    return 'اتسجل إنه اتنشر، ومش هيتبعت تاني';
+  });
+  restoreAct('/restore/targets/:id/not-published', (params) => {
+    posts.recordNotPublished(Number(params.id));
+    return 'رجع متوافق عليه: ارفضه أو اديله ميعاد جديد من البورد';
+  });
+  restoreAct('/restore/record', (_params, form) => {
+    const kind = form.get('kind') ?? '';
+    const item = restoreItems.find((i) => i.kind === kind);
+    if (!item) throw new PostRefused(restoreItems.length === 0 ? 'مفيش طريقة تسجّل بيها بوست مش في النسخة' : `"${kind}" مش نوع بوست`);
+    const texts = (form.get('items') ?? '').split(/[,،\s]+/).filter((text) => text !== '');
+    const items = texts.map((text) => {
+      const itemId = item.parse(text);
+      if (itemId === null) throw new PostRefused(`"${text}" ماينفعش في ${item.field}`);
+      return { kind: item.kind, id: itemId };
+    });
+    const id = posts.recordRestored({ platform: platform(form), at: form.get('at') ?? '', link: form.get('link') ?? '', items });
+    return `اتسجل (بوست ${id})، واللي عليه مش هيتختار ولا يتنشر تاني`;
+  });
+  restoreAct('/restore/done', () => {
+    const state = posts.finishRestore();
+    log?.warn(`The restore was marked done from the board${state.on ? '; publishing stays stopped by the setting or the board' : '; publishing resumes'}`);
+    return state.on ? 'الاسترجاع خلص، بس النشر لسه واقف من الإعدادات أو البورد' : 'الاسترجاع خلص والنشر رجع';
   });
 
   return app;

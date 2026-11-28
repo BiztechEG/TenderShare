@@ -35,7 +35,7 @@ export interface ArchivePostOptions {
 
 /** What one check came to; `outside` and `done` asked nothing */
 export type ArchiveCheck =
-  | { outcome: 'outside' | 'done' | 'waiting' | 'too_few' | 'missing' | 'failed' }
+  | { outcome: 'outside' | 'done' | 'restoring' | 'waiting' | 'too_few' | 'missing' | 'failed' }
   | { outcome: 'posted'; postId: number };
 
 export interface ArchivePost {
@@ -53,7 +53,9 @@ export const ARCHIVE_JOB = 'archive-check';
 /** Every 30 minutes; the window (ARCHIVE_FROM to ARCHIVE_UNTIL) is checked in the code, as it is a setting */
 export const ARCHIVE_PATTERN = '0,30 * * * *';
 export const ARCHIVE_KIND = 'archive';
-const ITEM = 'archive_day';
+/** An archive post's item: its day (YYYY-MM-DD) */
+export const ARCHIVE_ITEM = 'archive_day';
+const ITEM = ARCHIVE_ITEM;
 const EVERY_MINUTES = 30;
 
 /**
@@ -127,7 +129,10 @@ export function createArchivePost(options: ArchivePostOptions): ArchivePost {
     const { day, hour, minute } = inCairo(now());
     const time = `${two(hour)}:${two(minute)}`;
     if (time < rules.from || stopping.signal.aborted) return { outcome: 'outside' };
-    if (decided.get(day)) return { outcome: 'done' };
+    // A day's archive recorded on the restore page is done too (RV26-03).
+    if (decided.get(day) || posts.itemsInPosts(ITEM).has(day)) return { outcome: 'done' };
+    // On a restored copy nothing is made until the restore page is done; a later check of the window makes it (RV26-01).
+    if (posts.killSwitch().restored !== null) return { outcome: 'restoring' };
     const gaveUp = (why: string): ArchiveCheck => {
       decide(day, 'missing', null, why);
       log.warn(`No archive post today: ${why}`);
