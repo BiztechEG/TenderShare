@@ -188,3 +188,58 @@ describe('PUB-02 Facebook in the minute publishing', () => {
     expect(lost.target().state).toBe('unknown');
   });
 });
+
+describe('PUB-02 review batch 31', () => {
+  /** Meta answers with `status`, then the body cannot be read: the connection drops with `code` */
+  const cutOff = (status: number, code: string) => {
+    let calls = 0;
+    const fake = (async () => {
+      calls++;
+      return {
+        ok: status < 300,
+        status,
+        text: async () => {
+          throw Object.assign(new TypeError('terminated'), { cause: Object.assign(new Error(code), { code }) });
+        },
+      } as unknown as Response;
+    }) as typeof fetch;
+    return { fetch: fake, calls: () => calls };
+  };
+
+  it('RV31-01 an answer whose body is cut off may have gone out, even with a never-sent code, and is not retried', async () => {
+    for (const status of [200, 400]) {
+      const { fetch } = cutOff(status, 'EHOSTUNREACH');
+      const err = await failure(createFacebookPublisher({ pageId: PAGE, token: TOKEN, version: 'v26.0', fetch }).publish(claimed()));
+      expect(err, String(status)).not.toBeInstanceOf(NothingPublished);
+      expect(err.message).toContain('اتقطع');
+    }
+
+    const db = postsDb();
+    let clock = new Date('2026-11-27T08:00');
+    const posts = createPosts(db, { kinds: TEST_KINDS, now: () => clock });
+    const id = posts.create(ready({ image: imageFile(), targets: [{ platform: 'facebook', at: '2026-11-27T10:00' }] }));
+    posts.approve(id, 1, 'board', 'admin');
+    clock = new Date('2026-11-27T10:00');
+    const { fetch, calls } = cutOff(200, 'ECONNREFUSED');
+    const publishing = createPublishing({
+      posts,
+      publishers: { facebook: createFacebookPublisher({ pageId: PAGE, token: TOKEN, version: 'v26.0', fetch }) },
+      log: { info: () => {}, error: () => {} },
+      alert: () => {},
+      retryWaits: [0, 0],
+    });
+    await publishing.run();
+    await publishing.run();
+    expect(calls()).toBe(1);
+    expect(posts.get(id)!.targets[0]!.state).toBe('unknown');
+  });
+
+  it('RV31-04 a token across the cut of a long answer leaves no part of it in the message', async () => {
+    for (const status of [200, 500]) {
+      const { fetch } = meta({ status, body: `${'-'.repeat(190)}${TOKEN}${'-'.repeat(50)}` });
+      const err = await failure(createFacebookPublisher({ pageId: PAGE, token: TOKEN, version: 'v26.0', fetch }).publish(claimed()));
+      expect(err.message, String(status)).not.toContain('EAAG');
+      expect(err.message).toContain('<token>');
+    }
+  });
+});

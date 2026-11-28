@@ -160,6 +160,10 @@ describe('PUB-02 the Facebook page settings (ADR-034)', () => {
     for (const version of ['26.0', 'v26', 'latest', 'v2.0.1']) {
       expect(errorOf({ FACEBOOK_GRAPH_VERSION: version }), version).toContain('FACEBOOK_GRAPH_VERSION must be a Graph API version like v26.0');
     }
+    // RV31-02: the token pasted there by mistake is not written in the error.
+    const pasted = errorOf({ FACEBOOK_GRAPH_VERSION: TOKEN });
+    expect(pasted).toContain('FACEBOOK_GRAPH_VERSION must be a Graph API version like v26.0; the value set (64 characters) is not');
+    expect(pasted).not.toContain(TOKEN);
   });
 });
 

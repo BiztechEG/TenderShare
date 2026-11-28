@@ -36,6 +36,7 @@
 | 28 | PUB-07 (commit `e0cf7d7` on branch `PUB-07-missed-posts`; ADR-030) | Codex | triaged: 2 accepted and fixed, 1 supervisor decision (accepted and fixed, ADR-031) |
 | 29 | PUB-01 (commit `be1abd3` on branch `PUB-01-telegram-channel`; ADR-032) | Codex | triaged: 5 accepted and fixed |
 | 30 | PUB-06 (commit `d74baa5` on branch `PUB-06-retries`; ADR-033) | Codex | triaged: 7 accepted and fixed |
+| 31 | PUB-02 (commit `40041eb` on branch `PUB-02-facebook-page`; ADR-034) | Codex | triaged: 4 accepted and fixed |
 
 <!-- One section per batch:
 
@@ -427,3 +428,14 @@ Fixes on branch `PUB-06-retries`, not committed yet; tests in `test/retries.test
 | RV30-05 | accepted and fixed | Checked: a database error in `retry` or `dropRetry` ended the send with a log line and left the target `publishing`. It is now saved `failed` with the last reason (nothing went out), through the same save that keeps an answer the database could not take (RV29-01), and the admin is told the next attempt was not made. Tests for both paths |
 | RV30-06 | accepted and fixed | `posts.dropRetry` is now one transaction. Test: an event that cannot be saved leaves the target `publishing` |
 | RV30-07 | accepted and fixed | Tests added: on a restored copy, targets left `publishing` (with and without a link) are left for the restore page; `/published` with a stale revision is refused and changes nothing |
+
+## Batch 31: PUB-02
+
+Fixes on branch `PUB-02-facebook-page`, not committed yet. The tests are in `test/facebook.test.ts` ("PUB-02 review batch 31") and in `test/config.test.ts` (the Graph API version test). Each fails without its fix.
+
+| Finding | Verdict | What was done |
+|---|---|---|
+| RV31-01 | accepted and fixed | Checked: `response.text()` ran in the same `try` as the request. A body cut off with a never-sent code (`EHOSTUNREACH`, say) was therefore `NothingPublished` and retried, after Meta had already answered. Reading the body now has its own `try`, and any failure there may have gone out (unknown). Test: a 200 and a 400 whose body is cut off are unknown, and the target is sent once |
+| RV31-02 | accepted and fixed | Checked: the error for `FACEBOOK_GRAPH_VERSION` repeated its value, and `main` logs the settings errors. It now gives only the length. Test: a token pasted there is not in the error |
+| RV31-03 | accepted and fixed | The README kept the app in development mode, where Meta shows the app's posts only to people with a role on it. It now says to set a privacy policy URL and switch the app to Live. The test post is also checked logged out, from a private window. The same gap was in the steps given to the supervisor in the chat; they were told |
+| RV31-04 | accepted and fixed | Checked: Meta's answer was cut to 200 characters before the token was hidden, so a token across the cut left a part of itself in the message. The whole answer is now hidden as soon as it is read, before anything is cut. Test: a token across the cut, on a 200 and a 500 |

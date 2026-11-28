@@ -165,7 +165,8 @@ export function loadConfig(env: Env, rootDir: string): Config {
   }
   if (telegramToken === undefined && channel !== null) problems.push('TELEGRAM_BOT_TOKEN is required when TELEGRAM_CHANNEL is set');
 
-  // The token is a secret: a problem with it, or with the ID (a token pasted there by mistake), never repeats its value.
+  // The token is a secret: a problem with it, or with the ID or the version (a token pasted there by mistake), never
+  // repeats its value (RV31-02).
   const pageId = value('FACEBOOK_PAGE_ID');
   const pageToken = value('FACEBOOK_PAGE_TOKEN');
   const graphVersion = value('FACEBOOK_GRAPH_VERSION') ?? FACEBOOK_GRAPH_VERSION;
@@ -173,7 +174,7 @@ export function loadConfig(env: Env, rootDir: string): Config {
   if (pageToken !== undefined && !/^[A-Za-z0-9]{20,}$/.test(pageToken)) problems.push('FACEBOOK_PAGE_TOKEN does not look like a page token (letters and digits only, no spaces)');
   if (pageId !== undefined && pageToken === undefined) problems.push('FACEBOOK_PAGE_TOKEN is required when FACEBOOK_PAGE_ID is set');
   if (pageId === undefined && pageToken !== undefined) problems.push('FACEBOOK_PAGE_ID is required when FACEBOOK_PAGE_TOKEN is set');
-  if (!/^v\d{2,}\.\d$/.test(graphVersion)) problems.push(`FACEBOOK_GRAPH_VERSION must be a Graph API version like v26.0, got "${graphVersion}"`);
+  if (!/^v\d{2,}\.\d$/.test(graphVersion)) problems.push(`FACEBOOK_GRAPH_VERSION must be a Graph API version like v26.0; the value set (${graphVersion.length} characters) is not`);
 
   // The key is a secret: a problem with it never repeats its value.
   const openAiKey = value('OPENAI_API_KEY');

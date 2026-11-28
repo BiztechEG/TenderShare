@@ -46,34 +46,40 @@ export function createFacebookPublisher({ pageId, token, version, fetch: send = 
       form.append('access_token', token);
 
       let response: Response;
-      let text: string;
       try {
         response = await send(url, { method: 'POST', body: form, signal: AbortSignal.timeout(TIMEOUT_MS) });
-        text = await response.text();
       } catch (err) {
         const code = notSentCode(err);
         if (code) throw new NothingPublished(`فيسبوك مش بيرد (${code})`);
         // A timeout or a lost answer: it may have gone out (ADR-016).
         throw new Error(hide(`فيسبوك ما ردش: ${err instanceof Error ? err.message : String(err)}`));
       }
+      // Meta answered, so whatever cuts the body off now, it may have gone out (RV31-01). Hidden before it is cut short,
+      // so no part of the token is left (RV31-04).
+      let text: string;
+      try {
+        text = hide(await response.text());
+      } catch (err) {
+        throw new Error(hide(`فيسبوك رد ${response.status} والرد اتقطع، ويمكن يكون اتنشر: ${err instanceof Error ? err.message : String(err)}`));
+      }
 
       const answer = parse(text);
       if (response.ok) {
         const id = answer?.post_id ?? answer?.id;
         if (typeof id === 'string' && /^[\d_]+$/.test(id)) return `https://www.facebook.com/${id}`;
-        throw new Error(hide(`فيسبوك رد بنجاح من غير رقم البوست (${response.status}): ${text.slice(0, 200)}`));
+        throw new Error(`فيسبوك رد بنجاح من غير رقم البوست (${response.status}): ${text.slice(0, 200)}`);
       }
       // A 4xx with Meta's error: the request was refused, nothing was published (ADR-016). A 5xx may have gone out.
       const error = answer?.error;
       if (response.status < 500 && error && typeof error === 'object') {
         const { message, code } = error as { message?: unknown; code?: unknown };
-        const said = hide(typeof message === 'string' ? message : `code ${String(code)}`);
+        const said = typeof message === 'string' ? message : `code ${String(code)}`;
         if (typeof code === 'number' && TOKEN_CODES.has(code)) {
           throw new NothingPublished(`توكن صفحة فيسبوك مش شغال (انتهى أو اتلغى): اعمل واحد جديد وحطه في FACEBOOK_PAGE_TOKEN (${said})`);
         }
         throw new NothingPublished(`فيسبوك رفض: ${said}`);
       }
-      throw new Error(hide(`فيسبوك رد بخطأ ${response.status}، ويمكن يكون اتنشر: ${text.slice(0, 200)}`));
+      throw new Error(`فيسبوك رد بخطأ ${response.status}، ويمكن يكون اتنشر: ${text.slice(0, 200)}`);
     },
   };
 }
