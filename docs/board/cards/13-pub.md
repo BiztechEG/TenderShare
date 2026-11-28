@@ -37,18 +37,24 @@ Needs the bot added as an admin of the channel with posting rights only. It come
 - 2026-11-26 [decision] Retries per publisher, browser publishers do not retry, unknown results never retried by themselves (ADR-016, review batch 5 RV5-01, RV5-06)
 
 ## PUB-07 · Posts missed while the machine was off
-> status: todo | priority: P1 | layer: core | size: S | phase: 4 | depends: APR-03
+> status: review | priority: P1 | layer: core | size: S | phase: 4 | depends: APR-03
 
 The rule lives in the engine (`due`, `claim` and start), so it is built before the first publisher (PUB-01).
 
-- [ ] At start, a post more than one hour past its time is not published; it returns to the board for a new time and the admin is told
-- [ ] A new time is a new revision and is approved again before it goes out; tests at exactly one hour, past one hour, and after the new time
-- [ ] The same rule holds for approved targets the kill switch held past their time, when it goes off (ADR-027)
+- [x] At start, a post more than one hour past its time is not published; it returns to the board for a new time and the admin is told
+- [x] A new time is a new revision and is approved again before it goes out; tests at exactly one hour, past one hour, and after the new time
+- [x] The same rule holds for approved targets the kill switch held past their time, when it goes off (ADR-027)
 
 #### Log
 - 2026-11-23 [created]
 - 2026-11-28 [decision] ADR-027: targets the kill switch held past their time follow the same one-hour rule when it goes off
 - 2026-11-28 [note] Review batch 24 RV24-01: depends on APR-03 instead of PUB-01, and PUB-01 now depends on it, so the first publisher cannot send a post held for hours
+- 2026-11-28 [start] Branch `PUB-07-missed-posts`
+- 2026-11-28 [decision] ADR-030: a missed target becomes `expired` with the reason `missed` and a note on the board (no new state); `due`, `claim` and `expire` all check the hour; archive posts are exempt
+- 2026-11-28 [note] The restore tests' post moved from 10:00 to 11:30, so it is not missed at the 12:00 restore
+- 2026-11-28 [done] An approved target of a kind that waits for its time, more than 60 minutes past it, is refused by `due` and `claim`, and `expire` (at start and every minute) moves it to `expired` with `last_error` = the missed note and an `expired` event with `reason: 'missed'`; the admin's alert says it was not published late and needs a new time. `setTime` brings it back to `prepared` (new revision) and clears the note. The kill switch case follows from `expire` running while the switch is on. Files: `src/engine/posts/posts.ts` (`MISSED_AFTER_MINUTES`, `MISSED_NOTE`, `missed()`, `Expired.reason`), `src/program.ts` (`expiredText`), `test/missed.test.ts`, `test/program.test.ts`, `test/restore.test.ts`, ADR-030, `docs/architecture/overview.md`. Test: `npx vitest run test/missed.test.ts test/program.test.ts`; by hand: approve a post, stop the program until more than an hour after its time, then `npm start` again: the alert comes, and the board shows it expired with the note and the time form
+- 2026-11-28 [decision] ADR-031: a missed post stays on the board until the admin gives it a new time or takes it off ("شيله"), whatever day it closed (RV28-01, the supervisor)
+- 2026-11-28 [fix] Review batch 28: RV28-01 a missed target listed until the admin acts, with "شيله" (the post's reject, which now takes missed targets and clears the note); RV28-02 tests for the expiry while the switch is still on and on a restored copy; RV28-03 `setPlatforms` clears the note of a platform put back. Files: `src/engine/posts/posts.ts` (`isMissed`, `list`, `reject`, `setPlatforms`), `src/engine/board/page.ts`, `test/missed.test.ts`, `test/restore.test.ts`, ADR-031
 
 ## PUB-02 · Facebook page
 > status: todo | priority: P0 | layer: core | size: M | phase: 4 | depends: PUB-06

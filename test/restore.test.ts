@@ -23,15 +23,16 @@ function tempDir(): string {
 }
 
 /**
- * A post approved for 10:00 on Telegram and Facebook (and with `prepared`, a second one on tender 601 for Telegram at
+ * A post approved for 11:30 on Telegram and Facebook (and with `prepared`, a second one on tender 601 for Telegram at
  * 11:00 not approved yet), then the day's copy made at 09:00, then that copy restored as the program's database,
- * opened at 12:00 on a clock the test moves
+ * opened at 12:00 on a clock the test moves. At 12:00 the approved post is half an hour past its time, so not missed
+ * (PUB-07); past 12:30 it is
  */
 async function restored(options: { prepared?: boolean } = {}) {
   const live = postsDb();
   let clock = new Date('2026-11-27T08:00');
   const before = createPosts(live, { kinds: TEST_KINDS, now: () => clock });
-  const id = before.create(ready());
+  const id = before.create(ready({ targets: [{ platform: 'telegram', at: '2026-11-27T11:30' }, { platform: 'facebook', at: '2026-11-27T11:30' }] }));
   before.approve(id, 1, 'board', 'admin');
   const waiting = options.prepared ? before.create(ready({ items: [{ kind: 'tender', id: '601' }], targets: [{ platform: 'telegram', at: '2026-11-27T11:00' }] })) : null;
   clock = new Date('2026-11-27T09:00');
@@ -195,6 +196,23 @@ describe('ENV-06 review batch 27', () => {
     expect(posts.restoreCandidates().map((p) => p.id)).toContain(waiting);
     posts.finishRestore();
     expect(posts.expire().map((e) => e.post.id)).toEqual([waiting]);
+  });
+
+  it('PUB-07 keeps a target more than an hour past its time from going out while restoring and after, and closes it once the restore is done (RV28-02)', async () => {
+    const { posts, target, setClock } = await restored();
+    setClock('2026-11-27T12:31');
+    expect(posts.expire()).toEqual([]);
+    expect(target('telegram').state).toBe('approved');
+    posts.finishRestore();
+    // Before the minute job runs, nothing may publish it.
+    expect(posts.due()).toEqual([]);
+    expect(posts.claim(target('telegram').id)).toBeNull();
+    expect(posts.expire().map((e) => [e.target.platform, e.reason])).toEqual([
+      ['telegram', 'missed'],
+      ['facebook', 'missed'],
+    ]);
+    expect(posts.expire()).toEqual([]);
+    expect(target('telegram').state).toBe('expired');
   });
 
   it("never approves again an item recorded as published on that platform, even on a copy's target revived after (RV27-01)", async () => {

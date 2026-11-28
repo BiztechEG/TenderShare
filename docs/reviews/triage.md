@@ -33,6 +33,7 @@
 | 25 | ENV-04 (commit `43cabad` on branch `ENV-04-daily-backup`; the daily copy: `src/engine/db/backup.ts`, the hourly job, `BACKUP_DIR` and `BACKUP_KEEP`, the README's restore steps, ADR-028) | Codex | triaged: 6 accepted and fixed |
 | 26 | ENV-06 (commit `d4142eb` on branch `ENV-06-restore-page`; the restore page, the automatic stop on a restored copy, the start warning, the README's restore steps) | Codex | triaged: 5 accepted and fixed |
 | 27 | Re-review of the batch 26 fixes (commit `40680f0` on branch `ENV-06-restore-page`, diff against `d4142eb`; ADR-029) | Codex | triaged: 3 accepted and fixed |
+| 28 | PUB-07 (commit `e0cf7d7` on branch `PUB-07-missed-posts`; ADR-030) | Codex | triaged: 2 accepted and fixed, 1 supervisor decision (accepted and fixed, ADR-031) |
 
 <!-- One section per batch:
 
@@ -388,3 +389,13 @@ Fixes on branch `ENV-06-restore-page`, not committed yet; tests in `test/restore
 | RV27-01 | accepted and fixed | `expire()` closes nothing while the database is a restored copy, so a copy's target past its approval stays prepared and listed until the admin settles it; the first run after "done" closes it. And approval is refused for an item a post recorded on the restore page already put on that platform, so a copy's target expired in the copy, revived with a new time after the restore, cannot repeat it. Tests: "closes nothing by itself while restoring…" and "never approves again an item recorded as published on that platform…" |
 | RV27-02 | accepted and fixed | The swap asks `posts.noNewWhileRestoring()` before calling the idea, so no pick starts on a copy (and after "done" nothing can be recorded, so no record can land during a pick). `replaceContent` also refuses new items recorded on one of the post's open platforms. Test: "refuses a swap on a copy before the idea picks…" |
 | RV27-03 | accepted and fixed | `tenderId` takes any whole number above 0 that is a safe integer, as the API contract's `Number.isInteger(value) && value > 0` does for the numbers it can carry; the 10-digit limit is gone. Test: `12345678901` is read, `9007199254740993` is refused |
+
+## Batch 28: PUB-07
+
+Fixes on branch `PUB-07-missed-posts`, not committed yet; tests in `test/missed.test.ts` ("PUB-07 review batch 28" and the kill switch block) and `test/restore.test.ts` ("ENV-06 review batch 27").
+
+| Finding | Verdict | What was done |
+|---|---|---|
+| RV28-01 | supervisor decision: accepted and fixed (ADR-031) | Checked: `list()` shows an expired target only on the day it expired, so a target the kill switch held and closed on one day was gone the next. The supervisor chose to keep it: a missed target (`isMissed`: expired with the missed note) is listed whatever day it closed, until it gets a new time or is taken off; its card in "فشل" has a "شيله" button, the post's reject, which now takes missed targets too and clears the note. Tests: "a missed post stays on the board the days after…" and "a post expired for its approval still shows only the day it expired…" |
+| RV28-02 | accepted and fixed | Two rules of ADR-030 had no test of their own. Added: a target held past the hour is closed and the admin told while the switch is still on; and on a restored copy, a target past the hour stays approved while restoring, is refused by `due` and `claim` after "done" before the minute job, then closed once. The restore fixture's comment now says when its post is missed |
+| RV28-03 | accepted and fixed | Checked: `setPlatforms` put an expired platform back as `prepared` with a new time but kept its `last_error`. It now clears it. Test: "a missed platform put back on the post with a new time loses the missed note" (fails without the fix) |
