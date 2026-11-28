@@ -1,0 +1,10 @@
+Batch 33 (small): card EXT-03 part 1 of 3 (post links carry the platform), ADR-036.
+Read only the diff `git diff main...EXT-03-click-tracking` (one commit on the branch).
+Files: src/tenders/content/caption.ts (trackedUrl, the digest's links), src/tenders/day-posts.ts (captionsFor per
+platform), test/caption.test.ts, test/day-posts.test.ts. Docs: docs/adr/036-platform-in-post-links.md,
+docs/specs/api-contract.md (the public_url note).
+Check against ADR-036 and ADR-003: every tender link in a tender post and in the digest gets s=<platform>; the archive
+link stays unchanged; nothing else in a caption changes; a query already in the URL is kept; no place still uses the
+plain public_url where ADR-036 says it should carry the platform (grep src/tenders for public_url); the per-platform
+captions still fit each platform's limits. Keep the review short: correctness only, no style notes. The site side of
+EXT-03 is not in this batch. Skip docs/board/board.html. Run no builds or tests.

@@ -38,6 +38,7 @@
 | 30 | PUB-06 (commit `d74baa5` on branch `PUB-06-retries`; ADR-033) | Codex | triaged: 7 accepted and fixed |
 | 31 | PUB-02 (commit `40041eb` on branch `PUB-02-facebook-page`; ADR-034) | Codex | triaged: 4 accepted and fixed |
 | 32 | PUB-03 (commit `3f4d275` on branch `PUB-03-instagram`; ADR-035) | Codex | triaged: 4 accepted and fixed |
+| 33 | EXT-03 part 1 of 3, post links (commit `2859cf5` on branch `EXT-03-click-tracking`; ADR-036) | Codex | triaged: 1 supervisor decision (card FIX-01), 1 accepted and fixed |
 
 <!-- One section per batch:
 
@@ -451,3 +452,12 @@ Fixes on branch `PUB-03-instagram`, not committed yet. The tests are in `test/in
 | RV32-02 | accepted and fixed | Checked: the token was hidden only in the raw text. Meta's error message is parsed from JSON, so a token written with escapes (`\u0045`) came back whole. The parsed message is now hidden again. Test: an escaped token in the error |
 | RV32-03 | accepted and fixed | The README asked for `instagram_business_account` with the page token; Meta's Page reference asks for a user token. It now uses the long-lived user token from step 3 |
 | RV32-04 | accepted and fixed | The README now adds `ads_read` and `ads_management` when the admin's role on the page comes through a Business Manager, as Meta's content publishing guide says. ADR-035 is accepted and is not rewritten; the README holds the steps |
+
+## Batch 33: EXT-03 part 1 (post links)
+
+A small batch: the TenderShare part of EXT-03 only. Fixes on branch `EXT-03-click-tracking`, not committed yet.
+
+| Finding | Verdict | What was done |
+|---|---|---|
+| RV33-01 | supervisor decision | True, but older than EXT-03: no caption is checked against a platform's limit before approval, only by the publishers at publish time (Telegram 1024 with a photo, 4096 as text; Instagram 2200), where it is refused with nothing sent and an alert. EXT-03 adds up to 12 characters a link. The risk is small, since the title must fit the post's image. The supervisor chose, on 2026-11-28, a card of its own: FIX-01 checks the length when posts are made, on a swap and on a caption edit. No change here |
+| RV33-02 | accepted and fixed | The code is right and the ADR's line is wrong: a new image keeps the post's captions on purpose, since the admin may have edited them (`test/day-posts.test.ts` already checks that the captions stay). So only new and swapped posts get the new links. ADR-036 is accepted and not rewritten; the correction is on the EXT-03 card (as with RV24-04) |
