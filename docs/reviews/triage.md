@@ -30,6 +30,7 @@
 | 22 | CNT-08 (commit `14d193f` on branch `CNT-08-archive-post`; the daily archive post: the 30-minute check, the archive design and caption, `ARCHIVE_*`, tenders schema step 6) | review agent (`devflow:reviewer`; Codex's 5-hour limit was used up) | triaged: 5 accepted and fixed, 1 accepted (fixed by RV22-01) |
 | 23 | CNT-09 (commit `2896bab` on branch `CNT-09-ai-post-image`; each post's image from OpenAI: the prompt, the client, the daily cap and pause, the fallback note, `OPENAI_*`, tenders schema step 7) | review agent (`devflow:reviewer`; Codex's 5-hour limit was used up) | triaged: 5 accepted and fixed, 1 partly accepted, 1 rejected |
 | 24 | APR-04 (commit `763c4c1` on branch `APR-04-kill-switch`; the kill switch: `KILL_SWITCH`, the board's switch in `settings_state`, `due`/`claim`/`beforeRetry`, the red bar, ADR-027) | review agent (`devflow:reviewer`; Codex's 5-hour limit was used up) | triaged: 7 accepted and fixed, 1 partly accepted, 1 rejected |
+| 25 | ENV-04 (commit `43cabad` on branch `ENV-04-daily-backup`; the daily copy: `src/engine/db/backup.ts`, the hourly job, `BACKUP_DIR` and `BACKUP_KEEP`, the README's restore steps, ADR-028) | Codex | triaged: 6 accepted and fixed |
 
 <!-- One section per batch:
 
@@ -350,3 +351,16 @@ Reviewed by the review agent, as the supervisor chose, while Codex's 5-hour limi
 | RV24-07 | accepted and fixed | `.env.example` says a change there takes effect only at restart, and the board's switch stops at once. A blank value is `off` like every other setting's default; a wrong one already fails the start |
 | RV24-08 | accepted and fixed | Tests: with the switch on, `beforeRetry` on an `approved`, `published` or `unknown` target answers false, moves nothing and records no event |
 | RV24-09 | accepted and fixed | `setKillSwitch` writes nothing when the board's switch already is what was asked, so "since HH:MM" stays the time it was turned on. Tests: "keeps the time it was turned on", and turning off a switch never on writes nothing. The page has no auto refresh, as every board page; every press answers with the current bar |
+
+## Batch 25: ENV-04
+
+Fixes on branch `ENV-04-daily-backup`, not committed yet; their tests are in `test/backup.test.ts` and `test/config.test.ts`.
+
+| Finding | Verdict | What was done |
+|---|---|---|
+| RV25-01 | accepted and fixed | `isInside` in `src/config.ts` takes only `..` itself or `..` followed by a separator as the parent, so a folder named `..backups` (or a `DATA_DIR` named `..data`) inside the project is refused like any other folder outside `data/`. Test: "refuses a folder in the project outside data/" with both names, and `../tendershare-backups` still allowed |
+| RV25-02 | accepted and fixed | README step 1: a program started by hand is stopped with `Ctrl+C`; the check lists every `node` whose command line has `main.ts` (`npm start` shows as `node src/main.ts`, with no project name) and asks `/health`, which must not answer; both again after 5 minutes |
+| RV25-03 | accepted and fixed | Pruning counts and deletes only the program's copies: a copy's name and the `backup_copy` mark inside, read with a read-only connection; a file that is not a database, has no mark, or cannot be read is left alone. Test: "never deletes a file named like a copy that is not the program's" |
+| RV25-04 | accepted and fixed | Every check deletes the `.part` files of the program's copy names (one check runs at a time, so none is being written then). Test: "deletes the part a stopped copy left on an earlier day" |
+| RV25-05 | accepted and fixed | Pruning runs at every check, also once today's copy exists, and never throws: a file it cannot delete is returned in `notDeleted`, logged as a warning that it is tried again within the hour, and the copy is not reported as failed. Test: "tries again at the next check an old copy it could not delete" (an open connection locks the old copy on Windows, where the checks run) |
+| RV25-06 | accepted and fixed | README step 5 names targets the copy shows as `approved` or `publishing`, as ADR-014 does: one not on the platform did not go out and is rejected or given a new time |

@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { ConfigError, TIMEZONE, loadConfig } from './config.ts';
+import { backupWarning, ConfigError, TIMEZONE, loadConfig } from './config.ts';
 import { createLogger, type Logger } from './log.ts';
 import { BOARD_HOST } from './engine/board/server.ts';
 import { ENGINE_SCHEMA } from './engine/db/steps.ts';
@@ -46,6 +46,10 @@ try {
   process.exit(1);
 }
 
+// Said before the start's copy is made (ADR-028).
+const sameDisk = backupWarning(config);
+if (sameDisk) log.warn(sameDisk);
+
 let program: Program;
 // Made with the posts, so the board and the bot have its "swap" and "new image" from the start (CNT-10).
 let dayPosts: DayPosts | undefined;
@@ -78,6 +82,7 @@ try {
     },
     telegram: config.telegram ?? undefined,
     killSwitch: config.killSwitch,
+    backup: config.backup,
   });
 } catch (err) {
   if (!(err instanceof StartError)) throw err;

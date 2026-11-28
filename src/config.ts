@@ -13,6 +13,8 @@ export interface Config {
   siteApiUrl: string;
   socialApiSecret: string;
   dataDir: string;
+  /** The daily copy of the database (ENV-04, ADR-014, ADR-028): its folder, `<dataDir>/backups` when not set, and how many are kept */
+  backup: { dir: string; keep: number };
   boardPort: number;
   /** The kill switch in the settings (APR-04, ADR-027): on stops all publishing, whatever the board says */
   killSwitch: boolean;
@@ -162,6 +164,13 @@ export function loadConfig(env: Env, rootDir: string): Config {
   if (isInside(rootDir, dataDir) && !isInside(path.join(rootDir, 'data'), dataDir)) {
     problems.push(`DATA_DIR must be the project's data folder (or inside it) or a folder outside the project, got "${value('DATA_DIR')}"`);
   }
+  // The copies hold the database, so they follow the same rule as DATA_DIR.
+  const backupText = value('BACKUP_DIR');
+  const backupDir = backupText === undefined ? path.join(dataDir, 'backups') : path.resolve(rootDir, backupText);
+  if (isInside(rootDir, backupDir) && !isInside(path.join(rootDir, 'data'), backupDir)) {
+    problems.push(`BACKUP_DIR must be inside the project's data folder or a folder outside the project, got "${backupText}"`);
+  }
+  const backupKeep = wholeNumber('BACKUP_KEEP', 14, 1, 365);
 
   if (problems.length > 0) throw new ConfigError(problems);
 
@@ -169,6 +178,7 @@ export function loadConfig(env: Env, rootDir: string): Config {
     siteApiUrl: siteApiUrl!.replace(/\/+$/, ''),
     socialApiSecret: socialApiSecret!,
     dataDir,
+    backup: { dir: backupDir, keep: backupKeep },
     boardPort,
     killSwitch: killSwitch === 'on',
     entityNameMode: entityNameMode as EntityNameMode,
@@ -181,6 +191,15 @@ export function loadConfig(env: Env, rootDir: string): Config {
     telegram: telegramToken === undefined ? null : { token: telegramToken, chatIds: [...new Set(chatIds)] },
     images: openAiKey === undefined || imagesPerDay === 0 ? null : { apiKey: openAiKey, model: imageModel, quality: imageQuality as ImageQuality, perDay: imagesPerDay },
   };
+}
+
+/**
+ * Said at every start while the copies are inside DATA_DIR, as they are when BACKUP_DIR is not set: a disk that fails
+ * takes them with the database (ADR-028). Null when they are elsewhere.
+ */
+export function backupWarning(config: Pick<Config, 'dataDir' | 'backup'>): string | null {
+  if (!isInside(config.dataDir, config.backup.dir)) return null;
+  return `The database copies go to ${config.backup.dir}, on this PC with the database: set BACKUP_DIR in .env to a OneDrive folder or another drive`;
 }
 
 /** The two systems `npm run contract:check` compares (SRC-03); not used by the program itself. */
@@ -234,5 +253,6 @@ function isHttpUrl(text: string): boolean {
 /** True when `target` is `dir` itself or below it. */
 function isInside(dir: string, target: string): boolean {
   const rel = path.relative(path.resolve(dir), target);
-  return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
+  // A name that only starts with dots ("..backups") is a folder inside, not the parent (RV25-01).
+  return rel === '' || (rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel));
 }

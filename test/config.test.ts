@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { ConfigError, loadCheckConfig, loadConfig } from '../src/config.ts';
+import { backupWarning, ConfigError, loadCheckConfig, loadConfig } from '../src/config.ts';
 
 const root = path.resolve('/tendershare');
 const valid = { SITE_API_URL: 'https://example.test/', SOCIAL_API_SECRET: 'test-secret' };
@@ -12,6 +12,7 @@ describe('ENV-01 settings', () => {
       siteApiUrl: 'https://example.test',
       socialApiSecret: 'test-secret',
       dataDir: path.join(root, 'data'),
+      backup: { dir: path.join(root, 'data', 'backups'), keep: 14 },
       boardPort: 4300,
       killSwitch: false,
       entityNameMode: 'real',
@@ -103,6 +104,35 @@ describe('APR-04 the kill switch setting', () => {
     expect(loadConfig({ ...valid, KILL_SWITCH: ' on ' }, root).killSwitch).toBe(true);
     expect(loadConfig({ ...valid, KILL_SWITCH: 'off' }, root).killSwitch).toBe(false);
     expect(() => loadConfig({ ...valid, KILL_SWITCH: 'yes' }, root)).toThrow('KILL_SWITCH must be "on" or "off", got "yes"');
+  });
+});
+
+describe('ENV-04 the backup settings', () => {
+  const outside = path.resolve('/tendershare-data');
+
+  it('puts the copies in <DATA_DIR>/backups when BACKUP_DIR is not set, and says they are on this PC (ADR-028)', () => {
+    const config = loadConfig({ ...valid, DATA_DIR: outside, BACKUP_DIR: ' ' }, root);
+    expect(config.backup).toEqual({ dir: path.join(outside, 'backups'), keep: 14 });
+    expect(backupWarning(config)).toBe(`The database copies go to ${path.join(outside, 'backups')}, on this PC with the database: set BACKUP_DIR in .env to a OneDrive folder or another drive`);
+  });
+
+  it('takes a folder outside the project, or inside data/, and warns of none outside DATA_DIR', () => {
+    const elsewhere = path.resolve('/onedrive/tendershare');
+    const config = loadConfig({ ...valid, BACKUP_DIR: elsewhere, BACKUP_KEEP: '30' }, root);
+    expect(config.backup).toEqual({ dir: elsewhere, keep: 30 });
+    expect(backupWarning(config)).toBeNull();
+    expect(loadConfig({ ...valid, BACKUP_DIR: 'data/copies' }, root).backup.dir).toBe(path.join(root, 'data', 'copies'));
+    expect(backupWarning(loadConfig({ ...valid, DATA_DIR: outside, BACKUP_DIR: 'data/copies' }, root))).toBeNull();
+  });
+
+  it('refuses a folder in the project outside data/, and a count outside 1 to 365', () => {
+    expect(() => loadConfig({ ...valid, BACKUP_DIR: 'backups' }, root)).toThrow(`BACKUP_DIR must be inside the project's data folder or a folder outside the project, got "backups"`);
+    // A name that only starts with dots is a folder inside the project, not its parent (RV25-01).
+    expect(() => loadConfig({ ...valid, BACKUP_DIR: '..backups' }, root)).toThrow(/BACKUP_DIR must be inside the project's data folder/);
+    expect(() => loadConfig({ ...valid, DATA_DIR: '..data' }, root)).toThrow(/DATA_DIR must be the project's data folder/);
+    expect(loadConfig({ ...valid, BACKUP_DIR: '../tendershare-backups' }, root).backup.dir).toBe(path.resolve(root, '..', 'tendershare-backups'));
+    expect(() => loadConfig({ ...valid, BACKUP_KEEP: '0' }, root)).toThrow('BACKUP_KEEP must be a whole number from 1 to 365, got "0"');
+    expect(() => loadConfig({ ...valid, BACKUP_KEEP: '366' }, root)).toThrow(/BACKUP_KEEP/);
   });
 });
 
