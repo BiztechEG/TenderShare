@@ -42,6 +42,7 @@ export function adminActions(posts: Posts, actions: IdeaActions, source: Source)
     },
     async swap(id: number, revision: number): Promise<string> {
       if (!actions.swap) throw new PostRefused('البوست ده مينفعش يتبدّل');
+      posts.noNewWhileRestoring();
       const content = await actions.swap(current(id, revision));
       if (content === null) throw new PostRefused(`مفيش بديل تاني للبوست ${id}`);
       posts.replaceContent(id, revision, content, source, 'item swapped');

@@ -7,10 +7,10 @@ export function asciiDigits(text: string): string {
   return text.trim().replace(/[٠-٩۰-۹]/g, (d) => String(d.charCodeAt(0) & 0xf));
 }
 
-/** A tender's ID as posts store it: a whole number above 0, or null */
+/** A tender's ID as posts store it: a whole number above 0, as the API contract takes it (RV27-03), or null */
 export function tenderId(text: string): string | null {
   const id = asciiDigits(text);
-  return /^[1-9]\d{0,9}$/.test(id) ? id : null;
+  return /^[1-9]\d*$/.test(id) && Number.isSafeInteger(Number(id)) ? id : null;
 }
 
 /** An archive post's day as posts store it: YYYY-MM-DD and a real date, or null */

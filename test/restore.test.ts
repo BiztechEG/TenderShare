@@ -5,7 +5,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { buildBoardServer } from '../src/engine/board/server.ts';
 import { createBackup } from '../src/engine/db/backup.ts';
 import { DB_FILE, openDatabase } from '../src/engine/db/database.ts';
-import { createPosts } from '../src/engine/posts/posts.ts';
+import { adminActions, type IdeaActions } from '../src/engine/posts/actions.ts';
+import { createPosts, type NewContent } from '../src/engine/posts/posts.ts';
 import { selectTenders } from '../src/tenders/content/select.ts';
 import { archiveDay, RESTORE_ITEMS, tenderId } from '../src/tenders/restore-items.ts';
 import { postsDb, ready, TEST_KINDS } from './fixtures/posts.ts';
@@ -178,9 +179,57 @@ describe('ENV-06 review batch 26', () => {
   it('reads a tender ID or an archive day, Arabic digits too, and nothing else (RV26-04)', () => {
     expect(tenderId(' ٩٠١ ')).toBe('901');
     expect(tenderId('۹۰۲')).toBe('902');
-    for (const bad of ['0', '012', 'abc', '9.5', '-3', '12345678901']) expect(tenderId(bad)).toBeNull();
+    expect(tenderId('12345678901')).toBe('12345678901');
+    for (const bad of ['0', '012', 'abc', '9.5', '-3', '9007199254740993']) expect(tenderId(bad)).toBeNull();
     expect(archiveDay('٢٠٢٦-١١-٢٧')).toBe('2026-11-27');
     for (const bad of ['2026-02-30', '2026-13-45', '27-11-2026', 'today']) expect(archiveDay(bad)).toBeNull();
+  });
+});
+
+describe('ENV-06 review batch 27', () => {
+  it("closes nothing by itself while restoring, so a copy's post past its approval stays on the restore page (RV27-01)", async () => {
+    const { posts, waiting } = await restored({ prepared: true });
+    // Its approval closed at 10:30; it is 12:00.
+    expect(posts.expire()).toEqual([]);
+    expect(posts.get(waiting!)!.targets[0]!.state).toBe('prepared');
+    expect(posts.restoreCandidates().map((p) => p.id)).toContain(waiting);
+    posts.finishRestore();
+    expect(posts.expire().map((e) => e.post.id)).toEqual([waiting]);
+  });
+
+  it("never approves again an item recorded as published on that platform, even on a copy's target revived after (RV27-01)", async () => {
+    const { db, posts, waiting, setClock } = await restored({ prepared: true });
+    const telegram = posts.get(waiting!)!.targets[0]!;
+    // Expired in the copy, so not listed; found on Telegram, it is recorded as a post of its own.
+    db.prepare("UPDATE post_targets SET state = 'expired' WHERE id = ?").run(telegram.id);
+    const recorded = posts.recordRestored({ platform: 'telegram', at: '2026-11-27T11:00', link: 'https://t.me/c/601', items: [{ kind: 'tender', id: '601' }] });
+    posts.finishRestore();
+    setClock('2026-11-27T12:05');
+    posts.setTime(waiting!, 1, 'telegram', '2026-11-27T18:00', 'board');
+    expect(posts.get(waiting!)!.targets[0]!.state).toBe('prepared');
+    expect(() => posts.approve(waiting!, 2, 'board', 'admin')).toThrow(`601 اتسجل إنه اتنشر على تليجرام من صفحة الاسترجاع (بوست ${recorded})`);
+    expect(posts.get(waiting!)!.targets[0]!.state).toBe('prepared');
+  });
+
+  it('refuses a swap on a copy before the idea picks, and never swaps in an item recorded on one of its platforms (RV27-02)', async () => {
+    const { posts, id } = await restored();
+    let picked = 0;
+    let gives: NewContent = { items: [{ kind: 'tender', id: '901' }] };
+    const idea: IdeaActions = {
+      swap: async () => {
+        picked++;
+        return gives;
+      },
+    };
+    const board = adminActions(posts, idea, 'board');
+    await expect(board.swap(id, 1)).rejects.toThrow('مفيش بوستات جديدة ولا تبديل');
+    expect(picked).toBe(0);
+    posts.recordRestored({ platform: 'telegram', at: '2026-11-27T11:00', link: 'https://t.me/c/901', items: [{ kind: 'tender', id: '901' }] });
+    posts.finishRestore();
+    await expect(board.swap(id, 1)).rejects.toThrow('901 اتسجل إنه اتنشر على تليجرام من صفحة الاسترجاع');
+    expect(posts.get(id)!.items).toEqual([{ kind: 'tender', id: '501' }]);
+    gives = { items: [{ kind: 'tender', id: '902' }] };
+    expect(await board.swap(id, 1)).toContain('اتبدّل');
   });
 });
 

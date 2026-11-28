@@ -208,7 +208,23 @@ export function createPosts(db: Db, options: PostsOptions) {
    * from what the copy knows, and an item posted after the copy is only known once the admin records it.
    */
   const noNewWhileRestoring = (): void => {
+    // (Also asked by the swap before the idea picks anything, RV27-02.)
     if (killSwitch().restored !== null) throw new PostRefused('البرنامج شغال من نسخة احتياطية: مفيش بوستات جديدة ولا تبديل لحد ما تخلص صفحة الاسترجاع');
+  };
+  /**
+   * A post recorded on the restore page already put one of these items on this platform: the item may not be approved
+   * or swapped in there again, so a copy's target revived after the restore never repeats it (RV27-01, RV27-02).
+   */
+  const recordedAs = db.prepare(
+    `SELECT p.id FROM posts p JOIN post_items i ON i.post_id = p.id JOIN post_targets t ON t.post_id = p.id
+     WHERE p.kind = ? AND i.item_kind = ? AND i.item_id = ? AND t.platform = ? LIMIT 1`,
+  );
+  const notRecorded = (items: readonly Item[], platform: Platform): void => {
+    for (const i of items) {
+      const other = recordedAs.get(RESTORED_KIND, i.kind, i.id, platform) as { id: number } | undefined;
+      if (other)
+        throw new PostRefused(`${i.id} اتسجل إنه اتنشر على ${PLATFORM_NAMES[platform]} من صفحة الاسترجاع (بوست ${other.id}): شيل المنصة دي من البوست أو ارفضه`);
+    }
   };
   const checkLink = (link: string): string => {
     const text = link.trim();
@@ -333,6 +349,7 @@ export function createPosts(db: Db, options: PostsOptions) {
     sameRevision(post, revision);
     const waiting = post.targets.filter((t) => t.state === 'prepared');
     if (waiting.length === 0) throw new PostRefused(`البوست ${postId} مفيهوش حاجة مستنية موافقة`);
+    for (const t of waiting) notRecorded(post.items, t.platform);
     const approval: Approval = { approved: [], expired: [] };
     const expired: Expired[] = [];
     for (const t of waiting) {
@@ -351,6 +368,9 @@ export function createPosts(db: Db, options: PostsOptions) {
   });
 
   const expireTx = db.transaction((source: Source): Expired[] => {
+    // On a restored copy nothing closes by itself: a copy's target stays on the restore page until the admin settles it
+    // there (RV27-01); the first run after "done" closes what is late.
+    if (killSwitch().restored !== null) return [];
     const rows = db.prepare("SELECT DISTINCT post_id FROM post_targets WHERE state IN ('prepared', 'approved')").all() as { post_id: number }[];
     const done: Expired[] = [];
     for (const { post_id } of rows) {
@@ -476,6 +496,9 @@ export function createPosts(db: Db, options: PostsOptions) {
 
     /** The kill switch: on when the settings or the board's switch say so (ADR-027) */
     killSwitch,
+
+    /** Throws while the program runs from a restored copy: no post is made and no item swapped then (ADR-029) */
+    noNewWhileRestoring,
 
     /**
      * Turns the board's switch; it is kept over a restart. It cannot lift a stop set in the settings: turned off then,
@@ -668,7 +691,10 @@ export function createPosts(db: Db, options: PostsOptions) {
       notStarted(post);
       if (content.items !== undefined) noNewWhileRestoring();
       if (content.items !== undefined && content.items.length === 0) throw new PostRefused('البوست لازم يبقى مبني على حاجة واحدة على الأقل');
-      if (content.items) checkItems(content.items);
+      if (content.items) {
+        checkItems(content.items);
+        for (const t of post.targets) if (OPEN.includes(t.state)) notRecorded(content.items, t.platform);
+      }
       const captions = content.captions ?? post.captions;
       for (const t of post.targets) if (OPEN.includes(t.state) && !captions[t.platform]?.trim()) throw new PostRefused(`مفيش كابشن لـ ${PLATFORM_NAMES[t.platform]}`);
       db.prepare('UPDATE posts SET captions = ?, image = ? WHERE id = ?').run(JSON.stringify(captions), content.image ?? post.image, postId);
