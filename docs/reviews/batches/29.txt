@@ -1,0 +1,11 @@
+Batch 29: card PUB-01 (Telegram channel publisher and the 09:00 digest), ADR-032.
+Read the diff `git diff main...PUB-01-telegram-channel` (one commit on the branch).
+Main files: src/engine/publish/publisher.ts, src/engine/publish/telegram.ts (new), src/engine/posts/posts.ts (settle),
+src/program.ts (PUBLISH_JOB), src/config.ts (TELEGRAM_CHANNEL), src/main.ts, src/engine/telegram/bot.ts,
+src/tenders/content/caption.ts (buildDigestCaption), src/tenders/day-posts.ts (the digest), and their tests.
+Docs: docs/adr/032-telegram-channel-publisher-and-digest.md, docs/board/cards/13-pub.md, docs/architecture/overview.md, README.md.
+Check especially: a target is never sent twice and never lost in `publishing` by this code; failed vs unknown follows ADR-016
+and ADR-032; the kill switch and the missed-post hour (ADR-027, ADR-030) still hold for publishing; no secret (the token)
+can reach a log, alert or the board; the digest only uses API data, counts its tenders as posted, and is made only while
+its approval is open; the engine imports nothing outside src/engine (ADR-017).
+Skip docs/board/board.html and docs/board/cards/02-env.md. Run no builds or tests.

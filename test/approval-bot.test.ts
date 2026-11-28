@@ -126,6 +126,16 @@ describe('APR-02 the bot sends each post waiting for approval', () => {
     expect(keys(messages[0]!)).toEqual([`approve:${id}:1`, `ask-reject:${id}:1`, `swap:${id}:1`]);
   });
 
+  it('PUB-01 sends a post made with no image (the digest) as its message alone, with no note of a missing image', async () => {
+    const { approval, of, create } = setup();
+    create({ image: '', captions: { telegram: 'مناقصات النهارده' }, targets: [{ platform: 'telegram', at: '2026-11-27T10:00' }] });
+    await approval.offer();
+    expect(of('sendPhoto')).toEqual([]);
+    const text = String(of('sendMessage')[0]!.payload.text);
+    expect(text).not.toContain('صورة البوست');
+    expect(text).toContain('مناقصات النهارده');
+  });
+
   it('names the post as the idea describes it, shows a caption shared by platforms once, and has no swap button without the idea', async () => {
     const { approval, of, keys, create } = setup({ actions: { describe: (p) => `مناقصة ${p.items[0]!.id}` } });
     const id = create({ captions: { telegram: 'نفس الكابشن', facebook: 'نفس الكابشن' } });

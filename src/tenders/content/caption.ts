@@ -117,6 +117,23 @@ export function buildArchiveCaption(archive: Archive): Caption {
   return withHashtags(lines, ARCHIVE_HASHTAG);
 }
 
+/** The 09:00 Telegram digest's fixed lines (PUB-01, ADR-032) */
+export const DIGEST_OPENING = '📋 مناقصات النهارده';
+export const DIGEST_CTA = 'التفاصيل كاملة مجانًا على موقعنا 👆';
+const DIGEST_NUMBERS = ['1️⃣', '2️⃣', '3️⃣', '4️⃣', '5️⃣'];
+
+/**
+ * The 09:00 Telegram digest (PUB-01, ADR-032): a numbered line per tender (its type and sector, then its title) with its
+ * link, then the call and the WhatsApp line. Free tenders only; no entity, so the entity mode does not apply.
+ */
+export function buildDigestCaption(tenders: readonly Tender[]): string {
+  const items = tenders.map((t, i) => {
+    const line = known([known([text(t.type), text(t.sector)], ' | '), text(t.title)?.replace(/[.،\s]+$/u, '') ?? null], ': ') ?? `مناقصة رقم ${t.id}`;
+    return `${DIGEST_NUMBERS[i] ?? `${i + 1}.`} ${line}\n🔗 ${t.public_url}`;
+  });
+  return [DIGEST_OPENING, ...items, `${DIGEST_CTA}\n${WHATSAPP_LINE}`].join('\n\n');
+}
+
 /** The hashtag line ends the feed caption; Telegram's has none (CNT-02) */
 function withHashtags(lines: string[], hashtag: string | undefined): Caption {
   const hashtags = [HASHTAG_FIRST, hashtag && `#${hashtag}`, HASHTAG_LAST].filter(Boolean).join(' ');

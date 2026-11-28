@@ -88,6 +88,8 @@ export function createApprovalBot(options: ApprovalBotOptions) {
 
   /** The image read now, so a file that cannot be read costs only its own photo, never the other posts (RV19-04) */
   const imageOf = (post: Post): Buffer | null => {
+    // A post made with no image (the digest, PUB-01) is a text message.
+    if (!post.image) return null;
     try {
       return readFileSync(post.image);
     } catch (err) {
@@ -105,7 +107,7 @@ export function createApprovalBot(options: ApprovalBotOptions) {
       await bot.api.sendPhoto(chat, new InputFile(image, path.basename(post.image)), { caption: `بوست ${post.id} · نسخة ${post.revision}` });
       photosSent.add(key);
     }
-    const message = await bot.api.sendMessage(chat, postText(post, image === null), { reply_markup: buttons(post) });
+    const message = await bot.api.sendMessage(chat, postText(post, image === null && post.image !== ''), { reply_markup: buttons(post) });
     db.prepare('INSERT INTO bot_messages (post_id, revision, chat_id, message_id, sent_at) VALUES (?, ?, ?, ?, ?)').run(post.id, post.revision, chat, message.message_id, new Date().toISOString());
     photosSent.delete(key);
   }

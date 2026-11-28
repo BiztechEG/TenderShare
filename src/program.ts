@@ -5,9 +5,10 @@ import { createBackup } from './engine/db/backup.ts';
 import { type Db, openDatabase, runSchemaSteps, type SchemaOwner } from './engine/db/database.ts';
 import { ENGINE_SCHEMA } from './engine/db/steps.ts';
 import type { Logger } from './engine/logger.ts';
-import { PLATFORM_NAMES } from './engine/platforms.ts';
+import { PLATFORM_NAMES, type Platform } from './engine/platforms.ts';
 import type { IdeaActions } from './engine/posts/actions.ts';
 import { createPosts, type Expired, type KindRule, type Posts } from './engine/posts/posts.ts';
+import { createPublishing, type Publisher } from './engine/publish/publisher.ts';
 import { createScheduler, type Scheduler } from './engine/schedule/scheduler.ts';
 import { type ApprovalBot, type ApprovalBotOptions, createApprovalBot } from './engine/telegram/bot.ts';
 
@@ -32,6 +33,8 @@ export interface ProgramOptions {
   backup?: { dir: string; keep: number };
   /** What a post recorded on the board's restore page is built on (ENV-06): the idea's item kind and its name there */
   restoreItems?: readonly RestoreItem[];
+  /** The platforms published to (PUB-01 to PUB-05); a due target of a platform with none waits, and is missed after an hour */
+  publishers?: Partial<Record<Platform, Publisher>>;
 }
 
 export interface Program {
@@ -130,6 +133,11 @@ export async function startProgram(options: ProgramOptions): Promise<Program> {
     void approvalBot.offer();
     scheduler.add({ name: BOT_JOB, pattern: '* * * * *', run: () => approvalBot.offer() });
   }
+  // What is due goes out every minute, and at start (PUB-01).
+  const publishers = options.publishers ?? {};
+  const publishing = createPublishing({ posts, publishers, log, alert });
+  scheduler.add({ name: PUBLISH_JOB, pattern: '* * * * *', run: () => publishing.run() });
+  if (Object.keys(publishers).length > 0) void scheduler.runNow(PUBLISH_JOB);
   if (options.backup) {
     // A copy at start, then a check every hour until one succeeds that day (ADR-014). A failure is logged each time
     // and told once a day; it never stops the program.
@@ -177,6 +185,8 @@ export async function startProgram(options: ProgramOptions): Promise<Program> {
 export const EXPIRY_JOB = 'approval-expiry';
 /** The hourly job that copies the database when today has no copy yet (ENV-04) */
 export const BACKUP_JOB = 'database-backup';
+/** The one-minute job that publishes the targets due (PUB-01) */
+export const PUBLISH_JOB = 'publish';
 /** The one-minute job that sends the bot's chats the posts waiting for approval (APR-02) */
 export const BOT_JOB = 'telegram-offer';
 

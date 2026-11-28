@@ -75,13 +75,32 @@ describe('APR-02 the approval bot settings', () => {
 
   it('reads the token and the chat IDs, comma separated, negative ones too, each once', () => {
     const config = loadConfig({ ...valid, TELEGRAM_BOT_TOKEN: TOKEN, TELEGRAM_CHAT_IDS: ' 111222333, -1001234567890,111222333 ' }, root);
-    expect(config.telegram).toEqual({ token: TOKEN, chatIds: ['111222333', '-1001234567890'] });
+    expect(config.telegram).toEqual({ token: TOKEN, chatIds: ['111222333', '-1001234567890'], channel: null });
+  });
+
+  it("PUB-01 reads the channel as its @name or its ID, and refuses another shape or a channel without a token", () => {
+    expect(loadConfig({ ...valid, TELEGRAM_BOT_TOKEN: TOKEN, TELEGRAM_CHANNEL: ' @tenders_eg ' }, root).telegram?.channel).toBe('@tenders_eg');
+    expect(loadConfig({ ...valid, TELEGRAM_BOT_TOKEN: TOKEN, TELEGRAM_CHANNEL: '-1001234567890' }, root).telegram?.channel).toBe('-1001234567890');
+    expect(() => loadConfig({ ...valid, TELEGRAM_BOT_TOKEN: TOKEN, TELEGRAM_CHANNEL: 'tenders_eg' }, root)).toThrow(/TELEGRAM_CHANNEL must be the channel's @name or its ID .*\(10 characters\) is neither/);
+    // RV29-03: the bot's token pasted there by mistake is not written in the error.
+    const pasted = (() => {
+      try {
+        loadConfig({ ...valid, TELEGRAM_BOT_TOKEN: TOKEN, TELEGRAM_CHANNEL: TOKEN }, root);
+      } catch (err) {
+        return (err as Error).message;
+      }
+      return '';
+    })();
+    expect(pasted).toContain('TELEGRAM_CHANNEL must be');
+    expect(pasted).not.toContain(TOKEN);
+    expect(() => loadConfig({ ...valid, TELEGRAM_BOT_TOKEN: TOKEN, TELEGRAM_CHANNEL: '123' }, root)).toThrow(/TELEGRAM_CHANNEL must be/);
+    expect(() => loadConfig({ ...valid, TELEGRAM_CHANNEL: '@tenders_eg' }, root)).toThrow(/TELEGRAM_BOT_TOKEN is required when TELEGRAM_CHANNEL is set/);
   });
 
   it('is off with neither, on with a token alone, and refuses chat IDs without a token', () => {
     expect(loadConfig({ ...valid, TELEGRAM_BOT_TOKEN: ' ', TELEGRAM_CHAT_IDS: '' }, root).telegram).toBeNull();
     // A token alone starts the bot answering no chat, so the admin can find their chat ID in the log.
-    expect(loadConfig({ ...valid, TELEGRAM_BOT_TOKEN: TOKEN }, root).telegram).toEqual({ token: TOKEN, chatIds: [] });
+    expect(loadConfig({ ...valid, TELEGRAM_BOT_TOKEN: TOKEN }, root).telegram).toEqual({ token: TOKEN, chatIds: [], channel: null });
     expect(() => loadConfig({ ...valid, TELEGRAM_CHAT_IDS: '111' }, root)).toThrow(/TELEGRAM_BOT_TOKEN is required when TELEGRAM_CHAT_IDS is set/);
   });
 

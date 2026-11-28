@@ -7,17 +7,22 @@ description: Requirements from docs/requirements.md, PUB module. Telegram first,
 ---
 
 ## PUB-01 · Telegram channel
-> status: todo | priority: P0 | layer: core | size: M | phase: 4 | depends: APR-03, ENV-04, ENV-06, PUB-07
+> status: review | priority: P0 | layer: core | size: M | phase: 4 | depends: APR-03, ENV-04, ENV-06, PUB-07
 
 Needs the bot added as an admin of the channel with posting rights only. It comes after PUB-07, so no publisher ever runs before the one-hour rule for late posts (review batch 24 RV24-01).
 
-- [ ] Approved posts go out with `sendPhoto` at the set times (10:00, 14:30, 20:00 by default, in the settings)
-- [ ] An approved archive post (CNT-08) goes out at once, not at a set time
-- [ ] A 09:00 "مناقصات النهارده" message with 3 to 5 tenders and their links, a `digest` post that goes through the same approval (APR-03)
-- [ ] A test post on a private test channel before the real one
+- [x] Approved posts go out with `sendPhoto` at the set times (10:00, 14:30, 20:00 by default, in the settings)
+- [x] An approved archive post (CNT-08) goes out at once, not at a set time
+- [x] A 09:00 "مناقصات النهارده" message with 3 to 5 tenders and their links, a `digest` post that goes through the same approval (APR-03)
+- [ ] A test post on a private test channel before the real one (the supervisor: `TELEGRAM_CHANNEL` set to the test channel, a post approved, then the real channel)
 
 #### Log
 - 2026-11-23 [created]
+- 2026-11-28 [start] Branch `PUB-01-telegram-channel`
+- 2026-11-28 [decision] The digest is a text message with the links and no image, made of the day's best free tenders: the single posts' tenders first, then the next best (the supervisor)
+- 2026-11-28 [decision] ADR-032: one publisher interface and a minute's run; no retries until PUB-06 (refused: `failed`, maybe sent: `unknown`, both alerted); the link is the external ID; `TELEGRAM_CHANNEL`; the digest's form and tenders
+- 2026-11-28 [done] `PUBLISH_JOB` runs every minute and at start: each due target whose platform has a publisher is claimed, sent once, and settled at once (`posts.settle`: `published` with its link, or `failed`/`unknown` with the reason and an alert). The Telegram publisher sends `sendPhoto` with the Telegram caption, or a text message for a post with no image; it checks the caption limits and the image before any call, and hides the token. `TELEGRAM_CHANNEL` (`@name` or `-100…`, needs the token). The digest: kind `digest`, Telegram at 09:00, no image, `TELEGRAM_DIGEST_SIZE` tenders, made with the day's posts until 08:30, none with fewer than 3, no swap and no new image; the bot shows a post with no image as text with no missing-image note. Files: `src/engine/publish/publisher.ts`, `src/engine/publish/telegram.ts`, `src/engine/posts/posts.ts` (`settle`), `src/engine/telegram/bot.ts`, `src/program.ts`, `src/config.ts`, `src/main.ts`, `src/tenders/content/caption.ts` (`buildDigestCaption`), `src/tenders/day-posts.ts`, `.env.example`, `test/publish.test.ts`, `test/config.test.ts`, `test/caption.test.ts`, `test/day-posts.test.ts`, `test/approval-bot.test.ts`, `test/program.test.ts`, ADR-032, `docs/architecture/overview.md`, `README.md`. Test: `npx vitest run test/publish.test.ts test/day-posts.test.ts`; by hand: make a private channel, add the bot as an admin with posting rights only, set `TELEGRAM_CHANNEL`, `npm start`, give a post a time more than 30 minutes ahead (approval closes 30 minutes before it), approve it: it goes out at its time and the board shows it published
+- 2026-11-28 [fix] Review batch 29: RV29-01 an answer the database could not take is kept, alerted with its link and saved again at the next run, never sent again; RV29-02 the publish event at the revision that was sent (`approved_revision`); RV29-03 the `TELEGRAM_CHANNEL` error no longer echoes the value (a pasted token); RV29-04 the test-channel step uses a time more than 30 minutes ahead; RV29-05 a test for the 4096 text limit. Files: `src/engine/publish/publisher.ts`, `src/engine/posts/posts.ts`, `src/config.ts`, `README.md`, `test/publish.test.ts`, `test/config.test.ts`
 
 ## PUB-06 · Retries, alerts and no double posting
 > status: todo | priority: P0 | layer: core | size: S | phase: 4 | depends: PUB-01
