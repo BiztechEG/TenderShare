@@ -1,5 +1,5 @@
 import { PLATFORM_NAMES, type Platform } from '../platforms.ts';
-import type { Claimed, Posts } from '../posts/posts.ts';
+import type { Claimed, Outcome, Posts } from '../posts/posts.ts';
 
 /** One platform's publisher (overview §2): publishes a target its run claimed and gives back its link there */
 export interface Publisher {
@@ -30,11 +30,39 @@ export interface PublishingOptions {
 /**
  * The minute's publishing (PUB-01): every due target whose platform has a publisher is claimed (`publishing`, one
  * transaction, ADR-016) and sent once; its answer is saved at once. No retry yet (PUB-06): a target the platform
- * refused is `failed`, one that may have gone out is `unknown`, and the admin is told either way.
+ * refused is `failed`, one that may have gone out is `unknown`, and the admin is told either way. An answer the
+ * database could not take (busy, say) is kept and saved again at the next run; the target is never sent again for it
+ * (RV29-01). Kept in memory only: after a restart such a target is found in `publishing` (PUB-06).
  */
 export function createPublishing({ posts, publishers, log, alert }: PublishingOptions) {
+  const unsaved = new Map<number, Outcome>();
+
+  /** Saves the platform's answer; false, with the admin told, when it could not be saved */
+  const save = (targetId: number, outcome: Outcome, where: string): boolean => {
+    try {
+      posts.settle(targetId, outcome);
+      return true;
+    } catch (err) {
+      const why = err instanceof Error ? err.message : String(err);
+      unsaved.set(targetId, outcome);
+      log.error(`The answer for target ${targetId} (${outcome.state}) could not be saved, kept to save again: ${why}`);
+      const answer = outcome.state === 'published' ? `اتنشر (${outcome.link})` : outcome.state === 'failed' ? 'ماتنشرش' : 'مش معروف اتنشر ولا لأ';
+      tell(`${where} ${answer}، بس النتيجة ماتسجلتش في قاعدة البيانات (${why}). هتتسجل تاني لوحدها، ومش هيتبعت تاني`);
+      return false;
+    }
+  };
+
   return {
     async run(): Promise<void> {
+      for (const [targetId, outcome] of unsaved) {
+        try {
+          posts.settle(targetId, outcome);
+          unsaved.delete(targetId);
+          log.info(`The answer for target ${targetId} (${outcome.state}) was saved`);
+        } catch {
+          // Still not saved: tried again at the next run; the admin was told the first time.
+        }
+      }
       for (const due of posts.due()) {
         const publisher = publishers[due.platform];
         if (!publisher) continue;
@@ -48,7 +76,7 @@ export function createPublishing({ posts, publishers, log, alert }: PublishingOp
         } catch (err) {
           const why = err instanceof Error ? err.message : String(err);
           const nothing = err instanceof NothingPublished;
-          posts.settle(target.id, { state: nothing ? 'failed' : 'unknown', error: why });
+          if (!save(target.id, { state: nothing ? 'failed' : 'unknown', error: why }, where)) continue;
           log.error(`Post ${post.id} on ${target.platform} ${nothing ? 'was not published' : 'may or may not have been published'}: ${why}`);
           tell(
             nothing
@@ -57,7 +85,7 @@ export function createPublishing({ posts, publishers, log, alert }: PublishingOp
           );
           continue;
         }
-        posts.settle(target.id, { state: 'published', link });
+        if (!save(target.id, { state: 'published', link }, where)) continue;
         log.info(`Post ${post.id} published on ${target.platform}: ${link}`);
       }
     },

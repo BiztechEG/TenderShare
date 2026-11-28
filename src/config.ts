@@ -153,8 +153,9 @@ export function loadConfig(env: Env, rootDir: string): Config {
   // finds their chat ID.
   if (telegramToken === undefined && chatIds.length > 0) problems.push('TELEGRAM_BOT_TOKEN is required when TELEGRAM_CHAT_IDS is set');
   const channel = value('TELEGRAM_CHANNEL') ?? null;
+  // The value is not shown: it may be the bot's token pasted in the wrong place (RV29-03).
   if (channel !== null && !/^(@[A-Za-z][A-Za-z0-9_]{3,}|-100\d+)$/.test(channel)) {
-    problems.push(`TELEGRAM_CHANNEL must be the channel's @name or its ID (-100 then digits), got "${channel}"`);
+    problems.push(`TELEGRAM_CHANNEL must be the channel's @name or its ID (-100 then digits); the value set (${channel.length} characters) is neither`);
   }
   if (telegramToken === undefined && channel !== null) problems.push('TELEGRAM_BOT_TOKEN is required when TELEGRAM_CHANNEL is set');
 

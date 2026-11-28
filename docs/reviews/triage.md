@@ -34,6 +34,7 @@
 | 26 | ENV-06 (commit `d4142eb` on branch `ENV-06-restore-page`; the restore page, the automatic stop on a restored copy, the start warning, the README's restore steps) | Codex | triaged: 5 accepted and fixed |
 | 27 | Re-review of the batch 26 fixes (commit `40680f0` on branch `ENV-06-restore-page`, diff against `d4142eb`; ADR-029) | Codex | triaged: 3 accepted and fixed |
 | 28 | PUB-07 (commit `e0cf7d7` on branch `PUB-07-missed-posts`; ADR-030) | Codex | triaged: 2 accepted and fixed, 1 supervisor decision (accepted and fixed, ADR-031) |
+| 29 | PUB-01 (commit `be1abd3` on branch `PUB-01-telegram-channel`; ADR-032) | Codex | triaged: 5 accepted and fixed |
 
 <!-- One section per batch:
 
@@ -399,3 +400,15 @@ Fixes on branch `PUB-07-missed-posts`, not committed yet; tests in `test/missed.
 | RV28-01 | supervisor decision: accepted and fixed (ADR-031) | Checked: `list()` shows an expired target only on the day it expired, so a target the kill switch held and closed on one day was gone the next. The supervisor chose to keep it: a missed target (`isMissed`: expired with the missed note) is listed whatever day it closed, until it gets a new time or is taken off; its card in "فشل" has a "شيله" button, the post's reject, which now takes missed targets too and clears the note. Tests: "a missed post stays on the board the days after…" and "a post expired for its approval still shows only the day it expired…" |
 | RV28-02 | accepted and fixed | Two rules of ADR-030 had no test of their own. Added: a target held past the hour is closed and the admin told while the switch is still on; and on a restored copy, a target past the hour stays approved while restoring, is refused by `due` and `claim` after "done" before the minute job, then closed once. The restore fixture's comment now says when its post is missed |
 | RV28-03 | accepted and fixed | Checked: `setPlatforms` put an expired platform back as `prepared` with a new time but kept its `last_error`. It now clears it. Test: "a missed platform put back on the post with a new time loses the missed note" (fails without the fix) |
+
+## Batch 29: PUB-01
+
+Fixes on branch `PUB-01-telegram-channel`, not committed yet; tests in `test/publish.test.ts` and `test/config.test.ts` (the RV29 tests fail without the fixes).
+
+| Finding | Verdict | What was done |
+|---|---|---|
+| RV29-01 | accepted and fixed | Checked: a `settle` that throws (the database busy past its 5 seconds) left the target `publishing` with the answer lost and only the scheduler's log line. The run now keeps the answer in memory, tells the admin what the platform answered (with the link) and that it was not saved, and saves it again at each next run; the target is never sent again for it. After a restart such a target is found in `publishing` (PUB-06). Test: "keeps an answer the database could not take…" |
+| RV29-02 | accepted and fixed | Checked: `settle` logged the event at the post's current revision, so a new time on another platform while Telegram answered tied `published` to a revision never sent. It now uses the target's `approved_revision` (kept while `publishing`). Test: "logs the answer at the revision that was sent…" |
+| RV29-03 | accepted and fixed | Checked: the `TELEGRAM_CHANNEL` error echoed the value, and `main` logs it, so a token pasted there would reach the log. The error now gives only the value's length. Test: the token set as the channel is not in the error |
+| RV29-04 | accepted and fixed | Checked: approval closes 30 minutes before the time (APR-03), so "a few minutes ahead" cannot be approved. README and the card's how-to-test now say a time more than 30 minutes ahead |
+| RV29-05 | accepted and fixed | The 4096-character text limit had no test. Added: 4096 is sent, 4097 is refused as nothing published with no call |

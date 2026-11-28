@@ -81,7 +81,18 @@ describe('APR-02 the approval bot settings', () => {
   it("PUB-01 reads the channel as its @name or its ID, and refuses another shape or a channel without a token", () => {
     expect(loadConfig({ ...valid, TELEGRAM_BOT_TOKEN: TOKEN, TELEGRAM_CHANNEL: ' @tenders_eg ' }, root).telegram?.channel).toBe('@tenders_eg');
     expect(loadConfig({ ...valid, TELEGRAM_BOT_TOKEN: TOKEN, TELEGRAM_CHANNEL: '-1001234567890' }, root).telegram?.channel).toBe('-1001234567890');
-    expect(() => loadConfig({ ...valid, TELEGRAM_BOT_TOKEN: TOKEN, TELEGRAM_CHANNEL: 'tenders_eg' }, root)).toThrow(/TELEGRAM_CHANNEL must be the channel's @name or its ID .* got "tenders_eg"/);
+    expect(() => loadConfig({ ...valid, TELEGRAM_BOT_TOKEN: TOKEN, TELEGRAM_CHANNEL: 'tenders_eg' }, root)).toThrow(/TELEGRAM_CHANNEL must be the channel's @name or its ID .*\(10 characters\) is neither/);
+    // RV29-03: the bot's token pasted there by mistake is not written in the error.
+    const pasted = (() => {
+      try {
+        loadConfig({ ...valid, TELEGRAM_BOT_TOKEN: TOKEN, TELEGRAM_CHANNEL: TOKEN }, root);
+      } catch (err) {
+        return (err as Error).message;
+      }
+      return '';
+    })();
+    expect(pasted).toContain('TELEGRAM_CHANNEL must be');
+    expect(pasted).not.toContain(TOKEN);
     expect(() => loadConfig({ ...valid, TELEGRAM_BOT_TOKEN: TOKEN, TELEGRAM_CHANNEL: '123' }, root)).toThrow(/TELEGRAM_CHANNEL must be/);
     expect(() => loadConfig({ ...valid, TELEGRAM_CHANNEL: '@tenders_eg' }, root)).toThrow(/TELEGRAM_BOT_TOKEN is required when TELEGRAM_CHANNEL is set/);
   });

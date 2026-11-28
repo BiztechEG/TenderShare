@@ -4,9 +4,9 @@ import path from 'node:path';
 import { InputFile } from 'grammy';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Platform } from '../src/engine/platforms.ts';
-import { createPosts } from '../src/engine/posts/posts.ts';
+import { createPosts, type Outcome } from '../src/engine/posts/posts.ts';
 import { createPublishing, NothingPublished, type Publisher } from '../src/engine/publish/publisher.ts';
-import { createTelegramPublisher, TELEGRAM_CAPTION_LIMIT } from '../src/engine/publish/telegram.ts';
+import { createTelegramPublisher, TELEGRAM_CAPTION_LIMIT, TELEGRAM_TEXT_LIMIT } from '../src/engine/publish/telegram.ts';
 import { postsDb, ready, TEST_KINDS } from './fixtures/posts.ts';
 import { TOKEN } from './fixtures/telegram.ts';
 
@@ -109,6 +109,44 @@ describe('PUB-01 the minute publishing', () => {
     ]);
   });
 
+  it('keeps an answer the database could not take, tells the admin with the link, and saves it at the next run without sending again (RV29-01)', async () => {
+    const { posts, publishing, sent, target, alerts } = approved();
+    const settle = posts.settle;
+    let busy = true;
+    posts.settle = ((id: number, outcome: Outcome) => {
+      if (busy) throw new Error('database is locked');
+      settle(id, outcome);
+    }) as typeof settle;
+    await publishing.run();
+    expect(target('telegram').state).toBe('publishing');
+    expect(alerts).toEqual([
+      'البوست 1 على تليجرام (ميعاده 2026-11-27 10:00) اتنشر (https://t.me/tenders/701)، بس النتيجة ماتسجلتش في قاعدة البيانات (database is locked). هتتسجل تاني لوحدها، ومش هيتبعت تاني',
+    ]);
+    await publishing.run();
+    expect(alerts).toHaveLength(1);
+    busy = false;
+    await publishing.run();
+    expect(sent).toEqual(['1 telegram']);
+    expect(target('telegram')).toMatchObject({ state: 'published', externalId: 'https://t.me/tenders/701' });
+  });
+
+  it('logs the answer at the revision that was sent, though the post changed while the platform answered (RV29-02)', async () => {
+    let posts: ReturnType<typeof createPosts>;
+    const { db, publishing, target, ...rest } = approved('2026-11-27T10:00', () => ({
+      telegram: {
+        publish: async ({ post }) => {
+          posts.setTime(post.id, 1, 'facebook', '2026-11-27T20:00', 'board');
+          return 'https://t.me/tenders/5';
+        },
+      },
+    }));
+    posts = rest.posts;
+    await publishing.run();
+    expect(posts.get(1)!.revision).toBe(2);
+    expect(db.prepare("SELECT revision FROM events WHERE action = 'published'").get()).toEqual({ revision: 1 });
+    expect(target('telegram').state).toBe('published');
+  });
+
   it('settles only a target its publisher claimed', () => {
     const { posts, target } = approved();
     expect(() => posts.settle(target('telegram').id, { state: 'published', link: 'https://t.me/x/1' })).toThrow('is not publishing');
@@ -186,6 +224,15 @@ describe('PUB-01 the Telegram channel publisher', () => {
     await expect(publisher.publish(long)).rejects.toThrow(new NothingPublished(`الكابشن ${TELEGRAM_CAPTION_LIMIT + 1} حرف، وتليجرام بياخد ${TELEGRAM_CAPTION_LIMIT} بس مع الصورة: قصّره`));
     await expect(publisher.publish(claimed({ image: 'C:/nowhere/1.png' }))).rejects.toBeInstanceOf(NothingPublished);
     expect(calls).toEqual([]);
+  });
+
+  it('sends a text message of 4096 characters and refuses one longer, with no call (RV29-05)', async () => {
+    const { publisher, calls, claimed } = telegram();
+    const text = (n: number) => claimed({ image: '', captions: { telegram: 'ا'.repeat(n) }, targets: [{ platform: 'telegram', at: '2026-11-27T10:00' }] });
+    await publisher.publish(text(TELEGRAM_TEXT_LIMIT));
+    expect(calls.map((c) => c.method)).toEqual(['sendMessage']);
+    await expect(publisher.publish(text(TELEGRAM_TEXT_LIMIT + 1))).rejects.toThrow(new NothingPublished(`الرسالة ${TELEGRAM_TEXT_LIMIT + 1} حرف، وتليجرام بياخد ${TELEGRAM_TEXT_LIMIT} بس: قصّرها`));
+    expect(calls).toHaveLength(1);
   });
 
   it("takes Telegram's refusal as nothing published, with its reason", async () => {

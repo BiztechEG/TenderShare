@@ -522,10 +522,13 @@ export function createPosts(db: Db, options: PostsOptions) {
      * Saves what the platform answered for a target its publisher claimed, as soon as it answers (PUB-01, ADR-016):
      * `published` with its link, so it is never sent again; `failed` when the answer shows nothing went out; `unknown`
      * when it may have. Only a `publishing` target with no platform ID is settled; anything else is a bug and throws.
+     * Its event is logged at the revision that was approved and sent, not one made while the platform answered (RV29-02).
      */
     settle: db.transaction((targetId: number, outcome: Outcome): void => {
       const row = db
-        .prepare("SELECT t.post_id, p.revision FROM post_targets t JOIN posts p ON p.id = t.post_id WHERE t.id = ? AND t.state = 'publishing' AND t.external_id IS NULL")
+        .prepare(
+          "SELECT t.post_id, COALESCE(t.approved_revision, p.revision) AS revision FROM post_targets t JOIN posts p ON p.id = t.post_id WHERE t.id = ? AND t.state = 'publishing' AND t.external_id IS NULL",
+        )
         .get(targetId) as { post_id: number; revision: number } | undefined;
       if (!row) throw new Error(`Target ${targetId} is not publishing: its answer was not saved`);
       if (outcome.state === 'published') {
