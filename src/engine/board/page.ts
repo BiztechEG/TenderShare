@@ -1,7 +1,10 @@
 import { PLATFORM_NAMES, PLATFORMS } from '../platforms.ts';
-import { type KillSwitch, localTime, type Post, STATE_NAMES, type Target, type TargetState, UNSETTLED } from '../posts/posts.ts';
+import { isMissed, type KillSwitch, localTime, type Post, STATE_NAMES, type Target, type TargetState, UNSETTLED } from '../posts/posts.ts';
 
-/** The board's columns by target state (APR-01); rejected targets are not shown, expired ones only the day they expire (APR-03) */
+/**
+ * The board's columns by target state (APR-01); rejected targets are not shown, expired ones only the day they expire
+ * (APR-03), missed ones until the admin gives them a new time or takes them off (ADR-031)
+ */
 export const COLUMNS: { title: string; states: readonly TargetState[] }[] = [
   { title: 'مستني الموافقة', states: ['prepared'] },
   { title: 'متوافق عليه', states: ['approved'] },
@@ -125,7 +128,10 @@ ${post.targets
 
   const buttons = open
     ? `<div class="actions">${states.includes('prepared') ? action('approve', 'موافقة', ' class="approve"') : ''}${action('reject', 'رفض', ' class="reject" hx-confirm="ترفض البوست ده على كل المنصات اللي لسه مانشرتش؟"')}${options.canRegenerate ? action('regenerate', 'صورة جديدة') : ''}${options.canSwap ? action('swap', 'بدّل بغيره') : ''}</div>`
-    : '';
+    : // A missed target stays until given a new time or taken off here (ADR-031).
+      targets.some(isMissed)
+      ? `<div class="actions">${action('reject', 'شيله', ' class="reject" hx-confirm="تشيل البوست ده من البورد؟ مش هيتنشر على أي منصة لسه مانشرتش."')}</div>`
+      : '';
 
   return `<article class="post" id="post-${post.id}">
 <h3>${esc(title)}</h3>

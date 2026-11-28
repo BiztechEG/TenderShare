@@ -176,6 +176,8 @@ export interface Expired {
 export const MISSED_AFTER_MINUTES = 60;
 /** Shown on the board beside a missed target */
 export const MISSED_NOTE = 'فات ميعاده بأكتر من ساعة ومااتنشرش: اديله ميعاد جديد ووافق عليه تاني';
+/** A missed target waiting for the admin: it stays on the board until given a new time or rejected (ADR-031, RV28-01) */
+export const isMissed = (t: Pick<Target, 'state' | 'lastError'>): boolean => t.state === 'expired' && t.lastError === MISSED_NOTE;
 
 /** A target handed to its publisher: the post as it was approved */
 export interface Claimed {
@@ -409,7 +411,8 @@ export function createPosts(db: Db, options: PostsOptions) {
 
     /**
      * Posts with a target still to see or already out, by their first time: not only rejected or expired, though a
-     * target expired today (by when it expired, not its time: RV18-04) is shown so the admin can give it a new time (APR-03)
+     * target expired today (by when it expired, not its time: RV18-04) is shown so the admin can give it a new time
+     * (APR-03), and a missed one until the admin gives it a new time or rejects it, whatever day it closed (ADR-031)
      */
     list(): Post[] {
       const d = now();
@@ -419,10 +422,11 @@ export function createPosts(db: Db, options: PostsOptions) {
           `SELECT p.* FROM posts p
            WHERE EXISTS (SELECT 1 FROM post_targets t WHERE t.post_id = p.id
                          AND (t.state NOT IN ('rejected', 'expired')
+                              OR (t.state = 'expired' AND t.last_error = ?)
                               OR (t.state = 'expired' AND EXISTS (SELECT 1 FROM events e WHERE e.target_id = t.id AND e.action = 'expired' AND e.at >= ?))))
            ORDER BY (SELECT MIN(planned_at) FROM post_targets t WHERE t.post_id = p.id), p.id`,
         )
-        .all(today) as PostRow[];
+        .all(MISSED_NOTE, today) as PostRow[];
       return rows.map(toPost);
     },
 
@@ -626,15 +630,15 @@ export function createPosts(db: Db, options: PostsOptions) {
       return killSwitch();
     },
 
-    /** Rejects every target of the post not published or publishing yet */
+    /** Rejects every target of the post not published or publishing yet, and takes its missed ones off the board (ADR-031) */
     reject: db.transaction((postId: number, revision: number, source: Source): void => {
       const post = load(postId);
       sameRevision(post, revision);
-      const open = post.targets.filter((t) => OPEN.includes(t.state));
+      const open = post.targets.filter((t) => OPEN.includes(t.state) || isMissed(t));
       if (open.length === 0) throw new PostRefused(`البوست ${postId} مفيهوش حاجة لسه ينفع تترفض`);
       for (const t of open) {
-        db.prepare("UPDATE post_targets SET state = 'rejected' WHERE id = ?").run(t.id);
-        event(postId, t.id, revision, source, 'rejected');
+        db.prepare("UPDATE post_targets SET state = 'rejected', last_error = NULL WHERE id = ?").run(t.id);
+        event(postId, t.id, revision, source, 'rejected', isMissed(t) ? { was: 'expired' } : undefined);
       }
     }),
 
@@ -696,7 +700,8 @@ export function createPosts(db: Db, options: PostsOptions) {
       }
       for (const p of on) {
         const old = post.targets.find((t) => t.platform === p);
-        if (old) db.prepare("UPDATE post_targets SET state = 'prepared', planned_at = ?, approved_revision = NULL, approved_by = NULL, approved_at = NULL WHERE id = ?").run(at, old.id);
+        // Put back with a new time, it starts clean: no note from when it was missed (RV28-03).
+        if (old) db.prepare("UPDATE post_targets SET state = 'prepared', planned_at = ?, approved_revision = NULL, approved_by = NULL, approved_at = NULL, last_error = NULL WHERE id = ?").run(at, old.id);
         else db.prepare("INSERT INTO post_targets (post_id, platform, planned_at, state) VALUES (?, ?, ?, 'prepared')").run(postId, p, at);
       }
       // The targets just taken off are no longer approved, so newRevision only resets the others.

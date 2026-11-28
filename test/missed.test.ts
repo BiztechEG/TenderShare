@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { page } from '../src/engine/board/page.ts';
-import { createPosts, type Expired, MISSED_NOTE } from '../src/engine/posts/posts.ts';
+import { createPosts, type Expired, isMissed, MISSED_NOTE } from '../src/engine/posts/posts.ts';
 import { expiredText } from '../src/program.ts';
 import { postsDb, ready, TEST_KINDS } from './fixtures/posts.ts';
 
@@ -92,6 +92,42 @@ describe('PUB-07 a post more than one hour past its time is not published late',
   });
 });
 
+describe('PUB-07 review batch 28', () => {
+  it('a missed post stays on the board the days after, until the admin gives it a new time or takes it off (RV28-01, ADR-031)', () => {
+    const { posts, id, target, setClock } = missedAt('2026-11-27T11:30');
+    posts.expire();
+    setClock('2026-11-29T09:00');
+    expect(posts.list().map((p) => p.id)).toEqual([id]);
+    expect(page(posts.list(), { canRegenerate: false, canSwap: false })).toContain('شيله');
+    posts.reject(id, 1, 'board');
+    expect(target('telegram')).toMatchObject({ state: 'rejected', lastError: null });
+    expect(target('facebook').state).toBe('rejected');
+    expect(posts.list()).toEqual([]);
+  });
+
+  it('a post expired for its approval still shows only the day it expired, with no button to take it off', () => {
+    const db = postsDb();
+    let clock = new Date('2026-11-27T08:00');
+    const posts = createPosts(db, { kinds: TEST_KINDS, now: () => clock });
+    const id = posts.create(ready());
+    clock = new Date('2026-11-27T09:45');
+    expect(posts.expire().map((e) => e.reason)).toEqual(['approval', 'approval']);
+    expect(posts.get(id)!.targets.some(isMissed)).toBe(false);
+    expect(page(posts.list(), { canRegenerate: false, canSwap: false })).not.toContain('شيله');
+    clock = new Date('2026-11-28T09:00');
+    expect(posts.list()).toEqual([]);
+  });
+
+  it('a missed platform put back on the post with a new time loses the missed note (RV28-03)', () => {
+    const { posts, id, target } = missedAt('2026-11-27T11:30');
+    posts.expire();
+    posts.setTime(id, 1, 'telegram', '2026-11-27T15:00', 'board');
+    expect(target('facebook')).toMatchObject({ state: 'expired', lastError: MISSED_NOTE });
+    posts.setPlatforms(id, 2, ['telegram', 'facebook'], 'board');
+    expect(target('facebook')).toMatchObject({ state: 'prepared', at: '2026-11-27T15:00', lastError: null });
+  });
+});
+
 describe('PUB-07 targets the kill switch held past their time (ADR-027)', () => {
   function held(offAt: string) {
     const ctx = missedAt('2026-11-27T09:50');
@@ -105,6 +141,18 @@ describe('PUB-07 targets the kill switch held past their time (ADR-027)', () => 
     posts.setKillSwitch(false);
     expect(posts.expire()).toEqual([]);
     expect(posts.due().map((d) => d.platform)).toEqual(['telegram', 'facebook']);
+  });
+
+  it('more than an hour past, they are closed and the admin told while the switch is still on (RV28-02)', () => {
+    const { posts, target, told } = held('2026-11-27T11:20');
+    expect(posts.killSwitch().on).toBe(true);
+    expect(posts.expire().map((e) => e.reason)).toEqual(['missed', 'missed']);
+    expect(told).toHaveLength(2);
+    expect(target('telegram')).toMatchObject({ state: 'expired', lastError: MISSED_NOTE });
+    posts.setKillSwitch(false);
+    expect(posts.expire()).toEqual([]);
+    expect(posts.due()).toEqual([]);
+    expect(told).toHaveLength(2);
   });
 
   it('more than an hour past, they are not published when it goes off: back to the board for a new time, the admin told', () => {
