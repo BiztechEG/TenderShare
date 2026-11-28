@@ -31,8 +31,11 @@ export interface Config {
   digestSize: number;
   /** Tender types that are not an open call, never selected (CNT-01) */
   skippedTenderTypes: string[];
-  /** The approval bot (APR-02); null when no token is set, so the bot is off */
-  telegram: { token: string; chatIds: string[] } | null;
+  /**
+   * The approval bot (APR-02) and the channel it publishes to (PUB-01): `@name` or the channel's ID, null when not set;
+   * null when no token is set, so the bot is off and nothing is published on Telegram
+   */
+  telegram: { token: string; chatIds: string[]; channel: string | null } | null;
   /**
    * The post image from OpenAI's image API (CNT-09, ADR-023, ADR-026): the key, the model, the quality and the images
    * a Cairo day may make. Null when no key is set or the cap is 0: the posts take library images (CNT-04).
@@ -149,6 +152,11 @@ export function loadConfig(env: Env, rootDir: string): Config {
   // A token with no chat yet is allowed: the bot answers no one and logs who wrote to it, which is how the admin
   // finds their chat ID.
   if (telegramToken === undefined && chatIds.length > 0) problems.push('TELEGRAM_BOT_TOKEN is required when TELEGRAM_CHAT_IDS is set');
+  const channel = value('TELEGRAM_CHANNEL') ?? null;
+  if (channel !== null && !/^(@[A-Za-z][A-Za-z0-9_]{3,}|-100\d+)$/.test(channel)) {
+    problems.push(`TELEGRAM_CHANNEL must be the channel's @name or its ID (-100 then digits), got "${channel}"`);
+  }
+  if (telegramToken === undefined && channel !== null) problems.push('TELEGRAM_BOT_TOKEN is required when TELEGRAM_CHANNEL is set');
 
   // The key is a secret: a problem with it never repeats its value.
   const openAiKey = value('OPENAI_API_KEY');
@@ -188,7 +196,7 @@ export function loadConfig(env: Env, rootDir: string): Config {
     archive,
     digestSize,
     skippedTenderTypes,
-    telegram: telegramToken === undefined ? null : { token: telegramToken, chatIds: [...new Set(chatIds)] },
+    telegram: telegramToken === undefined ? null : { token: telegramToken, chatIds: [...new Set(chatIds)], channel },
     images: openAiKey === undefined || imagesPerDay === 0 ? null : { apiKey: openAiKey, model: imageModel, quality: imageQuality as ImageQuality, perDay: imagesPerDay },
   };
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildCaption, CTA_LINE, GENERIC_ENTITY, HiddenFieldsError, longDate, SUBSCRIBE_LINE, WHATSAPP_LINE } from '../src/tenders/content/caption.ts';
+import { buildCaption, buildDigestCaption, CTA_LINE, GENERIC_ENTITY, HiddenFieldsError, longDate, SUBSCRIBE_LINE, WHATSAPP_LINE } from '../src/tenders/content/caption.ts';
 import { SECTORS } from '../src/tenders/content/sectors.ts';
 import type { Tender } from '../src/tenders/site/tender.ts';
 import { tender } from './fixtures/tenders.ts';
@@ -262,5 +262,26 @@ describe('CNT-07 the teaser caption', () => {
   ])('refuses a paid tender that came with its %s (ADR-007)', (key, over) => {
     expect(() => buildCaption(paidExample(over), 'real')).toThrow(HiddenFieldsError);
     expect(() => buildCaption(paidExample(over), 'real')).toThrow(`Paid tender 184233 came with ${key}, which the site must never send for it`);
+  });
+});
+
+describe('PUB-01 the 09:00 Telegram digest (ADR-032)', () => {
+  it('numbers each tender with its type, sector and title, then its link; then the call and WhatsApp; no entity, no hashtags', () => {
+    const text = buildDigestCaption([
+      tender({ id: 1, title: 'توريد أجهزة كمبيوتر.' }),
+      tender({ id: 2, type: null, sector: 'غير محدد', title: 'صيانة مباني' }),
+      tender({ id: 3, type: null, sector: null, title: 'غير محدد' }),
+    ]);
+    expect(text).toBe(
+      [
+        '📋 مناقصات النهارده',
+        '1️⃣ مناقصة عامة | قطاع تجريبي: توريد أجهزة كمبيوتر\n🔗 https://example.test/s/1',
+        '2️⃣ صيانة مباني\n🔗 https://example.test/s/2',
+        '3️⃣ مناقصة رقم 3\n🔗 https://example.test/s/3',
+        `التفاصيل كاملة مجانًا على موقعنا 👆\n${WHATSAPP_LINE}`,
+      ].join('\n\n'),
+    );
+    expect(text).not.toContain('جهة تجريبية');
+    expect(text).not.toContain('#');
   });
 });

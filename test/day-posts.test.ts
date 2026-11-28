@@ -9,8 +9,9 @@ import { ENGINE_SCHEMA } from '../src/engine/db/steps.ts';
 import type { Logger } from '../src/engine/logger.ts';
 import { adminActions } from '../src/engine/posts/actions.ts';
 import { createPosts, PostRefused, type Posts, type ReadyPost } from '../src/engine/posts/posts.ts';
-import { buildCaption, SUBSCRIBE_LINE } from '../src/tenders/content/caption.ts';
-import { createDayPosts } from '../src/tenders/day-posts.ts';
+import { actionsByKind } from '../src/tenders/archive-post.ts';
+import { buildCaption, buildDigestCaption, SUBSCRIBE_LINE } from '../src/tenders/content/caption.ts';
+import { createDayPosts, DIGEST_KIND } from '../src/tenders/day-posts.ts';
 import { TENDERS_SCHEMA } from '../src/tenders/db/steps.ts';
 import { TENDER_KINDS } from '../src/tenders/kinds.ts';
 import { RenderError, type Renderer } from '../src/tenders/render/feed.ts';
@@ -24,7 +25,7 @@ const JPG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0x10, 0x4a, 0x46, 0x49, 0x46
 const TOO_LONG = 'عنوان مايظهرش كامل';
 const DAY = '2026-11-27';
 
-const RULES: Pick<Config, 'postsPerDay' | 'postTimes' | 'paidEvery' | 'skippedTenderTypes' | 'entityNameMode'> = {
+const RULES: Pick<Config, 'postsPerDay' | 'postTimes' | 'paidEvery' | 'skippedTenderTypes' | 'entityNameMode'> & { digestSize?: number } = {
   postsPerDay: { telegram: 3, facebook: 3, instagram: 3, linkedin: 1, whatsapp: 1 },
   postTimes: {
     telegram: ['10:00', '14:30', '20:00'],
@@ -161,6 +162,52 @@ function setup(options: SetupOptions = {}) {
     },
   };
 }
+
+describe('PUB-01 the 09:00 Telegram digest (ADR-032)', () => {
+  const digestOf = (posts: Posts) => posts.list().find((p) => p.kind === DIGEST_KIND);
+
+  it("is made with the day's posts: the single posts' tenders first, topped up with the next best, on Telegram at 09:00, with no image", async () => {
+    const { day, posts, db, logged } = setup({ rules: { ...RULES, digestSize: 5 } });
+    expect(await day.prepare()).toBe(4);
+    const digest = digestOf(posts)!;
+    expect(digest).toMatchObject({ kind: 'digest', endsAt: null, image: '', revision: 1 });
+    expect(digest.items.map((i) => i.id)).toEqual(['101', '102', '103', '104', '105']);
+    expect(digest.targets.map((t) => [t.platform, t.at, t.state])).toEqual([['telegram', `${DAY}T09:00`, 'prepared']]);
+    expect(digest.captions).toEqual({ telegram: buildDigestCaption(FIVE) });
+    expect(db.prepare('SELECT post_count FROM prepared_days').get()).toEqual({ post_count: 4 });
+    expect(logged.at(-1)).toContain('; the 09:00 digest with 5 tenders');
+    // Its tenders count as posted (CNT-01): none of them is offered again.
+    expect([...posts.itemsInPosts('tender')].sort()).toEqual(['101', '102', '103', '104', '105']);
+  });
+
+  it("takes only the single posts' tenders when they are enough, and free ones only", async () => {
+    const tenders = [...FIVE, paidTender({ id: 201, deposit: null })];
+    const { day, posts } = setup({ tenders, rules: { ...RULES, digestSize: 3 } });
+    await day.prepare();
+    expect(posts.list().map((p) => `${p.items[0]!.id} ${p.kind}`)).toContain('201 paid');
+    expect(digestOf(posts)!.items.map((i) => i.id)).toEqual(['101', '102', '103']);
+  });
+
+  it('is not made once its approval has closed (08:30), nor with fewer than 3 tenders; the single posts are', async () => {
+    const late = setup({ at: '08:31', rules: { ...RULES, digestSize: 5 } });
+    expect(await late.day.prepare()).toBe(3);
+    expect(digestOf(late.posts)).toBeUndefined();
+    expect(late.logged.at(-1)).toContain('; no 09:00 digest (its approval has closed, or fewer than 3 tenders)');
+    const few = setup({ tenders: FIVE.slice(0, 2), rules: { ...RULES, digestSize: 5 } });
+    expect(await few.day.prepare()).toBe(2);
+    expect(digestOf(few.posts)).toBeUndefined();
+  });
+
+  it('is named on the board and the bot, and has no swap and no new image', async () => {
+    const { day, posts } = setup({ rules: { ...RULES, digestSize: 3 } });
+    await day.prepare();
+    const digest = digestOf(posts)!;
+    const actions = actionsByKind({ [DIGEST_KIND]: day.digestActions }, day.actions);
+    expect(actions.describe!(digest)).toBe('📋 مناقصات النهارده الساعة 09:00 · 3 مناقصات: 101، 102، 103');
+    await expect(actions.swap!(digest)).rejects.toThrow('البوست ده مينفعش يتبدّل');
+    await expect(actions.regenerate!(digest)).rejects.toThrow('مينفعش تتعمل صورة جديدة للبوست ده');
+  });
+});
 
 describe('ENV-06 the day posts on a restored copy', () => {
   it('makes no post until the restore page is done, opening no browser; then the next run makes the day (RV26-01)', async () => {

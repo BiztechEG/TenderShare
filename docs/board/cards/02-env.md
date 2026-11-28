@@ -100,7 +100,7 @@ Split from ENV-04 (ADR-028). Needed before the first publisher (PUB-01): until s
 - [x] While the database holds `backup_copy` (a restored copy), the kill switch is on with the reason `restored`, the start log says so, and the board shows the copy's time (ADR-028)
 - [x] A restore page on the board records a post made after the copy (its platform, link, time and its tender or tenders) as published (source `restore`). Test: a post made and published after the copy, recorded there, is not selected again (CNT-01) and its target is never sent again
 - [x] On the restore page the admin says every post since the copy is recorded (it asks first); that deletes `backup_copy` and lifts the stop, unless the setting or the board's switch still holds it
-- [ ] README's restore steps, followed as written once on a test `DATA_DIR`, including waiting past the 5-minute repeat
+- [x] README's restore steps, followed as written once on a test `DATA_DIR`, including waiting past the 5-minute repeat
 
 #### Log
 - 2026-11-28 [created] Split from ENV-04 by the supervisor's choice (ADR-028)
@@ -112,6 +112,7 @@ Split from ENV-04 (ADR-028). Needed before the first publisher (PUB-01): until s
 - 2026-11-28 [decision] ADR-029: no post is made or swapped while restoring; the restore page lists every unsettled target of the copy and records the idea's item kinds (tenders, the archive day)
 - 2026-11-28 [fix] Review batch 26 (Codex): RV26-01 nothing new while restoring, every unsettled target listed, a duplicate record of a listed post refused; RV26-02 "not published" refused for a target with a platform ID; RV26-03 an archive day can be recorded and counts as done; RV26-04 tender IDs and days checked, Arabic digits read; RV26-05 a record that fails part way leaves nothing (tests in `test/restore.test.ts`, `test/archive-post.test.ts`, `test/day-posts.test.ts`)
 - 2026-11-28 [fix] Review batch 27 (Codex, re-review of batch 26): RV27-01 nothing expires while restoring, and an item recorded on the restore page for a platform is never approved there again (a copy's target revived after cannot repeat it); RV27-02 the swap is refused on a copy before the idea picks, and never swaps in an item recorded on one of the post's platforms; RV27-03 a tender ID is any whole number above 0 that fits, as the API contract takes it
+- 2026-11-28 [note] Task Scheduler steps of the restore drill run with the supervisor's permission, in a throwaway worktree with a test `.env` (port 4310, no tokens, a closed site port) and a task named `TenderShare-drill` (both scripts take `-TaskName`, so no real task was touched): `task-install.ps1 -StartNow` started it hidden and made the start copy; step 1 `task-remove.ps1` left no node and no board, also after 5 minutes 40 seconds; steps 2 and 3 as written; step 4 `task-install.ps1 -StartNow` started it from the copy with the red bar, the restore link and the start warning naming the copy and `KILL_SWITCH=on`; "done" left only the setting's stop; `KILL_SWITCH=off`, steps 1 and 4 again: no stop. The drill task and worktree were removed after
 
 ## ENV-05 · Database and scheduler
 > status: done | priority: P0 | layer: core, infra | size: M | phase: 3 | depends: ENV-01

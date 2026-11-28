@@ -10,7 +10,7 @@ import { DB_FILE, openDatabase, runSchemaSteps } from '../src/engine/db/database
 import { ENGINE_SCHEMA } from '../src/engine/db/steps.ts';
 import type { Logger } from '../src/engine/logger.ts';
 import { MISSED_NOTE, createPosts } from '../src/engine/posts/posts.ts';
-import { BACKUP_JOB, BOT_JOB, EXPIRY_JOB, type Program, StartError, startProgram } from '../src/program.ts';
+import { BACKUP_JOB, BOT_JOB, EXPIRY_JOB, type Program, PUBLISH_JOB, StartError, startProgram } from '../src/program.ts';
 import { ready, TEST_KINDS } from './fixtures/posts.ts';
 import { BOT_INFO, TOKEN } from './fixtures/telegram.ts';
 
@@ -245,6 +245,39 @@ function fakeTelegram() {
   };
   return { calls, fetch: fetch as unknown as typeof globalThis.fetch };
 }
+
+describe('PUB-01 publishing in the program', () => {
+  it('publishes what is due at start and every minute, through the publisher of its platform', async () => {
+    const dir = tempDir();
+    const db = openDatabase(dir);
+    runSchemaSteps(db, [ENGINE_SCHEMA]);
+    const now = new Date();
+    const minute = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}T${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+    const maker = createPosts(db, { kinds: TEST_KINDS, now: () => now });
+    // An archive post goes out as soon as it is approved.
+    const id = maker.create(ready({ kind: 'archive', endsAt: null, targets: [{ platform: 'telegram', at: minute }] }));
+    maker.approve(id, 1, 'board', 'admin');
+    db.close();
+
+    const sent: number[] = [];
+    const program = await startProgram({
+      dataDir: dir,
+      boardPort: await freePort(),
+      version: 't',
+      log: quiet,
+      kinds: TEST_KINDS,
+      alert: () => {},
+      publishers: { telegram: { publish: async ({ post }) => (sent.push(post.id), 'https://t.me/tenders/1') } },
+    });
+    cleanup.push(() => program.board.server.listening && program.stop());
+    for (let i = 0; i < 100 && sent.length === 0; i++) await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(sent).toEqual([id]);
+    await program.scheduler.runNow(PUBLISH_JOB);
+    expect(sent).toEqual([id]);
+    expect(program.posts.get(id)!.targets[0]).toMatchObject({ state: 'published', externalId: 'https://t.me/tenders/1' });
+    expect(program.scheduler.nextRun(PUBLISH_JOB)).not.toBeNull();
+  });
+});
 
 describe('PUB-07 posts missed while the program was off', () => {
   it('at start, an approved post more than an hour past its time is closed and the admin told, before the board opens', async () => {

@@ -179,6 +179,9 @@ export const MISSED_NOTE = 'فات ميعاده بأكتر من ساعة وما�
 /** A missed target waiting for the admin: it stays on the board until given a new time or rejected (ADR-031, RV28-01) */
 export const isMissed = (t: Pick<Target, 'state' | 'lastError'>): boolean => t.state === 'expired' && t.lastError === MISSED_NOTE;
 
+/** What a platform answered for a target its publisher claimed (PUB-01, ADR-016) */
+export type Outcome = { state: 'published'; link: string } | { state: 'failed' | 'unknown'; error: string };
+
 /** A target handed to its publisher: the post as it was approved */
 export interface Claimed {
   post: Post;
@@ -513,6 +516,25 @@ export function createPosts(db: Db, options: PostsOptions) {
         event(row.post_id, targetId, row.revision, 'scheduler', 'retry dropped', { reason: 'kill switch' });
       }
       return false;
+    }),
+
+    /**
+     * Saves what the platform answered for a target its publisher claimed, as soon as it answers (PUB-01, ADR-016):
+     * `published` with its link, so it is never sent again; `failed` when the answer shows nothing went out; `unknown`
+     * when it may have. Only a `publishing` target with no platform ID is settled; anything else is a bug and throws.
+     */
+    settle: db.transaction((targetId: number, outcome: Outcome): void => {
+      const row = db
+        .prepare("SELECT t.post_id, p.revision FROM post_targets t JOIN posts p ON p.id = t.post_id WHERE t.id = ? AND t.state = 'publishing' AND t.external_id IS NULL")
+        .get(targetId) as { post_id: number; revision: number } | undefined;
+      if (!row) throw new Error(`Target ${targetId} is not publishing: its answer was not saved`);
+      if (outcome.state === 'published') {
+        db.prepare("UPDATE post_targets SET state = 'published', external_id = ?, last_error = NULL WHERE id = ?").run(outcome.link, targetId);
+        event(row.post_id, targetId, row.revision, 'scheduler', 'published', { link: outcome.link });
+      } else {
+        db.prepare('UPDATE post_targets SET state = ?, last_error = ? WHERE id = ?').run(outcome.state, outcome.error, targetId);
+        event(row.post_id, targetId, row.revision, 'scheduler', outcome.state, { error: outcome.error });
+      }
     }),
 
     /** The kill switch: on when the settings or the board's switch say so (ADR-027) */

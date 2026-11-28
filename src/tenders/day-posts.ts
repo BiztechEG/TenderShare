@@ -6,7 +6,7 @@ import type { Logger } from '../engine/logger.ts';
 import { PLATFORMS, type Platform } from '../engine/platforms.ts';
 import type { IdeaActions } from '../engine/posts/actions.ts';
 import type { NewContent, Post, Posts, ReadyPost } from '../engine/posts/posts.ts';
-import { buildCaption, HiddenFieldsError } from './content/caption.ts';
+import { buildCaption, buildDigestCaption, HiddenFieldsError } from './content/caption.ts';
 import { selectTenders, WINDOW_DAYS } from './content/select.ts';
 import { addDays, inCairo } from './dates.ts';
 import { APPROVAL_CLOSES_BEFORE_MINUTES } from './kinds.ts';
@@ -22,7 +22,8 @@ export interface DayPostsOptions {
   posts: Posts;
   log: Logger;
   dataDir: string;
-  rules: Pick<Config, 'postsPerDay' | 'postTimes' | 'paidEvery' | 'skippedTenderTypes' | 'entityNameMode'>;
+  /** `digestSize`: the 09:00 Telegram digest's tenders (PUB-01); none when left out or 0 */
+  rules: Pick<Config, 'postsPerDay' | 'postTimes' | 'paidEvery' | 'skippedTenderTypes' | 'entityNameMode'> & { digestSize?: number };
   /** The sector image library (CNT-04); assets/sectors by default */
   libraryDir?: string;
   /** Each post's own image from the image API (CNT-09); none by default, so every post takes a library image */
@@ -58,11 +59,18 @@ export interface DayPosts {
   prepare(): Promise<number | null>;
   /** What the board's and the bot's "swap" and "new image" buttons do */
   actions: IdeaActions;
+  /** The digest's: its line on the board and the bot; it has no image and no swap (ADR-032) */
+  digestActions: IdeaActions;
 }
 
 /** The job that makes the day's posts if they are not made yet: after the fetch, and again while a failure lasts */
 export const DAY_POSTS_JOB = 'day-posts';
 export const DAY_POSTS_PATTERN = '*/15 7-21 * * *';
+
+/** The 09:00 Telegram digest (PUB-01, ADR-032): its kind, its time, and the fewest tenders it is made with */
+export const DIGEST_KIND = 'digest';
+export const DIGEST_TIME = '09:00';
+export const DIGEST_MIN = 3;
 
 /** A post's item for a tender, by its ID: what "never posted before" counts (CNT-01) */
 export const TENDER_ITEM = 'tender';
@@ -179,6 +187,29 @@ export function createDayPosts(options: DayPostsOptions): DayPosts {
     return localTime(moment) === at && moment.getTime() - APPROVAL_CLOSES_BEFORE_MINUTES * 60_000 > now().getTime();
   };
 
+  /**
+   * The 09:00 Telegram digest (PUB-01, ADR-032): the day's best free tenders, the single posts' first in their order,
+   * topped up with the next best by CNT-01's rules; made with the day's posts while its approval is open, and only with
+   * at least DIGEST_MIN tenders. Its tenders count as posted, like every post's (CNT-01).
+   */
+  const digestFor = (day: string, posted: readonly Tender[]): ReadyPost | null => {
+    const size = rules.digestSize ?? 0;
+    const at = `${day}T${DIGEST_TIME}`;
+    if (size === 0 || !open(at)) return null;
+    const own = posted.filter((t) => t.access === 'free').slice(0, size);
+    const more = own.length < size ? candidates(day, 'free', new Set(), posted).slice(0, size - own.length) : [];
+    const tenders = [...own, ...more];
+    if (tenders.length < DIGEST_MIN) return null;
+    return {
+      kind: DIGEST_KIND,
+      endsAt: null,
+      captions: { telegram: buildDigestCaption(tenders) },
+      image: '',
+      items: tenders.map((t) => ({ kind: ITEM, id: String(t.id) })),
+      targets: [{ platform: 'telegram', at }],
+    };
+  };
+
   async function prepareDay(): Promise<number | null> {
     const day = inCairo(now()).day;
     if (!fetchDone(db, day, rules.paidEvery > 0) || prepared.get(day)) return null;
@@ -219,10 +250,8 @@ export function createDayPosts(options: DayPostsOptions): DayPosts {
     }
 
     // A time whose approval closed while the images were made is dropped now, not refused with the whole day (RV20-02).
-    const ready: ReadyPost[] = made
-      .map((m) => ({ ...m, targets: m.targets.filter((t) => open(t.at)) }))
-      .filter((m) => m.targets.length > 0)
-      .map((m) => ({
+    const kept = made.map((m) => ({ ...m, targets: m.targets.filter((t) => open(t.at)) })).filter((m) => m.targets.length > 0);
+    const ready: ReadyPost[] = kept.map((m) => ({
         kind: m.tender.access,
         endsAt: null,
         captions: captionsFor(m.tender, m.targets.map((t) => t.platform)),
@@ -231,18 +260,22 @@ export function createDayPosts(options: DayPostsOptions): DayPosts {
         targets: m.targets,
       }));
 
+    const digest = digestFor(day, kept.map((m) => m.tender));
+
     // All of the day's posts and the mark that it is done, or none of them.
     db.transaction(() => {
       for (const post of ready) posts.create(post, 'idea');
-      markPrepared.run(day, now().toISOString(), ready.length);
+      if (digest) posts.create(digest, 'idea');
+      markPrepared.run(day, now().toISOString(), ready.length + (digest ? 1 : 0));
     })();
     for (const post of ready) unshown.delete(Number(post.items[0]!.id));
     const fewer = made.length < slots.length ? ` of ${slots.length} (not enough tenders)` : '';
     const late = made.length - ready.length;
     const dropped = count - slots.length + late;
     const paid = ready.filter((p) => p.kind === 'paid').length;
-    log.info(`Today's posts made: ${ready.length}${paid > 0 ? ` (${paid} paid)` : ''}${fewer}${dropped > 0 ? `; ${dropped} whose times had passed were dropped` : ''}`);
-    return ready.length;
+    const digestLine = (rules.digestSize ?? 0) === 0 ? '' : digest ? `; the ${DIGEST_TIME} digest with ${digest.items.length} tenders` : `; no ${DIGEST_TIME} digest (its approval has closed, or fewer than ${DIGEST_MIN} tenders)`;
+    log.info(`Today's posts made: ${ready.length}${paid > 0 ? ` (${paid} paid)` : ''}${fewer}${dropped > 0 ? `; ${dropped} whose times had passed were dropped` : ''}${digestLine}`);
+    return ready.length + (digest ? 1 : 0);
   }
 
   // Prepare, swap and new image one at a time, so none picks a tender another is picking (RV20-01).
@@ -274,6 +307,9 @@ export function createDayPosts(options: DayPostsOptions): DayPosts {
         preparing = null;
       });
       return preparing;
+    },
+    digestActions: {
+      describe: (post) => `📋 مناقصات النهارده الساعة ${DIGEST_TIME} · ${post.items.length} مناقصات: ${post.items.map((i) => i.id).join('، ')}`,
     },
     actions: {
       describe(post) {

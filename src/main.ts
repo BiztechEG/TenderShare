@@ -8,7 +8,8 @@ import { ENGINE_SCHEMA } from './engine/db/steps.ts';
 import { type Program, StartError, startProgram } from './program.ts';
 import { RESTORE_ITEMS } from './tenders/restore-items.ts';
 import { actionsByKind, ARCHIVE_KIND, type ArchivePost, createArchivePost } from './tenders/archive-post.ts';
-import { createDayPosts, DAY_POSTS_JOB, DAY_POSTS_PATTERN, type DayPosts } from './tenders/day-posts.ts';
+import { createTelegramPublisher } from './engine/publish/telegram.ts';
+import { createDayPosts, DAY_POSTS_JOB, DAY_POSTS_PATTERN, DIGEST_KIND, type DayPosts } from './tenders/day-posts.ts';
 import { TENDERS_SCHEMA } from './tenders/db/steps.ts';
 import { TENDER_KINDS } from './tenders/kinds.ts';
 import { LIBRARY_DIR } from './tenders/render/check-images.ts';
@@ -79,13 +80,15 @@ try {
         secret: config.socialApiSecret,
         rules: config.archive,
       });
-      return actionsByKind({ [ARCHIVE_KIND]: archivePost.actions }, dayPosts.actions);
+      return actionsByKind({ [ARCHIVE_KIND]: archivePost.actions, [DIGEST_KIND]: dayPosts.digestActions }, dayPosts.actions);
     },
     telegram: config.telegram ?? undefined,
     killSwitch: config.killSwitch,
     backup: config.backup,
     // A post recorded on the restore page is built on tenders, by their IDs, so they count as posted (ENV-06, CNT-01).
     restoreItems: RESTORE_ITEMS,
+    // The channel (PUB-01): the approval bot's token, the bot an admin there with posting rights only.
+    publishers: config.telegram?.channel ? { telegram: createTelegramPublisher({ token: config.telegram.token, channel: config.telegram.channel }) } : {},
   });
 } catch (err) {
   if (!(err instanceof StartError)) throw err;
@@ -99,6 +102,9 @@ if (!config.telegram) log.warn('TELEGRAM_BOT_TOKEN is not set: the approval bot 
 else if (config.telegram.chatIds.length === 0) {
   log.warn('TELEGRAM_CHAT_IDS is empty: the bot answers no chat. Send it /start, read your chat ID in the log, put it in TELEGRAM_CHAT_IDS and start again');
 }
+
+if (!config.telegram?.channel) log.warn('TELEGRAM_CHANNEL is not set: approved posts are not published on Telegram, and are missed an hour after their time');
+else log.info(`Telegram posts go to ${config.telegram.channel}`);
 
 if (!config.images) log.warn('OPENAI_API_KEY is not set (or OPENAI_IMAGES_PER_DAY is 0): every post takes a sector library image');
 else log.info(`Post images from OpenAI: ${config.images.model}, ${config.images.quality} quality, at most ${config.images.perDay} a day`);
