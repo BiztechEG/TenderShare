@@ -1,0 +1,18 @@
+# مراجعة: الدفعة 32
+
+راجعت commit `3f4d275` والـ diff المطلوب. المراجعة قراءة فقط؛ ما عدّلتش ملفات وما شغّلتش builds أو tests.
+
+| # | الخطورة | المكان | الملاحظة | الدليل | الاقتراح |
+|---|---|---|---|---|---|
+| RV32-01 | عالية | `src/engine/publish/instagram.ts:50–55` | لو الـ kill switch اتفعّل أثناء رفع الصورة أو انتظار الـ container، البرنامج بيكمل وينشر رغم إن طلب النشر العام لسه ما اتبعتش. ده يخالف APR-04؛ استثناء الطلب اللي اتبعت بالفعل في ADR-027 مش بينطبق على طلب `media_publish` الجديد. الـ test الحالي بيغطي تشغيل المفتاح قبل بداية المحاولة بس. | `await ready(graph, id, statusWaits);` وبعدها مباشرة `await graph.request(` … `/media_publish` … `)`، من غير إعادة فحص المفتاح. | مرّر فحص من الـ engine يتنفّذ مباشرة قبل `media_publish`؛ لو المفتاح شغال يرجّع الـ target إلى `approved` ويوقف المحاولة من غير اعتبارها منشورة. أضف test يفعّل المفتاح أثناء انتظار الـ container ويتأكد إن طلب النشر ما اتبعتش. |
+| RV32-02 | متوسطة | `src/engine/publish/graph.ts:65–80` | إخفاء الـ token بيحصل قبل `JSON.parse` بس. لو رسالة الخطأ رجّعت أي حرف منه بصيغة JSON escape، زي `\u0045` بدل `E`، المطابقة مش هتشيله؛ الـ parsing بيرجّعه كامل، وبعدها يدخل رسالة الخطأ والـ log والـ alert. المشكلة موجودة في الكود المنقول للـ client المشترك، وبتوصل لـ Instagram كمان. | `text = hide(await response.text());` ثم `body: parse(text)` ثم `const said = typeof message === 'string' ? message`؛ واستخدام `said` من غير `hide`. | نظّف القيم بعد فك JSON كمان، وطبّق الإخفاء على رسالة الخطأ النهائية قبل خروجها. أضف test برد JSON فيه token صناعي بحروف escaped، ويتحقق من الخطأ والـ log والـ alert. |
+| RV32-03 | متوسطة | `README.md:25` | خطوة استخراج Instagram account ID بتطلب **Page token**، بينما مرجع Meta للحقل نفسه بيشترط **Facebook User token**. ده ممكن يعطّل الإعداد قبل تجربة النشر. [مرجع Meta](https://developers.facebook.com/documentation/instagram-platform/instagram-graph-api/reference/page). | `ask the Explorer with the page token for` ثم `<page ID>?fields=instagram_business_account` | استخدم الـ long-lived **User token** الناتج من الخطوة 3 لاستخراج `instagram_business_account.id`، مع إبقاء Page token لإعداد النشر حسب ADR-035. |
+| RV32-04 | متوسطة | `README.md:20–21`؛ `docs/adr/035-instagram-publisher.md`، قسم Context | قائمة permissions ناقصة حالة إن صلاحية المستخدم على الصفحة جاية من **Business Manager**. Meta بتطلب صلاحيات ads إضافية للحالة دي؛ اتباع التعليمات الحالية ممكن يخلّي اكتشاف الحساب أو طلبات Instagram تفشل رغم اكتمال القائمة المكتوبة. [متطلبات النشر](https://developers.facebook.com/documentation/instagram-platform/content-publishing)، [متطلبات اكتشاف الحساب](https://developers.facebook.com/documentation/instagram-platform/instagram-graph-api/reference/page). | القائمة بتكتفي بـ `pages_show_list`, `pages_read_engagement`, `pages_manage_posts` ومعاهم `instagram_basic`, `instagram_content_publish`، من غير شرط Business Manager. | أضف الحالة الشرطية وصلاحيات `ads_read` / `ads_management` المطلوبة حسب الـ endpoint ومسار Facebook Login، وضمّنها في خطوات التحقق اليدوي. |
+
+## ما يبدو سليمًا
+
+- أخطاء التحضير قبل `media_publish` منفصلة عن أخطاء النشر اللي نتيجتها مجهولة.
+- فشل قراءة `permalink` بعد نجاح النشر بيرجع fallback، ومش بيحوّل النتيجة إلى `NothingPublished`.
+- نقل Facebook حافظ على `published=true` والـ caption والـ multipart upload وتصنيف الأخطاء السابق.
+- إعداد `INSTAGRAM_ACCOUNT_ID` بيشترط إعدادات الصفحة، ورسالة رفضه ما بتكررش القيمة؛ والـ imports الجديدة جوه حدود `src/engine`.
+- نقل الـ daily limit الداخلي إلى PUB-04 موثّق في ADR-035 والكارت، وتجربة الحساب الحقيقي لسه معلّمة إنها غير مكتملة.

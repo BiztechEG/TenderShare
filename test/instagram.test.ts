@@ -1,0 +1,305 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { type Claimed, createPosts } from '../src/engine/posts/posts.ts';
+import { createInstagramPublisher, INSTAGRAM_CAPTION_LIMIT } from '../src/engine/publish/instagram.ts';
+import { createPublishing, NothingPublished } from '../src/engine/publish/publisher.ts';
+import { postsDb, ready, TEST_KINDS } from './fixtures/posts.ts';
+
+/** Made up for the tests: the shape of a page token, not a real one */
+const TOKEN = `EAAG${'q'.repeat(60)}`;
+const PAGE = '102938475610293';
+const ACCOUNT = '17841400000000001';
+const BIG = 'https://scontent.xx.fbcdn.net/v/t39/big.jpg?oe=6800AAAA';
+
+const dirs: string[] = [];
+afterEach(() => {
+  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+function imageFile(): string {
+  const dir = mkdtempSync(path.join(tmpdir(), 'tendershare-instagram-'));
+  dirs.push(dir);
+  const file = path.join(dir, '501.png');
+  writeFileSync(file, Buffer.from([0x89, 0x50, 0x4e, 0x47, 9]));
+  return file;
+}
+
+type Step = 'limit' | 'photo' | 'images' | 'container' | 'status' | 'publish' | 'permalink';
+type Answer = { status: number; body: unknown } | Error | 'cut';
+const OK: Record<Step, Answer> = {
+  limit: { status: 200, body: { data: [{ quota_usage: 2, config: { quota_total: 50, quota_duration: 86400 } }] } },
+  photo: { status: 200, body: { id: '9001' } },
+  images: { status: 200, body: { images: [{ width: 720, height: 720, source: 'https://scontent.xx.fbcdn.net/v/t39/small.jpg' }, { width: 1080, height: 1080, source: BIG }] } },
+  container: { status: 200, body: { id: '17890001' } },
+  status: { status: 200, body: { status_code: 'FINISHED' } },
+  publish: { status: 200, body: { id: '17999999' } },
+  permalink: { status: 200, body: { permalink: 'https://www.instagram.com/p/ABC123/' } },
+};
+
+function stepOf(url: string): Step {
+  if (url.includes('/content_publishing_limit')) return 'limit';
+  if (url.endsWith(`/${PAGE}/photos`)) return 'photo';
+  if (url.includes('?fields=images')) return 'images';
+  if (url.endsWith(`/${ACCOUNT}/media`)) return 'container';
+  if (url.includes('?fields=status_code')) return 'status';
+  if (url.endsWith(`/${ACCOUNT}/media_publish`)) return 'publish';
+  if (url.includes('?fields=permalink')) return 'permalink';
+  throw new Error(`unexpected request ${url}`);
+}
+
+/** A fetch that answers for Meta step by step: OK unless given; a list answers its calls in turn */
+function meta(over: Partial<Record<Step, Answer | Answer[]>> = {}) {
+  const sent: { step: Step; url: string; init: RequestInit }[] = [];
+  const fake = (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = String(input);
+    const step = stepOf(url);
+    const calls = sent.filter((s) => s.step === step).length;
+    sent.push({ step, url, init: init ?? {} });
+    const given = over[step] ?? OK[step];
+    const answer = Array.isArray(given) ? given[Math.min(calls, given.length - 1)]! : given;
+    if (answer instanceof Error) throw answer;
+    if (answer === 'cut') {
+      return {
+        ok: true,
+        status: 200,
+        text: async () => {
+          throw Object.assign(new TypeError('terminated'), { cause: Object.assign(new Error('ECONNREFUSED'), { code: 'ECONNREFUSED' }) });
+        },
+      } as unknown as Response;
+    }
+    return new Response(typeof answer.body === 'string' ? answer.body : JSON.stringify(answer.body), { status: answer.status });
+  }) as typeof fetch;
+  return { sent, fetch: fake, steps: () => sent.map((s) => s.step) };
+}
+
+const publisher = (answers: typeof fetch, statusWaits: readonly number[] = [0]) =>
+  createInstagramPublisher({ accountId: ACCOUNT, pageId: PAGE, token: TOKEN, version: 'v26.0', fetch: answers, statusWaits });
+
+function claimed(over: Parameters<typeof ready>[0] = {}): Claimed {
+  const posts = createPosts(postsDb(), { kinds: TEST_KINDS, now: () => new Date('2026-11-27T08:00') });
+  const id = posts.create(ready({ image: imageFile(), targets: [{ platform: 'instagram', at: '2026-11-27T10:00' }], ...over }));
+  const post = posts.get(id)!;
+  return { post, target: post.targets[0]! };
+}
+
+async function failure(promise: Promise<unknown>): Promise<Error> {
+  try {
+    await promise;
+  } catch (err) {
+    return err as Error;
+  }
+  throw new Error('it did not fail');
+}
+
+const timeout = () => Object.assign(new Error('The operation was aborted due to timeout'), { name: 'TimeoutError' });
+
+describe('PUB-03 the Instagram publisher', () => {
+  it('checks the limit, uploads an unpublished page photo, makes a container with its largest image URL, publishes it and gives back the permalink', async () => {
+    const { sent, fetch, steps } = meta();
+    expect(await publisher(fetch).publish(claimed())).toBe('https://www.instagram.com/p/ABC123/');
+    expect(steps()).toEqual(['limit', 'photo', 'images', 'container', 'status', 'publish', 'permalink']);
+    for (const s of sent) {
+      expect(s.url.startsWith('https://graph.facebook.com/v26.0/')).toBe(true);
+      expect(s.url).not.toContain(TOKEN);
+    }
+    // ADR-006: the image goes to the page unpublished, with no caption.
+    const photo = sent.find((s) => s.step === 'photo')!.init.body as FormData;
+    expect(photo.get('published')).toBe('false');
+    expect(photo.has('message')).toBe(false);
+    expect((photo.get('source') as File).name).toBe('501.png');
+    expect(photo.get('access_token')).toBe(TOKEN);
+    const container = sent.find((s) => s.step === 'container')!.init.body as FormData;
+    expect(container.get('image_url')).toBe(BIG);
+    expect(container.get('caption')).toBe('كابشن إنستجرام');
+    expect((sent.find((s) => s.step === 'publish')!.init.body as FormData).get('creation_id')).toBe('17890001');
+    const limit = sent.find((s) => s.step === 'limit')!;
+    expect(limit.init.method).toBe('GET');
+    expect(limit.init.headers).toEqual({ Authorization: `Bearer ${TOKEN}` });
+    expect(limit.url).toBe(`https://graph.facebook.com/v26.0/${ACCOUNT}/content_publishing_limit?fields=config,quota_usage`);
+  });
+
+  it('waits for the container while Instagram is still fetching the image', async () => {
+    const inProgress = { status: 200, body: { status_code: 'IN_PROGRESS' } };
+    const { fetch, steps } = meta({ status: [inProgress, inProgress, OK.status] });
+    expect(await publisher(fetch, [0, 0, 0, 0]).publish(claimed())).toBe('https://www.instagram.com/p/ABC123/');
+    expect(steps().filter((s) => s === 'status')).toHaveLength(3);
+  });
+
+  it('refuses when the account has used its posts for the last 24 hours, before uploading anything', async () => {
+    const { fetch, steps } = meta({ limit: { status: 200, body: { data: [{ quota_usage: 50, config: { quota_total: 50 } }] } } });
+    const err = await failure(publisher(fetch).publish(claimed()));
+    expect(err).toBeInstanceOf(NothingPublished);
+    expect(err.message).toContain('إنستجرام وصل حده: 50 من 50');
+    expect(steps()).toEqual(['limit']);
+  });
+
+  it('a limit answer of another shape lets the post go on', async () => {
+    const { fetch } = meta({ limit: { status: 200, body: { data: [] } } });
+    expect(await publisher(fetch).publish(claimed())).toBe('https://www.instagram.com/p/ABC123/');
+  });
+
+  it('publishes nothing, and sends nothing, for a caption too long, too many hashtags, or no image', async () => {
+    const { sent, fetch } = meta();
+    const long = await failure(publisher(fetch).publish(claimed({ captions: { instagram: 'ا'.repeat(INSTAGRAM_CAPTION_LIMIT + 1) } })));
+    expect(long).toBeInstanceOf(NothingPublished);
+    const tags = await failure(publisher(fetch).publish(claimed({ captions: { instagram: Array.from({ length: 31 }, (_, i) => `#وسم${i}`).join(' ') } })));
+    expect(tags).toBeInstanceOf(NothingPublished);
+    expect(tags.message).toContain('31 هاشتاج');
+    expect(sent).toEqual([]);
+    const none = claimed();
+    const noImage = await failure(publisher(fetch).publish({ ...none, post: { ...none.post, image: '' } }));
+    expect(noImage).toBeInstanceOf(NothingPublished);
+    expect(sent.map((s) => s.step)).toEqual(['limit']);
+  });
+
+  it('any failure before media_publish published nothing: NothingPublished, media_publish never called, token hidden', async () => {
+    const failures: Partial<Record<Step, Answer | Answer[]>>[] = [
+      { limit: { status: 500, body: 'oops' } },
+      { photo: timeout() },
+      { photo: { status: 503, body: 'Service Unavailable' } },
+      { photo: 'cut' },
+      { photo: { status: 200, body: { success: true } } },
+      { images: { status: 200, body: { images: [{ width: 100, source: 'http://not-https.example/x.jpg' }] } } },
+      { container: { status: 400, body: { error: { message: `(#9004) The media could not be fetched ${TOKEN}`, code: 9004 } } } },
+      { container: { status: 500, body: { error: { message: 'An unknown error occurred', code: 1 } } } },
+      { container: timeout() },
+      { status: { status: 200, body: { status_code: 'ERROR' } } },
+      { status: { status: 200, body: { status_code: 'EXPIRED' } } },
+      { status: { status: 200, body: { status_code: 'IN_PROGRESS' } } },
+    ];
+    for (const over of failures) {
+      const { fetch, steps } = meta(over);
+      const err = await failure(publisher(fetch).publish(claimed()));
+      expect(err, JSON.stringify(over)).toBeInstanceOf(NothingPublished);
+      expect(err.message).not.toContain(TOKEN);
+      expect(steps()).not.toContain('publish');
+    }
+  });
+
+  it("media_publish: Meta's refusal is NothingPublished; a 5xx, a timeout, a body cut off or a success without an ID may have gone out", async () => {
+    const refused = meta({ publish: { status: 400, body: { error: { message: '(#4) Application request limit reached', code: 4 } } } });
+    const err = await failure(publisher(refused.fetch).publish(claimed()));
+    expect(err).toBeInstanceOf(NothingPublished);
+    expect(err.message).toBe('إنستجرام رفض: (#4) Application request limit reached');
+
+    for (const answer of [{ status: 500, body: { error: { message: 'An unknown error occurred', code: 1 } } }, { status: 502, body: 'Bad Gateway' }, timeout(), 'cut' as const, { status: 200, body: { success: true } }]) {
+      const { fetch } = meta({ publish: answer });
+      const lost = await failure(publisher(fetch).publish(claimed()));
+      expect(lost, JSON.stringify(answer)).not.toBeInstanceOf(NothingPublished);
+      expect(lost.message).not.toContain(TOKEN);
+    }
+  });
+
+  it('a post published whose link cannot be read is still published, with its media ID as the link', async () => {
+    for (const answer of [{ status: 500, body: 'oops' }, timeout(), { status: 200, body: {} }]) {
+      const { fetch } = meta({ permalink: answer });
+      expect(await publisher(fetch).publish(claimed()), JSON.stringify(answer)).toBe('https://www.instagram.com/?media=17999999');
+    }
+  });
+});
+
+describe('PUB-03 Instagram in the minute publishing', () => {
+  function approved(over: Partial<Record<Step, Answer | Answer[]>> = {}, killSwitch = false) {
+    let clock = new Date('2026-11-27T08:00');
+    const posts = createPosts(postsDb(), { kinds: TEST_KINDS, now: () => clock, killSwitch });
+    const id = posts.create(ready({ image: imageFile(), targets: [{ platform: 'instagram', at: '2026-11-27T10:00' }] }));
+    posts.approve(id, 1, 'board', 'admin');
+    clock = new Date('2026-11-27T10:00');
+    const { fetch, steps } = meta(over);
+    const alerts: string[] = [];
+    const publishing = createPublishing({
+      posts,
+      publishers: { instagram: publisher(fetch) },
+      log: { info: () => {}, error: () => {} },
+      alert: (t) => alerts.push(t),
+      retryWaits: [0, 0],
+    });
+    return { publishing, steps, alerts, target: () => posts.get(id)!.targets[0]! };
+  }
+
+  it('publishes an approved post once at its time, with its link saved', async () => {
+    const { publishing, steps, target } = approved();
+    await publishing.run();
+    await publishing.run();
+    expect(steps().filter((s) => s === 'publish')).toHaveLength(1);
+    expect(target()).toMatchObject({ state: 'published', externalId: 'https://www.instagram.com/p/ABC123/' });
+  });
+
+  it('sends nothing to Meta while the kill switch is on (APR-04)', async () => {
+    const { publishing, steps, target } = approved({}, true);
+    await publishing.run();
+    expect(steps()).toEqual([]);
+    expect(target().state).toBe('approved');
+  });
+
+  it('a failure before publishing is tried twice more, then failed with one alert; a lost media_publish is unknown and never sent again', async () => {
+    const refused = approved({ container: { status: 400, body: { error: { message: '(#9004) The media could not be fetched', code: 9004 } } } });
+    await refused.publishing.run();
+    expect(refused.steps().filter((s) => s === 'container')).toHaveLength(3);
+    expect(refused.target().state).toBe('failed');
+    expect(refused.alerts).toHaveLength(1);
+
+    const lost = approved({ publish: timeout() });
+    await lost.publishing.run();
+    await lost.publishing.run();
+    expect(lost.steps().filter((s) => s === 'publish')).toHaveLength(1);
+    expect(lost.target().state).toBe('unknown');
+  });
+});
+
+describe('PUB-03 review batch 32', () => {
+  it('RV32-01 the kill switch turned on while the container gets ready stops the post before media_publish; it is approved again and goes out once the switch is off', async () => {
+    let clock = new Date('2026-11-27T08:00');
+    const posts = createPosts(postsDb(), { kinds: TEST_KINDS, now: () => clock });
+    const id = posts.create(ready({ image: imageFile(), targets: [{ platform: 'instagram', at: '2026-11-27T10:00' }] }));
+    posts.approve(id, 1, 'board', 'admin');
+    clock = new Date('2026-11-27T10:00');
+    const { fetch: answers, steps } = meta();
+    let switchOn = true;
+    const watching = (async (input: string | URL | Request, init?: RequestInit) => {
+      // The admin turns the kill switch on while Instagram is still fetching the image.
+      if (switchOn && String(input).includes('?fields=status_code')) posts.setKillSwitch(true);
+      return answers(input, init);
+    }) as typeof fetch;
+    const alerts: string[] = [];
+    const publishing = createPublishing({
+      posts,
+      publishers: { instagram: publisher(watching) },
+      log: { info: () => {}, error: () => {} },
+      alert: (t) => alerts.push(t),
+      retryWaits: [0, 0],
+    });
+
+    await publishing.run();
+    expect(steps()).toEqual(['limit', 'photo', 'images', 'container', 'status']);
+    expect(posts.get(id)!.targets[0]!.state).toBe('approved');
+    expect(alerts).toEqual([]);
+
+    switchOn = false;
+    posts.setKillSwitch(false);
+    await publishing.run();
+    expect(steps().filter((s) => s === 'publish')).toHaveLength(1);
+    expect(posts.get(id)!.targets[0]!).toMatchObject({ state: 'published', externalId: 'https://www.instagram.com/p/ABC123/' });
+  });
+
+  it('RV32-01 a check of the kill switch that fails sends nothing and is NothingPublished', async () => {
+    const { fetch: answers, steps } = meta();
+    const err = await failure(
+      publisher(answers).publish(claimed(), () => {
+        throw new Error('database is locked');
+      }),
+    );
+    expect(err).toBeInstanceOf(NothingPublished);
+    expect(steps()).not.toContain('publish');
+  });
+
+  it("RV32-02 a token written with JSON escapes in Meta's error is hidden too", async () => {
+    // The same token with its first letter written as E, as JSON may: the raw text never holds the token.
+    const escaped = `{"error":{"message":"Invalid token \\u0045${TOKEN.slice(1)}","code":100}}`;
+    const { fetch: answers } = meta({ publish: { status: 400, body: escaped } });
+    const err = await failure(publisher(answers).publish(claimed()));
+    expect(err).toBeInstanceOf(NothingPublished);
+    expect(err.message).toBe('إنستجرام رفض: Invalid token <token>');
+  });
+});

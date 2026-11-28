@@ -30,6 +30,7 @@ describe('ENV-01 settings', () => {
       skippedTenderTypes: ['استدراك', 'نتيجة'],
       telegram: null,
       facebook: null,
+      instagram: null,
       images: null,
     });
   });
@@ -163,6 +164,35 @@ describe('PUB-02 the Facebook page settings (ADR-034)', () => {
     // RV31-02: the token pasted there by mistake is not written in the error.
     const pasted = errorOf({ FACEBOOK_GRAPH_VERSION: TOKEN });
     expect(pasted).toContain('FACEBOOK_GRAPH_VERSION must be a Graph API version like v26.0; the value set (64 characters) is not');
+    expect(pasted).not.toContain(TOKEN);
+  });
+});
+
+describe('PUB-03 the Instagram account setting (ADR-035)', () => {
+  // Made up for the test: the shape of a page token, not a real one.
+  const TOKEN = 'EAAG' + 'w'.repeat(60);
+  const page = { FACEBOOK_PAGE_ID: '102938475610293', FACEBOOK_PAGE_TOKEN: TOKEN };
+  const errorOf = (env: Record<string, string>) => {
+    try {
+      loadConfig({ ...valid, ...env }, root);
+    } catch (err) {
+      return (err as Error).message;
+    }
+    return '';
+  };
+
+  it('is off when not set, and on with the page settings', () => {
+    expect(loadConfig({ ...valid, ...page }, root).instagram).toBeNull();
+    expect(loadConfig({ ...valid, ...page, INSTAGRAM_ACCOUNT_ID: ' 17841400000000001 ' }, root).instagram).toEqual({ accountId: '17841400000000001' });
+  });
+
+  it('needs the page ID and token, since Instagram is published with the page token', () => {
+    expect(errorOf({ INSTAGRAM_ACCOUNT_ID: '17841400000000001' })).toContain('INSTAGRAM_ACCOUNT_ID needs FACEBOOK_PAGE_ID and FACEBOOK_PAGE_TOKEN');
+  });
+
+  it('refuses an ID that is not digits, without repeating it', () => {
+    const pasted = errorOf({ ...page, INSTAGRAM_ACCOUNT_ID: TOKEN });
+    expect(pasted).toContain("INSTAGRAM_ACCOUNT_ID must be the account's ID (digits only); the value set (64 characters) is not");
     expect(pasted).not.toContain(TOKEN);
   });
 });

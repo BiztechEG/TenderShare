@@ -9,6 +9,7 @@ import { type Program, StartError, startProgram } from './program.ts';
 import { RESTORE_ITEMS } from './tenders/restore-items.ts';
 import { actionsByKind, ARCHIVE_KIND, type ArchivePost, createArchivePost } from './tenders/archive-post.ts';
 import { createFacebookPublisher } from './engine/publish/facebook.ts';
+import { createInstagramPublisher } from './engine/publish/instagram.ts';
 import { createTelegramPublisher } from './engine/publish/telegram.ts';
 import { createDayPosts, DAY_POSTS_JOB, DAY_POSTS_PATTERN, DIGEST_KIND, type DayPosts } from './tenders/day-posts.ts';
 import { TENDERS_SCHEMA } from './tenders/db/steps.ts';
@@ -93,6 +94,8 @@ try {
       ...(config.telegram?.channel ? { telegram: createTelegramPublisher({ token: config.telegram.token, channel: config.telegram.channel }) } : {}),
       // The page (PUB-02): a published photo at the post's time, nothing scheduled inside Facebook (ADR-015).
       ...(config.facebook ? { facebook: createFacebookPublisher(config.facebook) } : {}),
+      // The account (PUB-03): its image from an unpublished photo of the page, with the page's token (ADR-006).
+      ...(config.facebook && config.instagram ? { instagram: createInstagramPublisher({ ...config.facebook, accountId: config.instagram.accountId }) } : {}),
     },
   });
 } catch (err) {
@@ -113,6 +116,9 @@ else log.info(`Telegram posts go to ${config.telegram.channel}`);
 
 if (!config.facebook) log.warn('FACEBOOK_PAGE_ID is not set: approved posts are not published on Facebook, and are missed an hour after their time');
 else log.info(`Facebook posts go to page ${config.facebook.pageId} (Graph API ${config.facebook.version})`);
+
+if (!config.instagram) log.warn('INSTAGRAM_ACCOUNT_ID is not set: approved posts are not published on Instagram, and are missed an hour after their time');
+else log.info(`Instagram posts go to account ${config.instagram.accountId}`);
 
 if (!config.images) log.warn('OPENAI_API_KEY is not set (or OPENAI_IMAGES_PER_DAY is 0): every post takes a sector library image');
 else log.info(`Post images from OpenAI: ${config.images.model}, ${config.images.quality} quality, at most ${config.images.perDay} a day`);

@@ -43,6 +43,11 @@ export interface Config {
    */
   facebook: { pageId: string; token: string; version: string } | null;
   /**
+   * The Instagram business account the approved posts go to (PUB-03, ADR-035), through the Facebook page's token. Null
+   * when not set: nothing is published on Instagram.
+   */
+  instagram: { accountId: string } | null;
+  /**
    * The post image from OpenAI's image API (CNT-09, ADR-023, ADR-026): the key, the model, the quality and the images
    * a Cairo day may make. Null when no key is set or the cap is 0: the posts take library images (CNT-04).
    */
@@ -176,6 +181,11 @@ export function loadConfig(env: Env, rootDir: string): Config {
   if (pageId === undefined && pageToken !== undefined) problems.push('FACEBOOK_PAGE_ID is required when FACEBOOK_PAGE_TOKEN is set');
   if (!/^v\d{2,}\.\d$/.test(graphVersion)) problems.push(`FACEBOOK_GRAPH_VERSION must be a Graph API version like v26.0; the value set (${graphVersion.length} characters) is not`);
 
+  // Not repeated in an error either: it may be a token pasted in the wrong place.
+  const accountId = value('INSTAGRAM_ACCOUNT_ID');
+  if (accountId !== undefined && !/^\d{5,}$/.test(accountId)) problems.push(`INSTAGRAM_ACCOUNT_ID must be the account's ID (digits only); the value set (${accountId.length} characters) is not`);
+  if (accountId !== undefined && (pageId === undefined || pageToken === undefined)) problems.push('INSTAGRAM_ACCOUNT_ID needs FACEBOOK_PAGE_ID and FACEBOOK_PAGE_TOKEN: Instagram is published with the page token');
+
   // The key is a secret: a problem with it never repeats its value.
   const openAiKey = value('OPENAI_API_KEY');
   if (openAiKey !== undefined && /\s/.test(openAiKey)) problems.push('OPENAI_API_KEY must be one word, with no spaces');
@@ -216,6 +226,7 @@ export function loadConfig(env: Env, rootDir: string): Config {
     skippedTenderTypes,
     telegram: telegramToken === undefined ? null : { token: telegramToken, chatIds: [...new Set(chatIds)], channel },
     facebook: pageId === undefined || pageToken === undefined ? null : { pageId, token: pageToken, version: graphVersion },
+    instagram: accountId === undefined ? null : { accountId },
     images: openAiKey === undefined || imagesPerDay === 0 ? null : { apiKey: openAiKey, model: imageModel, quality: imageQuality as ImageQuality, perDay: imagesPerDay },
   };
 }
