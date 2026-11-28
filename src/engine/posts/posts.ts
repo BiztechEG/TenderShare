@@ -84,6 +84,8 @@ const LOCAL_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/;
 const STARTED: readonly TargetState[] = ['publishing', 'published', 'unknown'];
 /** Targets that can still be approved again after a change */
 const OPEN: readonly TargetState[] = ['prepared', 'approved'];
+/** Targets that did not go out (or may not have) and go back to `prepared` with a new time: a new revision, approved again (ADR-016) */
+const AGAIN: readonly TargetState[] = ['expired', 'failed', 'unknown'];
 /** States of a copy's target that may have gone out after the copy was made, as far as the copy knows (ENV-06) */
 export const UNSETTLED: readonly TargetState[] = ['prepared', 'approved', 'publishing', 'failed', 'unknown'];
 const UNSETTLED_SQL = UNSETTLED.map((s) => `'${s}'`).join(', ');
@@ -176,6 +178,16 @@ export interface Expired {
 export const MISSED_AFTER_MINUTES = 60;
 /** Shown on the board beside a missed target */
 export const MISSED_NOTE = 'فات ميعاده بأكتر من ساعة ومااتنشرش: اديله ميعاد جديد ووافق عليه تاني';
+/** The reason of a target found `publishing` at start: the program stopped while it was being sent (PUB-06) */
+export const INTERRUPTED_NOTE = 'البرنامج وقف وهو بينشره';
+
+/** A target found `publishing` at start (PUB-06): published when its platform's link was saved, else unknown */
+export interface Interrupted {
+  post: Post;
+  target: Target;
+  /** The link saved before the stop; null: it may or may not have gone out */
+  link: string | null;
+}
 /** A missed target waiting for the admin: it stays on the board until given a new time or rejected (ADR-031, RV28-01) */
 export const isMissed = (t: Pick<Target, 'state' | 'lastError'>): boolean => t.state === 'expired' && t.lastError === MISSED_NOTE;
 
@@ -327,6 +339,21 @@ export function createPosts(db: Db, options: PostsOptions) {
     event(post.id, target.id, post.revision, source, 'expired', { closedAt, was: target.state, reason });
   };
 
+  /** A target claimed and not answered with a platform ID yet */
+  const publishingRow = (targetId: number) =>
+    db
+      .prepare(
+        "SELECT t.post_id, COALESCE(t.approved_revision, p.revision) AS revision FROM post_targets t JOIN posts p ON p.id = t.post_id WHERE t.id = ? AND t.state = 'publishing' AND t.external_id IS NULL",
+      )
+      .get(targetId) as { post_id: number; revision: number } | undefined;
+  /** A retry not made: nothing was sent for it, so the target is back to `approved` (ADR-016, ADR-027) */
+  const dropRetry = (targetId: number, reason: 'kill switch' | 'stopped') => {
+    const row = publishingRow(targetId);
+    if (!row) return;
+    db.prepare("UPDATE post_targets SET state = 'approved' WHERE id = ?").run(targetId);
+    event(row.post_id, targetId, row.revision, 'scheduler', 'retry dropped', { reason });
+  };
+
   /** A new revision: approved targets back to `prepared`, and the change itself recorded */
   const newRevision = (post: Post, source: Source, action: string, detail?: unknown) => {
     const revision = post.revision + 1;
@@ -470,7 +497,7 @@ export function createPosts(db: Db, options: PostsOptions) {
       const rows = db
         .prepare(
           `SELECT t.id, t.post_id, t.platform, t.planned_at, p.kind, p.ends_at FROM post_targets t JOIN posts p ON p.id = t.post_id
-           WHERE t.state = 'approved' AND t.approved_revision = p.revision ORDER BY t.planned_at, t.id`,
+           WHERE t.state = 'approved' AND t.approved_revision = p.revision AND t.external_id IS NULL ORDER BY t.planned_at, t.id`,
         )
         .all() as { id: number; post_id: number; platform: Platform; planned_at: string; kind: string; ends_at: string | null }[];
       return rows
@@ -493,7 +520,8 @@ export function createPosts(db: Db, options: PostsOptions) {
       if (!row) return null;
       const post = load(row.post_id);
       const target = post.targets.find((t) => t.id === targetId)!;
-      if (target.state !== 'approved' || target.approvedRevision !== post.revision || ended(post) || missed(post, target.at)) return null;
+      // A target its platform already answered with an ID went out: it is never sent again (ADR-016).
+      if (target.state !== 'approved' || target.approvedRevision !== post.revision || target.externalId !== null || ended(post) || missed(post, target.at)) return null;
       if (ruleOf(post.kind).waitsForTime && instant(target.at) > now().getTime()) return null;
       db.prepare("UPDATE post_targets SET state = 'publishing', attempts = attempts + 1 WHERE id = ?").run(targetId);
       event(post.id, targetId, post.revision, 'scheduler', 'publishing', { revision: post.revision });
@@ -508,14 +536,71 @@ export function createPosts(db: Db, options: PostsOptions) {
      */
     beforeRetry: db.transaction((targetId: number): boolean => {
       if (!killSwitch().on) return true;
-      const row = db
-        .prepare("SELECT t.post_id, p.revision FROM post_targets t JOIN posts p ON p.id = t.post_id WHERE t.id = ? AND t.state = 'publishing' AND t.external_id IS NULL")
-        .get(targetId) as { post_id: number; revision: number } | undefined;
-      if (row) {
-        db.prepare("UPDATE post_targets SET state = 'approved' WHERE id = ?").run(targetId);
-        event(row.post_id, targetId, row.revision, 'scheduler', 'retry dropped', { reason: 'kill switch' });
-      }
+      dropRetry(targetId, 'kill switch');
       return false;
+    }),
+
+    /**
+     * Before an API publisher's retry (PUB-06, ADR-016): false when the kill switch is on (the target is back to
+     * `approved`, as `beforeRetry` does) or the target is no longer `publishing` with no platform ID; else the attempt
+     * is counted and logged, and the retry goes on.
+     */
+    retry: db.transaction((targetId: number, attempt: number): boolean => {
+      if (killSwitch().on) {
+        dropRetry(targetId, 'kill switch');
+        return false;
+      }
+      const row = publishingRow(targetId);
+      if (!row) return false;
+      db.prepare('UPDATE post_targets SET attempts = attempts + 1 WHERE id = ?').run(targetId);
+      event(row.post_id, targetId, row.revision, 'scheduler', 'retrying', { attempt });
+      return true;
+    }),
+
+    /** A retry the program's stop cut off (PUB-06): nothing was sent for it, so the target is back to `approved` */
+    dropRetry: (targetId: number, reason: 'kill switch' | 'stopped'): void => dropRetry(targetId, reason),
+
+    /**
+     * At start (PUB-06, ADR-016): every target still `publishing`, left by a stop while it was sent. One with its
+     * platform's link saved went out and is `published`; one without may have and is `unknown`, never sent again by
+     * itself. None on a restored copy: its restore page settles them (ENV-06).
+     */
+    interrupted: db.transaction((): Interrupted[] => {
+      if (killSwitch().restored !== null) return [];
+      const rows = db.prepare("SELECT id, post_id, external_id FROM post_targets WHERE state = 'publishing' ORDER BY id").all() as {
+        id: number;
+        post_id: number;
+        external_id: string | null;
+      }[];
+      const found: Interrupted[] = [];
+      for (const row of rows) {
+        const post = load(row.post_id);
+        const target = post.targets.find((t) => t.id === row.id)!;
+        const revision = target.approvedRevision ?? post.revision;
+        if (row.external_id !== null) {
+          db.prepare("UPDATE post_targets SET state = 'published', last_error = NULL WHERE id = ?").run(row.id);
+          event(post.id, row.id, revision, 'scheduler', 'published', { link: row.external_id, found: 'at start' });
+        } else {
+          db.prepare("UPDATE post_targets SET state = 'unknown', last_error = ? WHERE id = ?").run(INTERRUPTED_NOTE, row.id);
+          event(post.id, row.id, revision, 'scheduler', 'unknown', { error: INTERRUPTED_NOTE, found: 'at start' });
+        }
+        found.push({ post: load(post.id), target: load(post.id).targets.find((t) => t.id === row.id)!, link: row.external_id });
+      }
+      return found;
+    }),
+
+    /**
+     * The admin found an unknown target on its platform (PUB-06, ADR-016): it is published with that link and never
+     * sent again.
+     */
+    markPublished: db.transaction((postId: number, revision: number, platform: Platform, link: string, source: Source): void => {
+      const post = load(postId);
+      sameRevision(post, revision);
+      const target = post.targets.find((t) => t.platform === platform && t.state === 'unknown');
+      if (!target) throw new PostRefused(`البوست ${postId} مالوش ${PLATFORM_NAMES[platform]} مش معروف اتنشر ولا لأ`);
+      const url = checkLink(link);
+      db.prepare("UPDATE post_targets SET state = 'published', external_id = ?, last_error = NULL WHERE id = ?").run(url, target.id);
+      event(postId, target.id, revision, source, 'marked published', { link: url });
     }),
 
     /**
@@ -655,15 +740,18 @@ export function createPosts(db: Db, options: PostsOptions) {
       return killSwitch();
     },
 
-    /** Rejects every target of the post not published or publishing yet, and takes its missed ones off the board (ADR-031) */
+    /**
+     * Rejects every target of the post not published or publishing yet, and takes its missed (ADR-031), failed and
+     * unknown ones off the board (PUB-06)
+     */
     reject: db.transaction((postId: number, revision: number, source: Source): void => {
       const post = load(postId);
       sameRevision(post, revision);
-      const open = post.targets.filter((t) => OPEN.includes(t.state) || isMissed(t));
+      const open = post.targets.filter((t) => OPEN.includes(t.state) || isMissed(t) || t.state === 'failed' || t.state === 'unknown');
       if (open.length === 0) throw new PostRefused(`البوست ${postId} مفيهوش حاجة لسه ينفع تترفض`);
       for (const t of open) {
         db.prepare("UPDATE post_targets SET state = 'rejected', last_error = NULL WHERE id = ?").run(t.id);
-        event(postId, t.id, revision, source, 'rejected', isMissed(t) ? { was: 'expired' } : undefined);
+        event(postId, t.id, revision, source, 'rejected', OPEN.includes(t.state) ? undefined : { was: t.state });
       }
     }),
 
@@ -681,22 +769,23 @@ export function createPosts(db: Db, options: PostsOptions) {
     }),
 
     /**
-     * A platform's time, changed; only a target not published or publishing yet. An expired target given a time whose
-     * approval is still open waits for approval again; never past the post's end (APR-03).
+     * A platform's time, changed; only a target not published or publishing yet. An expired, failed or unknown target
+     * given a time whose approval is still open is sent again: it waits for approval again (ADR-016, ADR-030); never
+     * past the post's end (APR-03), so an archive post only until the end of its day (ADR-008).
      */
     setTime: db.transaction((postId: number, revision: number, platform: Platform, at: string, source: Source): void => {
       const post = load(postId);
       sameRevision(post, revision);
       const target = post.targets.find((t) => t.platform === platform);
-      if (!target || !(OPEN.includes(target.state) || target.state === 'expired')) {
+      if (!target || !(OPEN.includes(target.state) || AGAIN.includes(target.state))) {
         throw new PostRefused(`البوست ${postId} مالوش ${PLATFORM_NAMES[platform]} ينفع ميعاده يتغيّر`);
       }
       checkTime(post, at);
-      if (target.at === at && target.state !== 'expired') return;
-      db.prepare(
-        "UPDATE post_targets SET planned_at = ?, last_error = CASE state WHEN 'expired' THEN NULL ELSE last_error END, state = CASE state WHEN 'expired' THEN 'prepared' ELSE state END WHERE id = ?",
-      ).run(at, target.id);
-      newRevision(post, source, 'time changed', { platform, from: target.at, to: at, ...(target.state === 'expired' ? { was: 'expired' } : {}) });
+      const again = AGAIN.includes(target.state);
+      if (target.at === at && !again) return;
+      if (again) db.prepare("UPDATE post_targets SET planned_at = ?, last_error = NULL, state = 'prepared' WHERE id = ?").run(at, target.id);
+      else db.prepare('UPDATE post_targets SET planned_at = ? WHERE id = ?').run(at, target.id);
+      newRevision(post, source, 'time changed', { platform, from: target.at, to: at, ...(again ? { was: target.state } : {}) });
     }),
 
     /**

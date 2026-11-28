@@ -22,8 +22,8 @@ function imageFile(): string {
   return file;
 }
 
-/** A post for 10:00 on Telegram and Facebook, approved at 08:00; the clock then moves to `at` */
-function approved(at = '2026-11-27T10:00', publishers?: (sent: string[]) => Partial<Record<Platform, Publisher>>) {
+/** A post for 10:00 on Telegram and Facebook, approved at 08:00; the clock then moves to `at`. No retries unless given their waits */
+function approved(at = '2026-11-27T10:00', publishers?: (sent: string[]) => Partial<Record<Platform, Publisher>>, retryWaits: readonly number[] = []) {
   const db = postsDb();
   let clock = new Date('2026-11-27T08:00');
   const posts = createPosts(db, { kinds: TEST_KINDS, now: () => clock });
@@ -41,7 +41,7 @@ function approved(at = '2026-11-27T10:00', publishers?: (sent: string[]) => Part
       },
     },
   };
-  const publishing = createPublishing({ posts, publishers: given, log: { info: (m) => logs.push(m), error: (m) => logs.push(m) }, alert: (t) => alerts.push(t) });
+  const publishing = createPublishing({ posts, publishers: given, log: { info: (m) => logs.push(m), error: (m) => logs.push(m) }, alert: (t) => alerts.push(t), retryWaits });
   const target = (platform: Platform) => posts.get(id)!.targets.find((t) => t.platform === platform)!;
   return { db, posts, id, publishing, sent, alerts, logs, target, setClock: (to: string) => (clock = new Date(to)) };
 }
@@ -88,7 +88,7 @@ describe('PUB-01 the minute publishing', () => {
     await publishing.run();
     expect(sent).toEqual(['try']);
     expect(target('telegram')).toMatchObject({ state: 'failed', lastError: 'تليجرام رفض: Bad Request: chat not found', externalId: null });
-    expect(alerts).toEqual(['البوست 1 على تليجرام (ميعاده 2026-11-27 10:00) ماتنشرش: تليجرام رفض: Bad Request: chat not found']);
+    expect(alerts).toEqual(['البوست 1 على تليجرام (ميعاده 2026-11-27 10:00) ماتنشرش: تليجرام رفض: Bad Request: chat not found. اديله ميعاد جديد من البورد لو عايزه يتبعت تاني']);
   });
 
   it('marks a target that may have gone out unknown, tells the admin to look, and never sends it by itself (ADR-016)', async () => {
@@ -105,7 +105,7 @@ describe('PUB-01 the minute publishing', () => {
     expect(sent).toEqual(['try']);
     expect(target('telegram')).toMatchObject({ state: 'unknown', lastError: 'Request timed out after 120 seconds' });
     expect(alerts).toEqual([
-      'البوست 1 على تليجرام (ميعاده 2026-11-27 10:00) مش معروف اتنشر ولا لأ (Request timed out after 120 seconds): بص على تليجرام. مش هيتبعت تاني لوحده',
+      'البوست 1 على تليجرام (ميعاده 2026-11-27 10:00) مش معروف اتنشر ولا لأ (Request timed out after 120 seconds): بص على تليجرام، ولو لقيته سجّل لينكه في البورد. مش هيتبعت تاني لوحده',
     ]);
   });
 

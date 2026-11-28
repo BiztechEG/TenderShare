@@ -8,6 +8,8 @@ export interface Publisher {
    * went out; any other error means it may have (a timeout, a lost answer: ADR-016).
    */
   publish(claimed: Claimed): Promise<string>;
+  /** A browser publisher (LinkedIn, WhatsApp): never retried, its first failure is final (ADR-016) */
+  browser?: boolean;
 }
 
 /** The platform's answer, or a check before the call, shows nothing was published (ADR-016); the message is in Arabic */
@@ -18,6 +20,9 @@ export class NothingPublished extends Error {
   }
 }
 
+/** The waits before an API publisher's two retries (PUB-06, ADR-033): one minute, then five */
+export const RETRY_WAITS_MS: readonly number[] = [60_000, 300_000];
+
 export interface PublishingOptions {
   posts: Posts;
   /** The platforms that can be published to now; a due target of another platform waits */
@@ -25,17 +30,48 @@ export interface PublishingOptions {
   log: { info(text: string): void; error(text: string): void };
   /** Tells the admin; it must not throw */
   alert: (text: string) => void;
+  /** The wait before each retry; RETRY_WAITS_MS by default, its length the number of retries */
+  retryWaits?: readonly number[];
+}
+
+export interface Publishing {
+  /**
+   * Claims every due target whose platform has a publisher and sends each, all at once; resolves when they are all
+   * settled, retries included. Two runs at once never send a target twice: only the one that claimed it sends it.
+   */
+  run(): Promise<void>;
+  /** Cuts off the waiting retries (their targets back to `approved`: nothing was sent for them) and waits for the sends going */
+  stop(): Promise<void>;
 }
 
 /**
- * The minute's publishing (PUB-01): every due target whose platform has a publisher is claimed (`publishing`, one
- * transaction, ADR-016) and sent once; its answer is saved at once. No retry yet (PUB-06): a target the platform
- * refused is `failed`, one that may have gone out is `unknown`, and the admin is told either way. An answer the
- * database could not take (busy, say) is kept and saved again at the next run; the target is never sent again for it
- * (RV29-01). Kept in memory only: after a restart such a target is found in `publishing` (PUB-06).
+ * The minute's publishing (PUB-01, PUB-06): every due target whose platform has a publisher is claimed (`publishing`,
+ * one transaction, ADR-016) and sent; its answer is saved at once. An API publisher's target the platform refused
+ * (nothing published) is tried twice more after a wait, each time only if the kill switch is still off; then it is
+ * `failed`. One that may have gone out is `unknown` at once and never sent again by itself. A browser publisher's
+ * failure is final. The admin is told of every failed and unknown target. An answer the database could not take
+ * (busy, say) is kept and saved again at the next run; the target is never sent again for it (RV29-01). Kept in
+ * memory only: after a restart such a target is found in `publishing` and becomes unknown (`posts.interrupted`).
  */
-export function createPublishing({ posts, publishers, log, alert }: PublishingOptions) {
+export function createPublishing({ posts, publishers, log, alert, retryWaits = RETRY_WAITS_MS }: PublishingOptions): Publishing {
   const unsaved = new Map<number, Outcome>();
+  const going = new Set<Promise<void>>();
+  const waits = new Set<() => void>();
+  let stopped = false;
+
+  /** Waits before a retry; false when the program stops first, or has stopped while the attempt was sent */
+  const wait = (ms: number) =>
+    new Promise<boolean>((resolve) => {
+      if (stopped) return resolve(false);
+      const done = (ok: boolean) => {
+        clearTimeout(timer);
+        waits.delete(cut);
+        resolve(ok);
+      };
+      const cut = () => done(false);
+      const timer = setTimeout(() => done(true), ms);
+      waits.add(cut);
+    });
 
   /** Saves the platform's answer; false, with the admin told, when it could not be saved */
   const save = (targetId: number, outcome: Outcome, where: string): boolean => {
@@ -52,8 +88,59 @@ export function createPublishing({ posts, publishers, log, alert }: PublishingOp
     }
   };
 
+  /** Sends one claimed target, with its retries, and saves the answer */
+  const send = async (claimed: Claimed, publisher: Publisher): Promise<void> => {
+    const { post, target } = claimed;
+    const where = `البوست ${post.id} على ${PLATFORM_NAMES[target.platform]} (ميعاده ${target.at.replace('T', ' ')})`;
+    const retries = publisher.browser ? [] : retryWaits;
+    for (let attempt = 1; ; attempt++) {
+      let link: string;
+      try {
+        link = await publisher.publish(claimed);
+      } catch (err) {
+        const why = err instanceof Error ? err.message : String(err);
+        const nothing = err instanceof NothingPublished;
+        const next = retries[attempt - 1];
+        if (nothing && next !== undefined) {
+          log.error(`Post ${post.id} on ${target.platform} was not published (attempt ${attempt}), trying again in ${Math.round(next / 1000)} s: ${why}`);
+          if (!(await wait(next))) {
+            posts.dropRetry(target.id, 'stopped');
+            log.info(`Post ${post.id} on ${target.platform}: its retry was cut off by the stop; it is approved again`);
+            return;
+          }
+          // The kill switch on, or the target no longer ours: nothing more is sent (ADR-027).
+          if (!posts.retry(target.id, attempt + 1)) {
+            log.info(`Post ${post.id} on ${target.platform}: its retry was dropped (the kill switch is on); it is approved again`);
+            return;
+          }
+          continue;
+        }
+        if (!save(target.id, { state: nothing ? 'failed' : 'unknown', error: why }, where)) return;
+        log.error(`Post ${post.id} on ${target.platform} ${nothing ? 'was not published' : 'may or may not have been published'} (attempt ${attempt}): ${why}`);
+        const tries = attempt > 1 ? ` بعد ${attempt} محاولات` : '';
+        tell(
+          nothing
+            ? `${where} ماتنشرش${tries}: ${why}. اديله ميعاد جديد من البورد لو عايزه يتبعت تاني`
+            : `${where} مش معروف اتنشر ولا لأ (${why}): بص على ${PLATFORM_NAMES[target.platform]}، ولو لقيته سجّل لينكه في البورد. مش هيتبعت تاني لوحده`,
+        );
+        return;
+      }
+      if (!save(target.id, { state: 'published', link }, where)) return;
+      log.info(`Post ${post.id} published on ${target.platform}${attempt > 1 ? ` (attempt ${attempt})` : ''}: ${link}`);
+      return;
+    }
+  };
+
+  const track = (work: Promise<void>) => {
+    const tracked = work.catch((err: unknown) => log.error(`Publishing failed: ${err instanceof Error ? (err.stack ?? err.message) : String(err)}`));
+    going.add(tracked);
+    void tracked.then(() => going.delete(tracked));
+    return tracked;
+  };
+
   return {
-    async run(): Promise<void> {
+    async run() {
+      if (stopped) return;
       for (const [targetId, outcome] of unsaved) {
         try {
           posts.settle(targetId, outcome);
@@ -63,31 +150,20 @@ export function createPublishing({ posts, publishers, log, alert }: PublishingOp
           // Still not saved: tried again at the next run; the admin was told the first time.
         }
       }
+      const sends: Promise<void>[] = [];
       for (const due of posts.due()) {
         const publisher = publishers[due.platform];
         if (!publisher) continue;
         const claimed = posts.claim(due.targetId);
         if (!claimed) continue;
-        const { post, target } = claimed;
-        const where = `البوست ${post.id} على ${PLATFORM_NAMES[target.platform]} (ميعاده ${target.at.replace('T', ' ')})`;
-        let link: string;
-        try {
-          link = await publisher.publish(claimed);
-        } catch (err) {
-          const why = err instanceof Error ? err.message : String(err);
-          const nothing = err instanceof NothingPublished;
-          if (!save(target.id, { state: nothing ? 'failed' : 'unknown', error: why }, where)) continue;
-          log.error(`Post ${post.id} on ${target.platform} ${nothing ? 'was not published' : 'may or may not have been published'}: ${why}`);
-          tell(
-            nothing
-              ? `${where} ماتنشرش: ${why}`
-              : `${where} مش معروف اتنشر ولا لأ (${why}): بص على ${PLATFORM_NAMES[target.platform]}. مش هيتبعت تاني لوحده`,
-          );
-          continue;
-        }
-        if (!save(target.id, { state: 'published', link }, where)) continue;
-        log.info(`Post ${post.id} published on ${target.platform}: ${link}`);
+        sends.push(track(send(claimed, publisher)));
       }
+      await Promise.all(sends);
+    },
+    async stop() {
+      stopped = true;
+      for (const cut of [...waits]) cut();
+      await Promise.all(going);
     },
   };
 

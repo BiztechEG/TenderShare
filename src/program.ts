@@ -7,7 +7,7 @@ import { ENGINE_SCHEMA } from './engine/db/steps.ts';
 import type { Logger } from './engine/logger.ts';
 import { PLATFORM_NAMES, type Platform } from './engine/platforms.ts';
 import type { IdeaActions } from './engine/posts/actions.ts';
-import { createPosts, type Expired, type KindRule, type Posts } from './engine/posts/posts.ts';
+import { createPosts, type Expired, type Interrupted, type KindRule, type Posts } from './engine/posts/posts.ts';
 import { createPublishing, type Publisher } from './engine/publish/publisher.ts';
 import { createScheduler, type Scheduler } from './engine/schedule/scheduler.ts';
 import { type ApprovalBot, type ApprovalBotOptions, createApprovalBot } from './engine/telegram/bot.ts';
@@ -35,6 +35,8 @@ export interface ProgramOptions {
   restoreItems?: readonly RestoreItem[];
   /** The platforms published to (PUB-01 to PUB-05); a due target of a platform with none waits, and is missed after an hour */
   publishers?: Partial<Record<Platform, Publisher>>;
+  /** The waits before an API publisher's retries (PUB-06); RETRY_WAITS_MS by default, shorter in tests */
+  retryWaits?: readonly number[];
 }
 
 export interface Program {
@@ -116,6 +118,22 @@ export async function startProgram(options: ProgramOptions): Promise<Program> {
     db.close();
     throw new StartError(`Expired approvals could not be closed: ${reason(err)}`);
   }
+  // A target left `publishing` by a stop while it was sent is settled before anything is published (PUB-06, ADR-016).
+  let interrupted: Interrupted[];
+  try {
+    interrupted = posts.interrupted();
+  } catch (err) {
+    await scheduler.stop();
+    db.close();
+    throw new StartError(`The posts left publishing at the last stop could not be settled: ${reason(err)}`);
+  }
+  for (const found of interrupted) {
+    if (found.link !== null) log.info(`Post ${found.post.id} on ${found.target.platform} was being published at the last stop and had its link: published, ${found.link}`);
+    else {
+      log.warn(`Post ${found.post.id} on ${found.target.platform} was being published at the last stop: unknown, never sent again by itself`);
+      alert(interruptedText(found));
+    }
+  }
   scheduler.add({ name: EXPIRY_JOB, pattern: '* * * * *', run: expire });
   const board = buildBoardServer({ version, posts, log, ...(actions ? { actions } : {}), ...(options.restoreItems ? { restoreItems: options.restoreItems } : {}) });
   try {
@@ -133,10 +151,17 @@ export async function startProgram(options: ProgramOptions): Promise<Program> {
     void approvalBot.offer();
     scheduler.add({ name: BOT_JOB, pattern: '* * * * *', run: () => approvalBot.offer() });
   }
-  // What is due goes out every minute, and at start (PUB-01).
+  // What is due goes out every minute, and at start (PUB-01). A run is not waited for: its retries wait minutes
+  // (PUB-06), and the next minute's run must not be skipped for them; a target being sent is not due again.
   const publishers = options.publishers ?? {};
-  const publishing = createPublishing({ posts, publishers, log, alert });
-  scheduler.add({ name: PUBLISH_JOB, pattern: '* * * * *', run: () => publishing.run() });
+  const publishing = createPublishing({ posts, publishers, log, alert, ...(options.retryWaits ? { retryWaits: options.retryWaits } : {}) });
+  scheduler.add({
+    name: PUBLISH_JOB,
+    pattern: '* * * * *',
+    run: () => {
+      publishing.run().catch((err: unknown) => log.error(`Publishing failed: ${reason(err)}`));
+    },
+  });
   if (Object.keys(publishers).length > 0) void scheduler.runNow(PUBLISH_JOB);
   if (options.backup) {
     // A copy at start, then a check every hour until one succeeds that day (ADR-014). A failure is logged each time
@@ -174,6 +199,8 @@ export async function startProgram(options: ProgramOptions): Promise<Program> {
     alert,
     async stop() {
       await scheduler.stop();
+      // Retries waiting are cut off (their targets approved again) and the sends going are waited for (PUB-06).
+      await publishing.stop();
       await bot?.stop();
       await board.close();
       db.close();
@@ -189,6 +216,12 @@ export const BACKUP_JOB = 'database-backup';
 export const PUBLISH_JOB = 'publish';
 /** The one-minute job that sends the bot's chats the posts waiting for approval (APR-02) */
 export const BOT_JOB = 'telegram-offer';
+
+/** The admin's alert for a target found `publishing` at start, with no link saved (PUB-06) */
+export function interruptedText({ post, target }: Interrupted): string {
+  const where = `البوست ${post.id} على ${PLATFORM_NAMES[target.platform]} (ميعاده ${target.at.replace('T', ' ')})`;
+  return `${where} كان بيتنشر لما البرنامج وقف، ومش معروف اتنشر ولا لأ: بص على ${PLATFORM_NAMES[target.platform]}. لو لقيته سجّل لينكه في البورد، ولو مش موجود اديله ميعاد جديد. مش هيتبعت تاني لوحده`;
+}
 
 /** The admin's alert for a target that will not go out */
 export function expiredText({ post, target, closedAt, reason }: Expired): string {

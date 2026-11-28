@@ -25,21 +25,25 @@ Needs the bot added as an admin of the channel with posting rights only. It come
 - 2026-11-28 [fix] Review batch 29: RV29-01 an answer the database could not take is kept, alerted with its link and saved again at the next run, never sent again; RV29-02 the publish event at the revision that was sent (`approved_revision`); RV29-03 the `TELEGRAM_CHANNEL` error no longer echoes the value (a pasted token); RV29-04 the test-channel step uses a time more than 30 minutes ahead; RV29-05 a test for the 4096 text limit. Files: `src/engine/publish/publisher.ts`, `src/engine/posts/posts.ts`, `src/config.ts`, `README.md`, `test/publish.test.ts`, `test/config.test.ts`
 
 ## PUB-06 · Retries, alerts and no double posting
-> status: todo | priority: P0 | layer: core | size: S | phase: 4 | depends: PUB-01
+> status: review | priority: P0 | layer: core | size: S | phase: 4 | depends: PUB-01
 
-- [ ] API publishers retry twice with a wait, only when the platform's answer shows nothing was published, then mark the target failed and alert the admin (ADR-016)
-- [ ] A browser publisher does not retry: the first failure marks it failed and alerts with a screenshot (ADR-016)
-- [ ] A timeout, a lost answer, or a target found in `publishing` at start becomes `unknown`, is alerted and never retried by itself; the board lets the admin mark it published or send it again
-- [ ] Sending a failed or unknown target again needs a new time (a new revision) and a new approval before its new deadline; an archive post only until the end of its day (ADR-016)
-- [ ] A target moves to `publishing` in one transaction (approved, no external ID, kill switch off); a post with an `external_id` for a platform is never sent to it again
-- [ ] Tests: lost answer, stop before the ID is saved, two runs at once, an ID already there, a failed and an unknown target sent again after their time, an archive post sent again after the end of its day
-- [ ] Every publisher (PUB-01 to PUB-05) calls `posts.beforeRetry(targetId)` before each retry and stops when it answers false; a test per publisher turns the kill switch on between an attempt and its retry (ADR-027, RV24-04)
+- [x] API publishers retry twice with a wait, only when the platform's answer shows nothing was published, then mark the target failed and alert the admin (ADR-016)
+- [x] A browser publisher does not retry: the first failure marks it failed and alerts (ADR-016); the screenshot is PUB-04's and PUB-05's
+- [x] A timeout, a lost answer, or a target found in `publishing` at start becomes `unknown`, is alerted and never retried by itself; the board lets the admin mark it published or send it again
+- [x] Sending a failed or unknown target again needs a new time (a new revision) and a new approval before its new deadline; an archive post only until the end of its day (ADR-016)
+- [x] A target moves to `publishing` in one transaction (approved, no external ID, kill switch off); a post with an `external_id` for a platform is never sent to it again
+- [x] Tests: lost answer, stop before the ID is saved, two runs at once, an ID already there, a failed and an unknown target sent again after their time, an archive post sent again after the end of its day
+- [x] Every API publisher's retry checks the kill switch first (`posts.retry`, in the engine's publishing run) and is dropped when it is on, with one engine test that turns it on between an attempt and its retry; PUB-04 and PUB-05 call `posts.beforeRetry(targetId)` before the step that publishes (ADR-027, ADR-033, RV24-04)
 
 #### Log
 - 2026-11-23 [created]
 - 2026-11-28 [note] Review batch 24 RV24-04: ADR-027's "PUB-02 to PUB-05" leaves out Telegram; the criterion above covers PUB-01 too
 - 2026-11-28 [decision] ADR-027: each publisher calls `posts.beforeRetry(targetId)` before every retry; false means the kill switch is on, the target is back to `approved` and the retry is dropped (APR-04 built it)
 - 2026-11-26 [decision] Retries per publisher, browser publishers do not retry, unknown results never retried by themselves (ADR-016, review batch 5 RV5-01, RV5-06)
+- 2026-11-28 [start] Branch `PUB-06-retries`
+- 2026-11-28 [decision] ADR-033: retries run in the engine's publishing run (waits 1 and 5 minutes, `posts.retry` checks the kill switch), not in each publisher; the minute's job does not wait for a run; the stop cuts off waiting retries; a target found `publishing` at start is `unknown`; the board settles failed and unknown targets. The last criterion is reworded to match
+- 2026-11-28 [issue] A stop while an attempt was being sent left its retry to wait its full minute after the stop; the wait now ends at once when the program is stopping (test "a stop while an attempt is sent…")
+- 2026-11-28 [done] `createPublishing` sends every claimed target at once; a `NothingPublished` answer is retried after 1 and then 5 minutes (`RETRY_WAITS_MS`), each time through `posts.retry` (the kill switch is checked, the attempt counted, a `retrying` event logged), and then the target is `failed` with one alert ("بعد 3 محاولات"). A lost answer is `unknown` at once. A browser publisher (`browser: true`) is not retried. `stop()` cuts off a waiting retry (back to `approved`, `retry dropped` with `stopped`) and waits for the sends going; the program's job no longer waits for a run. At start `posts.interrupted()` makes a `publishing` target `unknown` (`INTERRUPTED_NOTE`, with an alert), or `published` when its link was saved, except on a restored copy. `due` and `claim` skip a target with an external ID. On the board an unknown target has "لقيته: اتنشر" with its link (`markPublished`), and both failed and unknown have "ابعته تاني في الميعاد ده" (`setTime`, now for failed and unknown too, asking first for an unknown one) and "شيله" (`reject`, now for failed and unknown too). Files: `src/engine/publish/publisher.ts`, `src/engine/posts/posts.ts` (`retry`, `dropRetry`, `interrupted`, `markPublished`, `setTime`, `reject`, `due`, `claim`), `src/engine/board/page.ts`, `src/engine/board/server.ts`, `src/program.ts` (`interruptedText`, `retryWaits`, the stop), `test/retries.test.ts`, `test/publish.test.ts`, `test/posts.test.ts`, `test/program.test.ts`, ADR-033, `docs/architecture/overview.md`. Test: `npx vitest run test/retries.test.ts`; by hand: with `TELEGRAM_CHANNEL` set to the test channel, approve a post and turn the network off just before its time: the log shows the retries and, after about 6 minutes, the board shows it failed with "ابعته تاني في الميعاد ده" and the alert comes; give it a new time and approve it again
 
 ## PUB-07 · Posts missed while the machine was off
 > status: review | priority: P1 | layer: core | size: S | phase: 4 | depends: APR-03
@@ -71,6 +75,7 @@ Needs a Meta app, full rights on the page and a long-lived page token. The sched
 
 #### Log
 - 2026-11-23 [created]
+- 2026-11-28 [decision] ADR-033: the retries, the kill switch check before each and the stop live in the engine's publishing run; this publisher only sends once and throws `NothingPublished` when nothing went out
 - 2026-11-26 [decision] Published at its time by the program, not scheduled inside Facebook (ADR-015, review batch 5 RV5-02)
 
 ## PUB-08 · Question: public image URL for Instagram
@@ -95,6 +100,7 @@ Needs an Instagram business account linked to the page and `instagram_content_pu
 
 #### Log
 - 2026-11-23 [created]
+- 2026-11-28 [decision] ADR-033: the retries, the kill switch check before each and the stop live in the engine's publishing run; this publisher only sends once and throws `NothingPublished` when nothing went out
 
 ## PUB-04 · LinkedIn company page through the browser
 > status: todo | priority: P2 | layer: core | size: M | phase: 4 | depends: PUB-06
@@ -107,6 +113,7 @@ Needs an Instagram business account linked to the page and `instagram_content_pu
 
 #### Log
 - 2026-11-23 [created]
+- 2026-11-28 [decision] ADR-033: a browser publisher says `browser: true` and is never retried by the engine; it still calls `posts.beforeRetry(targetId)` right before the step that publishes
 
 ## PUB-05 · WhatsApp channel through WhatsApp Web
 > status: todo | priority: P2 | layer: core | size: M | phase: 4 | depends: PUB-04
@@ -117,3 +124,4 @@ Needs an Instagram business account linked to the page and `instagram_content_pu
 
 #### Log
 - 2026-11-23 [created]
+- 2026-11-28 [decision] ADR-033: a browser publisher says `browser: true` and is never retried by the engine; it still calls `posts.beforeRetry(targetId)` right before the step that publishes

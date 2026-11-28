@@ -9,7 +9,7 @@ import { createBackup } from '../src/engine/db/backup.ts';
 import { DB_FILE, openDatabase, runSchemaSteps } from '../src/engine/db/database.ts';
 import { ENGINE_SCHEMA } from '../src/engine/db/steps.ts';
 import type { Logger } from '../src/engine/logger.ts';
-import { MISSED_NOTE, createPosts } from '../src/engine/posts/posts.ts';
+import { INTERRUPTED_NOTE, MISSED_NOTE, createPosts } from '../src/engine/posts/posts.ts';
 import { BACKUP_JOB, BOT_JOB, EXPIRY_JOB, type Program, PUBLISH_JOB, StartError, startProgram } from '../src/program.ts';
 import { ready, TEST_KINDS } from './fixtures/posts.ts';
 import { BOT_INFO, TOKEN } from './fixtures/telegram.ts';
@@ -276,6 +276,39 @@ describe('PUB-01 publishing in the program', () => {
     expect(sent).toEqual([id]);
     expect(program.posts.get(id)!.targets[0]).toMatchObject({ state: 'published', externalId: 'https://t.me/tenders/1' });
     expect(program.scheduler.nextRun(PUBLISH_JOB)).not.toBeNull();
+  });
+});
+
+describe('PUB-06 a post left publishing at the last stop', () => {
+  it('is unknown at start, the admin is told, and it is not sent again', async () => {
+    const dir = tempDir();
+    const db = openDatabase(dir);
+    runSchemaSteps(db, [ENGINE_SCHEMA]);
+    const now = new Date();
+    const minute = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}T${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+    const maker = createPosts(db, { kinds: TEST_KINDS, now: () => now });
+    const id = maker.create(ready({ kind: 'archive', endsAt: null, targets: [{ platform: 'telegram', at: minute }] }));
+    maker.approve(id, 1, 'board', 'admin');
+    maker.claim(maker.get(id)!.targets[0]!.id);
+    db.close();
+
+    const sent: number[] = [];
+    const alerts: string[] = [];
+    const program = await startProgram({
+      dataDir: dir,
+      boardPort: await freePort(),
+      version: 't',
+      log: quiet,
+      kinds: TEST_KINDS,
+      alert: (text) => alerts.push(text),
+      publishers: { telegram: { publish: async ({ post }) => (sent.push(post.id), 'https://t.me/tenders/1') } },
+    });
+    cleanup.push(() => program.board.server.listening && program.stop());
+    await program.scheduler.runNow(PUBLISH_JOB);
+    expect(program.posts.get(id)!.targets[0]).toMatchObject({ state: 'unknown', lastError: INTERRUPTED_NOTE });
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0]).toContain('كان بيتنشر لما البرنامج وقف');
+    expect(sent).toEqual([]);
   });
 });
 
