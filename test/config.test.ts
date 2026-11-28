@@ -127,6 +127,10 @@ describe('ENV-04 the backup settings', () => {
 
   it('refuses a folder in the project outside data/, and a count outside 1 to 365', () => {
     expect(() => loadConfig({ ...valid, BACKUP_DIR: 'backups' }, root)).toThrow(`BACKUP_DIR must be inside the project's data folder or a folder outside the project, got "backups"`);
+    // A name that only starts with dots is a folder inside the project, not its parent (RV25-01).
+    expect(() => loadConfig({ ...valid, BACKUP_DIR: '..backups' }, root)).toThrow(/BACKUP_DIR must be inside the project's data folder/);
+    expect(() => loadConfig({ ...valid, DATA_DIR: '..data' }, root)).toThrow(/DATA_DIR must be the project's data folder/);
+    expect(loadConfig({ ...valid, BACKUP_DIR: '../tendershare-backups' }, root).backup.dir).toBe(path.resolve(root, '..', 'tendershare-backups'));
     expect(() => loadConfig({ ...valid, BACKUP_KEEP: '0' }, root)).toThrow('BACKUP_KEEP must be a whole number from 1 to 365, got "0"');
     expect(() => loadConfig({ ...valid, BACKUP_KEEP: '366' }, root)).toThrow(/BACKUP_KEEP/);
   });

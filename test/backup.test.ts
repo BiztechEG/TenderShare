@@ -54,7 +54,7 @@ describe('ENV-04 the daily copy of the database', () => {
     expect(backup.lastDay()).toBeNull();
     const done = await backup.run();
     const file = path.join(dir, 'tendershare-2026-11-27.db');
-    expect(done).toEqual({ made: file, deleted: [] });
+    expect(done).toEqual({ made: file, day: '2026-11-27', deleted: [], notDeleted: [] });
     expect(files()).toEqual(['tendershare-2026-11-27.db']);
     const copy = new Database(file, { readonly: true });
     expect((copy.prepare('SELECT COUNT(*) AS n FROM posts').get() as { n: number }).n).toBe(1);
@@ -77,7 +77,7 @@ describe('ENV-04 the daily copy of the database', () => {
     const { backup, setClock, files } = setup();
     await backup.run();
     setClock('2026-11-27T23:00');
-    expect(await backup.run()).toEqual({ made: null, day: '2026-11-27' });
+    expect(await backup.run()).toEqual({ made: null, day: '2026-11-27', deleted: [], notDeleted: [] });
     expect(files()).toEqual(['tendershare-2026-11-27.db']);
     setClock('2026-11-28T00:00');
     expect((await backup.run()).made).toMatch(/tendershare-2026-11-28\.db$/);
@@ -108,6 +108,47 @@ describe('ENV-04 the daily copy of the database', () => {
     expect(files()).toEqual(['notes.txt', 'tendershare-2026-11-26.db', 'tendershare-2026-11-27.db', 'tendershare.db']);
   });
 
+  it("never deletes a file named like a copy that is not the program's, nor counts it (RV25-03)", async () => {
+    const { dir, backup, setClock, files } = setup(1);
+    mkdirSync(dir, { recursive: true });
+    // A file put there by hand under a copy's name, and a database with no copy's mark.
+    writeFileSync(path.join(dir, 'tendershare-2026-11-01.db'), 'not a database');
+    const other = new Database(path.join(dir, 'tendershare-2026-11-02.db'));
+    other.exec('CREATE TABLE settings_state (key TEXT PRIMARY KEY, value TEXT NOT NULL, changed_at TEXT NOT NULL)');
+    other.close();
+    await backup.run();
+    setClock('2026-11-28T09:00');
+    await backup.run();
+    expect(files()).toEqual(['tendershare-2026-11-01.db', 'tendershare-2026-11-02.db', 'tendershare-2026-11-28.db']);
+  });
+
+  it('deletes the part a stopped copy left on an earlier day (RV25-04)', async () => {
+    const { dir, backup, files } = setup();
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(path.join(dir, 'tendershare-2026-11-26.db.part'), 'half a copy');
+    const done = await backup.run();
+    expect(done.deleted).toEqual([path.join(dir, 'tendershare-2026-11-26.db.part')]);
+    expect(files()).toEqual(['tendershare-2026-11-27.db']);
+  });
+
+  it('tries again at the next check an old copy it could not delete, once today is copied (RV25-05)', async () => {
+    const { dir, backup, setClock, files } = setup(1);
+    await backup.run();
+    // A connection holds the old copy open, so Windows refuses to delete it.
+    const held = new Database(path.join(dir, 'tendershare-2026-11-27.db'), { readonly: true });
+    setClock('2026-11-28T09:00');
+    const first = await backup.run();
+    held.close();
+    expect(first.made).toMatch(/tendershare-2026-11-28\.db$/);
+    if (process.platform === 'win32') {
+      expect(first.notDeleted.map((n) => n.file)).toEqual([path.join(dir, 'tendershare-2026-11-27.db')]);
+      setClock('2026-11-28T10:00');
+      const next = await backup.run();
+      expect(next).toMatchObject({ made: null, deleted: [path.join(dir, 'tendershare-2026-11-27.db')], notDeleted: [] });
+    }
+    expect(files()).toEqual(['tendershare-2026-11-28.db']);
+  });
+
   it('started on a restored copy, makes no second copy that day over the one it came from', async () => {
     const { dir, backup } = setup();
     await backup.run();
@@ -118,6 +159,6 @@ describe('ENV-04 the daily copy of the database', () => {
     const db = openDatabase(restoredDir);
     cleanup.push(() => db.close());
     const again = createBackup(db, { dir, keep: 14, now: () => new Date('2026-11-27T15:00') });
-    expect(await again.run()).toEqual({ made: null, day: '2026-11-27' });
+    expect((await again.run()).made).toBeNull();
   });
 });

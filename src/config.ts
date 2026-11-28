@@ -253,5 +253,6 @@ function isHttpUrl(text: string): boolean {
 /** True when `target` is `dir` itself or below it. */
 function isInside(dir: string, target: string): boolean {
   const rel = path.relative(path.resolve(dir), target);
-  return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
+  // A name that only starts with dots ("..backups") is a folder inside, not the parent (RV25-01).
+  return rel === '' || (rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel));
 }

@@ -132,7 +132,10 @@ export async function startProgram(options: ProgramOptions): Promise<Program> {
       run: async () => {
         try {
           const done = await backup.run();
-          if (done.made) log.info(`Database copied to ${done.made}${done.deleted.length > 0 ? `; older copies deleted: ${done.deleted.length}` : ''}`);
+          if (done.made) log.info(`Database copied to ${done.made}`);
+          if (done.deleted.length > 0) log.info(`Old database copies deleted: ${done.deleted.join(', ')}`);
+          // The copy is made; a file that could not be deleted is tried again at the next check.
+          for (const { file, reason: why } of done.notDeleted) log.warn(`An old database copy could not be deleted, trying again within the hour: ${file}: ${why}`);
         } catch (err) {
           log.error(`The database could not be copied to ${dir}; trying again within the hour: ${reason(err)}`);
           const day = new Date().toDateString();
