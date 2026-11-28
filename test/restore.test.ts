@@ -23,7 +23,7 @@ function tempDir(): string {
 }
 
 /**
- * A post approved for 10:00 on Telegram and Facebook (and with `prepared`, a second one on tender 601 for Telegram at
+ * A post approved for 11:30 on Telegram and Facebook (half an hour before the restore, so not missed, PUB-07) (and with `prepared`, a second one on tender 601 for Telegram at
  * 11:00 not approved yet), then the day's copy made at 09:00, then that copy restored as the program's database,
  * opened at 12:00 on a clock the test moves
  */
@@ -31,7 +31,7 @@ async function restored(options: { prepared?: boolean } = {}) {
   const live = postsDb();
   let clock = new Date('2026-11-27T08:00');
   const before = createPosts(live, { kinds: TEST_KINDS, now: () => clock });
-  const id = before.create(ready());
+  const id = before.create(ready({ targets: [{ platform: 'telegram', at: '2026-11-27T11:30' }, { platform: 'facebook', at: '2026-11-27T11:30' }] }));
   before.approve(id, 1, 'board', 'admin');
   const waiting = options.prepared ? before.create(ready({ items: [{ kind: 'tender', id: '601' }], targets: [{ platform: 'telegram', at: '2026-11-27T11:00' }] })) : null;
   clock = new Date('2026-11-27T09:00');

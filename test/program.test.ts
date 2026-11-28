@@ -9,7 +9,7 @@ import { createBackup } from '../src/engine/db/backup.ts';
 import { DB_FILE, openDatabase, runSchemaSteps } from '../src/engine/db/database.ts';
 import { ENGINE_SCHEMA } from '../src/engine/db/steps.ts';
 import type { Logger } from '../src/engine/logger.ts';
-import { createPosts } from '../src/engine/posts/posts.ts';
+import { MISSED_NOTE, createPosts } from '../src/engine/posts/posts.ts';
 import { BACKUP_JOB, BOT_JOB, EXPIRY_JOB, type Program, StartError, startProgram } from '../src/program.ts';
 import { ready, TEST_KINDS } from './fixtures/posts.ts';
 import { BOT_INFO, TOKEN } from './fixtures/telegram.ts';
@@ -245,6 +245,30 @@ function fakeTelegram() {
   };
   return { calls, fetch: fetch as unknown as typeof globalThis.fetch };
 }
+
+describe('PUB-07 posts missed while the program was off', () => {
+  it('at start, an approved post more than an hour past its time is closed and the admin told, before the board opens', async () => {
+    const dir = tempDir();
+    const db = openDatabase(dir);
+    runSchemaSteps(db, [ENGINE_SCHEMA]);
+    const yesterday = new Date(Date.now() - 24 * 3600_000);
+    const day = `${yesterday.getFullYear()}-${String(yesterday.getMonth() + 1).padStart(2, '0')}-${String(yesterday.getDate()).padStart(2, '0')}`;
+    const before = createPosts(db, { kinds: TEST_KINDS, now: () => new Date(`${day}T08:00`) });
+    const id = before.create(ready({ endsAt: null, targets: [{ platform: 'telegram', at: `${day}T10:00` }] }));
+    before.approve(id, 1, 'board', 'admin');
+    db.close();
+
+    const alerts: string[] = [];
+    const port = await freePort();
+    const program = await startProgram({ dataDir: dir, boardPort: port, version: 't', log: quiet, kinds: TEST_KINDS, alert: (text) => alerts.push(text) });
+    cleanup.push(() => program.board.server.listening && program.stop());
+    expect(alerts).toEqual([
+      `البوست 1 على تليجرام (ميعاده ${day} 10:00) اتوافق عليه بس ماتنشرش، وعدّى على ميعاده أكتر من ساعة (الجهاز كان مقفول أو النشر كان واقف): مش هيتنشر متأخر. اديله ميعاد جديد من البورد ووافق عليه تاني`,
+    ]);
+    expect(program.posts.get(id)!.targets[0]).toMatchObject({ state: 'expired', lastError: MISSED_NOTE });
+    expect(program.posts.due()).toEqual([]);
+  });
+});
 
 describe('APR-02 the bot in the program', () => {
   it("sends the start's alerts and the posts waiting to the admin chat, takes presses, and stops with the program", async () => {

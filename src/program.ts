@@ -181,9 +181,11 @@ export const BACKUP_JOB = 'database-backup';
 export const BOT_JOB = 'telegram-offer';
 
 /** The admin's alert for a target that will not go out */
-export function expiredText({ post, target, closedAt }: Expired): string {
+export function expiredText({ post, target, closedAt, reason }: Expired): string {
   const where = `البوست ${post.id} على ${PLATFORM_NAMES[target.platform]} (ميعاده ${target.at.replace('T', ' ')})`;
-  return target.state === 'approved'
+  if (reason === 'missed')
+    return `${where} اتوافق عليه بس ماتنشرش، وعدّى على ميعاده أكتر من ساعة (الجهاز كان مقفول أو النشر كان واقف): مش هيتنشر متأخر. اديله ميعاد جديد من البورد ووافق عليه تاني`;
+  return reason === 'ended'
     ? `${where} اتوافق عليه بس ماتنشرش قبل آخره ${closedAt.replace('T', ' ')}: اتشال ومش هيتنشر`
     : `${where} ماتوافقش عليه قبل ${closedAt.replace('T', ' ')}: مش هيتنشر. تقدر تديله ميعاد جديد من البورد`;
 }

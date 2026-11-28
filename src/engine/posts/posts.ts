@@ -166,9 +166,16 @@ export interface Approval {
 export interface Expired {
   post: Post;
   target: Target;
-  /** The local time its approval closed */
+  /** The local time it closed: its approval's deadline, its post's end, or an hour after its time (missed) */
   closedAt: string;
+  /** Why: not approved in time, its post ended before it went out, or approved and missed by more than an hour (PUB-07) */
+  reason: 'approval' | 'ended' | 'missed';
 }
+
+/** An approved target of a kind that waits for its time goes out at most this long after it; later it is missed (PUB-07) */
+export const MISSED_AFTER_MINUTES = 60;
+/** Shown on the board beside a missed target */
+export const MISSED_NOTE = 'فات ميعاده بأكتر من ساعة ومااتنشرش: اديله ميعاد جديد ووافق عليه تاني';
 
 /** A target handed to its publisher: the post as it was approved */
 export interface Claimed {
@@ -295,15 +302,24 @@ export function createPosts(db: Db, options: PostsOptions) {
     return closes !== null && now().getTime() >= closes;
   };
   const ended = (post: Pick<Post, 'endsAt'>) => post.endsAt !== null && now().getTime() >= instant(post.endsAt);
+  /**
+   * Missed (PUB-07, ADR-027): a target of a kind that waits for its time, more than an hour past it. It is not published
+   * late, whether the PC was off or the kill switch held it; at exactly one hour it still goes out.
+   */
+  const missed = (post: Pick<Post, 'kind'>, at: string) => ruleOf(post.kind).waitsForTime && now().getTime() > instant(at) + MISSED_AFTER_MINUTES * 60_000;
+  const missedAt = (at: string) => localTime(new Date(instant(at) + MISSED_AFTER_MINUTES * 60_000));
   /** A time a target can be given: real, not past the post's end, and its approval not closed already */
   const checkTime = (post: Pick<Post, 'kind' | 'endsAt'>, at: string) => {
     if (!isLocalTime(at)) throw new PostRefused(`"${at}" مش ميعاد صحيح`);
     if (post.endsAt !== null && instant(at) > instant(post.endsAt)) throw new PostRefused(`الميعاد ${at.replace('T', ' ')} بعد آخر البوست (${post.endsAt.replace('T', ' ')})`);
     if (closed(post, at)) throw new PostRefused(`ميعاد الموافقة على الميعاد ${at.replace('T', ' ')} فات (كان ${closesAt(post, at).replace('T', ' ')})`);
   };
-  const expireTarget = (post: Post, target: Target, source: Source, closedAt: string) => {
-    db.prepare("UPDATE post_targets SET state = 'expired', approved_revision = NULL, approved_by = NULL, approved_at = NULL WHERE id = ?").run(target.id);
-    event(post.id, target.id, post.revision, source, 'expired', { closedAt, was: target.state });
+  const expireTarget = (post: Post, target: Target, source: Source, closedAt: string, reason: Expired['reason']) => {
+    db.prepare("UPDATE post_targets SET state = 'expired', approved_revision = NULL, approved_by = NULL, approved_at = NULL, last_error = ? WHERE id = ?").run(
+      reason === 'missed' ? MISSED_NOTE : null,
+      target.id,
+    );
+    event(post.id, target.id, post.revision, source, 'expired', { closedAt, was: target.state, reason });
   };
 
   /** A new revision: approved targets back to `prepared`, and the change itself recorded */
@@ -355,9 +371,9 @@ export function createPosts(db: Db, options: PostsOptions) {
     for (const t of waiting) {
       if (closed(post, t.at)) {
         const closedAt = closesAt(post, t.at);
-        expireTarget(post, t, source, closedAt);
+        expireTarget(post, t, source, closedAt, 'approval');
         approval.expired.push(t);
-        expired.push({ post, target: t, closedAt });
+        expired.push({ post, target: t, closedAt, reason: 'approval' });
         continue;
       }
       db.prepare("UPDATE post_targets SET state = 'approved', approved_revision = ?, approved_by = ?, approved_at = ? WHERE id = ?").run(revision, by, stamp(), t.id);
@@ -376,11 +392,12 @@ export function createPosts(db: Db, options: PostsOptions) {
     for (const { post_id } of rows) {
       const post = load(post_id);
       for (const t of post.targets) {
-        const late = (t.state === 'prepared' && closed(post, t.at)) || (t.state === 'approved' && ended(post));
-        if (!late) continue;
-        const closedAt = t.state === 'prepared' ? closesAt(post, t.at) : post.endsAt!;
-        expireTarget(post, t, source, closedAt);
-        done.push({ post, target: t, closedAt });
+        const reason: Expired['reason'] | null =
+          t.state === 'prepared' ? (closed(post, t.at) ? 'approval' : null) : t.state === 'approved' ? (ended(post) ? 'ended' : missed(post, t.at) ? 'missed' : null) : null;
+        if (reason === null) continue;
+        const closedAt = reason === 'approval' ? closesAt(post, t.at) : reason === 'ended' ? post.endsAt! : missedAt(t.at);
+        expireTarget(post, t, source, closedAt, reason);
+        done.push({ post, target: t, closedAt, reason });
       }
     }
     return done;
@@ -426,9 +443,10 @@ export function createPosts(db: Db, options: PostsOptions) {
     },
 
     /**
-     * Closes what can no longer go out (APR-03): a `prepared` target whose approval has closed, and an `approved` one
-     * whose post has ended (an archive post not published by the end of its day). Runs every minute and at start,
-     * before the board takes any action; `onExpired` is told of what it closed.
+     * Closes what can no longer go out (APR-03): a `prepared` target whose approval has closed, an `approved` one
+     * whose post has ended (an archive post not published by the end of its day), and an `approved` one missed by
+     * more than an hour (PUB-07). Runs every minute and at start, before the board takes any action; `onExpired` is
+     * told of what it closed.
      */
     expire(source: Source = 'scheduler'): Expired[] {
       const done = expireTx(source);
@@ -438,8 +456,7 @@ export function createPosts(db: Db, options: PostsOptions) {
 
     /**
      * Targets ready for their publisher now: approved at the post's current revision, and for a kind that waits, its
-     * time come; never past the post's end; none while the kill switch is on (APR-04). (Missed targets, PUB-07, come
-     * with their card.)
+     * time come and not missed (PUB-07); never past the post's end; none while the kill switch is on (APR-04).
      */
     due(): { postId: number; targetId: number; platform: Platform }[] {
       if (killSwitch().on) return [];
@@ -452,7 +469,7 @@ export function createPosts(db: Db, options: PostsOptions) {
       return rows
         .filter((r) => {
           const post = { kind: r.kind, endsAt: r.ends_at };
-          if (ended(post)) return false;
+          if (ended(post) || missed(post, r.planned_at)) return false;
           return !ruleOf(r.kind).waitsForTime || instant(r.planned_at) <= now().getTime();
         })
         .map((r) => ({ postId: r.post_id, targetId: r.id, platform: r.platform }));
@@ -460,8 +477,8 @@ export function createPosts(db: Db, options: PostsOptions) {
 
     /**
      * The only way to a publisher (APR-03): moves the target to `publishing` if the kill switch is off (APR-04), it is
-     * approved at the post's current revision, its time has come (for a kind that waits) and the post has not ended,
-     * and records the revision sent. Null otherwise: nothing else may publish it.
+     * approved at the post's current revision, its time has come and is not missed (for a kind that waits, PUB-07) and
+     * the post has not ended, and records the revision sent. Null otherwise: nothing else may publish it.
      */
     claim: db.transaction((targetId: number): Claimed | null => {
       if (killSwitch().on) return null;
@@ -469,7 +486,7 @@ export function createPosts(db: Db, options: PostsOptions) {
       if (!row) return null;
       const post = load(row.post_id);
       const target = post.targets.find((t) => t.id === targetId)!;
-      if (target.state !== 'approved' || target.approvedRevision !== post.revision || ended(post)) return null;
+      if (target.state !== 'approved' || target.approvedRevision !== post.revision || ended(post) || missed(post, target.at)) return null;
       if (ruleOf(post.kind).waitsForTime && instant(target.at) > now().getTime()) return null;
       db.prepare("UPDATE post_targets SET state = 'publishing', attempts = attempts + 1 WHERE id = ?").run(targetId);
       event(post.id, targetId, post.revision, 'scheduler', 'publishing', { revision: post.revision });
@@ -647,7 +664,9 @@ export function createPosts(db: Db, options: PostsOptions) {
       }
       checkTime(post, at);
       if (target.at === at && target.state !== 'expired') return;
-      db.prepare("UPDATE post_targets SET planned_at = ?, state = CASE state WHEN 'expired' THEN 'prepared' ELSE state END WHERE id = ?").run(at, target.id);
+      db.prepare(
+        "UPDATE post_targets SET planned_at = ?, last_error = CASE state WHEN 'expired' THEN NULL ELSE last_error END, state = CASE state WHEN 'expired' THEN 'prepared' ELSE state END WHERE id = ?",
+      ).run(at, target.id);
       newRevision(post, source, 'time changed', { platform, from: target.at, to: at, ...(target.state === 'expired' ? { was: 'expired' } : {}) });
     }),
 
