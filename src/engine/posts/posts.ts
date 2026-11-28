@@ -410,14 +410,16 @@ export function createPosts(db: Db, options: PostsOptions) {
     }),
 
     /**
-     * Asked by a publisher before each retry of a target it claimed (ADR-016): true, go on; false, the kill switch is on,
-     * the retry is dropped and the target is back to `approved`, since nothing was published (APR-04).
+     * Asked by a publisher before each retry of a target it claimed (ADR-016), and by a browser publisher right before
+     * the step that publishes (PUB-04, PUB-05): true, go on; false, the kill switch is on and nothing is to be sent.
+     * The target goes back to `approved` only while nothing was published, that is it has no platform ID yet; one with
+     * an ID stays `publishing` for PUB-06 to settle, so it is never sent twice (APR-04).
      */
     beforeRetry: db.transaction((targetId: number): boolean => {
       if (!killSwitch().on) return true;
-      const row = db.prepare("SELECT t.post_id, p.revision FROM post_targets t JOIN posts p ON p.id = t.post_id WHERE t.id = ? AND t.state = 'publishing'").get(targetId) as
-        | { post_id: number; revision: number }
-        | undefined;
+      const row = db
+        .prepare("SELECT t.post_id, p.revision FROM post_targets t JOIN posts p ON p.id = t.post_id WHERE t.id = ? AND t.state = 'publishing' AND t.external_id IS NULL")
+        .get(targetId) as { post_id: number; revision: number } | undefined;
       if (row) {
         db.prepare("UPDATE post_targets SET state = 'approved' WHERE id = ?").run(targetId);
         event(row.post_id, targetId, row.revision, 'scheduler', 'retry dropped', { reason: 'kill switch' });
@@ -430,10 +432,11 @@ export function createPosts(db: Db, options: PostsOptions) {
 
     /**
      * Turns the board's switch; it is kept over a restart. It cannot lift a stop set in the settings: turned off then,
-     * publishing stays stopped and `killSwitch().bySetting` says why.
+     * publishing stays stopped and `killSwitch().bySetting` says why. Turning it to what it already is changes nothing,
+     * so the time it was turned on stays true.
      */
     setKillSwitch(on: boolean): KillSwitch {
-      writeSwitch.run(KILL_SWITCH_KEY, on ? 'on' : 'off', stamp());
+      if (killSwitch().byBoard !== on) writeSwitch.run(KILL_SWITCH_KEY, on ? 'on' : 'off', stamp());
       return killSwitch();
     },
 

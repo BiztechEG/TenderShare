@@ -87,6 +87,42 @@ describe('APR-04 the switch turned on between an attempt and its retry (ADR-016)
     expect(posts.beforeRetry(telegram().id)).toBe(true);
     expect(telegram().state).toBe('publishing');
   });
+
+  it('stops a target that already has a platform ID but leaves it publishing, so it is never sent twice (RV24-02)', () => {
+    const { db, posts, telegram, actions } = setup();
+    posts.claim(telegram().id);
+    db.prepare("UPDATE post_targets SET external_id = 'c-1' WHERE id = ?").run(telegram().id);
+    posts.setKillSwitch(true);
+    expect(posts.beforeRetry(telegram().id)).toBe(false);
+    expect(telegram()).toMatchObject({ state: 'publishing', externalId: 'c-1' });
+    expect(actions()).not.toContain('retry dropped');
+  });
+
+  it.each(['approved', 'published', 'unknown'])('moves no %s target and records nothing, with the switch on (RV24-08)', (state) => {
+    const { db, posts, telegram, actions } = setup();
+    db.prepare('UPDATE post_targets SET state = ? WHERE id = ?').run(state, telegram().id);
+    posts.setKillSwitch(true);
+    const before = actions();
+    expect(posts.beforeRetry(telegram().id)).toBe(false);
+    expect(telegram().state).toBe(state);
+    expect(actions()).toEqual(before);
+  });
+});
+
+describe('APR-04 turning the switch to what it already is', () => {
+  it('keeps the time it was turned on (RV24-09)', () => {
+    const { db, posts } = setup();
+    const turnedOn = posts.setKillSwitch(true).changedAt;
+    const later = createPosts(db, { kinds: TEST_KINDS, now: () => new Date('2026-11-27T11:30') });
+    expect(later.setKillSwitch(true).changedAt).toBe(turnedOn);
+    expect(later.setKillSwitch(false)).toMatchObject({ on: false, changedAt: new Date('2026-11-27T11:30').toISOString() });
+    expect(later.setKillSwitch(false).changedAt).toBe(new Date('2026-11-27T11:30').toISOString());
+  });
+
+  it('writes nothing when the board turns off a switch that was never on', () => {
+    const { posts } = setup();
+    expect(posts.setKillSwitch(false)).toEqual({ on: false, bySetting: false, byBoard: false, changedAt: null });
+  });
 });
 
 describe('APR-04 the kill switch on the board', () => {
