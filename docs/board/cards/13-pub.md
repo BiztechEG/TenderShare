@@ -95,17 +95,21 @@ Proposed: upload the image to Facebook as an unpublished photo and use its URL, 
 - 2026-11-24 [decision] Unpublished Facebook photo (ADR-006)
 
 ## PUB-03 · Instagram business account
-> status: todo | priority: P1 | layer: core | size: M | phase: 4 | depends: PUB-02, PUB-08
+> status: review | priority: P1 | layer: core | size: M | phase: 4 | depends: PUB-02, PUB-08
 
 Needs an Instagram business account linked to the page and `instagram_content_publish`.
 
-- [ ] The image comes from an unpublished Facebook photo; how long Meta keeps its URL usable is checked against the current documentation (ADR-006)
-- [ ] Approved posts are published in two steps (container, then publish) at their time
-- [ ] The daily posting limit is respected, counted as in PUB-04
+- [x] The image comes from an unpublished Facebook photo; how long Meta keeps its URL usable is checked against the current documentation (ADR-006): no lifetime is documented, and it does not matter, since Instagram fetches the image before publishing (ADR-035)
+- [x] Approved posts are published in two steps (container, then publish) at their time
+- [x] Meta's own daily limit is asked before each post (ADR-035); the engine's daily limit, counted as in PUB-04, moves to PUB-04
+- [ ] A test post appears on the account at its time
 
 #### Log
 - 2026-11-23 [created]
 - 2026-11-28 [decision] ADR-033: the retries, the kill switch check before each and the stop live in the engine's publishing run; this publisher only sends once and throws `NothingPublished` when nothing went out
+- 2026-11-28 [start] Branch `PUB-03-instagram`
+- 2026-11-28 [decision] ADR-035 (the supervisor chose the limit): Meta's `content_publishing_limit` is asked before each post, and the engine's daily limit is built in PUB-04, where Instagram gets its setting; four steps (limit, unpublished photo, container waited until `FINISHED`, `media_publish`); any failure before `media_publish` is `NothingPublished`; the link is the `permalink`, or the media ID when it cannot be read; one Graph client for Facebook and Instagram
+- 2026-11-28 [done] `createInstagramPublisher` asks `content_publishing_limit` (refuses at the total), uploads the image as an unpublished page photo and reads its largest `images` URL, makes the container with it and the Instagram caption, looks at its `status_code` at once and after 2, 5 and 10 seconds, then calls `media_publish` and reads the `permalink` (`https://www.instagram.com/?media=<id>` when it cannot). Nothing is public before `media_publish`, so every failure before it is `NothingPublished` (retried by the engine); at `media_publish` Meta's refusal is `NothingPublished`, and a 5xx, a timeout, a body cut off or a success without an ID is unknown. Captions over 2,200 characters or 30 hashtags are refused before anything is sent. `graph.ts` holds the Graph client both Meta publishers use (the token in a POST's body or a GET's `Authorization` header, cut out of every message); `facebook.ts` moved onto it unchanged and shares `uploadPhoto`. Setting `INSTAGRAM_ACCOUNT_ID`, which needs the page settings; `main.ts` adds the publisher and says so at start. README: the use cases and permissions for both, and finding the account's ID. Files: `src/engine/publish/instagram.ts`, `src/engine/publish/graph.ts`, `src/engine/publish/facebook.ts`, `src/config.ts`, `src/main.ts`, `.env.example`, `test/instagram.test.ts`, `test/config.test.ts`, ADR-035, `README.md`, `docs/architecture/overview.md`. Test: `npx vitest run test/instagram.test.ts test/facebook.test.ts test/config.test.ts`; by hand: the README's steps, then an Instagram post more than 30 minutes ahead appears on the account at its time. The last criterion waits for that test
 
 ## PUB-04 · LinkedIn company page through the browser
 > status: todo | priority: P2 | layer: core | size: M | phase: 4 | depends: PUB-06
@@ -113,12 +117,14 @@ Needs an Instagram business account linked to the page and `instagram_content_pu
 - [ ] A browser profile for the program; the admin logs in once by hand
 - [ ] Approved posts go to the company page with human-like pauses; the daily limit is a setting (1 to start)
 - [ ] The limit counts the day's targets that are approved or reached `publishing`, with posts recorded after a restore; approving past it is refused, and it is checked again before publishing (docs/architecture/overview.md §2)
+- [ ] The same engine limit applies to Instagram, with its own setting (moved from PUB-03, ADR-035)
 - [ ] When the page looks different or posting fails, the post is marked failed with a screenshot, and not retried without the admin
 - [ ] Right before the step that publishes, it asks `posts.beforeRetry(targetId)`; when the kill switch went on during the pauses, nothing is sent and the target is back to `approved` (ADR-027, RV24-06)
 
 #### Log
 - 2026-11-23 [created]
 - 2026-11-28 [decision] ADR-033: a browser publisher says `browser: true` and is never retried by the engine; it still calls `posts.beforeRetry(targetId)` right before the step that publishes
+- 2026-11-28 [decision] ADR-035: the engine's daily limit per platform is built here, and Instagram gets its own setting (moved from PUB-03)
 
 ## PUB-05 · WhatsApp channel through WhatsApp Web
 > status: todo | priority: P2 | layer: core | size: M | phase: 4 | depends: PUB-04
