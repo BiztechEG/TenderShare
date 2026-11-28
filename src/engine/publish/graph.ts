@@ -73,7 +73,8 @@ export function createGraph({ token, version, fetch: send = fetch }: GraphOption
       const error = answer.body?.error;
       if (answer.ok || answer.status >= 500 || !error || typeof error !== 'object') return null;
       const { message, code } = error as { message?: unknown; code?: unknown };
-      const said = typeof message === 'string' ? message : `code ${String(code)}`;
+      // Hidden again: JSON escapes in the text (\u0045 for E) hid the token from the first pass (RV32-02).
+      const said = hide(typeof message === 'string' ? message : `code ${String(code)}`);
       if (typeof code === 'number' && TOKEN_CODES.has(code)) {
         return new NothingPublished(`توكن صفحة فيسبوك مش شغال (انتهى أو اتلغى): اعمل واحد جديد وحطه في FACEBOOK_PAGE_TOKEN (${said})`);
       }

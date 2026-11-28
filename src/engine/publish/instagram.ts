@@ -1,6 +1,6 @@
 import { uploadPhoto } from './facebook.ts';
 import { createGraph, type Graph, type GraphAnswer } from './graph.ts';
-import { NothingPublished, type Publisher } from './publisher.ts';
+import { KillSwitchOn, NothingPublished, type Publisher } from './publisher.ts';
 
 /** Instagram's limits on a caption */
 export const INSTAGRAM_CAPTION_LIMIT = 2200;
@@ -35,7 +35,7 @@ export function createInstagramPublisher({ accountId, pageId, statusWaits = STAT
   const graph = createGraph(options, 'إنستجرام');
 
   return {
-    async publish({ post }) {
+    async publish({ post }, stillGo) {
       const caption = post.captions.instagram ?? '';
       if (caption.length > INSTAGRAM_CAPTION_LIMIT) throw new NothingPublished(`الكابشن ${caption.length} حرف، وإنستجرام بياخد ${INSTAGRAM_CAPTION_LIMIT} بس: قصّره`);
       const hashtags = caption.match(/#[^\s#]+/g)?.length ?? 0;
@@ -50,6 +50,15 @@ export function createInstagramPublisher({ accountId, pageId, statusWaits = STAT
         await ready(graph, id, statusWaits);
         return id;
       });
+
+      // The kill switch may have gone on while the image was got ready (RV32-01). A database error here sent nothing.
+      let go: boolean;
+      try {
+        go = stillGo ? stillGo() : true;
+      } catch (err) {
+        throw new NothingPublished(`ماقدرتش أتأكد من مفتاح الإيقاف قبل النشر: ${err instanceof Error ? err.message : String(err)}`);
+      }
+      if (!go) throw new KillSwitchOn();
 
       // The step that makes the post public: only Meta's refusal shows nothing went out (ADR-016).
       const published = await graph.request(`${accountId}/media_publish`, form({ creation_id: container }));

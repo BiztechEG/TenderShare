@@ -247,3 +247,59 @@ describe('PUB-03 Instagram in the minute publishing', () => {
     expect(lost.target().state).toBe('unknown');
   });
 });
+
+describe('PUB-03 review batch 32', () => {
+  it('RV32-01 the kill switch turned on while the container gets ready stops the post before media_publish; it is approved again and goes out once the switch is off', async () => {
+    let clock = new Date('2026-11-27T08:00');
+    const posts = createPosts(postsDb(), { kinds: TEST_KINDS, now: () => clock });
+    const id = posts.create(ready({ image: imageFile(), targets: [{ platform: 'instagram', at: '2026-11-27T10:00' }] }));
+    posts.approve(id, 1, 'board', 'admin');
+    clock = new Date('2026-11-27T10:00');
+    const { fetch: answers, steps } = meta();
+    let switchOn = true;
+    const watching = (async (input: string | URL | Request, init?: RequestInit) => {
+      // The admin turns the kill switch on while Instagram is still fetching the image.
+      if (switchOn && String(input).includes('?fields=status_code')) posts.setKillSwitch(true);
+      return answers(input, init);
+    }) as typeof fetch;
+    const alerts: string[] = [];
+    const publishing = createPublishing({
+      posts,
+      publishers: { instagram: publisher(watching) },
+      log: { info: () => {}, error: () => {} },
+      alert: (t) => alerts.push(t),
+      retryWaits: [0, 0],
+    });
+
+    await publishing.run();
+    expect(steps()).toEqual(['limit', 'photo', 'images', 'container', 'status']);
+    expect(posts.get(id)!.targets[0]!.state).toBe('approved');
+    expect(alerts).toEqual([]);
+
+    switchOn = false;
+    posts.setKillSwitch(false);
+    await publishing.run();
+    expect(steps().filter((s) => s === 'publish')).toHaveLength(1);
+    expect(posts.get(id)!.targets[0]!).toMatchObject({ state: 'published', externalId: 'https://www.instagram.com/p/ABC123/' });
+  });
+
+  it('RV32-01 a check of the kill switch that fails sends nothing and is NothingPublished', async () => {
+    const { fetch: answers, steps } = meta();
+    const err = await failure(
+      publisher(answers).publish(claimed(), () => {
+        throw new Error('database is locked');
+      }),
+    );
+    expect(err).toBeInstanceOf(NothingPublished);
+    expect(steps()).not.toContain('publish');
+  });
+
+  it("RV32-02 a token written with JSON escapes in Meta's error is hidden too", async () => {
+    // The same token with its first letter written as E, as JSON may: the raw text never holds the token.
+    const escaped = `{"error":{"message":"Invalid token \\u0045${TOKEN.slice(1)}","code":100}}`;
+    const { fetch: answers } = meta({ publish: { status: 400, body: escaped } });
+    const err = await failure(publisher(answers).publish(claimed()));
+    expect(err).toBeInstanceOf(NothingPublished);
+    expect(err.message).toBe('إنستجرام رفض: Invalid token <token>');
+  });
+});

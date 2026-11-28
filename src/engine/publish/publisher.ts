@@ -7,9 +7,24 @@ export interface Publisher {
    * Publishes the claimed target as it was approved. Throws NothingPublished when the platform's answer shows nothing
    * went out; any other error means it may have (a timeout, a lost answer: ADR-016).
    */
-  publish(claimed: Claimed): Promise<string>;
+  publish(claimed: Claimed, stillGo?: StillGo): Promise<string>;
   /** A browser publisher (LinkedIn, WhatsApp): never retried, its first failure is final (ADR-016) */
   browser?: boolean;
+}
+
+/**
+ * Asked by a publisher that works in steps right before the step that makes the post public (PUB-03, PUB-04, PUB-05,
+ * ADR-027, RV32-01): false when the kill switch went on meanwhile; the target is then back to `approved` and the
+ * publisher throws KillSwitchOn, sending nothing more. The engine always gives it.
+ */
+export type StillGo = () => boolean;
+
+/** Thrown by a publisher whose StillGo said no: nothing was published and the target is approved again */
+export class KillSwitchOn extends Error {
+  constructor() {
+    super('مفتاح الإيقاف اشتغل قبل النشر');
+    this.name = 'KillSwitchOn';
+  }
 }
 
 /** The platform's answer, or a check before the call, shows nothing was published (ADR-016); the message is in Arabic */
@@ -106,8 +121,12 @@ export function createPublishing({ posts, publishers, log, alert, retryWaits = R
     for (let attempt = 1; ; attempt++) {
       let link: string;
       try {
-        link = await publisher.publish(claimed);
+        link = await publisher.publish(claimed, () => posts.beforeRetry(target.id));
       } catch (err) {
+        if (err instanceof KillSwitchOn) {
+          log.info(`Post ${post.id} on ${target.platform}: the kill switch went on before it was published; it is approved again`);
+          return;
+        }
         const why = err instanceof Error ? err.message : String(err);
         const nothing = err instanceof NothingPublished;
         const next = retries[attempt - 1];

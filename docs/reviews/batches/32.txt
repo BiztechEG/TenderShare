@@ -1,0 +1,12 @@
+Batch 32: card PUB-03 (the Instagram publisher), ADR-035.
+Read the diff `git diff main...PUB-03-instagram` (one commit on the branch).
+Main files: src/engine/publish/instagram.ts (new), src/engine/publish/graph.ts (new: the Graph client shared with
+Facebook), src/engine/publish/facebook.ts (moved onto graph.ts, uploadPhoto), src/config.ts (INSTAGRAM_ACCOUNT_ID),
+src/main.ts, .env.example, test/instagram.test.ts (new), test/config.test.ts. Docs: docs/adr/035-instagram-publisher.md,
+README.md (use cases, permissions, the account ID), docs/architecture/overview.md, docs/board/cards/13-pub.md.
+Check especially against ADR-006, ADR-016, ADR-033, ADR-034 and ADR-035: the four steps match Meta's Instagram Content
+Publishing API with Facebook Login (container, status_code, media_publish, content_publishing_limit, permalink); only
+media_publish can make a post public, so nothing after it is ever NothingPublished (no double post through a retry);
+Facebook's behaviour is unchanged by the move to graph.ts; the token never reaches a URL, a log, an error or an alert;
+settings errors never repeat a secret. Engine imports stay in src/engine (ADR-017). Skip docs/board/board.html. Run no
+builds or tests.

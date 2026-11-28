@@ -37,6 +37,7 @@
 | 29 | PUB-01 (commit `be1abd3` on branch `PUB-01-telegram-channel`; ADR-032) | Codex | triaged: 5 accepted and fixed |
 | 30 | PUB-06 (commit `d74baa5` on branch `PUB-06-retries`; ADR-033) | Codex | triaged: 7 accepted and fixed |
 | 31 | PUB-02 (commit `40041eb` on branch `PUB-02-facebook-page`; ADR-034) | Codex | triaged: 4 accepted and fixed |
+| 32 | PUB-03 (commit `3f4d275` on branch `PUB-03-instagram`; ADR-035) | Codex | triaged: 4 accepted and fixed |
 
 <!-- One section per batch:
 
@@ -439,3 +440,14 @@ Fixes on branch `PUB-02-facebook-page`, not committed yet. The tests are in `tes
 | RV31-02 | accepted and fixed | Checked: the error for `FACEBOOK_GRAPH_VERSION` repeated its value, and `main` logs the settings errors. It now gives only the length. Test: a token pasted there is not in the error |
 | RV31-03 | accepted and fixed | The README kept the app in development mode, where Meta shows the app's posts only to people with a role on it. It now says to set a privacy policy URL and switch the app to Live. The test post is also checked logged out, from a private window. The same gap was in the steps given to the supervisor in the chat; they were told |
 | RV31-04 | accepted and fixed | Checked: Meta's answer was cut to 200 characters before the token was hidden, so a token across the cut left a part of itself in the message. The whole answer is now hidden as soon as it is read, before anything is cut. Test: a token across the cut, on a 200 and a 500 |
+
+## Batch 32: PUB-03
+
+Fixes on branch `PUB-03-instagram`, not committed yet. The tests are in `test/instagram.test.ts` ("PUB-03 review batch 32"). Each fails without its fix.
+
+| Finding | Verdict | What was done |
+|---|---|---|
+| RV32-01 | accepted and fixed | Checked: the kill switch was checked only when the target was claimed, and the Instagram steps then take up to about 17 seconds before `media_publish`. A switch turned on in that time did not stop the post (APR-04). ADR-027's check right before the publishing step now has its way in: the engine gives every publisher `StillGo` (`posts.beforeRetry`). Instagram asks it right before `media_publish`; when it says no, the target is back to `approved` and the publisher throws `KillSwitchOn`, which the engine neither alerts nor counts as a failure. A database error in the check is `NothingPublished`. PUB-04 and PUB-05 use the same way in. Tests: the switch turned on during the status wait stops the post, which goes out once the switch is off; a failing check sends nothing |
+| RV32-02 | accepted and fixed | Checked: the token was hidden only in the raw text. Meta's error message is parsed from JSON, so a token written with escapes (`\u0045`) came back whole. The parsed message is now hidden again. Test: an escaped token in the error |
+| RV32-03 | accepted and fixed | The README asked for `instagram_business_account` with the page token; Meta's Page reference asks for a user token. It now uses the long-lived user token from step 3 |
+| RV32-04 | accepted and fixed | The README now adds `ads_read` and `ads_management` when the admin's role on the page comes through a Business Manager, as Meta's content publishing guide says. ADR-035 is accepted and is not rewritten; the README holds the steps |
