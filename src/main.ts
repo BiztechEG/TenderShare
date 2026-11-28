@@ -77,6 +77,7 @@ try {
       return actionsByKind({ [ARCHIVE_KIND]: archivePost.actions }, dayPosts.actions);
     },
     telegram: config.telegram ?? undefined,
+    killSwitch: config.killSwitch,
   });
 } catch (err) {
   if (!(err instanceof StartError)) throw err;

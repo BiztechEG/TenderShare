@@ -54,11 +54,14 @@ description: Requirements from docs/requirements.md, APR module. Nothing is publ
 - 2026-11-27 [fix] Review batch 18: RV18-01 deadlines and due times compared as moments, so Cairo's clock changes count right (a minute the clock skips is refused); RV18-02 a post's end must be a real minute; RV18-03 every expired target, by the job or a late approval, alerted once through `onExpired`; RV18-04 the board shows an expired target the day it expired
 
 ## APR-04 · Kill switch
-> status: todo | priority: P1 | layer: core, ui | size: S | phase: 3 | depends: APR-01
+> status: review | priority: P1 | layer: core, ui | size: S | phase: 3 | depends: APR-01
 
-- [ ] A switch on the board and a setting stop all publishing at once
-- [ ] While it is on, no publisher runs and the board shows it clearly; nothing is scheduled on a platform, so nothing gets out while it is on (ADR-015)
-- [ ] The switch is checked again before every retry: a retry waiting when it goes on is dropped and the target goes back to `approved`; a request already sent finishes and its answer is recorded (ADR-016). Test: the switch turned on between an attempt and its retry
+- [x] A switch on the board and a setting stop all publishing at once
+- [x] While it is on, no publisher runs and the board shows it clearly; nothing is scheduled on a platform, so nothing gets out while it is on (ADR-015)
+- [x] The switch is checked again before every retry: a retry waiting when it goes on is dropped and the target goes back to `approved`; a request already sent finishes and its answer is recorded (ADR-016). Test: the switch turned on between an attempt and its retry
 
 #### Log
 - 2026-11-23 [created]
+- 2026-11-28 [start] Branch `APR-04-kill-switch` from main, after CNT-09 was merged
+- 2026-11-28 [decision] ADR-027: the board switch and `KILL_SWITCH` in `.env`, either stops, the board's kept over a restart and unable to lift the setting's; approved targets held past their time follow PUB-07's one-hour rule when it goes off; no switch in the bot
+- 2026-11-28 [done] The kill switch: `KILL_SWITCH=on` in `.env` or the board's "⛔ وقّف كل النشر" (one press; turning it back asks first) stops all publishing; while on, `posts.due()` gives nothing and `posts.claim()` moves nothing to `publishing`, and the board shows a red bar with the reason. The board's switch is kept in `settings_state` over a restart and cannot lift the setting's; the start log says when it is on. `posts.beforeRetry()` is what a publisher asks before each retry: with the switch on the retry is dropped and the target is back to `approved` (event `retry dropped`). No publisher exists yet (phase 4): PUB-02 to PUB-05 call `beforeRetry()`, and a sent request's answer is recorded by PUB-06; held targets past their time follow PUB-07 (ADR-027). Files: `src/engine/posts/posts.ts`, `src/engine/board/page.ts`, `src/engine/board/server.ts`, `src/program.ts`, `src/main.ts`, `src/config.ts`, `.env.example`, ADR-027, `docs/architecture/overview.md`; tests `test/kill-switch.test.ts` (new), `test/config.test.ts`, `test/program.test.ts`. Test: `npm test`; live: `npm start`, press "⛔ وقّف كل النشر" on the board, the red bar shows; restart and it is still on; "رجّع النشر" lifts it; with `KILL_SWITCH=on` in `.env` the board says only `.env` lifts it

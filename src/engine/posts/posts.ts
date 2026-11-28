@@ -121,7 +121,20 @@ export interface PostsOptions {
    * it (RV18-03); it must not throw
    */
   onExpired?: (expired: Expired[]) => void;
+  /** The kill switch set in the settings (`KILL_SWITCH`, ADR-027): publishing stays stopped whatever the board says */
+  killSwitch?: boolean;
 }
+
+/** The kill switch (APR-04, ADR-027): on when the settings or the board say so */
+export interface KillSwitch {
+  on: boolean;
+  bySetting: boolean;
+  byBoard: boolean;
+  /** When the board's switch was last turned, ISO; null if never */
+  changedAt: string | null;
+}
+
+const KILL_SWITCH_KEY = 'kill_switch';
 
 /** What `approve` did: the targets approved, and those whose approval had closed, expired in the same transaction */
 export interface Approval {
@@ -152,8 +165,17 @@ export type Posts = ReturnType<typeof createPosts>;
  * is refused in the transaction that would record it, and `expire` closes the rest.
  */
 export function createPosts(db: Db, options: PostsOptions) {
-  const { kinds, now = () => new Date(), onExpired = () => {} } = options;
+  const { kinds, now = () => new Date(), onExpired = () => {}, killSwitch: bySetting = false } = options;
   const stamp = () => now().toISOString();
+  const readSwitch = db.prepare('SELECT value, changed_at FROM settings_state WHERE key = ?');
+  const writeSwitch = db.prepare(
+    'INSERT INTO settings_state (key, value, changed_at) VALUES (?, ?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value, changed_at = excluded.changed_at',
+  );
+  const killSwitch = (): KillSwitch => {
+    const row = readSwitch.get(KILL_SWITCH_KEY) as { value: string; changed_at: string } | undefined;
+    const byBoard = row?.value === 'on';
+    return { on: bySetting || byBoard, bySetting, byBoard, changedAt: row?.changed_at ?? null };
+  };
   const insertEvent = db.prepare('INSERT INTO events (at, post_id, target_id, revision, source, action, detail) VALUES (?, ?, ?, ?, ?, ?, ?)');
   const event = (postId: number, targetId: number | null, revision: number, source: Source, action: string, detail?: unknown) =>
     insertEvent.run(stamp(), postId, targetId, revision, source, action, detail === undefined ? null : JSON.stringify(detail));
@@ -349,9 +371,11 @@ export function createPosts(db: Db, options: PostsOptions) {
 
     /**
      * Targets ready for their publisher now: approved at the post's current revision, and for a kind that waits, its
-     * time come; never past the post's end. (Missed targets, PUB-07, and the kill switch, APR-04, come with their cards.)
+     * time come; never past the post's end; none while the kill switch is on (APR-04). (Missed targets, PUB-07, come
+     * with their card.)
      */
     due(): { postId: number; targetId: number; platform: Platform }[] {
+      if (killSwitch().on) return [];
       const rows = db
         .prepare(
           `SELECT t.id, t.post_id, t.platform, t.planned_at, p.kind, p.ends_at FROM post_targets t JOIN posts p ON p.id = t.post_id
@@ -368,11 +392,12 @@ export function createPosts(db: Db, options: PostsOptions) {
     },
 
     /**
-     * The only way to a publisher (APR-03): moves the target to `publishing` if it is approved at the post's current
-     * revision, its time has come (for a kind that waits) and the post has not ended, and records the revision sent.
-     * Null otherwise: nothing else may publish it.
+     * The only way to a publisher (APR-03): moves the target to `publishing` if the kill switch is off (APR-04), it is
+     * approved at the post's current revision, its time has come (for a kind that waits) and the post has not ended,
+     * and records the revision sent. Null otherwise: nothing else may publish it.
      */
     claim: db.transaction((targetId: number): Claimed | null => {
+      if (killSwitch().on) return null;
       const row = db.prepare('SELECT post_id FROM post_targets WHERE id = ?').get(targetId) as { post_id: number } | undefined;
       if (!row) return null;
       const post = load(row.post_id);
@@ -383,6 +408,34 @@ export function createPosts(db: Db, options: PostsOptions) {
       event(post.id, targetId, post.revision, 'scheduler', 'publishing', { revision: post.revision });
       return { post: load(post.id), target: { ...target, state: 'publishing' } };
     }),
+
+    /**
+     * Asked by a publisher before each retry of a target it claimed (ADR-016): true, go on; false, the kill switch is on,
+     * the retry is dropped and the target is back to `approved`, since nothing was published (APR-04).
+     */
+    beforeRetry: db.transaction((targetId: number): boolean => {
+      if (!killSwitch().on) return true;
+      const row = db.prepare("SELECT t.post_id, p.revision FROM post_targets t JOIN posts p ON p.id = t.post_id WHERE t.id = ? AND t.state = 'publishing'").get(targetId) as
+        | { post_id: number; revision: number }
+        | undefined;
+      if (row) {
+        db.prepare("UPDATE post_targets SET state = 'approved' WHERE id = ?").run(targetId);
+        event(row.post_id, targetId, row.revision, 'scheduler', 'retry dropped', { reason: 'kill switch' });
+      }
+      return false;
+    }),
+
+    /** The kill switch: on when the settings or the board's switch say so (ADR-027) */
+    killSwitch,
+
+    /**
+     * Turns the board's switch; it is kept over a restart. It cannot lift a stop set in the settings: turned off then,
+     * publishing stays stopped and `killSwitch().bySetting` says why.
+     */
+    setKillSwitch(on: boolean): KillSwitch {
+      writeSwitch.run(KILL_SWITCH_KEY, on ? 'on' : 'off', stamp());
+      return killSwitch();
+    },
 
     /** Rejects every target of the post not published or publishing yet */
     reject: db.transaction((postId: number, revision: number, source: Source): void => {
@@ -496,7 +549,8 @@ function instant(at: string): number {
 }
 
 /** A moment as local "YYYY-MM-DDTHH:MM" (the program runs in Cairo time, `main` sets TZ) */
-function localTime(date: Date): string {
+/** A moment as local "YYYY-MM-DDTHH:MM" */
+export function localTime(date: Date): string {
   const p = (n: number) => String(n).padStart(2, '0');
   return `${date.getFullYear()}-${p(date.getMonth() + 1)}-${p(date.getDate())}T${p(date.getHours())}:${p(date.getMinutes())}`;
 }

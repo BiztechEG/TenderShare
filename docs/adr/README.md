@@ -30,3 +30,4 @@ One file per decision. Format: [../conventions.md](../conventions.md) §4. New d
 | [ADR-024](024-paid-teaser-place-fallback-caption.md) | Every third post is a paid teaser, each kind fills in for the other, and the teaser caption speaks of an opportunity | accepted | 2026-11-27 |
 | [ADR-025](025-archive-post-platforms-and-caption.md) | The archive post goes to every platform, with a list caption | accepted | 2026-11-27 |
 | [ADR-026](026-openai-image-model-quality-and-fallback.md) | The post image uses gpt-image-2 at medium quality; a failure pauses the API and the board names the fallback | accepted | 2026-11-28 |
+| [ADR-027](027-kill-switch-sources-and-held-posts.md) | The kill switch: the board and `KILL_SWITCH` in `.env`, either stops, kept over a restart; posts it held follow PUB-07 | accepted | 2026-11-28 |

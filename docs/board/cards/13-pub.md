@@ -31,6 +31,7 @@ Needs the bot added as an admin of the channel with posting rights only.
 
 #### Log
 - 2026-11-23 [created]
+- 2026-11-28 [decision] ADR-027: each publisher calls `posts.beforeRetry(targetId)` before every retry; false means the kill switch is on, the target is back to `approved` and the retry is dropped (APR-04 built it)
 - 2026-11-26 [decision] Retries per publisher, browser publishers do not retry, unknown results never retried by themselves (ADR-016, review batch 5 RV5-01, RV5-06)
 
 ## PUB-07 · Posts missed while the machine was off
@@ -38,9 +39,11 @@ Needs the bot added as an admin of the channel with posting rights only.
 
 - [ ] At start, a post more than one hour past its time is not published; it returns to the board for a new time and the admin is told
 - [ ] A new time is a new revision and is approved again before it goes out; tests at exactly one hour, past one hour, and after the new time
+- [ ] The same rule holds for approved targets the kill switch held past their time, when it goes off (ADR-027)
 
 #### Log
 - 2026-11-23 [created]
+- 2026-11-28 [decision] ADR-027: targets the kill switch held past their time follow the same one-hour rule when it goes off
 
 ## PUB-02 · Facebook page
 > status: todo | priority: P0 | layer: core | size: M | phase: 4 | depends: PUB-06

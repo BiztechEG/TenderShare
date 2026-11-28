@@ -24,6 +24,8 @@ export interface ProgramOptions {
   telegram?: Pick<ApprovalBotOptions, 'token' | 'chatIds' | 'config'> | undefined;
   /** Tells the admin something went wrong; by default the log, and the bot's chats when it is on */
   alert?: (text: string) => void;
+  /** The kill switch in the settings (APR-04, ADR-027): publishing stays stopped whatever the board says */
+  killSwitch?: boolean;
 }
 
 export interface Program {
@@ -47,7 +49,7 @@ export class StartError extends Error {}
  * was already open and throws a StartError, so the board never answers on a database that is not ready.
  */
 export async function startProgram(options: ProgramOptions): Promise<Program> {
-  const { dataDir, boardPort, version, log, schema = [ENGINE_SCHEMA], kinds = {}, telegram } = options;
+  const { dataDir, boardPort, version, log, schema = [ENGINE_SCHEMA], kinds = {}, telegram, killSwitch = false } = options;
   let bot: ApprovalBot | null = null;
   const alert =
     options.alert ??
@@ -80,7 +82,10 @@ export async function startProgram(options: ProgramOptions): Promise<Program> {
       }
     }
   };
-  const posts = createPosts(db, { kinds, onExpired });
+  const posts = createPosts(db, { kinds, onExpired, killSwitch });
+  // A stop outlasts a restart (ADR-027): said at start, so the log shows why nothing goes out.
+  const stopped = posts.killSwitch();
+  if (stopped.on) log.warn(`The kill switch is on (${stopped.bySetting ? 'KILL_SWITCH=on in .env' : `from the board since ${stopped.changedAt}`}): nothing is published until it is off`);
   const actions = options.actions?.({ db, posts, log });
   // Made before expiry so the start's alerts reach the admin's chats; it takes presses only once the board listens.
   if (telegram) bot = createApprovalBot({ ...telegram, db, posts, actions, log });
