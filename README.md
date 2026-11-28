@@ -49,13 +49,13 @@ To restore a copy (ADR-014), in PowerShell in the program's folder:
    ```
    powershell -ExecutionPolicy Bypass -File scripts\task-install.ps1 -StartNow
    ```
-5. Open the board (`http://127.0.0.1:4300`). A red bar says the program runs from a copy and when the copy was made, and nothing is published until you finish the restore page (ENV-06, ADR-028). Open the restore page from that bar (`/restore`) and go through every post on each platform since the copy's time:
-   - A post the page lists (the copy's posts that were waiting to go out) that you find on its platform: paste its link and press "اتنشر". It is saved as published and never sent again.
+5. Open the board (`http://127.0.0.1:4300`). A red bar says the program runs from a copy and when the copy was made. Nothing is published, and no new post is made, until you finish the restore page (ENV-06, ADR-028, ADR-029). Open the restore page from that bar (`/restore`) and go through every post on each platform since the copy's time:
+   - A post the page lists (the copy's posts not yet published, whatever their state) that you find on its platform: paste its link and press "اتنشر". It is saved as published and never sent again.
    - A post the page shows as publishing that is not on its platform: press "ماتنشرش". It goes back to approved and waits for its time.
-   - A post the page lists as approved that is not on its platform did not go out: leave it, or reject it or give it a new time on the board.
-   - A post you find that the page does not list (made after the copy): record it with its platform, time, link and tender IDs. Its tenders then count as posted (CNT-01) and it is never sent again.
+   - Any other listed post that is not on its platform did not go out: leave it, or reject it or give it a new time on the board.
+   - A post you find that the page does not list (made after the copy): record it with its platform, time and link, and what it was on: its tender IDs, or for an archive post its day (YYYY-MM-DD). Its tenders then count as posted (CNT-01), the day's archive is not made again, and it is never sent again. A post of the list cannot be recorded this way: record it from the list.
 
-   When every post is recorded, press "خلصت التسجيل". That lifts the copy's own stop. Then set `KILL_SWITCH=off` in `.env` and start the program again with steps 1 and 4. Until something is published, which starts with PUB-01, no post can be missing from a copy.
+   When every post is recorded, press "خلصت التسجيل". That lifts the copy's own stop, and the day's posts are made within 15 minutes if they were not yet. Then set `KILL_SWITCH=off` in `.env` and start the program again with steps 1 and 4. Until something is published, which starts with PUB-01, no post can be missing from a copy.
 
 Before a pull request: `node tools/checks/run-checks.mjs` runs every check (`--list` shows them; `docs/testing.md` §4).
 

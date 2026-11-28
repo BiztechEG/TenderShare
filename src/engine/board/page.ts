@@ -1,5 +1,5 @@
 import { PLATFORM_NAMES, PLATFORMS } from '../platforms.ts';
-import { type KillSwitch, localTime, type Post, STATE_NAMES, type Target, type TargetState } from '../posts/posts.ts';
+import { type KillSwitch, localTime, type Post, STATE_NAMES, type Target, type TargetState, UNSETTLED } from '../posts/posts.ts';
 
 /** The board's columns by target state (APR-01); rejected targets are not shown, expired ones only the day they expire (APR-03) */
 export const COLUMNS: { title: string; states: readonly TargetState[] }[] = [
@@ -138,19 +138,30 @@ ${captions}${editing}${buttons}
 
 /** The restore page's notice of the copy the program runs from (ADR-028) */
 function restoredLine(restored: string): string {
-  return `البرنامج شغال من نسخة احتياطية اتعملت ${localTime(new Date(restored)).replace('T', ' ')}: سجّل كل بوست اتنشر بعدها قبل ما النشر يرجع.`;
+  return `البرنامج شغال من نسخة احتياطية اتعملت ${localTime(new Date(restored)).replace('T', ' ')}: سجّل كل بوست اتنشر بعدها قبل ما النشر يرجع، ولحد ما تخلص مفيش بوستات جديدة بتتعمل.`;
+}
+
+/** A kind of item a post recorded on the restore page can be built on (the idea's, ENV-06) */
+export interface RestoreItem {
+  kind: string;
+  /** How the page names a post on such an item, in its list of kinds */
+  label: string;
+  /** How the page asks for the IDs */
+  field: string;
+  /** The ID as the idea stores it, or null when the text is not one (RV26-04) */
+  parse(text: string): string | null;
 }
 
 /** What the restore page shows (ENV-06) */
 export interface RestoreView {
   state: KillSwitch;
-  /** Posts of the copy with a target approved or publishing */
+  /** Posts of the copy with a target not settled */
   candidates: Post[];
   /** Posts recorded on this page */
   recorded: Post[];
   describe?: ((post: Post) => string) | undefined;
-  /** What a recorded post's items are (the idea's): tenders, by their IDs; without it, only the copy's posts are recorded */
-  item?: { kind: string; label: string } | undefined;
+  /** What a recorded post can be built on (the idea's); without any, only the copy's posts are recorded */
+  items?: readonly RestoreItem[] | undefined;
 }
 
 /** The restore page (ENV-06, ADR-014 step 5) */
@@ -166,10 +177,10 @@ export function restoreBody(view: RestoreView, flash?: Flash): string {
 
   const waiting = view.candidates.flatMap((post) =>
     post.targets
-      .filter((t) => t.state === 'approved' || t.state === 'publishing')
+      .filter((t) => UNSETTLED.includes(t.state))
       .map((t) => {
         const notOut =
-          t.state === 'publishing'
+          t.state === 'publishing' && t.externalId === null
             ? `<button hx-post="/restore/targets/${t.id}/not-published" hx-confirm="البوست ده مش على ${esc(PLATFORM_NAMES[t.platform])}؟ هيرجع متوافق عليه، وترفضه أو تديله ميعاد جديد من البورد.">ماتنشرش</button>`
             : '';
         return `<li><b>${esc(PLATFORM_NAMES[t.platform])}</b> ${esc(t.at.replace('T', ' '))} · ${esc(STATE_NAMES[t.state])} · ${esc(name(post))}
@@ -177,17 +188,24 @@ export function restoreBody(view: RestoreView, flash?: Flash): string {
       }),
   );
   const copyPosts = `<section><h2>بوستات النسخة اللي كانت مستنية النشر</h2>
-<p>لكل واحد: لو لقيته على المنصة، حط لينكه ودوس "اتنشر". لو مش موجود: اللي متوافق عليه ارفضه أو اديله ميعاد جديد من البورد، واللي كان بيتنشر دوس "ماتنشرش".</p>
+<p>لكل واحد: لو لقيته على المنصة، حط لينكه ودوس "اتنشر". لو مش موجود: اللي كان بيتنشر دوس "ماتنشرش"، والباقي سيبه أو ارفضه أو اديله ميعاد جديد من البورد.</p>
 ${waiting.length > 0 ? `<ul>${waiting.join('')}</ul>` : '<p class="empty">مفيش</p>'}</section>`;
 
-  const form = view.item
+  const kinds = view.items ?? [];
+  const kindField =
+    kinds.length === 1
+      ? `<input type="hidden" name="kind" value="${esc(kinds[0]!.kind)}">`
+      : `<label>البوست كان على <select name="kind" required>${kinds.map((k) => `<option value="${esc(k.kind)}">${esc(k.label)}</option>`).join('')}</select></label>`;
+  const form =
+    kinds.length > 0
     ? `<section><h2>بوست اتنشر ومش موجود في النسخة</h2>
 <p>كل بوست ظهر على أي منصة بعد وقت النسخة ومش في القايمة اللي فوق: سجّله هنا عشان مايتنشرش تاني.</p>
 <form hx-post="/restore/record">
 <label>المنصة <select name="platform" required>${PLATFORMS.map((p) => `<option value="${p}">${esc(PLATFORM_NAMES[p])}</option>`).join('')}</select></label>
 <label>اتنشر إمتى <input type="datetime-local" name="at" required></label>
 <label>اللينك <input type="url" name="link" required></label>
-<label>${esc(view.item.label)} (افصل بينهم بفاصلة) <input type="text" name="items" required></label>
+${kindField}
+<label>${esc(kinds.map((k) => k.field).join('، أو '))} (افصل بينهم بفاصلة) <input type="text" name="items" required></label>
 <button>سجّل</button>
 </form></section>`
     : '';

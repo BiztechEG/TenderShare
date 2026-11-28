@@ -6,7 +6,7 @@ import type { Logger } from '../logger.ts';
 import { PLATFORM_NAMES, PLATFORMS, type Platform } from '../platforms.ts';
 import { adminActions, type IdeaActions } from '../posts/actions.ts';
 import { PostRefused, type Posts } from '../posts/posts.ts';
-import { board, type Flash, page, type PageOptions, restoreBody, restorePage, type RestoreView } from './page.ts';
+import { board, type Flash, page, type PageOptions, restoreBody, type RestoreItem, restorePage, type RestoreView } from './page.ts';
 
 /** The board listens on the loopback address only, so no other machine can open it. */
 export const BOARD_HOST = '127.0.0.1';
@@ -21,8 +21,8 @@ export interface BoardOptions {
   actions?: BoardActions;
   /** Where an action's unexpected failure is written; the admin sees only that it failed */
   log?: Logger;
-  /** What a post recorded on the restore page is built on (the idea's, ENV-06): its item kind and how the page names it */
-  restoreItem?: { kind: string; label: string };
+  /** What a post recorded on the restore page can be built on (the idea's, ENV-06): each item kind and how to read its IDs */
+  restoreItems?: readonly RestoreItem[];
 }
 
 const HTMX_FILE = createRequire(import.meta.url).resolve('htmx.org/dist/htmx.min.js');
@@ -36,7 +36,7 @@ const LOCAL_HOSTS = new Set(['127.0.0.1', 'localhost']);
  * site's page cannot send to it.
  */
 export function buildBoardServer(options: BoardOptions): FastifyInstance {
-  const { version, posts, actions = {}, log, restoreItem } = options;
+  const { version, posts, actions = {}, log, restoreItems = [] } = options;
   const app = Fastify({ logger: false });
 
   app.addHook('onRequest', async (request, reply) => {
@@ -138,7 +138,7 @@ export function buildBoardServer(options: BoardOptions): FastifyInstance {
     candidates: posts.restoreCandidates(),
     recorded: posts.restoredPosts(),
     describe: actions.describe?.bind(actions),
-    item: restoreItem,
+    items: restoreItems,
   });
   app.get('/restore', async (_request, reply) => html(reply, restorePage(view())));
   const restoreAct = (url: string, run: (params: { id?: string }, form: URLSearchParams) => string) =>
@@ -165,15 +165,17 @@ export function buildBoardServer(options: BoardOptions): FastifyInstance {
     return 'رجع متوافق عليه: ارفضه أو اديله ميعاد جديد من البورد';
   });
   restoreAct('/restore/record', (_params, form) => {
-    if (!restoreItem) throw new PostRefused('مفيش طريقة تسجّل بيها بوست مش في النسخة');
-    const ids = (form.get('items') ?? '').split(/[,،\s]+/).map((id) => id.trim()).filter((id) => id !== '');
-    const id = posts.recordRestored({
-      platform: platform(form),
-      at: form.get('at') ?? '',
-      link: form.get('link') ?? '',
-      items: ids.map((itemId) => ({ kind: restoreItem.kind, id: itemId })),
+    const kind = form.get('kind') ?? '';
+    const item = restoreItems.find((i) => i.kind === kind);
+    if (!item) throw new PostRefused(restoreItems.length === 0 ? 'مفيش طريقة تسجّل بيها بوست مش في النسخة' : `"${kind}" مش نوع بوست`);
+    const texts = (form.get('items') ?? '').split(/[,،\s]+/).filter((text) => text !== '');
+    const items = texts.map((text) => {
+      const itemId = item.parse(text);
+      if (itemId === null) throw new PostRefused(`"${text}" ماينفعش في ${item.field}`);
+      return { kind: item.kind, id: itemId };
     });
-    return `اتسجل (بوست ${id})، و${restoreItem.label} دي مش هتتنشر تاني`;
+    const id = posts.recordRestored({ platform: platform(form), at: form.get('at') ?? '', link: form.get('link') ?? '', items });
+    return `اتسجل (بوست ${id})، واللي عليه مش هيتختار ولا يتنشر تاني`;
   });
   restoreAct('/restore/done', () => {
     const state = posts.finishRestore();

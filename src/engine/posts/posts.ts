@@ -84,6 +84,9 @@ const LOCAL_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/;
 const STARTED: readonly TargetState[] = ['publishing', 'published', 'unknown'];
 /** Targets that can still be approved again after a change */
 const OPEN: readonly TargetState[] = ['prepared', 'approved'];
+/** States of a copy's target that may have gone out after the copy was made, as far as the copy knows (ENV-06) */
+export const UNSETTLED: readonly TargetState[] = ['prepared', 'approved', 'publishing', 'failed', 'unknown'];
+const UNSETTLED_SQL = UNSETTLED.map((s) => `'${s}'`).join(', ');
 
 interface PostRow {
   id: number;
@@ -200,6 +203,13 @@ export function createPosts(db: Db, options: PostsOptions) {
     if (restored === null) throw new PostRefused('البرنامج مش شغال من نسخة احتياطية: مفيش حاجة تتسجل');
     return restored;
   };
+  /**
+   * While the program runs from a restored copy, no post is made and no item swapped (RV26-01): the idea would pick
+   * from what the copy knows, and an item posted after the copy is only known once the admin records it.
+   */
+  const noNewWhileRestoring = (): void => {
+    if (killSwitch().restored !== null) throw new PostRefused('البرنامج شغال من نسخة احتياطية: مفيش بوستات جديدة ولا تبديل لحد ما تخلص صفحة الاسترجاع');
+  };
   const checkLink = (link: string): string => {
     const text = link.trim();
     let url: URL | null;
@@ -292,6 +302,7 @@ export function createPosts(db: Db, options: PostsOptions) {
   };
 
   const create = db.transaction((ready: ReadyPost, source: Source = 'idea'): number => {
+    noNewWhileRestoring();
     const endsAt = ready.endsAt ?? null;
     if (endsAt !== null && !isLocalTime(endsAt)) throw new PostRefused(`آخر البوست "${endsAt}" مش ميعاد صحيح`);
     if (ready.items.length === 0) throw new PostRefused('البوست لازم يبقى مبني على حاجة واحدة على الأقل');
@@ -477,13 +488,14 @@ export function createPosts(db: Db, options: PostsOptions) {
     },
 
     /**
-     * Targets a restored copy shows as approved or publishing (ENV-06): each may have gone out after the copy was
-     * made, so the admin says which did before publishing resumes. Empty when the database is not a restored copy.
+     * Posts with a target a restored copy shows as not settled (prepared, approved, publishing, failed or unknown,
+     * ENV-06, RV26-01): each may have gone out after the copy was made, so the admin says which did before publishing
+     * resumes. Empty when the database is not a restored copy.
      */
     restoreCandidates(): Post[] {
       if (killSwitch().restored === null) return [];
       const rows = db
-        .prepare("SELECT p.* FROM posts p WHERE EXISTS (SELECT 1 FROM post_targets t WHERE t.post_id = p.id AND t.state IN ('approved', 'publishing')) ORDER BY p.id")
+        .prepare(`SELECT p.* FROM posts p WHERE EXISTS (SELECT 1 FROM post_targets t WHERE t.post_id = p.id AND t.state IN (${UNSETTLED_SQL})) ORDER BY p.id`)
         .all() as PostRow[];
       return rows.map(toPost);
     },
@@ -495,14 +507,14 @@ export function createPosts(db: Db, options: PostsOptions) {
 
     /**
      * The admin found a target of the copy on its platform (ENV-06): it is published with that link, so it is never
-     * sent again. Only on a restored copy, and only an approved or publishing target.
+     * sent again. Only on a restored copy, and only a target the page lists.
      */
     recordPublished: db.transaction((targetId: number, link: string): void => {
       restoring();
       const row = db.prepare('SELECT t.post_id, t.state, p.revision FROM post_targets t JOIN posts p ON p.id = t.post_id WHERE t.id = ?').get(targetId) as
         | { post_id: number; state: TargetState; revision: number }
         | undefined;
-      if (!row || (row.state !== 'approved' && row.state !== 'publishing')) throw new PostRefused('ده مش بوست مستني النشر في النسخة');
+      if (!row || !UNSETTLED.includes(row.state)) throw new PostRefused('ده مش بوست مستني النشر في النسخة');
       const url = checkLink(link);
       db.prepare("UPDATE post_targets SET state = 'published', external_id = ? WHERE id = ?").run(url, targetId);
       event(row.post_id, targetId, row.revision, 'restore', 'recorded published', { link: url, was: row.state });
@@ -510,14 +522,16 @@ export function createPosts(db: Db, options: PostsOptions) {
 
     /**
      * The admin did not find a publishing target of the copy on its platform (ENV-06): nothing went out, so it is back
-     * to approved, to be rejected or given a new time on the board like any other.
+     * to approved, to be rejected or given a new time on the board like any other. Not one the platform answered with
+     * an ID: that one went out, so only "published" fits it (RV26-02, ADR-016).
      */
     recordNotPublished: db.transaction((targetId: number): void => {
       restoring();
-      const row = db.prepare("SELECT t.post_id, p.revision FROM post_targets t JOIN posts p ON p.id = t.post_id WHERE t.id = ? AND t.state = 'publishing'").get(targetId) as
-        | { post_id: number; revision: number }
-        | undefined;
+      const row = db
+        .prepare("SELECT t.post_id, t.external_id, p.revision FROM post_targets t JOIN posts p ON p.id = t.post_id WHERE t.id = ? AND t.state = 'publishing'")
+        .get(targetId) as { post_id: number; external_id: string | null; revision: number } | undefined;
       if (!row) throw new PostRefused('ده مش بوست كان بيتنشر في النسخة');
+      if (row.external_id !== null) throw new PostRefused(`المنصة ردت على البوست ده بـ ${row.external_id}، يعني اتنشر: سجّله إنه اتنشر`);
       db.prepare("UPDATE post_targets SET state = 'approved' WHERE id = ?").run(targetId);
       event(row.post_id, targetId, row.revision, 'restore', 'recorded not published');
     }),
@@ -533,6 +547,19 @@ export function createPosts(db: Db, options: PostsOptions) {
       if (instant(post.at) > now().getTime()) throw new PostRefused(`الميعاد ${post.at.replace('T', ' ')} لسه مجاش: سجّل بس اللي اتنشر فعلاً`);
       if (post.items.length === 0) throw new PostRefused('اكتب اللي البوست كان عليه (رقم مناقصة واحد على الأقل)');
       checkItems(post.items);
+      // A copy's post on the same platform built on the same item is the one that went out, or one to reject first;
+      // recorded as a new post it would stay to be sent again (RV26-01).
+      const sameItem = db.prepare(
+        `SELECT p.id FROM posts p JOIN post_items i ON i.post_id = p.id JOIN post_targets t ON t.post_id = p.id
+         WHERE i.item_kind = ? AND i.item_id = ? AND t.platform = ? AND t.state IN (${UNSETTLED_SQL}) LIMIT 1`,
+      );
+      for (const i of post.items) {
+        const other = sameItem.get(i.kind, i.id, post.platform) as { id: number } | undefined;
+        if (other)
+          throw new PostRefused(
+            `${i.id} في بوست ${other.id} من النسخة على ${PLATFORM_NAMES[post.platform]}: لو هو ده اللي اتنشر سجّله من القايمة فوق، ولو لأ ارفضه من البورد الأول`,
+          );
+      }
       const url = checkLink(post.link);
       const id = Number(
         db
@@ -639,6 +666,7 @@ export function createPosts(db: Db, options: PostsOptions) {
       const post = load(postId);
       sameRevision(post, revision);
       notStarted(post);
+      if (content.items !== undefined) noNewWhileRestoring();
       if (content.items !== undefined && content.items.length === 0) throw new PostRefused('البوست لازم يبقى مبني على حاجة واحدة على الأقل');
       if (content.items) checkItems(content.items);
       const captions = content.captions ?? post.captions;

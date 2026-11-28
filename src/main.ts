@@ -6,8 +6,9 @@ import { createLogger, type Logger } from './log.ts';
 import { BOARD_HOST } from './engine/board/server.ts';
 import { ENGINE_SCHEMA } from './engine/db/steps.ts';
 import { type Program, StartError, startProgram } from './program.ts';
+import { RESTORE_ITEMS } from './tenders/restore-items.ts';
 import { actionsByKind, ARCHIVE_KIND, type ArchivePost, createArchivePost } from './tenders/archive-post.ts';
-import { createDayPosts, DAY_POSTS_JOB, DAY_POSTS_PATTERN, type DayPosts, TENDER_ITEM } from './tenders/day-posts.ts';
+import { createDayPosts, DAY_POSTS_JOB, DAY_POSTS_PATTERN, type DayPosts } from './tenders/day-posts.ts';
 import { TENDERS_SCHEMA } from './tenders/db/steps.ts';
 import { TENDER_KINDS } from './tenders/kinds.ts';
 import { LIBRARY_DIR } from './tenders/render/check-images.ts';
@@ -84,7 +85,7 @@ try {
     killSwitch: config.killSwitch,
     backup: config.backup,
     // A post recorded on the restore page is built on tenders, by their IDs, so they count as posted (ENV-06, CNT-01).
-    restoreItem: { kind: TENDER_ITEM, label: 'أرقام المناقصات' },
+    restoreItems: RESTORE_ITEMS,
   });
 } catch (err) {
   if (!(err instanceof StartError)) throw err;

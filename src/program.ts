@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { BOARD_HOST, buildBoardServer } from './engine/board/server.ts';
+import type { RestoreItem } from './engine/board/page.ts';
 import { createBackup } from './engine/db/backup.ts';
 import { type Db, openDatabase, runSchemaSteps, type SchemaOwner } from './engine/db/database.ts';
 import { ENGINE_SCHEMA } from './engine/db/steps.ts';
@@ -30,7 +31,7 @@ export interface ProgramOptions {
   /** The daily copy of the database (ENV-04, ADR-014): its folder and how many copies are kept; without it, no copy */
   backup?: { dir: string; keep: number };
   /** What a post recorded on the board's restore page is built on (ENV-06): the idea's item kind and its name there */
-  restoreItem?: { kind: string; label: string };
+  restoreItems?: readonly RestoreItem[];
 }
 
 export interface Program {
@@ -113,7 +114,7 @@ export async function startProgram(options: ProgramOptions): Promise<Program> {
     throw new StartError(`Expired approvals could not be closed: ${reason(err)}`);
   }
   scheduler.add({ name: EXPIRY_JOB, pattern: '* * * * *', run: expire });
-  const board = buildBoardServer({ version, posts, log, ...(actions ? { actions } : {}), ...(options.restoreItem ? { restoreItem: options.restoreItem } : {}) });
+  const board = buildBoardServer({ version, posts, log, ...(actions ? { actions } : {}), ...(options.restoreItems ? { restoreItems: options.restoreItems } : {}) });
   try {
     await board.listen({ host: BOARD_HOST, port: boardPort });
   } catch (err) {
