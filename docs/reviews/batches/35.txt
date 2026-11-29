@@ -1,0 +1,15 @@
+Batch 35 (small): card EXT-03 part 3 of 3, the new system records a post's click; ADR-038 (and ADR-037, ADR-036, ADR-003).
+The code is in ANOTHER repository, the new Laravel backend F:/Biztech/Projects/Tender/TenderEgypt (read only, never edit,
+stage or switch its branch). The work is NOT committed there: read the working tree. Diff saved as
+tools/review/logs/batch-35.diff (its 3 changed files plus 3 new files). Files there: app/Services/SocialClickRecorder.php,
+app/Http/Controllers/Api/V1/LegacyLinkController.php, database/migrations/2026_11_29_100000_create_social_clicks_table.php,
+tests/Feature/Api/SocialClicksTest.php, TenderEGApi.openapi.yaml (the /legacy/resolve part), docs/plans/
+port-from-laravel6-fe-changes-2.md (FE-40, the change request to the website). Context there: app/Services/
+LegacyLinkResolver.php, app/Support/TenderGuardContext.php, routes/api.php (legacy/resolve), tests/Feature/Api/
+LegacyLinkResolveTest.php. Skip every other uncommitted file there (docs/backend-review.md, the PDF, vodafone-sms-api.md).
+In this repo: docs/adr/038-click-recording-in-the-new-system.md, docs/adr/037-click-recording-in-the-sites.md, the old
+site's version for comparison: `git -C I:/wamp64/www/Laravel6 show 05eed0f` and HEAD there (HomeController::short).
+Check: the same rules as the old site (five platforms, free from is_free, bot mark, 255-char User-Agent, Cairo time); the
+visitor's User-Agent is trusted only with the website's key; an unknown s never changes the old answer; a 410 records
+nothing; a failed insert or log never stops the answer; no-store on a recorded answer; FE-40 is complete enough for the
+website developer to build. Correctness only, no style notes. Never open .env or .env.testing. Run no builds or tests.

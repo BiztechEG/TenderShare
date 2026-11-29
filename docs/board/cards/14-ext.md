@@ -24,13 +24,14 @@ description: Requirements from docs/requirements.md, EXT module. After the first
 - 2026-11-23 [created]
 
 ## EXT-03 · Click tracking in both sites
-> status: in-progress | priority: P1 | layer: core | size: M | phase: 4 | depends: SRC-02
+> status: review | priority: P1 | layer: core | size: M | phase: 4 | depends: SRC-02
 
 A change in both sites, the old one first (ADR-003). Moved to the publishing phase so paid teasers (CNT-07) are measured from the start (ADR-007).
 
-- [ ] `/s/{id}?s={platform}` records the click (tender, platform, time) and forwards with `utm_source`, in both systems the same way
+- [x] `/s/{id}?s={platform}` records the click (tender, platform, time) and forwards with `utm_source` in the old site; the new system's backend records it the same way in `api/legacy/resolve` (ADR-038)
+- [x] Moved to FIX-04: the new system's website ships FE-40, so `/s/{id}?s={platform}` is recorded there too
 - [x] Posts carry the platform in their link
-- [ ] Clicks can be told apart for free posts and paid teasers
+- [x] Clicks can be told apart for free posts and paid teasers
 
 #### Log
 - 2026-11-23 [created]
@@ -44,6 +45,12 @@ A change in both sites, the old one first (ADR-003). Moved to the publishing pha
 - 2026-11-28 [issue] LinkedIn's preview bot is refused with a 403 by the old site's `BlockAutomatedClients` (its User-Agent names `Apache-HttpClient`), before `/s/{id}`: older than this card, moved to FIX-02
 - 2026-11-28 [issue] The old site's `test_src01_paid_access_orders_by_deposit_without_sending_it` fails on the local testing database with and without this card's changes: moved to FIX-03
 - 2026-11-28 [progress] Part 2 of 3 written in the old site (`I:\wamp64\www\Laravel6`, uncommitted): migration `2026_11_28_120000_create_social_clicks_table.php`, `HomeController::short` records the click and forwards with `utm_source`, `tests/Feature/SocialClicksTest.php` ("ext03", 7 tests pass). Test: `php vendor/bin/phpunit --filter SocialClicksTest` on a local `tenderegypt_testing`. Next: its review batch, then the new site
+- 2026-11-29 [fix] RV34-01: a log that cannot be written no longer stops the forward; RV34-02: the bot test covers crawler, spider and preview alone (old site, `tests/Feature/SocialClicksTest.php`, 8 tests)
+- 2026-11-29 [decision] ADR-038: in the new system `/s/{id}` is answered by the website (Next.js), so the supervisor chose: the backend records in `api/legacy/resolve`, and the website gets the change request FE-40
+- 2026-11-29 [progress] Part 3 of 3 written in the new site (`F:\Biztech\Projects\Tender\TenderEgypt`, uncommitted): migration `2026_11_29_100000_create_social_clicks_table.php`, `app/Services/SocialClickRecorder.php`, `LegacyLinkController` (`s`, `data.query`, `no-store`), `tests/Feature/Api/SocialClicksTest.php` ("ext03", 9 tests; with `LegacyLinkResolveTest`, 18 pass), OpenAPI, FE-40 in `docs/plans/port-from-laravel6-fe-changes-2.md`. Test: `php vendor/bin/phpunit --filter SocialClicksTest` on a local `tender_egypt_testing`. The new system counts clicks only once the website ships FE-40
+- 2026-11-29 [progress] Review batch 35 (the new site's part): no findings
+- 2026-11-29 [note] The supervisor chose to move the new system's website part (FE-40, by the website developer) to its own card, FIX-04, so this card can go to review
+- 2026-11-29 [done] Post links carry `?s=<platform>` (`src/tenders/content/caption.ts`, `src/tenders/day-posts.ts`); the old site records the click in `social_clicks` and forwards with `utm_source` (`HomeController::short`); the new system's backend records it in `api/legacy/resolve` (`SocialClickRecorder`), its website waits on FE-40 (FIX-04). ADR-036, ADR-037, ADR-038; reviews 33 to 35. Test: `npm test` ("EXT-03"); in each site `php vendor/bin/phpunit --filter SocialClicksTest` on a local testing database
 
 ## EXT-04 · Educational posts
 > status: todo | priority: P3 | layer: core | size: M | phase: 6 | depends: APR-01

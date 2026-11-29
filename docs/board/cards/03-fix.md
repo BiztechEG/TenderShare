@@ -29,6 +29,7 @@ Found while doing EXT-03 (2026-11-28). LinkedIn's preview bot says `LinkedInBot/
 Apache-HttpClient +http://www.linkedin.com)`. The old site's `BlockAutomatedClients` refuses every User-Agent naming
 `Apache-HttpClient` (`config/tender_guard.php`, `blocked_agents`) with a 403, before `/s/{id}` and the tender's page.
 So a LinkedIn post's tender link gets no preview, and its bot's visit is not recorded (ADR-037). Older than EXT-03.
+The new system's website refuses it the same way: its FE-07 list in `proxy.js` names `Apache-HttpClient` (noted in FE-40).
 
 - [ ] The supervisor decides whether LinkedIn's preview bot may read the public pages (`/s/{id}` and a tender's page), with what check
 - [ ] The same rule in both systems (ADR-003), with a test that LinkedIn's User-Agent is forwarded and any other `Apache-HttpClient` is still refused
@@ -49,3 +50,20 @@ cannot be null"). It fails the same way without EXT-03's changes.
 
 #### Log
 - 2026-11-28 [created] Found while running the old site's tests for EXT-03; fails without EXT-03's changes too
+
+## FIX-04 · The new system records post clicks once its website ships FE-40
+> status: blocked | priority: P2 | layer: core | size: S | phase: 4 | depends: EXT-03
+
+Moved from EXT-03 (2026-11-29, the supervisor's choice). In the new system `/s/{id}` is answered by the website
+(Next.js), not the backend (ADR-038). The backend already records a click in `api/legacy/resolve` when it gets
+`s=<platform>`; the website must pass it on. The change request is FE-40 in the new site's
+`docs/plans/port-from-laravel6-fe-changes-2.md`, for the website developer.
+
+- [ ] The website ships FE-40: `/s/{id}?s=<platform>` asks `api/legacy/resolve` with `s`, the visitor's User-Agent and the website's key, never caches that call, and answers a 302 to the tender with `data.query`
+- [ ] The `social_clicks` migration is run on the new system's server (the supervisor)
+- [ ] A test click with `?s=telegram` on the new system adds one row to its `social_clicks` and lands on the tender with `utm_source=telegram`
+- [ ] The same click on both systems gives the same row (platform, free or paid, bot mark)
+
+#### Log
+- 2026-11-29 [created] Moved from EXT-03: the new system's backend records clicks, its website does not pass them on yet
+- 2026-11-29 [blocked] Waits on the website developer to ship FE-40
