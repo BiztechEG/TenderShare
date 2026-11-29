@@ -141,18 +141,27 @@ Needs an Instagram business account linked to the page and `instagram_content_pu
 - 2026-11-29 [done] The daily limit per platform (ADR-039) and the LinkedIn page publisher through the program's browser (ADR-040 to ADR-042): `src/engine/posts/posts.ts`, `src/engine/publish/browser.ts`, `linkedin.ts`, `publisher.ts`, `src/browser-login.ts`, `src/config.ts`, README. Test: `npm test`; live: `npm run browser:login -- linkedin`, set `LINKEDIN_PAGE_ID`, approve a post more than 30 minutes ahead
 
 ## PUB-05 · WhatsApp channel through WhatsApp Web
-> status: todo | priority: P2 | layer: core | size: M | phase: 4 | depends: PUB-04
+> status: review | priority: P2 | layer: core | size: M | phase: 4 | depends: PUB-04
 
-- [ ] The admin links WhatsApp Web once with the QR code in the program's browser profile
-- [ ] Approved posts go to the channel the same way as PUB-04, with the same limits and failure handling
-- [ ] Right before the step that publishes, it asks `posts.beforeRetry(targetId)` as in PUB-04, so a kill switch turned on during the pauses sends nothing (ADR-027, RV24-06)
+- [x] The admin links WhatsApp Web once with the QR code in the program's browser profile
+- [x] Approved posts go to the channel the same way as PUB-04, with the same limits and failure handling
+- [x] Right before the step that publishes, it asks `posts.beforeRetry(targetId)` as in PUB-04, so a kill switch turned on during the pauses sends nothing (ADR-027, RV24-06)
 
 #### Log
 - 2026-11-23 [created]
 - 2026-11-28 [decision] ADR-033: a browser publisher says `browser: true` and is never retried by the engine; it still calls `posts.beforeRetry(targetId)` right before the step that publishes
 - 2026-11-29 [decision] ADR-039: WhatsApp's daily limit is in the engine already (`DAILY_LIMIT_WHATSAPP`, 2: the day's post and the archive)
 - 2026-11-29 [decision] ADR-042: WhatsApp uses the same shared browser (`createBrowser`), `npm run browser:login -- whatsapp`, and the screenshot with every failure
+- 2026-11-29 [start] Branch `PUB-05-whatsapp-channel`. The supervisor links a test WhatsApp account by its QR code and gives a test channel; Claude reads WhatsApp Web's channel page before building the publisher, as for PUB-04
 - 2026-11-29 [decision] ADR-040: a real Chromium window kept off the screen, with the same saved profile; the QR code login opens it visible
+- 2026-11-29 [note] Read WhatsApp Web (English) through the linked test account without sending: the channel list, the attach menu, the photo preview and its caption editor, where Enter sends and Shift+Enter makes a new line. The shared steps (pauses, screenshot, image check, enabled button) moved from `linkedin.ts` to `browser.ts`
+- 2026-11-29 [issue] The one real test update (supervisor's OK) reached the channel, but the publisher returned while it was still pending: it waited on an icon the page does not have, and the program closes the browser as soon as the publisher returns
+- 2026-11-29 [fix] The publisher waits for this update's `wds-ic-delivered` icon; the fake page shows the real pending and delivered icons, and its test failed before the fix
+- 2026-11-29 [decision] ADR-043: the channel by its exact name (`WHATSAPP_CHANNEL`), the image then the caption line by line, Send after the kill switch, `published` once delivered, WhatsApp Web's address as the link
+- 2026-11-29 [fix] RV38-01: the update is the channel's newest by its `data-id`, new since Send, read without emoji; the first-line match could never find a real caption, which starts with an emoji WhatsApp shows as an image
+- 2026-11-29 [fix] RV38-02, RV38-03: the shared `publishClick` checks the button clickable (trial) before the kill switch, and any click error after it is `MayHavePublished`; LinkedIn uses it too. RV38-04: the message box is waited for
+- 2026-11-29 [fix] RV39-01: after the kill switch nothing waits: the button is hit tested at its point and clicked with the mouse, or not clicked. RV39-02: the channel's updates are read again right before the kill switch
+- 2026-11-29 [done] WhatsApp channel publisher on WhatsApp Web (`WHATSAPP_CHANNEL`), with the shared browser steps and click; two real updates on the test channel, delivered. Files: `src/engine/publish/whatsapp.ts`, `browser.ts`, `linkedin.ts`, `src/config.ts`, `src/main.ts`, tests `whatsapp`, `browser`, `linkedin`, `config`, ADR-043, README. Test: `npm test`; `WHATSAPP_CHANNEL` in `.env`, then an approved post is in the channel at its time
 
 ## PUB-09 · LinkedIn company page through the official API
 > status: blocked | priority: P2 | layer: core | size: M | phase: 4 | depends: PUB-04

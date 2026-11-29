@@ -58,6 +58,11 @@ export interface Config {
    */
   linkedin: { pageId: string } | null;
   /**
+   * The WhatsApp channel the approved posts go to through the program's browser (PUB-05, ADR-040, ADR-043): its name,
+   * exactly as WhatsApp shows it. Null when not set: nothing is published on WhatsApp.
+   */
+  whatsapp: { channel: string } | null;
+  /**
    * The post image from OpenAI's image API (CNT-09, ADR-023, ADR-026): the key, the model, the quality and the images
    * a Cairo day may make. Null when no key is set or the cap is 0: the posts take library images (CNT-04).
    */
@@ -214,6 +219,9 @@ export function loadConfig(env: Env, rootDir: string): Config {
   const linkedInPage = value('LINKEDIN_PAGE_ID');
   if (linkedInPage !== undefined && !/^\d{3,}$/.test(linkedInPage)) problems.push(`LINKEDIN_PAGE_ID must be the company page's number from its admin link (linkedin.com/company/<number>/admin); the value set (${linkedInPage.length} characters) is not`);
 
+  const whatsAppChannel = value('WHATSAPP_CHANNEL');
+  if (whatsAppChannel !== undefined && (whatsAppChannel.length > 100 || /[\r\n]/.test(whatsAppChannel))) problems.push("WHATSAPP_CHANNEL must be the channel's name as WhatsApp shows it, on one line and at most 100 characters");
+
   // The key is a secret: a problem with it never repeats its value.
   const openAiKey = value('OPENAI_API_KEY');
   if (openAiKey !== undefined && /\s/.test(openAiKey)) problems.push('OPENAI_API_KEY must be one word, with no spaces');
@@ -257,6 +265,7 @@ export function loadConfig(env: Env, rootDir: string): Config {
     facebook: pageId === undefined || pageToken === undefined ? null : { pageId, token: pageToken, version: graphVersion },
     instagram: accountId === undefined ? null : { accountId },
     linkedin: linkedInPage === undefined ? null : { pageId: linkedInPage },
+    whatsapp: whatsAppChannel === undefined ? null : { channel: whatsAppChannel },
     images: openAiKey === undefined || imagesPerDay === 0 ? null : { apiKey: openAiKey, model: imageModel, quality: imageQuality as ImageQuality, perDay: imagesPerDay },
   };
 }

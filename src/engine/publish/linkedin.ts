@@ -1,8 +1,6 @@
-import { accessSync, constants, mkdirSync } from 'node:fs';
-import path from 'node:path';
-import type { Locator, Page } from 'playwright';
-import type { Browser } from './browser.ts';
-import { KillSwitchOn, MayHavePublished, NothingPublished, type Publisher } from './publisher.ts';
+import type { Page } from 'playwright';
+import { type Browser, checkImage, humanPause, pageOf, publishClick, screenshot, squeeze, waitEnabled } from './browser.ts';
+import { MayHavePublished, NothingPublished, type Publisher } from './publisher.ts';
 
 /** LinkedIn's limit on a post's text */
 export const LINKEDIN_CAPTION_LIMIT = 3000;
@@ -23,12 +21,6 @@ export const LINKEDIN_UI = {
   post: 'Post',
   viewPost: 'View post',
 } as const;
-
-/**
- * How long the Post click may wait once the kill switch said go (RV37-01): a click that cannot land at once is dropped,
- * never left waiting to land after the switch went on
- */
-export const POST_CLICK_MS = 1_000;
 
 /** How long each step may take, in ms */
 export const LINKEDIN_WAITS = {
@@ -56,8 +48,6 @@ export interface LinkedInPublisherOptions {
 /** Said when LinkedIn shows its login page instead of the page's admin */
 export const LOGIN_NOTE = 'لينكدإن طلب تسجيل الدخول (أو الحساب مش أدمن على الصفحة): وقّف البرنامج، شغّل npm run browser:login -- linkedin وادخل، وبعدها اديله ميعاد جديد';
 
-const humanPause = () => new Promise<void>((resolve) => setTimeout(resolve, 2_000 + Math.random() * 4_000));
-
 /**
  * The LinkedIn company page's publisher (PUB-04, ADR-040, ADR-041, ADR-042), through the program's browser at the
  * post's time:
@@ -78,30 +68,11 @@ export function createLinkedInPublisher({ browser, pageId, screenshotDir, pause 
     async publish({ post, target }, stillGo) {
       const caption = post.captions.linkedin ?? '';
       if (caption.length > LINKEDIN_CAPTION_LIMIT) throw new NothingPublished(`الكابشن ${caption.length} حرف، ولينكدإن بياخد ${LINKEDIN_CAPTION_LIMIT} بس: قصّره`);
-      if (!post.image) throw new NothingPublished('لينكدإن محتاج صورة، والبوست ده من غير صورة');
-      try {
-        accessSync(post.image, constants.R_OK);
-      } catch {
-        throw new NothingPublished(`صورة البوست مش موجودة أو مش بتتقري: ${post.image}`);
-      }
+      checkImage(post.image, 'لينكدإن');
 
       return browser.use(async (context) => {
-        let page: Page;
-        try {
-          page = context.pages()[0] ?? (await context.newPage());
-        } catch (err) {
-          throw new NothingPublished(`متصفح البرنامج مافتحش صفحة: ${err instanceof Error ? err.message : String(err)}`);
-        }
-        const shot = async (): Promise<string | undefined> => {
-          try {
-            mkdirSync(screenshotDir, { recursive: true });
-            const file = path.join(screenshotDir, `linkedin-${target.id}-${now().toISOString().replace(/[:.]/g, '-')}.png`);
-            await page.screenshot({ path: file });
-            return file;
-          } catch {
-            return undefined;
-          }
-        };
+        const page = await pageOf(context);
+        const shot = () => screenshot(page, screenshotDir, `linkedin-${target.id}`, now());
         // LinkedIn may send to its login page at once or a moment after the page loads.
         const onAdmin = () => new URL(page.url()).pathname.startsWith(`/company/${pageId}/admin`);
         const composer = page.getByRole('dialog', { name: LINKEDIN_UI.composer });
@@ -139,30 +110,14 @@ export function createLinkedInPublisher({ browser, pageId, screenshotDir, pause 
           if (squeeze(written) !== squeeze(caption)) throw new Error('الكابشن اللي اتكتب في لينكدإن مش زي الكابشن المعتمد');
           if (!(await preview.isVisible())) throw new Error('الصورة اتشالت من البوست بعد الكابشن');
           await pause();
-          await enabled(postButton, waits.step);
+          await waitEnabled(postButton, waits.step, 'Post');
         } catch (err) {
           const why = err instanceof Error ? err.message : String(err);
           const message = err instanceof NothingPublished ? why : !onAdmin() ? LOGIN_NOTE : `ما اتنشرش على لينكدإن: ${why}`;
           throw new NothingPublished(message, await shot());
         }
 
-        // The kill switch may have gone on while the post was got ready (RV32-01). A database error here sent nothing.
-        let go: boolean;
-        try {
-          go = stillGo ? stillGo() : true;
-        } catch (err) {
-          throw new NothingPublished(`ماقدرتش أتأكد من مفتاح الإيقاف قبل النشر: ${err instanceof Error ? err.message : String(err)}`, await shot());
-        }
-        if (!go) throw new KillSwitchOn();
-
-        // A click Playwright gave up on before it could land (covered, disabled meanwhile) sent nothing (RV37-01).
-        try {
-          await postButton.click({ timeout: POST_CLICK_MS });
-        } catch (err) {
-          const why = err instanceof Error ? err.message : String(err);
-          if (err instanceof Error && err.name === 'TimeoutError') throw new NothingPublished(`زرار Post ماكانش جاهز للضغط بعد مفتاح الإيقاف، فماتضغطش: ${why}`, await shot());
-          throw new MayHavePublished(`لينكدإن ماأكدش النشر بعد زرار Post: ${why}`, await shot());
-        }
+        await publishClick(postButton, stillGo, { what: 'Post', site: 'لينكدإن', timeout: waits.step, shot });
         // The click landed: from here, a failure may have published it (ADR-016).
         try {
           await composer.waitFor({ state: 'hidden', timeout: waits.posted });
@@ -173,17 +128,6 @@ export function createLinkedInPublisher({ browser, pageId, screenshotDir, pause 
       });
     },
   };
-}
-
-const squeeze = (text: string) => text.replace(/\s+/g, '');
-
-/** Waits for a button LinkedIn enables once the post is ready */
-async function enabled(button: Locator, timeout: number): Promise<void> {
-  const until = Date.now() + timeout;
-  while (!(await button.isEnabled({ timeout }))) {
-    if (Date.now() > until) throw new Error('زرار Post فضل مقفول');
-    await new Promise((resolve) => setTimeout(resolve, 250));
-  }
 }
 
 /**

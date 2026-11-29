@@ -41,7 +41,7 @@ interface Site {
   noNotice?: boolean;
   /** The composer has no media button, as when LinkedIn changed its page */
   noMedia?: boolean;
-  /** Something covers Post once the caption is in, gone 2.5 seconds later */
+  /** Something covers Post once the caption is in, gone 1.5 seconds later */
   postCovered?: boolean;
   /** The page lists an older post's link above everything */
   oldPostLink?: boolean;
@@ -55,6 +55,7 @@ interface Site {
 function fakeLinkedIn(site: Site = {}) {
   const posted: { text: string; file: string }[] = [];
   let opens = 0;
+  let uncovered = false;
   const adminHtml = () => `<!doctype html><html lang="${site.lang ?? 'en'}"><body>
 ${site.oldPostLink ? '<a href="/feed/update/urn:li:activity:7300000000000000000/">older post</a>' : ''}
 <button id="start">Start a post</button>
@@ -77,7 +78,8 @@ document.getElementById('start').onclick = () => {
       const cover = document.createElement('div');
       cover.style.cssText = 'position:fixed;inset:0;z-index:9;background:rgba(0,0,0,.1)';
       document.body.append(cover);
-      setTimeout(() => cover.remove(), 2500);
+      // Told before it goes, so the test knows whether the kill switch was asked while Post was covered.
+      setTimeout(async () => { await fetch('/__uncovered', { method: 'POST' }); cover.remove(); }, 1500);
     }
     if (!file && document.getElementById('editor').innerText.includes('https://') && document.getElementById('media')) {
       document.getElementById('media').replaceWith(Object.assign(document.createElement('a'), { href: 'https://www.tenderegypt.com', textContent: 'link preview' }));
@@ -113,6 +115,10 @@ document.getElementById('start').onclick = () => {
 
   const handle = async (route: Route) => {
     const url = new URL(route.request().url());
+    if (url.pathname === '/__uncovered') {
+      uncovered = true;
+      return route.fulfill({ status: 204 });
+    }
     if (url.pathname === '/__posted') {
       posted.push(JSON.parse(route.request().postData() ?? '{}'));
       return route.fulfill({ status: 204 });
@@ -132,7 +138,7 @@ document.getElementById('start').onclick = () => {
     await context.route('https://www.linkedin.com/**', handle);
     return context;
   });
-  return { browser, posted, opens: () => opens };
+  return { browser, posted, opens: () => opens, uncovered: () => uncovered };
 }
 
 function imageFile(): string {
@@ -236,12 +242,16 @@ describe('PUB-04 the LinkedIn publisher', { timeout: 30_000 }, () => {
     expect(site.posted).toEqual([]);
   });
 
-  it('never clicks Post later once the kill switch was asked: a click that cannot land at once is dropped (RV37-01)', async () => {
+  it('asks the kill switch only once Post can be clicked at once, so the click never waits after it (RV37-01, RV38-02)', async () => {
     const site = fakeLinkedIn({ postCovered: true });
-    const err = await failure(publisher(site.browser).publisher.publish(claimed(), () => true));
-    expect(err).toBeInstanceOf(NothingPublished);
-    await new Promise((resolve) => setTimeout(resolve, 3_000));
-    expect(site.posted).toEqual([]);
+    const asked: boolean[] = [];
+    const stillGo = () => {
+      asked.push(site.uncovered());
+      return true;
+    };
+    expect(await publisher(site.browser).publisher.publish(claimed(), stillGo)).toBe('https://www.linkedin.com/feed/update/urn:li:share:7400000000000000001/');
+    expect(asked).toEqual([true]);
+    expect(site.posted).toHaveLength(1);
   });
 
   it('takes the link of the View post notice, not an older post link on the page (RV37-02)', async () => {

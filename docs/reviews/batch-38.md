@@ -1,0 +1,19 @@
+# مراجعة: الدفعة 38
+
+المراجعة قراءة فقط؛ ماعدّلتش أي ملف، وماشغّلتش builds أو tests.
+
+| # | الخطورة | المكان | الملاحظة | الدليل | الاقتراح |
+|---|---|---|---|---|---|
+| RV38-01 | عالية | `src/engine/publish/whatsapp.ts:108` و`:160–174` | تأكيد delivery مربوط بترتيب الصف، مش بهوية الرسالة. مثلًا لو `before=0` وبعدها تحميل تاريخ القناة أظهر update قديم بنفس البداية، `nth(0)` ممكن يبقى القديم الـ delivered، والناشر يرجع نجاح ويقفل المتصفح والجديد لسه pending. وصول update من admin تاني أثناء التجهيز يعمل نفس المشكلة. | `before = await updates.count();` ثم `await sent(updates.nth(before), waits.sent);`؛ والمطابقة بـ `slice(0, 30)` و`filter({ hasText: start })`. | اربط الانتظار بهوية ثابتة للـ update الجديد، مع التحقق من محتواه، وارفض إعلان النجاح لو الهوية ملتبسة. أضف test لتحميل update قديم delivered أثناء التجهيز والجديد يفضل pending؛ الـ fixture الحالي بيضيف القديم قبل العد ومن غير delivered icon. |
+| RV38-02 | عالية | `src/engine/publish/whatsapp.ts:143–151`؛ `src/engine/publish/browser.ts:82` | لسه ممكن Send يحصل والـ kill switch شغال: بعد الفحص فيه click بيستنى لحد ثانية. لو المفتاح اشتغل أثناء الانتظار والزر بقى قابل للضغط قبل انتهاء الثانية، الرسالة هتتبعت من غير فحص جديد. تقليل المهلة بيقلل النافذة لكنه مايقفلهاش. | `go = stillGo ? stillGo() : true;` ثم `await sendButton.click({ timeout: POST_CLICK_MS });`؛ والقيمة `POST_CLICK_MS = 1_000`. | خلّص انتظار جاهزية الضغط قبل آخر فحص، وامنع استمرار click منتظر بعد تفعيل الإيقاف. أضف test يفعّل المفتاح بعد الفحص ويشيل غطاء الزر خلال أقل من ثانية؛ الاختبار الحالي بيستخدم `() => true` وغطاء مدته 2.5 ثانية. |
+| RV38-03 | عالية | `src/engine/publish/whatsapp.ts:151–155` | اعتبار أي `TimeoutError` من click دليل إن مفيش إرسال مش مضمون. الـ timeout ممكن يحصل بعد وصول الضغط، أثناء انتظار navigation مثلًا؛ وقتها الهدف يتسجل `failed` بدل `unknown`، والتنبيه يقول إنه ماتنشرش، وده ممكن يسبب إعادة نشره يدويًا. [توثيق Playwright](https://playwright.dev/docs/api/class-locator#locator-click) بيؤكد إن المهلة بتشمل خطوات بعد الضغط. | `if (err instanceof Error && err.name === 'TimeoutError') throw new NothingPublished(...)` | ماتستخدمش نوع الخطأ وحده لإثبات عدم الإرسال. افصل فشل الجاهزية قبل الضغط عن الخطأ بعد بدء الضغط؛ الحالة الملتبسة تبقى `MayHavePublished`. أضف test يصل فيه الضغط ثم تنتهي مهلة العملية. |
+| RV38-04 | متوسطة | `src/engine/publish/whatsapp.ts:100–106` | ظهور عنوان القناة مش ضمان إن composer اتحمّل. فحص `isVisible()` الفوري ممكن يصنّف admin فعلي على إنه مش admin لو مربع الكتابة ظهر بعد العنوان بشوية، فيفشل نشر سليم نهائيًا من غير retry. | انتظار `channelInfo(channel)` وبعده مباشرةً `if (!(await page.getByRole('textbox', ...).isVisible()))`. | استنى ظهور composer بمهلة `waits.step` قبل الحكم على الصلاحية، مع التعامل مع انتهاء المهلة. أضف fixture يظهر العنوان أولًا ومربع الكتابة بعده. |
+| RV38-05 | متوسطة | `test/whatsapp.test.ts:192–280`؛ `src/engine/publish/whatsapp.ts:130–145` | اختبارات الأمان ناقصة لحالات فشل تجهيز الرسالة: مفيش test لتغيّر caption المقروء، اختفاء الصورة، أو رمي `stillGo` لخطأ. دي قواعد صريحة لمنع Send، ومطلوب تغطيتها حسب `docs/testing.md` §2؛ نجاح المسار الطبيعي واختبار `stillGo=false` مش بيغطّوها. | الكود فيه `squeeze(await box.innerText()) !== squeeze(caption)` و`if (!(await photo.isVisible()))` و`catch (err)` حوالين `stillGo`؛ الاختبارات الحالية ما بتحفّزش الحالات دي. | أضف tests لكل حالة تثبت `NothingPublished`، وعدم تسجيل أي Send، وحفظ screenshot لما الصفحة متاحة. |
+
+## ما يبدو سليمًا
+
+- كتابة caption بتستخدم `insertText` لكل سطر و`Shift+Enter` للفواصل؛ مفيش ضغط Enter منفرد.
+- اختيار اسم القناة بيستخدم `exact: true`، وبيتراجع اسمها في `Channel info`.
+- الـ engine imports المحلية اللي اتراجعت كلها جوّه `src/engine`؛ الإعدادات بتوصل من `main`.
+- WhatsApp وLinkedIn بيستخدموا نفس browser queue، و`browser: true` بيمنع automatic retries.
+- الـ link stand-in مطابق لـ ADR-043، ونقل helpers من LinkedIn حافظ على السلوك الأساسي.
