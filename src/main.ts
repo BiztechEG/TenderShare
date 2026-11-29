@@ -12,6 +12,7 @@ import { createFacebookPublisher } from './engine/publish/facebook.ts';
 import { createInstagramPublisher } from './engine/publish/instagram.ts';
 import { createBrowser, openProfile, profileDir } from './engine/publish/browser.ts';
 import { createLinkedInPublisher } from './engine/publish/linkedin.ts';
+import { createWhatsAppPublisher } from './engine/publish/whatsapp.ts';
 import { createTelegramPublisher } from './engine/publish/telegram.ts';
 import { createDayPosts, DAY_POSTS_JOB, DAY_POSTS_PATTERN, DIGEST_KIND, type DayPosts } from './tenders/day-posts.ts';
 import { TENDERS_SCHEMA } from './tenders/db/steps.ts';
@@ -104,6 +105,8 @@ try {
       ...(config.facebook && config.instagram ? { instagram: createInstagramPublisher({ ...config.facebook, accountId: config.instagram.accountId }) } : {}),
       // The company page (PUB-04): through the program's browser, off the screen, one post at a time (ADR-040, ADR-042).
       ...(config.linkedin ? { linkedin: createLinkedInPublisher({ browser, pageId: config.linkedin.pageId, screenshotDir: path.join(config.dataDir, 'screenshots') }) } : {}),
+      // The channel (PUB-05): the same browser, so a LinkedIn and a WhatsApp post due together wait in turn (ADR-042).
+      ...(config.whatsapp ? { whatsapp: createWhatsAppPublisher({ browser, channel: config.whatsapp.channel, screenshotDir: path.join(config.dataDir, 'screenshots') }) } : {}),
     },
   });
 } catch (err) {
@@ -130,6 +133,9 @@ else log.info(`Instagram posts go to account ${config.instagram.accountId}`);
 
 if (!config.linkedin) log.warn('LINKEDIN_PAGE_ID is not set: approved posts are not published on LinkedIn, and are missed an hour after their time');
 else log.info(`LinkedIn posts go to company page ${config.linkedin.pageId} through the program's browser`);
+
+if (!config.whatsapp) log.warn('WHATSAPP_CHANNEL is not set: approved posts are not published on WhatsApp, and are missed an hour after their time');
+else log.info(`WhatsApp posts go to channel "${config.whatsapp.channel}" through the program's browser`);
 
 if (!config.images) log.warn('OPENAI_API_KEY is not set (or OPENAI_IMAGES_PER_DAY is 0): every post takes a sector library image');
 else log.info(`Post images from OpenAI: ${config.images.model}, ${config.images.quality} quality, at most ${config.images.perDay} a day`);

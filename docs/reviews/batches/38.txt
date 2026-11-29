@@ -1,0 +1,14 @@
+Batch 38: PUB-05, the WhatsApp channel publisher through WhatsApp Web in the program's browser (ADR-040, ADR-042, ADR-043).
+The work is not committed yet: read tools/review/logs/batch-38.diff, which is `git diff HEAD` on branch
+PUB-05-whatsapp-channel plus the new files in full (src/engine/publish/whatsapp.ts, test/whatsapp.test.ts,
+docs/adr/043-whatsapp-publisher-steps.md).
+Files: whatsapp.ts (the steps, WHATSAPP_UI, the delivered wait, the link stand-in), browser.ts (helpers moved from
+linkedin.ts: humanPause, POST_CLICK_MS, squeeze, checkImage, waitEnabled, screenshot, pageOf), linkedin.ts (now uses
+them, behaviour unchanged), src/config.ts (WHATSAPP_CHANNEL), src/main.ts, .env.example, the tests, and the docs
+(ADR-043, README, overview, card PUB-05).
+Check especially: that Enter can never be pressed in the caption (it sends); that nothing can click Send after a
+failure or with the kill switch on; that every failure before Send is NothingPublished and after it is not; that the
+publisher returns only once this update (not an earlier one starting the same) shows as delivered; that the channel
+is matched by its exact name; that the engine still imports nothing outside src/engine.
+The names were read from the real WhatsApp Web on 2026-11-29, and one real update went to a test channel.
+Skip the board HTML and docs/reviews. Run no builds or tests.

@@ -34,6 +34,14 @@ Needs Windows, Git and **Node.js 22.18 or later** (an LTS release; the program r
    4. Check it once as for Facebook: a post more than 30 minutes ahead, approved, is on the page at its time with its link on the board.
 
    The window publishes off the screen, with pauses between the steps, and is never retried (ADR-016). When LinkedIn asks to log in again, or its page has changed, the post fails with an alert that names a screenshot in `<DATA_DIR>/screenshots/`; repeat step 2 if it asked to log in. LinkedIn's rules forbid automated posting, so the page may be restricted; it moves to LinkedIn's official API once granted (ADR-041, PUB-09).
+
+   For publishing to the WhatsApp channel (PUB-05, ADR-040, ADR-043), through the same browser:
+   1. Use a WhatsApp account that is an admin of the channel, with WhatsApp Web's language in **English**.
+   2. Stop the program, then run `npm run browser:login -- whatsapp`. Scan the QR code with the phone (WhatsApp > Linked devices), wait for the chats to show, then close the window.
+   3. Put the channel's name, exactly as WhatsApp shows it, in `WHATSAPP_CHANNEL`, and start again. The start log says `WhatsApp posts go to channel …`.
+   4. Check it once: a post more than 30 minutes ahead, approved, is in the channel at its time. The board shows WhatsApp Web's address as its link: WhatsApp Web gives no link to an update.
+
+   An update is `published` only once WhatsApp shows it as delivered. One still pending a minute after Send is `unknown`: look at the channel before posting it again. When the phone's link ran out the post fails with an alert saying to repeat step 2. WhatsApp's terms forbid automated sending, so the account may be restricted.
 3. Check and test:
    ```
    npm run typecheck

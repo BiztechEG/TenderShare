@@ -1,0 +1,11 @@
+Batch 39: re-review of the batch 38 fixes only (RV38-01 to RV38-05, PUB-05, with a change to PUB-04's click; ADR-043).
+The work is not committed: read tools/review/logs/batch-39.diff, which is `git diff HEAD` of src/engine/publish/browser.ts,
+src/engine/publish/linkedin.ts and test/linkedin.test.ts, then the new files whatsapp.ts and whatsapp.test.ts in full,
+then the "Batch 38" section of docs/reviews/triage.md, which says what each fix is meant to do.
+Look at: publishClick in browser.ts (trial click, then the kill switch, then the click; any click error after the
+switch is MayHavePublished) and its use in both publishers; newUpdate and updateIds in whatsapp.ts (the newest
+`#main [data-id]` not seen before Send, its text without emoji, then its delivered icon); the message box wait.
+Check that each fix closes its finding without opening a new way to send after a failure or with the kill switch on,
+or to call a pending update published. The pane, id and icon names were read on the real WhatsApp Web; a second real
+update with emoji was published and confirmed delivered on 2026-11-29.
+Skip everything else, the board HTML and docs/reviews. Run no builds or tests.

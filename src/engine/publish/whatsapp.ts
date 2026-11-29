@@ -1,0 +1,189 @@
+import path from 'node:path';
+import type { Locator, Page } from 'playwright';
+import { type Browser, checkImage, humanPause, pageOf, publishClick, screenshot, squeeze, waitEnabled } from './browser.ts';
+import { MayHavePublished, NothingPublished, type Publisher } from './publisher.ts';
+
+/** WhatsApp's limit on a photo's caption */
+export const WHATSAPP_CAPTION_LIMIT = 1024;
+
+export const WHATSAPP_SITE = 'https://web.whatsapp.com/';
+
+/**
+ * What the publisher looks for on the page, by role and accessible name, read from WhatsApp Web in English on
+ * 2026-11-29 (ADR-043). When WhatsApp changes its page, this is the one place to change.
+ */
+export const WHATSAPP_UI = {
+  channels: 'Channels',
+  channelList: 'Channel list',
+  channelInfo: (channel: string) => `Channel info ${channel}`,
+  composer: (channel: string) => `Type a message to ${channel}`,
+  attach: 'Attach',
+  photos: 'Photos & videos',
+  caption: 'Add a caption',
+  photo: (file: string) => `Open photo, ${file}`,
+  send: 'Send 1 selected',
+  /** The status icon of an update WhatsApp took; before it, "wds-ic-status-pending" */
+  delivered: 'wds-ic-delivered',
+  /** The open channel's pane, and the attribute that holds each update's id there */
+  pane: '#main',
+  updateId: 'data-id',
+  /** The QR code page a browser that is not linked shows */
+  login: /Scan this QR code|Log in to WhatsApp|Log into WhatsApp|Steps to log in/i,
+} as const;
+
+/** How long each step may take, in ms */
+export const WHATSAPP_WAITS = {
+  /** WhatsApp Web loading the chats */
+  load: 60_000,
+  /** A pane, the menu, the photo preview */
+  step: 30_000,
+  /** The update showing in the channel after Send */
+  sent: 60_000,
+};
+
+export interface WhatsAppPublisherOptions {
+  /** The program's browser, linked to WhatsApp by its QR code, with an account that is an admin of the channel (ADR-040) */
+  browser: Browser;
+  /** The channel's name, exactly as WhatsApp shows it */
+  channel: string;
+  /** Where the screenshots of a failure go, `<DATA_DIR>/screenshots` */
+  screenshotDir: string;
+  /** The pause between steps, as a person takes; 2 to 6 seconds by default (the tests give none) */
+  pause?: () => Promise<void>;
+  waits?: Partial<typeof WHATSAPP_WAITS>;
+  now?: () => Date;
+}
+
+/** Said when WhatsApp Web shows its QR code instead of the chats */
+export const LOGIN_NOTE = 'واتساب ويب طلب ربط الجهاز (QR code): وقّف البرنامج، شغّل npm run browser:login -- whatsapp وامسح الكود من الموبايل، وبعدها اديله ميعاد جديد';
+
+/**
+ * The WhatsApp channel's publisher (PUB-05, ADR-040, ADR-042, ADR-043), through the program's browser at the post's
+ * time:
+ * 1. opens WhatsApp Web, then the channel from the channel list; a QR code means the link to the phone ran out;
+ * 2. attaches the image through Attach, Photos & videos;
+ * 3. types the caption line by line in the preview (Shift+Enter between lines: Enter sends), and checks it reads back
+ *    the same and the image is still there;
+ * 4. asks the kill switch, then clicks Send and waits until the update shows in the channel as delivered.
+ * Nothing is public before Send, so a failure in steps 1 to 3 is NothingPublished; after it, MayHavePublished. Each
+ * failure leaves a screenshot. Never retried (ADR-016). WhatsApp Web shows no link to an update (only a copy button,
+ * which would overwrite the admin's clipboard), so WhatsApp Web's address stands in for it.
+ */
+export function createWhatsAppPublisher({ browser, channel, screenshotDir, pause = humanPause, now = () => new Date(), ...options }: WhatsAppPublisherOptions): Publisher {
+  const waits = { ...WHATSAPP_WAITS, ...options.waits };
+
+  return {
+    browser: true,
+    async publish({ post, target }, stillGo) {
+      const caption = (post.captions.whatsapp ?? '').replace(/\r\n?/g, '\n');
+      if (caption.length > WHATSAPP_CAPTION_LIMIT) throw new NothingPublished(`الكابشن ${caption.length} حرف، وواتساب بياخد ${WHATSAPP_CAPTION_LIMIT} بس مع الصورة: قصّره`);
+      checkImage(post.image, 'واتساب');
+
+      return browser.use(async (context) => {
+        const page = await pageOf(context);
+        const shot = () => screenshot(page, screenshotDir, `whatsapp-${target.id}`, now());
+        const linkGone = () => page.getByText(WHATSAPP_UI.login).first().isVisible().catch(() => false);
+        const sendButton = page.getByRole('button', { name: WHATSAPP_UI.send, exact: true });
+        // The updates the channel had before Send, read again once Send is ready (RV39-02).
+        const known = new Set<string>();
+        const remember = async () => {
+          for (const id of await updateIds(page)) known.add(id);
+        };
+
+        try {
+          await page.goto(WHATSAPP_SITE, { waitUntil: 'domcontentloaded', timeout: waits.step });
+          const channels = page.getByRole('button', { name: WHATSAPP_UI.channels, exact: true });
+          await channels.or(page.getByText(WHATSAPP_UI.login)).first().waitFor({ timeout: waits.load });
+          if (await linkGone()) throw new NothingPublished(LOGIN_NOTE);
+          const lang = (await page.locator('html').getAttribute('lang')) ?? '';
+          if (!/^en/i.test(lang)) throw new NothingPublished(`لغة واتساب ويب "${lang}"، والبرنامج بيقرا الصفحة بالإنجليزي: خلّي لغة واتساب ويب English من Settings ← General ← Language`);
+
+          await pause();
+          await channels.click({ timeout: waits.step });
+          const listed = page.getByRole('navigation', { name: WHATSAPP_UI.channelList }).getByText(channel, { exact: true }).first();
+          try {
+            await listed.click({ timeout: waits.step });
+            await page.getByRole('button', { name: WHATSAPP_UI.channelInfo(channel), exact: true }).waitFor({ timeout: waits.step });
+          } catch {
+            throw new NothingPublished(`القناة "${channel}" مش موجودة في قنوات الحساب ده: اتأكد إن WHATSAPP_CHANNEL مكتوب زي اسمها في واتساب بالظبط`);
+          }
+          // Only an admin of the channel has the message box; it may show a moment after the header (RV38-04).
+          try {
+            await page.getByRole('textbox', { name: WHATSAPP_UI.composer(channel), exact: true }).waitFor({ timeout: waits.step });
+          } catch {
+            throw new NothingPublished(`الحساب ده مش أدمن على القناة "${channel}"، فمش بيقدر ينشر فيها`);
+          }
+          await remember();
+
+          await pause();
+          await page.getByRole('button', { name: WHATSAPP_UI.attach, exact: true }).click({ timeout: waits.step });
+          const [chooser] = await Promise.all([
+            page.waitForEvent('filechooser', { timeout: waits.step }),
+            page.getByRole('menuitem', { name: WHATSAPP_UI.photos, exact: true }).click({ timeout: waits.step }),
+          ]);
+          await chooser.setFiles(post.image);
+          const photo = page.getByRole('tab', { name: WHATSAPP_UI.photo(path.basename(post.image)) });
+          await photo.waitFor({ timeout: waits.step });
+
+          await pause();
+          const box = page.getByRole('textbox', { name: WHATSAPP_UI.caption, exact: true });
+          await box.click({ timeout: waits.step });
+          // Enter sends: lines are split with Shift+Enter, and no text is typed that could hold a line break.
+          const lines = caption.split('\n');
+          for (const [i, line] of lines.entries()) {
+            if (line) await page.keyboard.insertText(line);
+            if (i < lines.length - 1) await page.keyboard.press('Shift+Enter');
+          }
+          // The editor turns the lines into paragraphs: compared without the spaces and line breaks.
+          if (squeeze(await box.innerText()) !== squeeze(caption)) throw new Error('الكابشن اللي اتكتب في واتساب مش زي الكابشن المعتمد');
+          if (!(await photo.isVisible())) throw new Error('الصورة اتشالت من الرسالة بعد الكابشن');
+          await pause();
+          await waitEnabled(sendButton, waits.step, 'Send');
+        } catch (err) {
+          const why = err instanceof Error ? err.message : String(err);
+          const message = err instanceof NothingPublished ? why : (await linkGone()) ? LOGIN_NOTE : `ما اتنشرش على واتساب: ${why}`;
+          throw new NothingPublished(message, await shot());
+        }
+
+        await publishClick(sendButton, stillGo, { what: 'Send', site: 'واتساب', timeout: waits.step, shot, ready: remember });
+        // The click landed: from here, a failure may have published it (ADR-016).
+        try {
+          const until = Date.now() + waits.sent;
+          await sendButton.waitFor({ state: 'hidden', timeout: waits.sent });
+          const update = await newUpdate(page, known, caption, until);
+          await update.getByRole('img', { name: WHATSAPP_UI.delivered, exact: true }).waitFor({ state: 'attached', timeout: Math.max(until - Date.now(), 1) });
+        } catch (err) {
+          throw new MayHavePublished(`واتساب ماأكدش النشر بعد زرار Send: ${err instanceof Error ? err.message : String(err)}`, await shot());
+        }
+        return WHATSAPP_SITE;
+      });
+    },
+  };
+}
+
+/** A text as compared with an update: no emoji (WhatsApp shows them as images), no spaces or line breaks */
+const plain = (text: string) => squeeze(text.replace(/[\p{Extended_Pictographic}\u200d\ufe0f]/gu, ''));
+
+/** The ids of the open channel's updates, oldest first */
+function updateIds(page: Page): Promise<string[]> {
+  return page.locator(`${WHATSAPP_UI.pane} [${WHATSAPP_UI.updateId}]`).evaluateAll((all, name) => all.map((el) => el.getAttribute(name) ?? ''), WHATSAPP_UI.updateId);
+}
+
+/**
+ * The update this Send made (RV38-01): the channel's newest, with an id it did not have before Send, that reads like
+ * the caption. An older update that loads above it, or one sent before, is never taken for it. The publisher waits on
+ * it until WhatsApp marks it delivered: before that it is still uploading, and closing the browser would leave it
+ * pending, as the first real run did (2026-11-29).
+ */
+async function newUpdate(page: Page, known: Set<string>, caption: string, until: number): Promise<Locator> {
+  const start = plain(caption).slice(0, 60);
+  for (;;) {
+    const id = (await updateIds(page)).at(-1);
+    if (id && !known.has(id) && /^[\w.@:-]+$/.test(id)) {
+      const update = page.locator(WHATSAPP_UI.pane).getByRole('row').filter({ has: page.locator(`[${WHATSAPP_UI.updateId}="${id}"]`) }).last();
+      if (plain(await update.innerText({ timeout: 1_000 }).catch(() => '')).includes(start)) return update;
+    }
+    if (Date.now() > until) throw new Error('الرسالة الجديدة ماظهرتش في القناة');
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+}

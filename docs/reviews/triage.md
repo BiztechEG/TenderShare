@@ -43,6 +43,8 @@
 | 35 | EXT-03 part 3 of 3, the new system records a click (new site working tree, not committed; ADR-038) | Codex | triaged: no findings |
 | 36 | PUB-04 part 1 of 2, the engine's daily limit (commit `3b89deb` on branch `PUB-04-linkedin-page`; ADR-039) | Codex | triaged: 2 accepted and fixed |
 | 37 | PUB-04 part 2 of 2, the LinkedIn publisher (working tree on branch `PUB-04-linkedin-page`, not committed; ADR-042) | Codex | triaged: 4 accepted and fixed |
+| 38 | PUB-05, the WhatsApp channel publisher (working tree on branch `PUB-05-whatsapp-channel`, not committed; ADR-043) | Codex | triaged: 5 accepted and fixed |
+| 39 | Re-review of the batch 38 fixes (PUB-05, and PUB-04's click; working tree on branch `PUB-05-whatsapp-channel`) | Codex | triaged: 2 accepted and fixed |
 
 <!-- One section per batch:
 
@@ -506,3 +508,24 @@ All four are true. Each fix has a test that failed before it. Fixes on branch `P
 | RV37-02 | accepted and fixed | True: the link was the page's first `/feed/update/urn:li:` link, which an older post could be. It is now the link named "View post" (`LINKEDIN_UI.viewPost`) with that address. Test: an older post's link above everything, and the notice's link is the one given back |
 | RV37-03 | accepted and fixed | True: `newPage()` ran outside the steps before Post, so a failure there became `unknown`. It is now `NothingPublished`. Test: a context with no page whose `newPage` rejects |
 | RV37-04 | accepted and fixed | True: when the answer could not be saved, that alert left out the screenshot. Both alerts now end with the same line (`pictureOf`). Test: `settle` throws, and the one alert names the screenshot |
+
+## Batch 38: PUB-05 (the WhatsApp channel publisher)
+
+All five are true. Each fix has a test that failed before it, or a test checked by breaking the fix. Fixes on branch `PUB-05-whatsapp-channel`, not committed yet.
+
+| Finding | Verdict | What was done |
+|---|---|---|
+| RV38-01 | accepted and fixed | True: the update was the n-th one that started like the caption, so an older one that loaded meanwhile could be taken for it. While checking this, Claude found that the match by the first line could never work on real captions. They start with an emoji, which WhatsApp shows as an image, so the publisher would have waited on every real post and called it `unknown`. Now the update is the channel's newest one (`#main [data-id]`), with an id it did not have before Send, that reads like the caption without emoji and spaces. The publisher waits for that update's delivered icon. Tests: the stand-in shows emoji as images and adds the update a moment after the preview closes; an older delivered update with the same caption loads above it, and the post stays `unknown`. Breaking either rule fails a test. Checked read only on the real channel: the test update is found by its id and caption, and is delivered |
+| RV38-02 | accepted and fixed | True for WhatsApp and LinkedIn alike: the click after the kill switch could still wait up to a second for the button. The shared `publishClick` (`browser.ts`) first waits until the button can be clicked at once (a Playwright `trial` click), then asks the kill switch, then clicks. Test for each: Send or Post is covered for 1.5 seconds, and the kill switch is asked only after the cover went. It fails with the old order |
+| RV38-03 | accepted and fixed | True: Playwright's click timeout also counts its wait after the click landed. After the kill switch said go, any click error is now `MayHavePublished`. A button that is not clickable shows up in the trial before the kill switch, which sent nothing. Test: the stand-in's Send handler runs for 1.5 seconds, the click times out after landing, and the post is `unknown`. It fails with the old `TimeoutError` rule |
+| RV38-04 | accepted and fixed | True: the message box was looked for once, right after the header. It is now waited for up to `waits.step`, and only then is the account not an admin. Test: the box shows half a second after the header |
+| RV38-05 | accepted and fixed | True: the readback, the photo check and a kill switch that cannot be read had no test. Added three tests: each publishes nothing, leaves a screenshot and sends nothing |
+
+## Batch 39: re-review of the batch 38 fixes
+
+Both are true. Each fix has a test that failed before it. Fixes on branch `PUB-05-whatsapp-channel`, not committed yet.
+
+| Finding | Verdict | What was done |
+|---|---|---|
+| RV39-01 | accepted and fixed | True for both publishers: the trial click does not keep the button ready, so the real click could still wait up to a second after the kill switch. After the kill switch nothing waits now. `publishClick` reads the button's point during the trial. Then, right after the switch, it checks that the button is the top element at that point and not disabled (`elementFromPoint`, one evaluate) and clicks there with the mouse. A button covered or disabled at that moment is not clicked, and the post is `NothingPublished`. An error from the mouse click is `MayHavePublished`. Tests (`test/browser.test.ts`): after the kill switch only the mouse click is done, never a Playwright click that could wait; a covered button gets no click; a failing mouse click is `unknown`. They fail with the old click. Checked read only on the real WhatsApp Send and LinkedIn Post: both pass the check, and both were discarded unsent. The batch 38 RV38-03 test now shows a slow Send handler waited out and the update confirmed |
+| RV39-02 | accepted and fixed | True: the updates seen before Send were read before the image and the caption. An update with the same caption that arrived meanwhile could be taken for the new one. They are now read again once Send is ready, right before the kill switch (`ready` in `publishClick`). Test: a delivered update with the same caption arrives while the caption is typed, the new one stays pending, and the post is `unknown`. It fails without the second read |

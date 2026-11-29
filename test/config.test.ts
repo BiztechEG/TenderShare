@@ -33,6 +33,7 @@ describe('ENV-01 settings', () => {
       facebook: null,
       instagram: null,
       linkedin: null,
+      whatsapp: null,
       images: null,
     });
   });
@@ -208,6 +209,18 @@ describe('PUB-04 the LinkedIn page setting', () => {
   it('refuses a value that is not the number, such as the whole link, without repeating it', () => {
     const link = 'https://www.linkedin.com/company/145502081/admin/dashboard';
     expect(() => loadConfig({ ...valid, LINKEDIN_PAGE_ID: link }, root)).toThrow(`LINKEDIN_PAGE_ID must be the company page's number from its admin link (linkedin.com/company/<number>/admin); the value set (${link.length} characters) is not`);
+  });
+});
+
+describe('PUB-05 the WhatsApp channel setting', () => {
+  it('is off when not set, and on with the channel name as WhatsApp shows it', () => {
+    expect(loadConfig(valid, root).whatsapp).toBeNull();
+    expect(loadConfig({ ...valid, WHATSAPP_CHANNEL: ' Test Chanel ' }, root).whatsapp).toEqual({ channel: 'Test Chanel' });
+    expect(loadConfig({ ...valid, WHATSAPP_CHANNEL: 'مناقصات مصر' }, root).whatsapp).toEqual({ channel: 'مناقصات مصر' });
+  });
+
+  it('refuses a name over 100 characters', () => {
+    expect(() => loadConfig({ ...valid, WHATSAPP_CHANNEL: 'x'.repeat(101) }, root)).toThrow("WHATSAPP_CHANNEL must be the channel's name as WhatsApp shows it, on one line and at most 100 characters");
   });
 });
 
