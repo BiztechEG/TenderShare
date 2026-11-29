@@ -24,6 +24,7 @@ describe('ENV-01 settings', () => {
         linkedin: ['10:00'],
         whatsapp: ['10:00'],
       },
+      dailyLimits: { instagram: 10, linkedin: 2, whatsapp: 2 },
       paidEvery: 3,
       archive: { platforms: ['telegram', 'facebook', 'instagram', 'linkedin', 'whatsapp'], from: '08:00', until: '15:00', minTenders: 50 },
       digestSize: 5,
@@ -31,6 +32,7 @@ describe('ENV-01 settings', () => {
       telegram: null,
       facebook: null,
       instagram: null,
+      linkedin: null,
       images: null,
     });
   });
@@ -194,6 +196,52 @@ describe('PUB-03 the Instagram account setting (ADR-035)', () => {
     const pasted = errorOf({ ...page, INSTAGRAM_ACCOUNT_ID: TOKEN });
     expect(pasted).toContain("INSTAGRAM_ACCOUNT_ID must be the account's ID (digits only); the value set (64 characters) is not");
     expect(pasted).not.toContain(TOKEN);
+  });
+});
+
+describe('PUB-04 the LinkedIn page setting', () => {
+  it('is off when not set, and on with the page number', () => {
+    expect(loadConfig(valid, root).linkedin).toBeNull();
+    expect(loadConfig({ ...valid, LINKEDIN_PAGE_ID: ' 145502081 ' }, root).linkedin).toEqual({ pageId: '145502081' });
+  });
+
+  it('refuses a value that is not the number, such as the whole link, without repeating it', () => {
+    const link = 'https://www.linkedin.com/company/145502081/admin/dashboard';
+    expect(() => loadConfig({ ...valid, LINKEDIN_PAGE_ID: link }, root)).toThrow(`LINKEDIN_PAGE_ID must be the company page's number from its admin link (linkedin.com/company/<number>/admin); the value set (${link.length} characters) is not`);
+  });
+});
+
+describe('PUB-04 the daily limit settings (ADR-039)', () => {
+  const errorOf = (env: Record<string, string>) => {
+    try {
+      loadConfig({ ...valid, ...env }, root);
+    } catch (err) {
+      return (err as Error).message;
+    }
+    return '';
+  };
+
+  it('is 2 for LinkedIn and WhatsApp and 10 for Instagram by default, and none for Telegram and Facebook unless set', () => {
+    expect(loadConfig(valid, root).dailyLimits).toEqual({ instagram: 10, linkedin: 2, whatsapp: 2 });
+    expect(loadConfig({ ...valid, DAILY_LIMIT_TELEGRAM: '8', DAILY_LIMIT_LINKEDIN: ' 3 ' }, root).dailyLimits).toEqual({ telegram: 8, instagram: 10, linkedin: 3, whatsapp: 2 });
+  });
+
+  it('refuses a limit outside 1 to 50', () => {
+    expect(errorOf({ DAILY_LIMIT_LINKEDIN: '0' })).toContain('DAILY_LIMIT_LINKEDIN must be a whole number from 1 to 50, got "0"');
+    expect(errorOf({ DAILY_LIMIT_INSTAGRAM: '51' })).toContain('DAILY_LIMIT_INSTAGRAM must be a whole number from 1 to 50, got "51"');
+    expect(errorOf({ DAILY_LIMIT_FACEBOOK: 'many' })).toContain('DAILY_LIMIT_FACEBOOK must be a whole number from 1 to 50, got "many"');
+  });
+
+  it('refuses a limit the day\'s posts and the archive post do not fit under, so no approval is refused every day', () => {
+    expect(errorOf({ DAILY_LIMIT_LINKEDIN: '1' })).toContain(
+      'DAILY_LIMIT_LINKEDIN is 1, but linkedin gets 2 posts a day (POSTS_PER_DAY_LINKEDIN, the archive post): raise it, or post less there',
+    );
+    // Telegram's 09:00 digest is a post of its own.
+    expect(errorOf({ DAILY_LIMIT_TELEGRAM: '4' })).toContain('DAILY_LIMIT_TELEGRAM is 4, but telegram gets 5 posts a day (POSTS_PER_DAY_TELEGRAM, the digest, the archive post)');
+    expect(errorOf({ DAILY_LIMIT_TELEGRAM: '5' })).toBe('');
+    // Without the archive there, one post fits under 1.
+    expect(loadConfig({ ...valid, DAILY_LIMIT_LINKEDIN: '1', ARCHIVE_PLATFORMS: 'telegram,facebook,instagram,whatsapp' }, root).dailyLimits.linkedin).toBe(1);
+    expect(errorOf({ DAILY_LIMIT_INSTAGRAM: '4', POSTS_PER_DAY_INSTAGRAM: '3' })).toBe('');
   });
 });
 

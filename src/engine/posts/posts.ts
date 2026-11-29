@@ -129,6 +129,8 @@ export interface PostsOptions {
   onExpired?: (expired: Expired[]) => void;
   /** The kill switch set in the settings (`KILL_SWITCH`, ADR-027): publishing stays stopped whatever the board says */
   killSwitch?: boolean;
+  /** The most targets a platform may have on one Cairo day (PUB-04, ADR-039); a platform not named has no limit */
+  dailyLimits?: Partial<Record<Platform, number>>;
 }
 
 /** The kill switch (APR-04, ADR-027): on when the settings or the board say so */
@@ -170,8 +172,11 @@ export interface Expired {
   target: Target;
   /** The local time it closed: its approval's deadline, its post's end, or an hour after its time (missed) */
   closedAt: string;
-  /** Why: not approved in time, its post ended before it went out, or approved and missed by more than an hour (PUB-07) */
-  reason: 'approval' | 'ended' | 'missed';
+  /**
+   * Why: not approved in time, its post ended before it went out, approved and missed by more than an hour (PUB-07), or
+   * held back when its time came because its platform had reached its daily limit (PUB-04, ADR-039)
+   */
+  reason: 'approval' | 'ended' | 'missed' | 'limit';
 }
 
 /** An approved target of a kind that waits for its time goes out at most this long after it; later it is missed (PUB-07) */
@@ -188,11 +193,22 @@ export interface Interrupted {
   /** The link saved before the stop; null: it may or may not have gone out */
   link: string | null;
 }
-/** A missed target waiting for the admin: it stays on the board until given a new time or rejected (ADR-031, RV28-01) */
-export const isMissed = (t: Pick<Target, 'state' | 'lastError'>): boolean => t.state === 'expired' && t.lastError === MISSED_NOTE;
+/** Shown on the board beside a target its platform's daily limit held back when its time came (PUB-04, ADR-039) */
+export const LIMIT_NOTE = 'المنصة وصلت لحدها في اليوم ده فماتنشرش: اديله ميعاد في يوم تاني ووافق عليه تاني';
+const NEW_TIME_NOTES: readonly string[] = [MISSED_NOTE, LIMIT_NOTE];
+/**
+ * A target waiting for the admin's new time, missed (ADR-031, RV28-01) or held back by its platform's daily limit
+ * (ADR-039): it stays on the board until given a new time or rejected
+ */
+export const waitsForNewTime = (t: Pick<Target, 'state' | 'lastError'>): boolean => t.state === 'expired' && t.lastError !== null && NEW_TIME_NOTES.includes(t.lastError);
 
-/** What a platform answered for a target its publisher claimed (PUB-01, ADR-016) */
-export type Outcome = { state: 'published'; link: string } | { state: 'failed' | 'unknown'; error: string };
+/** The states a platform's daily count takes in (overview §2): approved, or reached `publishing` whatever came of it */
+const COUNTED: readonly TargetState[] = ['approved', 'publishing', 'published', 'failed', 'unknown'];
+/** When its time comes, only those that reached `publishing` count: an approved one later that day waits its turn */
+const REACHED: readonly TargetState[] = ['publishing', 'published', 'failed', 'unknown'];
+
+/** What a platform answered for a target its publisher claimed (PUB-01, ADR-016); a browser publisher's failure has its screenshot (PUB-04) */
+export type Outcome = { state: 'published'; link: string } | { state: 'failed' | 'unknown'; error: string; screenshot?: string };
 
 /** A target handed to its publisher: the post as it was approved */
 export interface Claimed {
@@ -209,7 +225,7 @@ export type Posts = ReturnType<typeof createPosts>;
  * is refused in the transaction that would record it, and `expire` closes the rest.
  */
 export function createPosts(db: Db, options: PostsOptions) {
-  const { kinds, now = () => new Date(), onExpired = () => {}, killSwitch: bySetting = false } = options;
+  const { kinds, now = () => new Date(), onExpired = () => {}, killSwitch: bySetting = false, dailyLimits = {} } = options;
   const stamp = () => now().toISOString();
   const readSwitch = db.prepare('SELECT value, changed_at FROM settings_state WHERE key = ?');
   const writeSwitch = db.prepare(
@@ -249,6 +265,18 @@ export function createPosts(db: Db, options: PostsOptions) {
       if (other)
         throw new PostRefused(`${i.id} اتسجل إنه اتنشر على ${PLATFORM_NAMES[platform]} من صفحة الاسترجاع (بوست ${other.id}): شيل المنصة دي من البوست أو ارفضه`);
     }
+  };
+  /** The platform's other targets that Cairo day (by their time) in these states; a restore page record is a published one */
+  const dayCount = (platform: Platform, at: string, states: readonly TargetState[], except: number): number =>
+    (
+      db
+        .prepare(`SELECT COUNT(*) AS n FROM post_targets WHERE platform = ? AND substr(planned_at, 1, 10) = ? AND id != ? AND state IN (${states.map(() => '?').join(', ')})`)
+        .get(platform, at.slice(0, 10), except, ...states) as { n: number }
+    ).n;
+  /** The platform's daily limit, when it has one and this target would pass it (PUB-04, ADR-039) */
+  const overLimit = (platform: Platform, at: string, states: readonly TargetState[], except: number): number | null => {
+    const limit = Object.hasOwn(dailyLimits, platform) ? dailyLimits[platform] : undefined;
+    return limit !== undefined && dayCount(platform, at, states, except) >= limit ? limit : null;
   };
   const checkLink = (link: string): string => {
     const text = link.trim();
@@ -333,7 +361,7 @@ export function createPosts(db: Db, options: PostsOptions) {
   };
   const expireTarget = (post: Post, target: Target, source: Source, closedAt: string, reason: Expired['reason']) => {
     db.prepare("UPDATE post_targets SET state = 'expired', approved_revision = NULL, approved_by = NULL, approved_at = NULL, last_error = ? WHERE id = ?").run(
-      reason === 'missed' ? MISSED_NOTE : null,
+      reason === 'missed' ? MISSED_NOTE : reason === 'limit' ? LIMIT_NOTE : null,
       target.id,
     );
     event(post.id, target.id, post.revision, source, 'expired', { closedAt, was: target.state, reason });
@@ -404,6 +432,17 @@ export function createPosts(db: Db, options: PostsOptions) {
     const waiting = post.targets.filter((t) => t.state === 'prepared');
     if (waiting.length === 0) throw new PostRefused(`البوست ${postId} مفيهوش حاجة مستنية موافقة`);
     for (const t of waiting) notRecorded(post.items, t.platform);
+    // The whole approval is refused, as for a platform recorded on the restore page: the admin takes the platform off
+    // or moves it to another day, and approves again (ADR-039).
+    for (const t of waiting) {
+      if (closed(post, t.at)) continue;
+      const limit = overLimit(t.platform, t.at, COUNTED, t.id);
+      if (limit !== null) {
+        throw new PostRefused(
+          `${PLATFORM_NAMES[t.platform]} عليه ${limit} بوست يوم ${t.at.slice(0, 10)}، وده حده في اليوم: شيل ${PLATFORM_NAMES[t.platform]} من البوست ده أو اديله ميعاد في يوم تاني`,
+        );
+      }
+    }
     const approval: Approval = { approved: [], expired: [] };
     const expired: Expired[] = [];
     for (const t of waiting) {
@@ -441,6 +480,26 @@ export function createPosts(db: Db, options: PostsOptions) {
     return done;
   });
 
+  const claimTx = db.transaction((targetId: number): { claimed: Claimed | null; held?: Expired } => {
+    if (killSwitch().on) return { claimed: null };
+    const row = db.prepare('SELECT post_id FROM post_targets WHERE id = ?').get(targetId) as { post_id: number } | undefined;
+    if (!row) return { claimed: null };
+    const post = load(row.post_id);
+    const target = post.targets.find((t) => t.id === targetId)!;
+    // A target its platform already answered with an ID went out: it is never sent again (ADR-016).
+    if (target.state !== 'approved' || target.approvedRevision !== post.revision || target.externalId !== null || ended(post) || missed(post, target.at)) return { claimed: null };
+    if (ruleOf(post.kind).waitsForTime && instant(target.at) > now().getTime()) return { claimed: null };
+    if (overLimit(target.platform, target.at, REACHED, targetId) !== null) {
+      const closedAt = localTime(now());
+      expireTarget(post, target, 'scheduler', closedAt, 'limit');
+      const after = load(post.id);
+      return { claimed: null, held: { post: after, target: after.targets.find((t) => t.id === targetId)!, closedAt, reason: 'limit' } };
+    }
+    db.prepare("UPDATE post_targets SET state = 'publishing', attempts = attempts + 1 WHERE id = ?").run(targetId);
+    event(post.id, targetId, post.revision, 'scheduler', 'publishing', { revision: post.revision });
+    return { claimed: { post: load(post.id), target: { ...target, state: 'publishing' } } };
+  });
+
   return {
     create,
     get,
@@ -458,11 +517,11 @@ export function createPosts(db: Db, options: PostsOptions) {
           `SELECT p.* FROM posts p
            WHERE EXISTS (SELECT 1 FROM post_targets t WHERE t.post_id = p.id
                          AND (t.state NOT IN ('rejected', 'expired')
-                              OR (t.state = 'expired' AND t.last_error = ?)
+                              OR (t.state = 'expired' AND t.last_error IN (?, ?))
                               OR (t.state = 'expired' AND EXISTS (SELECT 1 FROM events e WHERE e.target_id = t.id AND e.action = 'expired' AND e.at >= ?))))
            ORDER BY (SELECT MIN(planned_at) FROM post_targets t WHERE t.post_id = p.id), p.id`,
         )
-        .all(MISSED_NOTE, today) as PostRow[];
+        .all(MISSED_NOTE, LIMIT_NOTE, today) as PostRow[];
       return rows.map(toPost);
     },
 
@@ -518,21 +577,15 @@ export function createPosts(db: Db, options: PostsOptions) {
     /**
      * The only way to a publisher (APR-03): moves the target to `publishing` if the kill switch is off (APR-04), it is
      * approved at the post's current revision, its time has come and is not missed (for a kind that waits, PUB-07) and
-     * the post has not ended, and records the revision sent. Null otherwise: nothing else may publish it.
+     * the post has not ended, and records the revision sent. Null otherwise: nothing else may publish it. A target whose
+     * platform already reached its daily limit that day is not published: it is expired with LIMIT_NOTE, waits for a new
+     * time like a missed one, and `onExpired` is told (PUB-04, ADR-039).
      */
-    claim: db.transaction((targetId: number): Claimed | null => {
-      if (killSwitch().on) return null;
-      const row = db.prepare('SELECT post_id FROM post_targets WHERE id = ?').get(targetId) as { post_id: number } | undefined;
-      if (!row) return null;
-      const post = load(row.post_id);
-      const target = post.targets.find((t) => t.id === targetId)!;
-      // A target its platform already answered with an ID went out: it is never sent again (ADR-016).
-      if (target.state !== 'approved' || target.approvedRevision !== post.revision || target.externalId !== null || ended(post) || missed(post, target.at)) return null;
-      if (ruleOf(post.kind).waitsForTime && instant(target.at) > now().getTime()) return null;
-      db.prepare("UPDATE post_targets SET state = 'publishing', attempts = attempts + 1 WHERE id = ?").run(targetId);
-      event(post.id, targetId, post.revision, 'scheduler', 'publishing', { revision: post.revision });
-      return { post: load(post.id), target: { ...target, state: 'publishing' } };
-    }),
+    claim(targetId: number): Claimed | null {
+      const { claimed, held } = claimTx(targetId);
+      if (held) onExpired([held]);
+      return claimed;
+    },
 
     /**
      * Asked by a publisher before each retry of a target it claimed (ADR-016), and by a browser publisher right before
@@ -627,11 +680,11 @@ export function createPosts(db: Db, options: PostsOptions) {
         .get(targetId) as { post_id: number; revision: number } | undefined;
       if (!row) throw new Error(`Target ${targetId} is not publishing: its answer was not saved`);
       if (outcome.state === 'published') {
-        db.prepare("UPDATE post_targets SET state = 'published', external_id = ?, last_error = NULL WHERE id = ?").run(outcome.link, targetId);
+        db.prepare("UPDATE post_targets SET state = 'published', external_id = ?, last_error = NULL, screenshot = NULL WHERE id = ?").run(outcome.link, targetId);
         event(row.post_id, targetId, row.revision, 'scheduler', 'published', { link: outcome.link });
       } else {
-        db.prepare('UPDATE post_targets SET state = ?, last_error = ? WHERE id = ?').run(outcome.state, outcome.error, targetId);
-        event(row.post_id, targetId, row.revision, 'scheduler', outcome.state, { error: outcome.error });
+        db.prepare('UPDATE post_targets SET state = ?, last_error = ?, screenshot = ? WHERE id = ?').run(outcome.state, outcome.error, outcome.screenshot ?? null, targetId);
+        event(row.post_id, targetId, row.revision, 'scheduler', outcome.state, { error: outcome.error, ...(outcome.screenshot ? { screenshot: outcome.screenshot } : {}) });
       }
     }),
 
@@ -757,7 +810,7 @@ export function createPosts(db: Db, options: PostsOptions) {
     reject: db.transaction((postId: number, revision: number, source: Source): void => {
       const post = load(postId);
       sameRevision(post, revision);
-      const open = post.targets.filter((t) => OPEN.includes(t.state) || isMissed(t) || t.state === 'failed' || t.state === 'unknown');
+      const open = post.targets.filter((t) => OPEN.includes(t.state) || waitsForNewTime(t) || t.state === 'failed' || t.state === 'unknown');
       if (open.length === 0) throw new PostRefused(`البوست ${postId} مفيهوش حاجة لسه ينفع تترفض`);
       for (const t of open) {
         db.prepare("UPDATE post_targets SET state = 'rejected', last_error = NULL WHERE id = ?").run(t.id);

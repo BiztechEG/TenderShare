@@ -64,7 +64,7 @@ Never typed into a chat: secrets go straight into `.env` on the machine.
 |---|---|---|
 | The new front end does not handle old `/s/{id}` links yet (its item FE-38) | Every link posted before the cutover answers 404 after it | Raise it on the cutover checklist; the contract check (SRC-03) also opens one `public_url` on the new system |
 | Old archive links (`/archive/{slug}`) differ from the new site's (`/archive/{year}/{month}/{day}`) | Posted archive links break at the cutover | A redirect in the new system (SRC-06), on the cutover checklist next to FE-38 |
-| LinkedIn or WhatsApp restricts the account for automated posting | The page or channel loses reach or is blocked | Post only after approval, one a day to start, human-like pauses; no retry, stop on the first failure and alert (ADR-016) |
+| LinkedIn or WhatsApp restricts the account for automated posting | The page or channel loses reach or is blocked | Post only after approval, one a day to start, human-like pauses; no retry, stop on the first failure and alert (ADR-016). LinkedIn's rules forbid it outright: move LinkedIn to its official Community Management API once granted (ADR-041, PUB-09) |
 | Fewer free tenders a day than the posting count | Empty slots | Post fewer, never reach back past 48 hours (CNT-06); paid teasers widen the pool (CNT-07) |
 | A paid teaser leaks what subscribers pay for | Lost subscription value | The site API never sends the hidden fields of a paid tender; tests in both sites and in the program (ADR-007) |
 | A site page or Meta permission changes | A publisher fails | API publishers retry only when nothing was published, then mark failed and alert; browser publishers alert with a screenshot (ADR-016); nothing is posted twice (PUB-06) |

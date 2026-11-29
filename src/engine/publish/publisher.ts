@@ -29,9 +29,25 @@ export class KillSwitchOn extends Error {
 
 /** The platform's answer, or a check before the call, shows nothing was published (ADR-016); the message is in Arabic */
 export class NothingPublished extends Error {
-  constructor(message: string) {
+  /** A browser publisher's picture of the page when it stopped (PUB-04), a file path */
+  readonly screenshot: string | undefined;
+
+  constructor(message: string, screenshot?: string) {
     super(message);
     this.name = 'NothingPublished';
+    this.screenshot = screenshot;
+  }
+}
+
+/** A browser publisher stopped after the step that makes the post public: it may have gone out (ADR-016, PUB-04) */
+export class MayHavePublished extends Error {
+  /** The picture of the page when it stopped, a file path */
+  readonly screenshot: string | undefined;
+
+  constructor(message: string, screenshot?: string) {
+    super(message);
+    this.name = 'MayHavePublished';
+    this.screenshot = screenshot;
   }
 }
 
@@ -108,7 +124,7 @@ export function createPublishing({ posts, publishers, log, alert, retryWaits = R
       unsaved.set(targetId, outcome);
       log.error(`The answer for target ${targetId} (${outcome.state}) could not be saved, kept to save again: ${why}`);
       const answer = outcome.state === 'published' ? `اتنشر (${outcome.link})` : outcome.state === 'failed' ? 'ماتنشرش' : 'مش معروف اتنشر ولا لأ';
-      tell(`${where} ${answer}، بس النتيجة ماتسجلتش في قاعدة البيانات (${why}). هتتسجل تاني لوحدها، ومش هيتبعت تاني`);
+      tell(`${where} ${answer}، بس النتيجة ماتسجلتش في قاعدة البيانات (${why}). هتتسجل تاني لوحدها، ومش هيتبعت تاني${pictureOf(outcome)}`);
       return false;
     }
   };
@@ -165,13 +181,15 @@ export function createPublishing({ posts, publishers, log, alert, retryWaits = R
           }
           continue;
         }
-        if (!save(target.id, { state: nothing ? 'failed' : 'unknown', error: why }, where)) return;
+        const screenshot = err instanceof NothingPublished || err instanceof MayHavePublished ? err.screenshot : undefined;
+        if (!save(target.id, { state: nothing ? 'failed' : 'unknown', error: why, ...(screenshot ? { screenshot } : {}) }, where)) return;
         log.error(`Post ${post.id} on ${target.platform} ${nothing ? 'was not published' : 'may or may not have been published'} (attempt ${attempt}): ${why}`);
         const tries = attempt > 1 ? ` بعد ${attempt} محاولات` : '';
+        const picture = screenshot ? pictureOf({ state: 'failed', error: why, screenshot }) : '';
         tell(
-          nothing
+          (nothing
             ? `${where} ماتنشرش${tries}: ${why}. اديله ميعاد جديد من البورد لو عايزه يتبعت تاني`
-            : `${where} مش معروف اتنشر ولا لأ (${why}): بص على ${PLATFORM_NAMES[target.platform]}، ولو لقيته سجّل لينكه في البورد. مش هيتبعت تاني لوحده`,
+            : `${where} مش معروف اتنشر ولا لأ (${why}): بص على ${PLATFORM_NAMES[target.platform]}، ولو لقيته سجّل لينكه في البورد. مش هيتبعت تاني لوحده`) + picture,
         );
         return;
       }
@@ -224,4 +242,9 @@ export function createPublishing({ posts, publishers, log, alert, retryWaits = R
       log.error(`A publishing alert could not be sent: ${err instanceof Error ? err.message : String(err)}`);
     }
   }
+}
+
+/** The line naming a browser publisher's screenshot at the end of an alert (PUB-04, ADR-042); empty without one */
+function pictureOf(outcome: Outcome): string {
+  return outcome.state !== 'published' && outcome.screenshot ? `\nصورة الصفحة ساعتها: ${outcome.screenshot}` : '';
 }

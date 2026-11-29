@@ -26,6 +26,14 @@ Needs Windows, Git and **Node.js 22.18 or later** (an LTS release; the program r
    6. Check it once: give a post a time more than 30 minutes ahead, approve it, and check it is on the page at that time with its link on the board. Open that link in a private browser window, logged out (or with an account that has no role on the app), and check the public sees it. Then turn the kill switch on and check that the next post does not go out. Do the same for an Instagram post: it appears on the account with its link on the board.
 
    A token that stops working (a changed password or role) makes the post fail with an alert saying to make a new one. Without both settings nothing is published to Facebook. `FACEBOOK_GRAPH_VERSION` (`v26.0`) is raised only when Meta's changelog retires it.
+
+   For publishing to the LinkedIn company page (PUB-04, ADR-040, ADR-042), through the program's own browser:
+   1. Use a LinkedIn account that is an admin of the page, with LinkedIn's language set to **English** (Settings > Account preferences > Language): the program reads the page's buttons by their English names.
+   2. Stop the program (`scripts\task-remove.ps1`), then run `npm run browser:login -- linkedin`. A Chromium window opens on LinkedIn's login page: log in by hand (the password never passes through the program), then close the window. The session stays in `<DATA_DIR>/browser-profile/`, which is a secret like `.env`.
+   3. Put the page's number from its admin link (`linkedin.com/company/<number>/admin`) in `LINKEDIN_PAGE_ID`, and start again. The start log says `LinkedIn posts go to company page …`.
+   4. Check it once as for Facebook: a post more than 30 minutes ahead, approved, is on the page at its time with its link on the board.
+
+   The window publishes off the screen, with pauses between the steps, and is never retried (ADR-016). When LinkedIn asks to log in again, or its page has changed, the post fails with an alert that names a screenshot in `<DATA_DIR>/screenshots/`; repeat step 2 if it asked to log in. LinkedIn's rules forbid automated posting, so the page may be restricted; it moves to LinkedIn's official API once granted (ADR-041, PUB-09).
 3. Check and test:
    ```
    npm run typecheck

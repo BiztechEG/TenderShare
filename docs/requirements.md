@@ -17,6 +17,7 @@ Every requirement of TenderShare with a stable ID. Format: [conventions.md](conv
 | S5 | Supervisor's decisions on review batch 5 (architecture overview) | 2026-11-26 |
 | S6 | Supervisor's answer on refusing a malformed site answer: either way, the more suitable one (ADR-020) | 2026-11-27 |
 | S7 | Conversation with the supervisor: each day's post images made through OpenAI's image API (ADR-023) | 2026-11-27 |
+| S8 | Supervisor's decision on LinkedIn's rules against browser automation: the browser now, the official API once granted (ADR-041) | 2026-11-29 |
 
 ## SRC · Site data API
 
@@ -62,11 +63,12 @@ Every requirement of TenderShare with a stable ID. Format: [conventions.md](conv
 | PUB-01 | Approved posts go to the Telegram channel through the Bot API at the set times (10:00, 14:30, 20:00 by default), plus a 09:00 "مناقصات النهارده" message with 3 to 5 tenders | feature | S2 | agreed |
 | PUB-02 | Approved posts go to the Facebook page through the Graph API, published by the program at their time, not scheduled inside Facebook (ADR-015) | feature | S2, S5 | agreed |
 | PUB-03 | Approved posts go to the Instagram business account through the Graph API | feature | S2 | agreed |
-| PUB-04 | Approved posts go to the LinkedIn company page through a saved browser profile the admin logged in once; a daily limit in the settings (1 to start) | feature | S1 | agreed |
+| PUB-04 | Approved posts go to the LinkedIn company page through a saved browser profile the admin logged in once; a daily limit in the settings (2 to start, the day's post and the archive post: ADR-039) | feature | S1 | agreed |
 | PUB-05 | Approved posts go to the WhatsApp channel through WhatsApp Web in the same way | feature | S1 | agreed |
 | PUB-06 | API publishers retry twice with a wait when nothing was published, then mark the post failed and alert the admin; browser publishers do not retry and alert with a screenshot; a result that is not known is never retried by itself; a post is never published twice (ADR-016) | feature | S2, S5 | agreed |
 | PUB-07 | When the machine was off, a post more than one hour past its time is not published late; it goes back to the board for a new time | feature | S1 | agreed |
 | PUB-08 | How does Instagram get the image at a public URL: an unpublished Facebook photo (proposed) or an upload endpoint in both sites? Answer: an unpublished Facebook photo (ADR-006) | question | S1 | agreed |
+| PUB-09 | Once LinkedIn grants the Community Management API, approved LinkedIn posts go out through it instead of the browser, behind the same publisher interface (ADR-041) | feature | S8 | agreed |
 
 ## EXT · Later
 

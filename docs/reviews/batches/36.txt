@@ -1,0 +1,13 @@
+Batch 36 (small): card PUB-04 part 1 of 2, the engine's daily limit per platform; ADR-039 (and ADR-031, ADR-035, ADR-017).
+Diff: `git show 3b89deb` (one commit on branch PUB-04-linkedin-page), also saved as tools/review/logs/batch-36.diff.
+Files: src/engine/posts/posts.ts (dailyLimits, dayCount, overLimit, approveTx, claimTx and claim, LIMIT_NOTE,
+waitsForNewTime, list), src/config.ts (DAILY_LIMIT_<PLATFORM> and the check that the day's posts fit), src/program.ts
+(expiredText for 'limit'), src/main.ts, src/engine/board/page.ts, .env.example, test/daily-limit.test.ts,
+test/config.test.ts, test/missed.test.ts, docs/adr/039-daily-limit-per-platform.md, docs/architecture/overview.md §2 and §3.
+Context: src/engine/publish/publisher.ts (the run that calls due and claim), docs/board/cards/13-pub.md (PUB-04).
+Check against ADR-039: what is counted (states, the Cairo day of the target's time, every kind, restore records); the
+whole approval refused past the limit; claim counts only targets that reached publishing, so the day's first goes out;
+a held target is never published, is told once and stays on the board until a new time or "شيله"; onExpired is called
+outside the transaction; nothing else moves a target to publishing; the settings check (posts, digest, archive); the
+engine imports nothing outside src/engine (ADR-017). Out of scope: the LinkedIn publisher (part 2). Correctness only,
+no style notes. Never open .env. Run no builds or tests.

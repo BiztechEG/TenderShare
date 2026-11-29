@@ -1,5 +1,5 @@
 import { PLATFORM_NAMES, PLATFORMS } from '../platforms.ts';
-import { isMissed, type KillSwitch, localTime, type Post, STATE_NAMES, type Target, type TargetState, UNSETTLED } from '../posts/posts.ts';
+import { waitsForNewTime, type KillSwitch, localTime, type Post, STATE_NAMES, type Target, type TargetState, UNSETTLED } from '../posts/posts.ts';
 
 /**
  * The board's columns by target state (APR-01); rejected targets are not shown, expired ones only the day they expire
@@ -137,7 +137,7 @@ ${post.targets
   const buttons = open
     ? `<div class="actions">${states.includes('prepared') ? action('approve', 'موافقة', ' class="approve"') : ''}${action('reject', 'رفض', ' class="reject" hx-confirm="ترفض البوست ده على كل المنصات اللي لسه مانشرتش؟"')}${options.canRegenerate ? action('regenerate', 'صورة جديدة') : ''}${options.canSwap ? action('swap', 'بدّل بغيره') : ''}</div>`
     : // A missed, failed or unknown target stays until given a new time or taken off here (ADR-031, PUB-06).
-      targets.some((t) => isMissed(t) || t.state === 'failed' || t.state === 'unknown')
+      targets.some((t) => waitsForNewTime(t) || t.state === 'failed' || t.state === 'unknown')
       ? `<div class="actions">${action('reject', 'شيله', ' class="reject" hx-confirm="تشيل البوست ده من البورد؟ مش هيتنشر على أي منصة لسه مانشرتش."')}</div>`
       : '';
 

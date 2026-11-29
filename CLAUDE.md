@@ -91,6 +91,7 @@ Format of every file: `docs/conventions.md`.
 - Type check: `npm run typecheck`; tests: `npm test` (`npm run test:watch` while working)
 - Start at logon: `powershell -ExecutionPolicy Bypass -File scripts	ask-install.ps1 -StartNow`; remove: `scripts	ask-remove.ps1`
 - Contract check between the two systems (SRC-03): `npm run contract:check -- --since YYYY-MM-DD --date YYYY-MM-DD` (`CHECK_*` settings in `.env`)
+- Log the program's browser in to LinkedIn or WhatsApp once, with the program stopped (PUB-04, PUB-05, ADR-040): `npm run browser:login -- linkedin` (or `whatsapp`)
 - Feed image samples: `npm run feed:samples` (PNGs in `data/samples/`)
 - Sector image library (CNT-04): `npm run images:check` lists what `assets/sectors/` still lacks
 - Board: `node tools/board/build-board.mjs` (prints the next card; `--check` validates only)

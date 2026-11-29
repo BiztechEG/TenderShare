@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { page } from '../src/engine/board/page.ts';
-import { createPosts, type Expired, isMissed, MISSED_NOTE } from '../src/engine/posts/posts.ts';
+import { createPosts, type Expired, waitsForNewTime, MISSED_NOTE } from '../src/engine/posts/posts.ts';
 import { expiredText } from '../src/program.ts';
 import { postsDb, ready, TEST_KINDS } from './fixtures/posts.ts';
 
@@ -112,7 +112,7 @@ describe('PUB-07 review batch 28', () => {
     const id = posts.create(ready());
     clock = new Date('2026-11-27T09:45');
     expect(posts.expire().map((e) => e.reason)).toEqual(['approval', 'approval']);
-    expect(posts.get(id)!.targets.some(isMissed)).toBe(false);
+    expect(posts.get(id)!.targets.some(waitsForNewTime)).toBe(false);
     expect(page(posts.list(), { canRegenerate: false, canSwap: false })).not.toContain('شيله');
     clock = new Date('2026-11-28T09:00');
     expect(posts.list()).toEqual([]);

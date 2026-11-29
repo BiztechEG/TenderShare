@@ -35,6 +35,8 @@ export interface ProgramOptions {
   restoreItems?: readonly RestoreItem[];
   /** The platforms published to (PUB-01 to PUB-05); a due target of a platform with none waits, and is missed after an hour */
   publishers?: Partial<Record<Platform, Publisher>>;
+  /** The most targets a platform may have on one Cairo day (PUB-04, ADR-039); a platform not named has no limit */
+  dailyLimits?: Partial<Record<Platform, number>>;
   /** The waits before an API publisher's retries (PUB-06); RETRY_WAITS_MS by default, shorter in tests */
   retryWaits?: readonly number[];
 }
@@ -93,7 +95,7 @@ export async function startProgram(options: ProgramOptions): Promise<Program> {
       }
     }
   };
-  const posts = createPosts(db, { kinds, onExpired, killSwitch });
+  const posts = createPosts(db, { kinds, onExpired, killSwitch, ...(options.dailyLimits ? { dailyLimits: options.dailyLimits } : {}) });
   // A stop outlasts a restart (ADR-027): said at start, so the log shows why nothing goes out.
   const stopped = posts.killSwitch();
   if (stopped.on) {
@@ -229,6 +231,8 @@ export function interruptedText({ post, target }: Interrupted): string {
 /** The admin's alert for a target that will not go out */
 export function expiredText({ post, target, closedAt, reason }: Expired): string {
   const where = `البوست ${post.id} على ${PLATFORM_NAMES[target.platform]} (ميعاده ${target.at.replace('T', ' ')})`;
+  if (reason === 'limit')
+    return `${where} ماتنشرش: ${PLATFORM_NAMES[target.platform]} وصل لحده في اليوم ده (DAILY_LIMIT_${target.platform.toUpperCase()}). اديله ميعاد في يوم تاني من البورد ووافق عليه تاني، أو شيله`;
   if (reason === 'missed')
     return `${where} اتوافق عليه بس ماتنشرش، وعدّى على ميعاده أكتر من ساعة (الجهاز كان مقفول أو النشر كان واقف): مش هيتنشر متأخر. اديله ميعاد جديد من البورد ووافق عليه تاني`;
   return reason === 'ended'

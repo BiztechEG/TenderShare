@@ -1,0 +1,305 @@
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { type Browser as Chromium, type BrowserContext, chromium, type Route } from 'playwright';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { type Claimed, createPosts } from '../src/engine/posts/posts.ts';
+import { createBrowser } from '../src/engine/publish/browser.ts';
+import { createLinkedInPublisher, LINKEDIN_CAPTION_LIMIT } from '../src/engine/publish/linkedin.ts';
+import { KillSwitchOn, MayHavePublished, NothingPublished } from '../src/engine/publish/publisher.ts';
+import { postsDb, ready, TEST_KINDS } from './fixtures/posts.ts';
+
+const PAGE = '145502081';
+const CAPTION = 'مناقصة توريد أجهزة كمبيوتر\n\nآخر موعد: 10 ديسمبر 2026\nhttps://www.tenderegypt.com/ar/tenders/501\n#مناقصات #مصر';
+
+let chromiumBrowser: Chromium;
+beforeAll(async () => {
+  chromiumBrowser = await chromium.launch();
+});
+afterAll(async () => {
+  await chromiumBrowser.close();
+});
+
+const dirs: string[] = [];
+afterEach(() => {
+  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+function tempDir(): string {
+  const dir = mkdtempSync(path.join(tmpdir(), 'tendershare-linkedin-'));
+  dirs.push(dir);
+  return dir;
+}
+
+interface Site {
+  /** The page's language; `en` by default */
+  lang?: string;
+  /** The admin page sends to the login page, as when the session ran out */
+  loggedOut?: boolean;
+  /** Post leaves the composer open with an error, as when LinkedIn refuses */
+  postFails?: boolean;
+  /** LinkedIn shows no "View post" notice after Post */
+  noNotice?: boolean;
+  /** The composer has no media button, as when LinkedIn changed its page */
+  noMedia?: boolean;
+  /** Something covers Post once the caption is in, gone 2.5 seconds later */
+  postCovered?: boolean;
+  /** The page lists an older post's link above everything */
+  oldPostLink?: boolean;
+}
+
+/**
+ * A stand-in for LinkedIn's admin page, with the roles and names the publisher looks for (read from the real page on
+ * 2026-11-29): Start a post opens the composer; Add media opens a file chooser, then an image editor with Next; Post
+ * is enabled once the image is in. What Post sent is recorded.
+ */
+function fakeLinkedIn(site: Site = {}) {
+  const posted: { text: string; file: string }[] = [];
+  let opens = 0;
+  const adminHtml = () => `<!doctype html><html lang="${site.lang ?? 'en'}"><body>
+${site.oldPostLink ? '<a href="/feed/update/urn:li:activity:7300000000000000000/">older post</a>' : ''}
+<button id="start">Start a post</button>
+${posted.map((p, i) => `<div data-urn="urn:li:activity:74000000000000000${i}">${p.text}</div>`).join('')}
+<div data-urn="urn:li:activity:7300000000000000000">بوست قديم</div>
+<script>
+let file = '';
+document.getElementById('start').onclick = () => {
+  const c = document.createElement('div');
+  c.setAttribute('role', 'dialog'); c.setAttribute('aria-label', 'Create post modal'); c.id = 'composer';
+  c.innerHTML = '<div role="textbox" contenteditable="true" aria-label="Text editor for creating content" id="editor"></div>'
+    + '<button id="media">Add media</button><button id="post" disabled>Post</button>';
+  document.body.append(c);
+  if (${site.noMedia ? 'true' : 'false'}) document.getElementById('media').remove();
+  // LinkedIn makes a link preview from a link in the text, and it takes the media button's place (2026-11-29).
+  document.getElementById('editor').addEventListener('input', () => {
+    // Once the caption is in, something covers Post for 2.5 seconds.
+    if (${site.postCovered ? 'true' : 'false'} && file && !window.covered) {
+      window.covered = true;
+      const cover = document.createElement('div');
+      cover.style.cssText = 'position:fixed;inset:0;z-index:9;background:rgba(0,0,0,.1)';
+      document.body.append(cover);
+      setTimeout(() => cover.remove(), 2500);
+    }
+    if (!file && document.getElementById('editor').innerText.includes('https://') && document.getElementById('media')) {
+      document.getElementById('media').replaceWith(Object.assign(document.createElement('a'), { href: 'https://www.tenderegypt.com', textContent: 'link preview' }));
+    }
+  });
+  if (document.getElementById('media')) document.getElementById('media').onclick = () => {
+    const input = document.createElement('input'); input.type = 'file';
+    input.onchange = () => {
+      file = input.files[0].name;
+      const e = document.createElement('div'); e.setAttribute('role', 'dialog'); e.id = 'imageEditor';
+      e.innerHTML = '<span>Editor</span><button id="next">Next</button>';
+      document.body.append(e);
+      document.getElementById('next').onclick = () => {
+        e.remove();
+        const img = document.createElement('img'); img.alt = 'Image preview'; img.src = 'data:image/gif;base64,R0lGODlhAQABAAAAACw=';
+        document.getElementById('media').replaceWith(img);
+        document.getElementById('post').disabled = false;
+      };
+    };
+    input.click();
+  };
+  document.getElementById('post').onclick = async () => {
+    await fetch('/__posted', { method: 'POST', body: JSON.stringify({ text: document.getElementById('editor').innerText, file }) });
+    if (${site.postFails ? 'true' : 'false'}) { c.append('Something went wrong'); return; }
+    c.remove();
+    if (!${site.noNotice ? 'true' : 'false'}) {
+      const a = document.createElement('a'); a.href = '/feed/update/urn:li:share:7400000000000000001/?utm=x'; a.textContent = 'View post';
+      document.body.append(a);
+    }
+  };
+};
+</script></body></html>`;
+
+  const handle = async (route: Route) => {
+    const url = new URL(route.request().url());
+    if (url.pathname === '/__posted') {
+      posted.push(JSON.parse(route.request().postData() ?? '{}'));
+      return route.fulfill({ status: 204 });
+    }
+    if (url.pathname === `/company/${PAGE}/admin/page-posts/published/`) {
+      // LinkedIn sends a logged-out browser to its login page.
+      if (site.loggedOut) return route.fulfill({ contentType: 'text/html; charset=utf-8', body: '<script>location.replace("https://www.linkedin.com/login?session_redirect=x")</script>' });
+      return route.fulfill({ contentType: 'text/html; charset=utf-8', body: adminHtml() });
+    }
+    if (url.pathname === '/login') return route.fulfill({ contentType: 'text/html; charset=utf-8', body: '<html lang="en"><body>Sign in</body></html>' });
+    return route.fulfill({ status: 404, body: '' });
+  };
+
+  const browser = createBrowser(async (): Promise<BrowserContext> => {
+    opens++;
+    const context = await chromiumBrowser.newContext();
+    await context.route('https://www.linkedin.com/**', handle);
+    return context;
+  });
+  return { browser, posted, opens: () => opens };
+}
+
+function imageFile(): string {
+  const file = path.join(tempDir(), '501.png');
+  writeFileSync(file, Buffer.from([0x89, 0x50, 0x4e, 0x47, 9]));
+  return file;
+}
+
+function claimed(over: Parameters<typeof ready>[0] = {}): Claimed {
+  const posts = createPosts(postsDb(), { kinds: TEST_KINDS, now: () => new Date('2026-11-27T08:00') });
+  const id = posts.create(ready({ image: imageFile(), captions: { linkedin: CAPTION }, targets: [{ platform: 'linkedin', at: '2026-11-27T10:00' }], ...over }));
+  const post = posts.get(id)!;
+  return { post, target: post.targets[0]! };
+}
+
+function publisher(browser: ReturnType<typeof fakeLinkedIn>['browser'], screenshotDir = tempDir()) {
+  let pauses = 0;
+  const made = createLinkedInPublisher({
+    browser,
+    pageId: PAGE,
+    screenshotDir,
+    pause: async () => {
+      pauses++;
+    },
+    waits: { step: 5_000, posted: 1_500, link: 1_500 },
+    now: () => new Date('2026-11-27T10:00:30'),
+  });
+  return { publisher: made, pauses: () => pauses, screenshotDir };
+}
+
+async function failure(promise: Promise<unknown>): Promise<Error> {
+  try {
+    await promise;
+  } catch (err) {
+    return err as Error;
+  }
+  throw new Error('it did not fail');
+}
+
+const squeeze = (text: string) => text.replace(/\s+/g, '');
+
+describe('PUB-04 the LinkedIn publisher', { timeout: 30_000 }, () => {
+  it('posts the caption and the image from the page admin composer and gives back the post link', async () => {
+    const site = fakeLinkedIn();
+    const { publisher: linkedin, pauses } = publisher(site.browser);
+    const item = claimed();
+    expect(linkedin.browser).toBe(true);
+    expect(await linkedin.publish(item, () => true)).toBe('https://www.linkedin.com/feed/update/urn:li:share:7400000000000000001/');
+    expect(site.posted).toHaveLength(1);
+    expect(squeeze(site.posted[0]!.text)).toBe(squeeze(CAPTION));
+    expect(site.posted[0]!.file).toBe('501.png');
+    // Human-like pauses between the steps (ADR-016).
+    expect(pauses()).toBeGreaterThanOrEqual(4);
+  });
+
+  it('reads the link from the newest post that starts like the caption when LinkedIn shows no notice', async () => {
+    const site = fakeLinkedIn({ noNotice: true });
+    expect(await publisher(site.browser).publisher.publish(claimed(), () => true)).toBe('https://www.linkedin.com/feed/update/urn:li:activity:740000000000000000/');
+  });
+
+  it('never clicks Post when the kill switch went on while the post was got ready', async () => {
+    const site = fakeLinkedIn();
+    const err = await failure(publisher(site.browser).publisher.publish(claimed(), () => false));
+    expect(err).toBeInstanceOf(KillSwitchOn);
+    expect(site.posted).toEqual([]);
+  });
+
+  it('publishes nothing and says to log in again when LinkedIn sends to its login page, with a screenshot', async () => {
+    const site = fakeLinkedIn({ loggedOut: true });
+    const err = await failure(publisher(site.browser).publisher.publish(claimed(), () => true));
+    expect(err).toBeInstanceOf(NothingPublished);
+    expect(err.message).toContain('npm run browser:login -- linkedin');
+    const shot = (err as NothingPublished).screenshot!;
+    expect(path.basename(shot)).toMatch(/^linkedin-1-2026-11-27T\d\d-00-30-000Z\.png$/);
+    expect(existsSync(shot)).toBe(true);
+    expect(site.posted).toEqual([]);
+  });
+
+  it('publishes nothing when LinkedIn is not in English: its buttons are read by their English names', async () => {
+    const site = fakeLinkedIn({ lang: 'ar' });
+    const err = await failure(publisher(site.browser).publisher.publish(claimed(), () => true));
+    expect(err).toBeInstanceOf(NothingPublished);
+    expect(err.message).toContain('English');
+  });
+
+  it('says it may have published when the composer stays open after Post, with a screenshot', async () => {
+    const site = fakeLinkedIn({ postFails: true });
+    const err = await failure(publisher(site.browser).publisher.publish(claimed(), () => true));
+    expect(err).toBeInstanceOf(MayHavePublished);
+    expect(err).not.toBeInstanceOf(NothingPublished);
+    expect(existsSync((err as MayHavePublished).screenshot!)).toBe(true);
+    expect(site.posted).toHaveLength(1);
+  });
+
+  it('publishes nothing, with a screenshot and no stray error, when the composer has no media button', async () => {
+    const site = fakeLinkedIn({ noMedia: true });
+    const err = await failure(publisher(site.browser).publisher.publish(claimed(), () => true));
+    expect(err).toBeInstanceOf(NothingPublished);
+    expect(err.message).toContain('ما اتنشرش على لينكدإن');
+    expect(existsSync((err as NothingPublished).screenshot!)).toBe(true);
+    expect(site.posted).toEqual([]);
+  });
+
+  it('never clicks Post later once the kill switch was asked: a click that cannot land at once is dropped (RV37-01)', async () => {
+    const site = fakeLinkedIn({ postCovered: true });
+    const err = await failure(publisher(site.browser).publisher.publish(claimed(), () => true));
+    expect(err).toBeInstanceOf(NothingPublished);
+    await new Promise((resolve) => setTimeout(resolve, 3_000));
+    expect(site.posted).toEqual([]);
+  });
+
+  it('takes the link of the View post notice, not an older post link on the page (RV37-02)', async () => {
+    const site = fakeLinkedIn({ oldPostLink: true });
+    expect(await publisher(site.browser).publisher.publish(claimed(), () => true)).toBe('https://www.linkedin.com/feed/update/urn:li:share:7400000000000000001/');
+  });
+
+  it('publishes nothing when the browser cannot open a page (RV37-03)', async () => {
+    const browser = createBrowser(
+      async () =>
+        ({
+          pages: () => [],
+          newPage: async () => {
+            throw new Error('Target page, context or browser has been closed');
+          },
+          close: async () => {},
+        }) as unknown as BrowserContext,
+    );
+    const err = await failure(publisher(browser).publisher.publish(claimed(), () => true));
+    expect(err).toBeInstanceOf(NothingPublished);
+    expect(err.message).toContain('has been closed');
+  });
+
+  it('refuses a caption over 3000 characters or a missing image before opening the browser', async () => {
+    const site = fakeLinkedIn();
+    const { publisher: linkedin } = publisher(site.browser);
+    const long = await failure(linkedin.publish(claimed({ captions: { linkedin: 'ا'.repeat(LINKEDIN_CAPTION_LIMIT + 1) } }), () => true));
+    expect(long).toBeInstanceOf(NothingPublished);
+    expect(long.message).toContain('3000');
+    const missing = await failure(linkedin.publish(claimed({ image: path.join(tempDir(), 'gone.png') }), () => true));
+    expect(missing).toBeInstanceOf(NothingPublished);
+    expect(site.opens()).toBe(0);
+  });
+});
+
+describe('PUB-04 the program browser', () => {
+  it('runs one work at a time, so two posts due together never open the profile twice', async () => {
+    let open = 0;
+    let most = 0;
+    const browser = createBrowser(async () => {
+      open++;
+      most = Math.max(most, open);
+      return { pages: () => [], close: async () => void open-- } as unknown as BrowserContext;
+    });
+    const work = () => browser.use(async () => new Promise((resolve) => setTimeout(() => resolve('done'), 30)));
+    expect(await Promise.all([work(), work(), work()])).toEqual(['done', 'done', 'done']);
+    expect(most).toBe(1);
+  });
+
+  it('publishes nothing when the profile will not open, and the next work still runs', async () => {
+    let calls = 0;
+    const browser = createBrowser(async () => {
+      if (++calls === 1) throw new Error('ProcessSingleton');
+      return { close: async () => {} } as unknown as BrowserContext;
+    });
+    const err = await failure(browser.use(async () => 'x'));
+    expect(err).toBeInstanceOf(NothingPublished);
+    expect(err.message).toContain('ProcessSingleton');
+    expect(await browser.use(async () => 'second')).toBe('second');
+  });
+});

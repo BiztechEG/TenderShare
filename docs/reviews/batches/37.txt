@@ -1,0 +1,13 @@
+Batch 37: PUB-04 part 2, the LinkedIn company page publisher through the program's browser (ADR-040, ADR-041, ADR-042).
+The work is not committed yet: read tools/review/logs/batch-37.diff, which is `git diff HEAD` on branch
+PUB-04-linkedin-page plus the new files in full (src/engine/publish/browser.ts, src/engine/publish/linkedin.ts,
+src/browser-login.ts, test/linkedin.test.ts, docs/adr/042-linkedin-publisher-steps.md).
+Files: browser.ts (openProfile, createBrowser: one work at a time), linkedin.ts (the steps, LINKEDIN_UI, the link, the
+screenshots), src/engine/publish/publisher.ts (MayHavePublished, the screenshot on the outcome and in the alert),
+src/engine/posts/posts.ts (settle writes post_targets.screenshot), src/config.ts (LINKEDIN_PAGE_ID), src/main.ts,
+browser-login.ts (npm run browser:login), the tests, and the docs (ADR-042, README, overview, card PUB-04).
+Check especially: that nothing can click Post after a failure or with the kill switch on; that every failure before
+Post is NothingPublished and after it is not; that no promise is left unhandled (one crashed the first real run);
+that two due LinkedIn posts never open the profile twice; that the engine still imports nothing outside src/engine.
+The selectors were read from the real LinkedIn page on 2026-11-29, and one real post went out on a test page.
+Skip the board HTML and docs/reviews. Run no builds or tests.
