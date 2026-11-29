@@ -28,7 +28,7 @@ but nothing stops it before approval.
 - 2026-11-29 [done] `CAPTION_LIMITS` in `src/engine/caption-limits.ts`, used by the five publishers (Facebook now checks too) and by the posts (made, caption edited, platform added, new content, sent again, approval); the day's posts and swaps pass over a tender with a caption over a limit before its image and log it; the digest drops tenders from its end until it fits. Files: `caption-limits.ts` (new), `posts.ts`, `publisher.ts` and the publishers, `src/tenders/day-posts.ts`, ADR-044, overview; tests `caption-limits` (new), `day-posts`, `board`, `facebook`, the publisher tests. Test: `npm test`; on the board, a Telegram caption of 1025 characters is refused with its length and the limit
 
 ## FIX-02 · The sites refuse LinkedIn's preview bot
-> status: todo | priority: P2 | layer: core | size: S | phase: 4 | depends: EXT-03
+> status: review | priority: P2 | layer: core | size: S | phase: 4 | depends: EXT-03
 
 Found while doing EXT-03 (2026-11-28). LinkedIn's preview bot says `LinkedInBot/1.0 (compatible; Mozilla/5.0;
 Apache-HttpClient +http://www.linkedin.com)`. The old site's `BlockAutomatedClients` refuses every User-Agent naming
@@ -36,12 +36,17 @@ Apache-HttpClient +http://www.linkedin.com)`. The old site's `BlockAutomatedClie
 So a LinkedIn post's tender link gets no preview, and its bot's visit is not recorded (ADR-037). Older than EXT-03.
 The new system's website refuses it the same way: its FE-07 list in `proxy.js` names `Apache-HttpClient` (noted in FE-40).
 
-- [ ] The supervisor decides whether LinkedIn's preview bot may read the public pages (`/s/{id}` and a tender's page), with what check
-- [ ] The same rule in both systems (ADR-003), with a test that LinkedIn's User-Agent is forwarded and any other `Apache-HttpClient` is still refused
-- [ ] Checked against the other preview bots TenderShare's platforms use (facebookexternalhit, TelegramBot, WhatsApp)
+- [x] The supervisor decides whether LinkedIn's preview bot may read the public pages (`/s/{id}` and a tender's page), with what check
+- [x] The same rule in both systems (ADR-003), with a test that LinkedIn's User-Agent is forwarded and any other `Apache-HttpClient` is still refused
+- [x] Checked against the other preview bots TenderShare's platforms use (facebookexternalhit, TelegramBot, WhatsApp)
 
 #### Log
 - 2026-11-28 [created] Found while writing EXT-03's old-site tests: LinkedIn's real User-Agent got a 403
+- 2026-11-29 [start] Reading both sites' bot guards before the supervisor's decision
+- 2026-11-29 [note] The new system's API never refused `Apache-HttpClient` (the mobile app sends Java agents); only its website's planned FE-07 would. The other previews name no listed tool
+- 2026-11-29 [decision] ADR-045: the supervisor chose to let through a User-Agent that starts with `LinkedInBot/` and contains `linkedin.com`, on every page; any other listed tool in it is still refused
+- 2026-11-29 [fix] RV41-01: the refusal tests now prove the check goes on after it skips `Apache-HttpClient`: Apache alone, and LinkedIn's agent with a tool listed before it, after it and last; FE-41's tests too
+- 2026-11-29 [done] Old site (`I:\wamp64\www\Laravel6`): `allowed_agents` in `config/tender_guard.php` and `BlockAutomatedClients::allowed()`, tests in `BlockAutomatedClientsTest` and `SocialClicksTest` (FIX-02). New system (`TenderEgypt`): FE-41 amends FE-07 in `docs/plans/port-from-laravel6-fe-changes-2.md` (and the FE-07 and FE-40 notes), and `BlockAutomatedApiClientsTest` lists the previews as not refused. ADR-045. Test: in the old site, `php vendor/bin/phpunit --filter "BlockAutomatedClientsTest|SocialClicksTest"` with `DB_HOST=127.0.0.1`; in the new one, `php artisan test --filter BlockAutomatedApiClientsTest`
 
 ## FIX-03 · A SRC-01 test of the old site fails on a local database
 > status: todo | priority: P3 | layer: core | size: S | phase: 4 | depends: ENV-03

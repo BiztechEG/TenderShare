@@ -1,0 +1,10 @@
+Batch 41: FIX-02, LinkedIn's preview bot let through the sites' automated-client check (ADR-045).
+The work is not committed, in three repos: read tools/review/logs/batch-41.diff. It holds the old site's diff
+(I:/wamp64/www/Laravel6: config/tender_guard.php allowed_agents, BlockAutomatedClients::allowed(), its tests),
+the new system's diff (F:/Biztech/Projects/Tender/TenderEgypt: a test of the API check, FE-41 in the FE plan) and
+TenderShare's card and ADR-045.
+Look at: whether the rule lets through only a User-Agent that starts with LinkedInBot/ and contains linkedin.com,
+and still refuses any other listed tool in it and Apache-HttpClient anywhere else; whether it can let a tool past
+the check in a way the decision did not mean; whether the tests prove each case; whether FE-41 is enough for the
+website team to build the same rule in proxy.js (FE-07), and matches the old site.
+Skip everything else. Run no builds or tests.
