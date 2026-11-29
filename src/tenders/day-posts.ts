@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { Config } from '../config.ts';
+import { CAPTION_LIMITS, captionOver } from '../engine/caption-limits.ts';
 import type { Db } from '../engine/db/database.ts';
 import type { Logger } from '../engine/logger.ts';
 import { PLATFORMS, type Platform } from '../engine/platforms.ts';
@@ -127,6 +128,19 @@ export function createDayPosts(options: DayPostsOptions): DayPosts {
     );
 
   /**
+   * Why a caption of the tender's goes over one of these platforms' limits, for the log, or null when all fit (FIX-01).
+   * Its posts all have an image.
+   */
+  const tooLong = (tender: Tender, platforms: readonly Platform[]): string | null => {
+    const captions = captionsFor(tender, [...platforms]);
+    for (const p of platforms) {
+      const over = captionOver(p, captions[p] ?? '', true);
+      if (over) return `its ${p} caption ${over.of === 'hashtags' ? 'has' : 'is'} ${over.count} ${over.of}, over the limit of ${over.limit}`;
+    }
+    return null;
+  };
+
+  /**
    * A new PNG of the tender's post with this picture; never overwrites one an older revision shows. Only once it is
    * made are the library image's use and the record it was drawn from saved (RV20-05).
    */
@@ -165,14 +179,29 @@ export function createDayPosts(options: DayPostsOptions): DayPosts {
 
   /**
    * The next tender of the day's free or paid list whose post renders whole; one whose text cannot be shown is passed over
-   * (CNT-03) and the list made again without it, so the sectors stay mixed (RV20-06); so is a paid tender that came
-   * with a field only subscribers see (CNT-07), though the contract check already refuses such an answer
+   * (CNT-03) and the list made again without it, so the sectors stay mixed (RV20-06); so is one with a caption over one
+   * of the post's platforms' limits (FIX-01), and a paid tender that came with a field only subscribers see (CNT-07),
+   * though the contract check already refuses such an answer
    */
-  const nextRendered = async (browser: Renderer, day: string, access: Access, passed: Set<number>, after: readonly Tender[] = []): Promise<Rendered | null> => {
+  const nextRendered = async (
+    browser: Renderer,
+    day: string,
+    access: Access,
+    platforms: readonly Platform[],
+    passed: Set<number>,
+    after: readonly Tender[] = [],
+  ): Promise<Rendered | null> => {
     for (;;) {
       const tender = candidates(day, access, passed, after)[0];
       if (!tender) return null;
       try {
+        // The captions are checked first: no image is asked for or drawn for a post that cannot be offered.
+        const long = tooLong(tender, platforms);
+        if (long !== null) {
+          log.warn(`Tender ${tender.id} was passed over: ${long}`);
+          passed.add(tender.id);
+          continue;
+        }
         // No image is asked of the API for a post that cannot show its text (ADR-026): its fit is tried first.
         if (images.ready()) await browser.render(feedHtml(tender, { entityNameMode: rules.entityNameMode, image: null }));
         return { tender, file: await render(browser, tender, day, await picture(tender, day)) };
@@ -202,7 +231,14 @@ export function createDayPosts(options: DayPostsOptions): DayPosts {
     if (size === 0 || !open(at)) return null;
     const own = posted.filter((t) => t.access === 'free').slice(0, size);
     const more = own.length < size ? candidates(day, 'free', new Set(), posted).slice(0, size - own.length) : [];
-    const tenders = [...own, ...more];
+    // The digest is a Telegram text message: tenders are left off its end until it fits (FIX-01).
+    let tenders = [...own, ...more];
+    const all = tenders.length;
+    while (tenders.length >= DIGEST_MIN && captionOver('telegram', buildDigestCaption(tenders), false)) tenders = tenders.slice(0, -1);
+    const left = all - tenders.length;
+    const limit = CAPTION_LIMITS.telegram.withoutImage;
+    if (left > 0 && tenders.length < DIGEST_MIN) log.warn(`No ${DIGEST_TIME} digest: ${DIGEST_MIN} tenders' caption is over Telegram's limit of ${limit}`);
+    else if (left > 0) log.warn(`The ${DIGEST_TIME} digest left out ${left} tender${left === 1 ? '' : 's'}: its caption was over Telegram's limit of ${limit}`);
     if (tenders.length < DIGEST_MIN) return null;
     return {
       kind: DIGEST_KIND,
@@ -242,7 +278,7 @@ export function createDayPosts(options: DayPostsOptions): DayPosts {
         for (const { access, targets } of slots) {
           let next: Rendered | null = null;
           for (const kind of kinds(access)) {
-            next = await nextRendered(browser, day, kind, passed, made.map((m) => m.tender));
+            next = await nextRendered(browser, day, kind, targets.map((t) => t.platform), passed, made.map((m) => m.tender));
             if (next) break;
           }
           if (!next) break;
@@ -366,7 +402,9 @@ export function createDayPosts(options: DayPostsOptions): DayPosts {
           const browser = await renderer();
           let next: Rendered | null;
           try {
-            next = await nextRendered(browser, day, post.kind === 'paid' ? 'paid' : 'free', new Set(old === null ? [] : [old]));
+            // Only the platforms the new content goes to now are checked: one taken off is not (RV40-02).
+            const open = post.targets.filter((t) => t.state === 'prepared' || t.state === 'approved').map((t) => t.platform);
+            next = await nextRendered(browser, day, post.kind === 'paid' ? 'paid' : 'free', open, new Set(old === null ? [] : [old]));
           } finally {
             await browser.close();
           }

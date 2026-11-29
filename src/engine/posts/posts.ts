@@ -1,4 +1,5 @@
 import { BACKUP_COPY_KEY } from '../db/backup.ts';
+import { captionProblem } from '../caption-limits.ts';
 import type { Db } from '../db/database.ts';
 import { PLATFORM_NAMES, PLATFORMS, type Platform } from '../platforms.ts';
 
@@ -411,7 +412,7 @@ export function createPosts(db: Db, options: PostsOptions) {
     if (new Set(platforms).size !== platforms.length) throw new PostRefused('فيه منصة متكررة');
     for (const t of ready.targets) {
       if (!PLATFORMS.includes(t.platform)) throw new PostRefused(`"${t.platform}" مش منصة`);
-      if (!ready.captions[t.platform]?.trim()) throw new PostRefused(`مفيش كابشن لـ ${PLATFORM_NAMES[t.platform]}`);
+      checkCaption(t.platform, ready.captions[t.platform], ready.image);
       checkTime({ kind: ready.kind, endsAt }, t.at);
     }
     const id = Number(
@@ -432,6 +433,8 @@ export function createPosts(db: Db, options: PostsOptions) {
     const waiting = post.targets.filter((t) => t.state === 'prepared');
     if (waiting.length === 0) throw new PostRefused(`البوست ${postId} مفيهوش حاجة مستنية موافقة`);
     for (const t of waiting) notRecorded(post.items, t.platform);
+    // A caption saved before FIX-01, or given while its target was not open, is checked again here (RV40-01).
+    for (const t of waiting) checkCaption(t.platform, post.captions[t.platform], post.image);
     // The whole approval is refused, as for a platform recorded on the restore page: the admin takes the platform off
     // or moves it to another day, and approves again (ADR-039).
     for (const t of waiting) {
@@ -826,6 +829,7 @@ export function createPosts(db: Db, options: PostsOptions) {
       const caption = text.replace(/\r\n/g, '\n').trim();
       if (caption === '') throw new PostRefused('الكابشن مينفعش يبقى فاضي');
       if (!post.targets.some((t) => t.platform === platform)) throw new PostRefused(`البوست ${postId} مش رايح ${PLATFORM_NAMES[platform]}`);
+      checkCaption(platform, caption, post.image);
       if (post.captions[platform] === caption) return;
       db.prepare('UPDATE posts SET captions = ? WHERE id = ?').run(JSON.stringify({ ...post.captions, [platform]: caption }), postId);
       newRevision(post, source, 'caption edited', { platform });
@@ -845,6 +849,8 @@ export function createPosts(db: Db, options: PostsOptions) {
       }
       checkTime(post, at);
       const again = AGAIN.includes(target.state);
+      // Sent again, it waits for approval: its caption must fit (RV40-01).
+      if (again) checkCaption(platform, post.captions[platform], post.image);
       if (target.at === at && !again) return;
       if (again) db.prepare("UPDATE post_targets SET planned_at = ?, last_error = NULL, state = 'prepared' WHERE id = ?").run(at, target.id);
       else db.prepare('UPDATE post_targets SET planned_at = ? WHERE id = ?').run(at, target.id);
@@ -868,7 +874,7 @@ export function createPosts(db: Db, options: PostsOptions) {
       for (const t of off) if (!OPEN.includes(t.state)) throw new PostRefused(`${PLATFORM_NAMES[t.platform]} حالته "${STATE_NAMES[t.state]}": مينفعش تتشال`);
       const times = post.targets.filter((t) => OPEN.includes(t.state) && !off.includes(t)).map((t) => t.at).sort();
       const at = times[0] ?? post.targets.map((t) => t.at).sort()[0]!;
-      for (const p of on) if (!post.captions[p]?.trim()) throw new PostRefused(`مفيش كابشن لـ ${PLATFORM_NAMES[p]}`);
+      for (const p of on) checkCaption(p, post.captions[p], post.image);
       if (on.length > 0) checkTime(post, at);
 
       for (const t of off) {
@@ -897,8 +903,9 @@ export function createPosts(db: Db, options: PostsOptions) {
         for (const t of post.targets) if (OPEN.includes(t.state)) notRecorded(content.items, t.platform);
       }
       const captions = content.captions ?? post.captions;
-      for (const t of post.targets) if (OPEN.includes(t.state) && !captions[t.platform]?.trim()) throw new PostRefused(`مفيش كابشن لـ ${PLATFORM_NAMES[t.platform]}`);
-      db.prepare('UPDATE posts SET captions = ?, image = ? WHERE id = ?').run(JSON.stringify(captions), content.image ?? post.image, postId);
+      const image = content.image ?? post.image;
+      for (const t of post.targets) if (OPEN.includes(t.state)) checkCaption(t.platform, captions[t.platform], image);
+      db.prepare('UPDATE posts SET captions = ?, image = ? WHERE id = ?').run(JSON.stringify(captions), image, postId);
       if (content.items) {
         db.prepare('DELETE FROM post_items WHERE post_id = ?').run(postId);
         const item = db.prepare('INSERT INTO post_items (post_id, item_kind, item_id) VALUES (?, ?, ?)');
@@ -907,6 +914,13 @@ export function createPosts(db: Db, options: PostsOptions) {
       newRevision(post, source, action, content.items ? { from: post.items, to: content.items } : undefined);
     }),
   };
+}
+
+/** A platform's caption is there and within the platform's limits (FIX-01): no post is offered for approval with one over them */
+function checkCaption(platform: Platform, caption: string | undefined, image: string): void {
+  if (!caption?.trim()) throw new PostRefused(`مفيش كابشن لـ ${PLATFORM_NAMES[platform]}`);
+  const problem = captionProblem(platform, caption, image !== '');
+  if (problem) throw new PostRefused(problem);
 }
 
 /**

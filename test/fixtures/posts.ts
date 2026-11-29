@@ -4,7 +4,7 @@ import path from 'node:path';
 import { afterEach } from 'vitest';
 import { type Db, openDatabase, runSchemaSteps } from '../../src/engine/db/database.ts';
 import { ENGINE_SCHEMA } from '../../src/engine/db/steps.ts';
-import type { KindRule, ReadyPost } from '../../src/engine/posts/posts.ts';
+import type { Claimed, KindRule, ReadyPost } from '../../src/engine/posts/posts.ts';
 
 const open: Db[] = [];
 const dirs: string[] = [];
@@ -39,3 +39,6 @@ export const ready = (over: Partial<ReadyPost> = {}): ReadyPost => ({
   ],
   ...over,
 });
+
+/** The claimed target's post with these captions: one saved before the posts checked the platforms' limits (FIX-01) */
+export const withCaptions = (claimed: Claimed, captions: ReadyPost['captions']): Claimed => ({ ...claimed, post: { ...claimed.post, captions: { ...claimed.post.captions, ...captions } } });

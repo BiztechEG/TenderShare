@@ -6,8 +6,9 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { Platform } from '../src/engine/platforms.ts';
 import { createPosts, type Outcome } from '../src/engine/posts/posts.ts';
 import { createPublishing, MayHavePublished, NothingPublished, type Publisher } from '../src/engine/publish/publisher.ts';
-import { createTelegramPublisher, TELEGRAM_CAPTION_LIMIT, TELEGRAM_TEXT_LIMIT } from '../src/engine/publish/telegram.ts';
-import { postsDb, ready, TEST_KINDS } from './fixtures/posts.ts';
+import { CAPTION_LIMITS } from '../src/engine/caption-limits.ts';
+import { createTelegramPublisher } from '../src/engine/publish/telegram.ts';
+import { postsDb, ready, TEST_KINDS, withCaptions } from './fixtures/posts.ts';
 import { TOKEN } from './fixtures/telegram.ts';
 
 const dirs: string[] = [];
@@ -220,15 +221,16 @@ describe('PUB-01 the Telegram channel publisher', () => {
 
   it('sends nothing for a caption over the limit or an image it cannot read: nothing published', async () => {
     const { publisher, calls, claimed } = telegram();
-    const long = claimed({ image: imageFile(), captions: { telegram: 'ا'.repeat(TELEGRAM_CAPTION_LIMIT + 1), facebook: 'x' } });
-    await expect(publisher.publish(long)).rejects.toThrow(new NothingPublished(`الكابشن ${TELEGRAM_CAPTION_LIMIT + 1} حرف، وتليجرام بياخد ${TELEGRAM_CAPTION_LIMIT} بس مع الصورة: قصّره`));
+    const long = withCaptions(claimed({ image: imageFile() }), { telegram: 'ا'.repeat(1025) });
+    await expect(publisher.publish(long)).rejects.toThrow(new NothingPublished('الكابشن 1025 حرف، وتليجرام بياخد 1024 بس مع الصورة: قصّره'));
     await expect(publisher.publish(claimed({ image: 'C:/nowhere/1.png' }))).rejects.toBeInstanceOf(NothingPublished);
     expect(calls).toEqual([]);
   });
 
   it('sends a text message of 4096 characters and refuses one longer, with no call (RV29-05)', async () => {
     const { publisher, calls, claimed } = telegram();
-    const text = (n: number) => claimed({ image: '', captions: { telegram: 'ا'.repeat(n) }, targets: [{ platform: 'telegram', at: '2026-11-27T10:00' }] });
+    const text = (n: number) => withCaptions(claimed({ image: '', captions: { telegram: 'x' }, targets: [{ platform: 'telegram', at: '2026-11-27T10:00' }] }), { telegram: 'ا'.repeat(n) });
+    const TELEGRAM_TEXT_LIMIT = CAPTION_LIMITS.telegram.withoutImage!;
     await publisher.publish(text(TELEGRAM_TEXT_LIMIT));
     expect(calls.map((c) => c.method)).toEqual(['sendMessage']);
     await expect(publisher.publish(text(TELEGRAM_TEXT_LIMIT + 1))).rejects.toThrow(new NothingPublished(`الرسالة ${TELEGRAM_TEXT_LIMIT + 1} حرف، وتليجرام بياخد ${TELEGRAM_TEXT_LIMIT} بس: قصّرها`));

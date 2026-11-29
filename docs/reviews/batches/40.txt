@@ -1,0 +1,11 @@
+Batch 40: FIX-01, each platform's caption limits in one table, checked before approval (ADR-044).
+The work is not committed: read tools/review/logs/batch-40.diff (`git diff HEAD`), then the new files
+src/engine/caption-limits.ts and test/caption-limits.test.ts in full, and ADR-044.
+Look at: CAPTION_LIMITS, captionOver and captionProblem; checkCaption in posts.ts (create, setCaption, setPlatforms,
+replaceContent: is there another way a caption reaches a target, or is the image flag wrong for any of them?);
+checkCaptionFits in each publisher; in src/tenders/day-posts.ts, tooLong before the image in nextRendered (the day's
+posts and swap), and the digest trimmed until it fits Telegram's 4096 text limit. Check that no post can be offered for
+approval, and no publisher can send, with a caption over its platform's limit, and that a tender passed over does
+not break the day (a throw inside the day's transaction refuses every post of the day).
+The limits were searched on 2026-11-29; Facebook's 63,206 is the guides' figure (Meta publishes none).
+Skip the board HTML and docs/reviews. Run no builds or tests.

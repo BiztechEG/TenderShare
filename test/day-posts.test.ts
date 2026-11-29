@@ -808,3 +808,82 @@ describe('EXT-03 the platform in the post links', () => {
     }
   });
 });
+
+describe('FIX-01 no post is offered with a caption over its platforms limits', () => {
+  /** A title that makes the tender's caption on that platform exactly `length` characters */
+  const titleFor = (base: Tender, platform: Platform, length: number): string => {
+    const size = (n: number) => {
+      const caption = buildCaption({ ...base, title: 'ا'.repeat(n), public_url: trackedUrl(base.public_url, platform) }, 'real');
+      return (platform === 'telegram' ? caption.telegram : caption.feed).length;
+    };
+    const title = 'ا'.repeat(1 + (length - size(1)) / (size(2) - size(1)));
+    expect(size(title.length)).toBe(length);
+    return title;
+  };
+  const withTitle = (id: number, title: string) => FIVE.map((t) => (t.id === id ? { ...t, title } : t));
+
+  it('FIX-01 passes over a tender whose WhatsApp caption is 1025 characters, and logs it; takes one at 1024', async () => {
+    const over = setup({ tenders: withTitle(101, titleFor(FIVE[0]!, 'whatsapp', 1025)) });
+    expect(await over.day.prepare()).toBe(3);
+    expect(over.made().map((p) => p.tender)).toEqual([102, 103, 104]);
+    expect(over.logged).toContain('Tender 101 was passed over: its whatsapp caption is 1025 characters, over the limit of 1024');
+    // It was passed over before its image was asked for or drawn.
+    expect(over.pages.some((html) => html.includes('ا'.repeat(500)))).toBe(false);
+
+    const fits = setup({ tenders: withTitle(101, titleFor(FIVE[0]!, 'whatsapp', 1024)) });
+    expect(await fits.day.prepare()).toBe(3);
+    expect(fits.made().map((p) => p.tender)).toEqual([101, 102, 103]);
+    expect(fits.posts.list()[0]!.captions.whatsapp).toHaveLength(1024);
+  });
+
+  it('FIX-01 a swap passes over a tender whose caption is over a platform limit, and gives the next', async () => {
+    const { day, posts, admin, logged } = setup({ tenders: withTitle(104, titleFor(FIVE[3]!, 'telegram', 1025)) });
+    await day.prepare();
+    const second = posts.list()[1]!;
+    expect(await admin.swap(second.id, 1)).toBe(`البوست ${second.id} اتبدّل`);
+    expect(posts.get(second.id)!.items).toEqual([{ kind: 'tender', id: '105' }]);
+    expect(logged).toContain('Tender 104 was passed over: its telegram caption is 1025 characters, over the limit of 1024');
+  });
+
+  it("FIX-01 the digest leaves tenders off its end until it fits Telegram's 4096, and logs it", async () => {
+    const long = 'ا'.repeat(2000);
+    const tenders = FIVE.map((t) => (t.id >= 104 ? { ...t, title: long } : t));
+    expect(buildDigestCaption(tenders).length).toBeGreaterThan(4096);
+    expect(buildDigestCaption(tenders.slice(0, 4)).length).toBeLessThanOrEqual(4096);
+    const { day, posts, logged } = setup({ tenders, rules: { ...RULES, digestSize: 5 } });
+    expect(await day.prepare()).toBe(4);
+    const digest = posts.list().find((p) => p.kind === DIGEST_KIND)!;
+    expect(digest.items.map((i) => i.id)).toEqual(['101', '102', '103', '104']);
+    expect(logged).toContain("The 09:00 digest left out 1 tender: its caption was over Telegram's limit of 4096");
+    // The tender left out is not counted as posted.
+    expect(posts.itemsInPosts('tender').has('105')).toBe(false);
+  });
+});
+
+describe('FIX-01 review batch 40 (day posts)', () => {
+  it('RV40-02 a swap checks only the platforms the post still goes to', async () => {
+    const tenders = FIVE.map((t) => (t.id === 104 ? { ...t, title: 'ا'.repeat(1100) } : t));
+    const { day, posts, admin } = setup({ tenders });
+    await day.prepare();
+    const second = posts.list()[1]!;
+    // Telegram (1024) is taken off; Facebook and Instagram take the long caption.
+    posts.setPlatforms(second.id, 1, ['facebook', 'instagram'], 'board');
+    expect(await admin.swap(second.id, 2)).toBe(`البوست ${second.id} اتبدّل`);
+    expect(posts.get(second.id)!.items).toEqual([{ kind: 'tender', id: '104' }]);
+  });
+
+  it('RV40-03 no digest when fewer than 3 tenders fit in 4096; the day posts are saved', async () => {
+    const tenders = FIVE.map((t) => ({ ...t, title: 'ا'.repeat(1400) }));
+    expect(buildDigestCaption(tenders.slice(0, 3)).length).toBeGreaterThan(4096);
+    const rules = {
+      ...RULES,
+      digestSize: 5,
+      postsPerDay: { telegram: 0, facebook: 3, instagram: 3, linkedin: 0, whatsapp: 0 },
+      postTimes: { ...RULES.postTimes, telegram: [], linkedin: [], whatsapp: [] },
+    };
+    const { day, posts, logged } = setup({ tenders, rules });
+    expect(await day.prepare()).toBe(3);
+    expect(posts.list().map((p) => p.kind)).not.toContain(DIGEST_KIND);
+    expect(logged).toContain("No 09:00 digest: 3 tenders' caption is over Telegram's limit of 4096");
+  });
+});

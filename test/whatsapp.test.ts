@@ -6,8 +6,9 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { type Claimed, createPosts } from '../src/engine/posts/posts.ts';
 import { createBrowser } from '../src/engine/publish/browser.ts';
 import { KillSwitchOn, MayHavePublished, NothingPublished } from '../src/engine/publish/publisher.ts';
-import { createWhatsAppPublisher, WHATSAPP_CAPTION_LIMIT, WHATSAPP_SITE } from '../src/engine/publish/whatsapp.ts';
-import { postsDb, ready, TEST_KINDS } from './fixtures/posts.ts';
+import { CAPTION_LIMITS } from '../src/engine/caption-limits.ts';
+import { createWhatsAppPublisher, WHATSAPP_SITE } from '../src/engine/publish/whatsapp.ts';
+import { postsDb, ready, TEST_KINDS, withCaptions } from './fixtures/posts.ts';
 
 const CHANNEL = 'Test Chanel';
 // Starts with an emoji like the real captions: WhatsApp shows each emoji of an update as an image.
@@ -372,7 +373,7 @@ describe('PUB-05 the WhatsApp channel publisher', { timeout: 30_000 }, () => {
   it('refuses a caption over 1024 characters or a missing image before opening the browser', async () => {
     const site = fakeWhatsApp();
     const { publisher: whatsapp } = publisher(site.browser);
-    const long = await failure(whatsapp.publish(claimed({ captions: { whatsapp: 'ا'.repeat(WHATSAPP_CAPTION_LIMIT + 1) } }), () => true));
+    const long = await failure(whatsapp.publish(withCaptions(claimed(), { whatsapp: 'ا'.repeat(CAPTION_LIMITS.whatsapp.characters + 1) }), () => true));
     expect(long).toBeInstanceOf(NothingPublished);
     expect(long.message).toContain('1024');
     const missing = await failure(whatsapp.publish(claimed({ image: path.join(tempDir(), 'gone.png') }), () => true));

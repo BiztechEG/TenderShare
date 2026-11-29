@@ -1,11 +1,7 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { Api, type ApiClientOptions, GrammyError, HttpError, InputFile } from 'grammy';
-import { NothingPublished, notSentCode, type Publisher } from './publisher.ts';
-
-/** Telegram's limits: a photo's caption, and a message's text */
-export const TELEGRAM_CAPTION_LIMIT = 1024;
-export const TELEGRAM_TEXT_LIMIT = 4096;
+import { checkCaptionFits, NothingPublished, notSentCode, type Publisher } from './publisher.ts';
 
 export interface TelegramPublisherOptions {
   /** The bot's token; a secret, never logged */
@@ -29,11 +25,9 @@ export function createTelegramPublisher({ token, channel, client }: TelegramPubl
     api,
     async publish({ post }) {
       const caption = post.captions.telegram ?? '';
+      checkCaptionFits('telegram', caption, Boolean(post.image));
       try {
         if (post.image) {
-          if (caption.length > TELEGRAM_CAPTION_LIMIT) {
-            throw new NothingPublished(`الكابشن ${caption.length} حرف، وتليجرام بياخد ${TELEGRAM_CAPTION_LIMIT} بس مع الصورة: قصّره`);
-          }
           let image: Buffer;
           try {
             image = readFileSync(post.image);
@@ -43,7 +37,6 @@ export function createTelegramPublisher({ token, channel, client }: TelegramPubl
           const sent = await api.sendPhoto(channel, new InputFile(image, path.basename(post.image)), { caption });
           return link(sent.chat, sent.message_id);
         }
-        if (caption.length > TELEGRAM_TEXT_LIMIT) throw new NothingPublished(`الرسالة ${caption.length} حرف، وتليجرام بياخد ${TELEGRAM_TEXT_LIMIT} بس: قصّرها`);
         const sent = await api.sendMessage(channel, caption, { link_preview_options: { is_disabled: true } });
         return link(sent.chat, sent.message_id);
       } catch (err) {

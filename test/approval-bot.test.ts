@@ -150,7 +150,8 @@ describe('APR-02 the bot sends each post waiting for approval', () => {
 
   it('cuts a post longer than a Telegram message, and says the rest is on the board', async () => {
     const { approval, of, create } = setup({ chats: [ADMIN] });
-    create({ captions: { telegram: 'ك'.repeat(5000), facebook: 'ف' } });
+    // Each caption within its platform's limit (FIX-01), the message with them all longer than Telegram takes.
+    create({ captions: { telegram: 'ك', facebook: 'ف'.repeat(5000) } });
     await approval.offer();
     const text = String(of('sendMessage')[0]!.payload.text);
     expect(text).toHaveLength(4096);

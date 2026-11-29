@@ -7,20 +7,25 @@ description: Gaps found while doing another card or in a review, each on its own
 ---
 
 ## FIX-01 · Caption length checked before approval
-> status: todo | priority: P2 | layer: core, ui | size: S | phase: 4 | depends: EXT-03
+> status: review | priority: P2 | layer: core, ui | size: S | phase: 4 | depends: EXT-03
 
 Found in review batch 33 (RV33-01, EXT-03). Today only the publishers check a caption's length, at publish time: a
 caption over a platform's limit is refused then (nothing goes out, the admin gets an alert), though it was approved.
 EXT-03 adds up to 12 characters to each link (`?s=instagram`). The risk is small, since a title must fit the post's image,
 but nothing stops it before approval.
 
-- [ ] Each platform's caption limits are in one place, used both by its publisher and by this check (Telegram 1024 with a photo and 4096 as text, Instagram 2200 characters and 30 hashtags; Facebook's, LinkedIn's and WhatsApp's confirmed from their docs)
-- [ ] No post is offered for approval with a caption over one of its platforms' limits, when the day's posts are made or on a swap. Assumption: such a tender is passed over and logged, like one whose text does not fit the image (CNT-03); confirmed with the supervisor when the card starts
-- [ ] A caption edit on the board or in the bot that goes over the platform's limit is refused, saying the length and the limit
-- [ ] Tests at each limit, with the card ID in their names
+- [x] Each platform's caption limits are in one place, used both by its publisher and by this check (Telegram 1024 with a photo and 4096 as text, Instagram 2200 characters and 30 hashtags; Facebook's, LinkedIn's and WhatsApp's confirmed from their docs)
+- [x] No post is offered for approval with a caption over one of its platforms' limits, when the day's posts are made or on a swap. Assumption: such a tender is passed over and logged, like one whose text does not fit the image (CNT-03); confirmed with the supervisor when the card starts
+- [x] A caption edit on the board that goes over the platform's limit is refused, saying the length and the limit
+- [x] Not needed (the bot has no caption edit; the refusal is in the posts, so any edit is refused): a caption edit in the bot
+- [x] Tests at each limit, with the card ID in their names
 
 #### Log
 - 2026-11-28 [created] From RV33-01 (review batch 33, EXT-03); the supervisor chose a card of its own
+- 2026-11-29 [start] One table of caption limits in the engine, used by the publishers, the day's posts, swaps and caption edits
+- 2026-11-29 [decision] ADR-044: the supervisor confirmed passing over such a tender and logging it; Facebook takes 63,206 (the guides' figure, Meta publishes none); no bot check, as the bot does not edit captions. LinkedIn 3000 is from its help, WhatsApp 1024 from guides and the Business Platform
+- 2026-11-29 [fix] RV40-01: approval and a target sent again check the caption too. RV40-02: a swap checks only the open targets' platforms. RV40-03: a test for no digest when fewer than 3 fit
+- 2026-11-29 [done] `CAPTION_LIMITS` in `src/engine/caption-limits.ts`, used by the five publishers (Facebook now checks too) and by the posts (made, caption edited, platform added, new content, sent again, approval); the day's posts and swaps pass over a tender with a caption over a limit before its image and log it; the digest drops tenders from its end until it fits. Files: `caption-limits.ts` (new), `posts.ts`, `publisher.ts` and the publishers, `src/tenders/day-posts.ts`, ADR-044, overview; tests `caption-limits` (new), `day-posts`, `board`, `facebook`, the publisher tests. Test: `npm test`; on the board, a Telegram caption of 1025 characters is refused with its length and the limit
 
 ## FIX-02 · The sites refuse LinkedIn's preview bot
 > status: todo | priority: P2 | layer: core | size: S | phase: 4 | depends: EXT-03
