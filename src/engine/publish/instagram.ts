@@ -1,10 +1,7 @@
 import { uploadPhoto } from './facebook.ts';
 import { createGraph, type Graph, type GraphAnswer } from './graph.ts';
-import { KillSwitchOn, NothingPublished, type Publisher } from './publisher.ts';
+import { checkCaptionFits, KillSwitchOn, NothingPublished, type Publisher } from './publisher.ts';
 
-/** Instagram's limits on a caption */
-export const INSTAGRAM_CAPTION_LIMIT = 2200;
-export const INSTAGRAM_HASHTAG_LIMIT = 30;
 /** The waits before each look at whether Instagram has the image ready: at once, then after 2, 5 and 10 seconds */
 export const STATUS_WAITS_MS: readonly number[] = [0, 2_000, 5_000, 10_000];
 
@@ -37,9 +34,7 @@ export function createInstagramPublisher({ accountId, pageId, statusWaits = STAT
   return {
     async publish({ post }, stillGo) {
       const caption = post.captions.instagram ?? '';
-      if (caption.length > INSTAGRAM_CAPTION_LIMIT) throw new NothingPublished(`الكابشن ${caption.length} حرف، وإنستجرام بياخد ${INSTAGRAM_CAPTION_LIMIT} بس: قصّره`);
-      const hashtags = caption.match(/#[^\s#]+/g)?.length ?? 0;
-      if (hashtags > INSTAGRAM_HASHTAG_LIMIT) throw new NothingPublished(`الكابشن فيه ${hashtags} هاشتاج، وإنستجرام بياخد ${INSTAGRAM_HASHTAG_LIMIT} بس`);
+      checkCaptionFits('instagram', caption, true);
 
       const container = await step('ما اتنشرش على إنستجرام', async () => {
         await checkLimit(graph, accountId);

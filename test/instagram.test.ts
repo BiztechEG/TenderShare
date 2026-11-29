@@ -3,9 +3,10 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { type Claimed, createPosts } from '../src/engine/posts/posts.ts';
-import { createInstagramPublisher, INSTAGRAM_CAPTION_LIMIT } from '../src/engine/publish/instagram.ts';
+import { CAPTION_LIMITS } from '../src/engine/caption-limits.ts';
+import { createInstagramPublisher } from '../src/engine/publish/instagram.ts';
 import { createPublishing, NothingPublished } from '../src/engine/publish/publisher.ts';
-import { postsDb, ready, TEST_KINDS } from './fixtures/posts.ts';
+import { postsDb, ready, TEST_KINDS, withCaptions } from './fixtures/posts.ts';
 
 /** Made up for the tests: the shape of a page token, not a real one */
 const TOKEN = `EAAG${'q'.repeat(60)}`;
@@ -141,9 +142,9 @@ describe('PUB-03 the Instagram publisher', () => {
 
   it('publishes nothing, and sends nothing, for a caption too long, too many hashtags, or no image', async () => {
     const { sent, fetch } = meta();
-    const long = await failure(publisher(fetch).publish(claimed({ captions: { instagram: 'ا'.repeat(INSTAGRAM_CAPTION_LIMIT + 1) } })));
+    const long = await failure(publisher(fetch).publish(withCaptions(claimed(), { instagram: 'ا'.repeat(CAPTION_LIMITS.instagram.characters + 1) })));
     expect(long).toBeInstanceOf(NothingPublished);
-    const tags = await failure(publisher(fetch).publish(claimed({ captions: { instagram: Array.from({ length: 31 }, (_, i) => `#وسم${i}`).join(' ') } })));
+    const tags = await failure(publisher(fetch).publish(withCaptions(claimed(), { instagram: Array.from({ length: 31 }, (_, i) => `#وسم${i}`).join(' ') })));
     expect(tags).toBeInstanceOf(NothingPublished);
     expect(tags.message).toContain('31 هاشتاج');
     expect(sent).toEqual([]);

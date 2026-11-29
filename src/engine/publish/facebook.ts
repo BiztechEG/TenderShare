@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { createGraph, type Graph, type GraphAnswer } from './graph.ts';
-import { NothingPublished, type Publisher } from './publisher.ts';
+import { checkCaptionFits, NothingPublished, type Publisher } from './publisher.ts';
 
 export { FACEBOOK_GRAPH_VERSION } from './graph.ts';
 
@@ -27,7 +27,9 @@ export function createFacebookPublisher({ pageId, ...options }: FacebookPublishe
 
   return {
     async publish({ post }) {
-      const answer = await uploadPhoto(graph, pageId, post.image, { message: post.captions.facebook ?? '', published: true });
+      const caption = post.captions.facebook ?? '';
+      checkCaptionFits('facebook', caption, true);
+      const answer = await uploadPhoto(graph, pageId, post.image, { message: caption, published: true });
       if (answer.ok) {
         const id = answer.body?.post_id ?? answer.body?.id;
         if (typeof id === 'string' && /^[\d_]+$/.test(id)) return `https://www.facebook.com/${id}`;

@@ -1,10 +1,7 @@
 import path from 'node:path';
 import type { Locator, Page } from 'playwright';
 import { type Browser, checkImage, humanPause, pageOf, publishClick, screenshot, squeeze, waitEnabled } from './browser.ts';
-import { MayHavePublished, NothingPublished, type Publisher } from './publisher.ts';
-
-/** WhatsApp's limit on a photo's caption */
-export const WHATSAPP_CAPTION_LIMIT = 1024;
+import { checkCaptionFits, MayHavePublished, NothingPublished, type Publisher } from './publisher.ts';
 
 export const WHATSAPP_SITE = 'https://web.whatsapp.com/';
 
@@ -76,7 +73,7 @@ export function createWhatsAppPublisher({ browser, channel, screenshotDir, pause
     browser: true,
     async publish({ post, target }, stillGo) {
       const caption = (post.captions.whatsapp ?? '').replace(/\r\n?/g, '\n');
-      if (caption.length > WHATSAPP_CAPTION_LIMIT) throw new NothingPublished(`الكابشن ${caption.length} حرف، وواتساب بياخد ${WHATSAPP_CAPTION_LIMIT} بس مع الصورة: قصّره`);
+      checkCaptionFits('whatsapp', caption, true);
       checkImage(post.image, 'واتساب');
 
       return browser.use(async (context) => {

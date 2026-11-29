@@ -5,9 +5,10 @@ import { type Browser as Chromium, type BrowserContext, chromium, type Route } f
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { type Claimed, createPosts } from '../src/engine/posts/posts.ts';
 import { createBrowser } from '../src/engine/publish/browser.ts';
-import { createLinkedInPublisher, LINKEDIN_CAPTION_LIMIT } from '../src/engine/publish/linkedin.ts';
+import { CAPTION_LIMITS } from '../src/engine/caption-limits.ts';
+import { createLinkedInPublisher } from '../src/engine/publish/linkedin.ts';
 import { KillSwitchOn, MayHavePublished, NothingPublished } from '../src/engine/publish/publisher.ts';
-import { postsDb, ready, TEST_KINDS } from './fixtures/posts.ts';
+import { postsDb, ready, TEST_KINDS, withCaptions } from './fixtures/posts.ts';
 
 const PAGE = '145502081';
 const CAPTION = 'مناقصة توريد أجهزة كمبيوتر\n\nآخر موعد: 10 ديسمبر 2026\nhttps://www.tenderegypt.com/ar/tenders/501\n#مناقصات #مصر';
@@ -278,7 +279,7 @@ describe('PUB-04 the LinkedIn publisher', { timeout: 30_000 }, () => {
   it('refuses a caption over 3000 characters or a missing image before opening the browser', async () => {
     const site = fakeLinkedIn();
     const { publisher: linkedin } = publisher(site.browser);
-    const long = await failure(linkedin.publish(claimed({ captions: { linkedin: 'ا'.repeat(LINKEDIN_CAPTION_LIMIT + 1) } }), () => true));
+    const long = await failure(linkedin.publish(withCaptions(claimed(), { linkedin: 'ا'.repeat(CAPTION_LIMITS.linkedin.characters + 1) }), () => true));
     expect(long).toBeInstanceOf(NothingPublished);
     expect(long.message).toContain('3000');
     const missing = await failure(linkedin.publish(claimed({ image: path.join(tempDir(), 'gone.png') }), () => true));

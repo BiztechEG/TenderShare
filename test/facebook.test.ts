@@ -97,6 +97,20 @@ describe('PUB-02 the Facebook page publisher', () => {
     expect(sent).toEqual([]);
   });
 
+  it('FIX-01 publishes a caption of 63,206 characters, and nothing for one longer, sending nothing', async () => {
+    const { sent, fetch } = meta();
+    const publisher = createFacebookPublisher({ pageId: PAGE, token: TOKEN, version: 'v26.0', fetch });
+    const target = claimed();
+    // A caption saved before FIX-01 could be longer than the platform takes.
+    const caption = (n: number): Claimed => ({ ...target, post: { ...target.post, captions: { ...target.post.captions, facebook: 'ا'.repeat(n) } } });
+    const long = await failure(publisher.publish(caption(63_207)));
+    expect(long).toBeInstanceOf(NothingPublished);
+    expect(long.message).toBe('الكابشن 63207 حرف، وفيسبوك بياخد 63206 بس: قصّره');
+    expect(sent).toEqual([]);
+    await publisher.publish(caption(63_206));
+    expect(sent).toHaveLength(1);
+  });
+
   it("a 4xx answer with Meta's error is NothingPublished with its message, the token hidden", async () => {
     const { fetch } = meta({ status: 400, body: { error: { message: `(#200) Permissions error for ${TOKEN}`, type: 'OAuthException', code: 200 } } });
     const err = await failure(createFacebookPublisher({ pageId: PAGE, token: TOKEN, version: 'v26.0', fetch }).publish(claimed()));

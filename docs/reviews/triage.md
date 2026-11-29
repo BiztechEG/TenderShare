@@ -45,6 +45,7 @@
 | 37 | PUB-04 part 2 of 2, the LinkedIn publisher (working tree on branch `PUB-04-linkedin-page`, not committed; ADR-042) | Codex | triaged: 4 accepted and fixed |
 | 38 | PUB-05, the WhatsApp channel publisher (working tree on branch `PUB-05-whatsapp-channel`, not committed; ADR-043) | Codex | triaged: 5 accepted and fixed |
 | 39 | Re-review of the batch 38 fixes (PUB-05, and PUB-04's click; working tree on branch `PUB-05-whatsapp-channel`) | Codex | triaged: 2 accepted and fixed |
+| 40 | FIX-01, caption limits checked before approval (working tree on branch `FIX-01-caption-limits`, not committed; ADR-044) | Codex | triaged: 3 accepted and fixed |
 
 <!-- One section per batch:
 
@@ -529,3 +530,13 @@ Both are true. Each fix has a test that failed before it. Fixes on branch `PUB-0
 |---|---|---|
 | RV39-01 | accepted and fixed | True for both publishers: the trial click does not keep the button ready, so the real click could still wait up to a second after the kill switch. After the kill switch nothing waits now. `publishClick` reads the button's point during the trial. Then, right after the switch, it checks that the button is the top element at that point and not disabled (`elementFromPoint`, one evaluate) and clicks there with the mouse. A button covered or disabled at that moment is not clicked, and the post is `NothingPublished`. An error from the mouse click is `MayHavePublished`. Tests (`test/browser.test.ts`): after the kill switch only the mouse click is done, never a Playwright click that could wait; a covered button gets no click; a failing mouse click is `unknown`. They fail with the old click. Checked read only on the real WhatsApp Send and LinkedIn Post: both pass the check, and both were discarded unsent. The batch 38 RV38-03 test now shows a slow Send handler waited out and the update confirmed |
 | RV39-02 | accepted and fixed | True: the updates seen before Send were read before the image and the caption. An update with the same caption that arrived meanwhile could be taken for the new one. They are now read again once Send is ready, right before the kill switch (`ready` in `publishClick`). Test: a delivered update with the same caption arrives while the caption is typed, the new one stays pending, and the post is `unknown`. It fails without the second read |
+
+## Batch 40: FIX-01, caption limits checked before approval
+
+All three are true. Each fix has a test that failed before it. Fixes on branch `FIX-01-caption-limits`, not committed yet.
+
+| Finding | Verdict | What was done |
+|---|---|---|
+| RV40-01 | accepted and fixed | True: a target sent again with `setTime` (from `failed`, `expired` or `unknown`) went back to `prepared` with no caption check. A swap checks only the open targets, so it can give a failed one a long caption. Approval did not check either, so a caption saved before FIX-01 could be approved. Now `setTime` checks the caption of a target it sends again, and approval checks every caption waiting for it and refuses the whole approval, as for the daily limit. Tests (`test/caption-limits.test.ts`): approval refused with an over-limit caption saved before; a failed target given a long caption by a swap is not sent again |
+| RV40-02 | accepted and fixed | True: the swap checked every target's platform, including one taken off (`rejected`), so a tender that fits the platforms left was passed over. It now checks the open targets only (`prepared`, `approved`). A target that is not open is checked when it is sent again (RV40-01). Test: Telegram taken off, then a swap takes a tender whose Telegram caption is over 1024 |
+| RV40-03 | accepted and fixed | True: no test covered a digest cut below 3 tenders. Added one: 3 tenders whose digest is over 4096 give no digest, and the day's posts are saved. The log now says why there is no digest (`No 09:00 digest: 3 tenders' caption is over Telegram's limit of 4096`), not that a tender was left out of a digest that was not made |

@@ -1,9 +1,6 @@
 import type { Page } from 'playwright';
 import { type Browser, checkImage, humanPause, pageOf, publishClick, screenshot, squeeze, waitEnabled } from './browser.ts';
-import { MayHavePublished, NothingPublished, type Publisher } from './publisher.ts';
-
-/** LinkedIn's limit on a post's text */
-export const LINKEDIN_CAPTION_LIMIT = 3000;
+import { checkCaptionFits, MayHavePublished, NothingPublished, type Publisher } from './publisher.ts';
 
 export const LINKEDIN_SITE = 'https://www.linkedin.com';
 
@@ -67,7 +64,7 @@ export function createLinkedInPublisher({ browser, pageId, screenshotDir, pause 
     browser: true,
     async publish({ post, target }, stillGo) {
       const caption = post.captions.linkedin ?? '';
-      if (caption.length > LINKEDIN_CAPTION_LIMIT) throw new NothingPublished(`الكابشن ${caption.length} حرف، ولينكدإن بياخد ${LINKEDIN_CAPTION_LIMIT} بس: قصّره`);
+      checkCaptionFits('linkedin', caption, true);
       checkImage(post.image, 'لينكدإن');
 
       return browser.use(async (context) => {

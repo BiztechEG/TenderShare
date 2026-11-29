@@ -157,6 +157,14 @@ describe('APR-01 actions from the board', () => {
     expect((await act('platforms', { revision: '1', platform: ['telegram', 'x'] })).body).toContain('&quot;x&quot; مش منصة');
   });
 
+  it('FIX-01 a caption edit over the platform limit is refused, saying the length and the limit', async () => {
+    const { posts, id, act } = setup();
+    const res = await act('caption', { revision: '1', platform: 'telegram', caption: 'ا'.repeat(1025) });
+    expect(res.body).toContain('class="flash err"');
+    expect(res.body).toContain('الكابشن 1025 حرف، وتليجرام بياخد 1024 بس مع الصورة: قصّره');
+    expect(posts.get(id)!.revision).toBe(1);
+  });
+
   it('reject takes the post off the board', async () => {
     const { posts, id, act } = setup();
     const res = await act('reject', { revision: '1' });

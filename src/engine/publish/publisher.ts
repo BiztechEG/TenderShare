@@ -1,3 +1,4 @@
+import { captionProblem } from '../caption-limits.ts';
 import { PLATFORM_NAMES, type Platform } from '../platforms.ts';
 import type { Claimed, Outcome, Posts } from '../posts/posts.ts';
 
@@ -28,6 +29,12 @@ export class KillSwitchOn extends Error {
 }
 
 /** The platform's answer, or a check before the call, shows nothing was published (ADR-016); the message is in Arabic */
+/** A caption over the platform's limits (FIX-01) is refused before anything is sent: nothing published */
+export function checkCaptionFits(platform: Platform, caption: string, image: boolean): void {
+  const problem = captionProblem(platform, caption, image);
+  if (problem) throw new NothingPublished(problem);
+}
+
 export class NothingPublished extends Error {
   /** A browser publisher's picture of the page when it stopped (PUB-04), a file path */
   readonly screenshot: string | undefined;
