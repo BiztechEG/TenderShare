@@ -1,0 +1,13 @@
+Batch 34 (small): card EXT-03 part 2 of 3, the old site records a post's click; ADR-037 (and ADR-036, ADR-003).
+The code is in ANOTHER repository, the old Laravel 9 site I:/wamp64/www/Laravel6 (read only, never edit or switch its
+branch). Diff: `git -C I:/wamp64/www/Laravel6 show 05eed0f` (one commit), also saved as tools/review/logs/batch-34.diff.
+Files there: app/Http/Controllers/HomeController.php (short, recordSocialClick), database/migrations/
+2026_11_28_120000_create_social_clicks_table.php, tests/Feature/SocialClicksTest.php. Context there: routes/web.php
+(the two /s/{id} routes, the tender route), app/Http/Middleware/BlockAutomatedClients.php, config/tender_guard.php,
+app/Http/Controllers/Api/SocialTendersController.php (the free rule).
+In this repo: docs/adr/037-click-recording-in-the-sites.md, docs/board/cards/14-ext.md (EXT-03).
+Check against ADR-037: only the five platforms are recorded; free or paid follows the API's rule; the bot mark; no
+personal data; a failed insert never stops the forward; the forward keeps the tender's page and adds utm_source and
+utm_medium; other links (the daily emails) are unchanged; the migration is safe to run on a server. Known and out of
+scope: LinkedIn's bot refused by BlockAutomatedClients (FIX-02). Correctness only, no style notes.
+Never open .env or .env.testing. Run no builds or tests.

@@ -24,17 +24,33 @@ description: Requirements from docs/requirements.md, EXT module. After the first
 - 2026-11-23 [created]
 
 ## EXT-03 · Click tracking in both sites
-> status: todo | priority: P1 | layer: core | size: M | phase: 4 | depends: SRC-02
+> status: review | priority: P1 | layer: core | size: M | phase: 4 | depends: SRC-02
 
 A change in both sites, the old one first (ADR-003). Moved to the publishing phase so paid teasers (CNT-07) are measured from the start (ADR-007).
 
-- [ ] `/s/{id}?s={platform}` records the click (tender, platform, time) and forwards with `utm_source`, in both systems the same way
-- [ ] Posts carry the platform in their link
-- [ ] Clicks can be told apart for free posts and paid teasers
+- [x] `/s/{id}?s={platform}` records the click (tender, platform, time) and forwards with `utm_source` in the old site; the new system's backend records it the same way in `api/legacy/resolve` (ADR-038)
+- [x] Moved to FIX-04: the new system's website ships FE-40, so `/s/{id}?s={platform}` is recorded there too
+- [x] Posts carry the platform in their link
+- [x] Clicks can be told apart for free posts and paid teasers
 
 #### Log
 - 2026-11-23 [created]
 - 2026-11-24 [note] Moved from phase 6 (P3) to phase 4 (P1) with CNT-07 (ADR-007)
+- 2026-11-28 [start] Branch `EXT-03-click-tracking`
+- 2026-11-28 [decision] ADR-036: every tender link in a post is `public_url` with `?s=<platform>` (each platform's caption, and `s=telegram` in the digest); the archive link stays as it is. The supervisor chose small reviews: three batches on this branch (TenderShare's links, the old site, the new site), one pull request at the end
+- 2026-11-28 [note] Part 1 of 3 done: `trackedUrl` in `src/tenders/content/caption.ts`; `captionsFor` in `src/tenders/day-posts.ts` builds each platform's caption with its own link; the digest's links carry `s=telegram`. Tests: `test/caption.test.ts` and `test/day-posts.test.ts` ("EXT-03"). Docs: ADR-036, `docs/specs/api-contract.md` (`public_url`). Next: the old site (recording the click, bots, free or paid), then the new one
+- 2026-11-28 [note] RV33-01: checking a caption's length before approval was missing before this card; the supervisor chose a card of its own, FIX-01
+- 2026-11-28 [fix] RV33-02: ADR-036's Consequences says a post given a new image gets the new links; it does not, since a new image keeps the post's captions (the admin may have edited them). Only new and swapped posts get the new links. The accepted ADR is not rewritten
+- 2026-11-28 [decision] ADR-037: the supervisor chose a table and `utm_source`; preview bots recorded with a bot mark; free or paid from the tender itself. The table `social_clicks`, the same in both systems, with no personal data
+- 2026-11-28 [issue] LinkedIn's preview bot is refused with a 403 by the old site's `BlockAutomatedClients` (its User-Agent names `Apache-HttpClient`), before `/s/{id}`: older than this card, moved to FIX-02
+- 2026-11-28 [issue] The old site's `test_src01_paid_access_orders_by_deposit_without_sending_it` fails on the local testing database with and without this card's changes: moved to FIX-03
+- 2026-11-28 [progress] Part 2 of 3 written in the old site (`I:\wamp64\www\Laravel6`, uncommitted): migration `2026_11_28_120000_create_social_clicks_table.php`, `HomeController::short` records the click and forwards with `utm_source`, `tests/Feature/SocialClicksTest.php` ("ext03", 7 tests pass). Test: `php vendor/bin/phpunit --filter SocialClicksTest` on a local `tenderegypt_testing`. Next: its review batch, then the new site
+- 2026-11-29 [fix] RV34-01: a log that cannot be written no longer stops the forward; RV34-02: the bot test covers crawler, spider and preview alone (old site, `tests/Feature/SocialClicksTest.php`, 8 tests)
+- 2026-11-29 [decision] ADR-038: in the new system `/s/{id}` is answered by the website (Next.js), so the supervisor chose: the backend records in `api/legacy/resolve`, and the website gets the change request FE-40
+- 2026-11-29 [progress] Part 3 of 3 written in the new site (`F:\Biztech\Projects\Tender\TenderEgypt`, uncommitted): migration `2026_11_29_100000_create_social_clicks_table.php`, `app/Services/SocialClickRecorder.php`, `LegacyLinkController` (`s`, `data.query`, `no-store`), `tests/Feature/Api/SocialClicksTest.php` ("ext03", 9 tests; with `LegacyLinkResolveTest`, 18 pass), OpenAPI, FE-40 in `docs/plans/port-from-laravel6-fe-changes-2.md`. Test: `php vendor/bin/phpunit --filter SocialClicksTest` on a local `tender_egypt_testing`. The new system counts clicks only once the website ships FE-40
+- 2026-11-29 [progress] Review batch 35 (the new site's part): no findings
+- 2026-11-29 [note] The supervisor chose to move the new system's website part (FE-40, by the website developer) to its own card, FIX-04, so this card can go to review
+- 2026-11-29 [done] Post links carry `?s=<platform>` (`src/tenders/content/caption.ts`, `src/tenders/day-posts.ts`); the old site records the click in `social_clicks` and forwards with `utm_source` (`HomeController::short`); the new system's backend records it in `api/legacy/resolve` (`SocialClickRecorder`), its website waits on FE-40 (FIX-04). ADR-036, ADR-037, ADR-038; reviews 33 to 35. Test: `npm test` ("EXT-03"); in each site `php vendor/bin/phpunit --filter SocialClicksTest` on a local testing database
 
 ## EXT-04 · Educational posts
 > status: todo | priority: P3 | layer: core | size: M | phase: 6 | depends: APR-01

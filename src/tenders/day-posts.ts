@@ -6,7 +6,7 @@ import type { Logger } from '../engine/logger.ts';
 import { PLATFORMS, type Platform } from '../engine/platforms.ts';
 import type { IdeaActions } from '../engine/posts/actions.ts';
 import type { NewContent, Post, Posts, ReadyPost } from '../engine/posts/posts.ts';
-import { buildCaption, buildDigestCaption, HiddenFieldsError } from './content/caption.ts';
+import { buildCaption, buildDigestCaption, HiddenFieldsError, trackedUrl } from './content/caption.ts';
 import { selectTenders, WINDOW_DAYS } from './content/select.ts';
 import { addDays, inCairo } from './dates.ts';
 import { APPROVAL_CLOSES_BEFORE_MINUTES } from './kinds.ts';
@@ -117,10 +117,14 @@ export function createDayPosts(options: DayPostsOptions): DayPosts {
     );
   };
 
-  const captionsFor = (tender: Tender, platforms: Platform[]): Partial<Record<Platform, string>> => {
-    const caption = buildCaption(tender, rules.entityNameMode);
-    return Object.fromEntries(platforms.map((p) => [p, p === 'telegram' ? caption.telegram : caption.feed]));
-  };
+  /** Each platform's caption, its link marked with the platform so the site counts where clicks come from (EXT-03) */
+  const captionsFor = (tender: Tender, platforms: Platform[]): Partial<Record<Platform, string>> =>
+    Object.fromEntries(
+      platforms.map((p) => {
+        const caption = buildCaption({ ...tender, public_url: trackedUrl(tender.public_url, p) }, rules.entityNameMode);
+        return [p, p === 'telegram' ? caption.telegram : caption.feed];
+      }),
+    );
 
   /**
    * A new PNG of the tender's post with this picture; never overwrites one an older revision shows. Only once it is
