@@ -17,6 +17,7 @@ Every requirement of TenderShare with a stable ID. Format: [conventions.md](conv
 | S5 | Supervisor's decisions on review batch 5 (architecture overview) | 2026-11-26 |
 | S6 | Supervisor's answer on refusing a malformed site answer: either way, the more suitable one (ADR-020) | 2026-11-27 |
 | S7 | Conversation with the supervisor: each day's post images made through OpenAI's image API (ADR-023) | 2026-11-27 |
+| S8 | Supervisor's decision on LinkedIn's rules against browser automation: the browser now, the official API once granted (ADR-041) | 2026-11-29 |
 
 ## SRC · Site data API
 
@@ -67,6 +68,7 @@ Every requirement of TenderShare with a stable ID. Format: [conventions.md](conv
 | PUB-06 | API publishers retry twice with a wait when nothing was published, then mark the post failed and alert the admin; browser publishers do not retry and alert with a screenshot; a result that is not known is never retried by itself; a post is never published twice (ADR-016) | feature | S2, S5 | agreed |
 | PUB-07 | When the machine was off, a post more than one hour past its time is not published late; it goes back to the board for a new time | feature | S1 | agreed |
 | PUB-08 | How does Instagram get the image at a public URL: an unpublished Facebook photo (proposed) or an upload endpoint in both sites? Answer: an unpublished Facebook photo (ADR-006) | question | S1 | agreed |
+| PUB-09 | Once LinkedIn grants the Community Management API, approved LinkedIn posts go out through it instead of the browser, behind the same publisher interface (ADR-041) | feature | S8 | agreed |
 
 ## EXT · Later
 

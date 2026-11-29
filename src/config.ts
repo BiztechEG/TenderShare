@@ -53,6 +53,11 @@ export interface Config {
    */
   instagram: { accountId: string } | null;
   /**
+   * The LinkedIn company page the approved posts go to through the program's browser (PUB-04, ADR-040, ADR-042): its
+   * number, from its admin link. Null when not set: nothing is published on LinkedIn.
+   */
+  linkedin: { pageId: string } | null;
+  /**
    * The post image from OpenAI's image API (CNT-09, ADR-023, ADR-026): the key, the model, the quality and the images
    * a Cairo day may make. Null when no key is set or the cap is 0: the posts take library images (CNT-04).
    */
@@ -206,6 +211,9 @@ export function loadConfig(env: Env, rootDir: string): Config {
   if (accountId !== undefined && !/^\d{5,}$/.test(accountId)) problems.push(`INSTAGRAM_ACCOUNT_ID must be the account's ID (digits only); the value set (${accountId.length} characters) is not`);
   if (accountId !== undefined && (pageId === undefined || pageToken === undefined)) problems.push('INSTAGRAM_ACCOUNT_ID needs FACEBOOK_PAGE_ID and FACEBOOK_PAGE_TOKEN: Instagram is published with the page token');
 
+  const linkedInPage = value('LINKEDIN_PAGE_ID');
+  if (linkedInPage !== undefined && !/^\d{3,}$/.test(linkedInPage)) problems.push(`LINKEDIN_PAGE_ID must be the company page's number from its admin link (linkedin.com/company/<number>/admin); the value set (${linkedInPage.length} characters) is not`);
+
   // The key is a secret: a problem with it never repeats its value.
   const openAiKey = value('OPENAI_API_KEY');
   if (openAiKey !== undefined && /\s/.test(openAiKey)) problems.push('OPENAI_API_KEY must be one word, with no spaces');
@@ -248,6 +256,7 @@ export function loadConfig(env: Env, rootDir: string): Config {
     telegram: telegramToken === undefined ? null : { token: telegramToken, chatIds: [...new Set(chatIds)], channel },
     facebook: pageId === undefined || pageToken === undefined ? null : { pageId, token: pageToken, version: graphVersion },
     instagram: accountId === undefined ? null : { accountId },
+    linkedin: linkedInPage === undefined ? null : { pageId: linkedInPage },
     images: openAiKey === undefined || imagesPerDay === 0 ? null : { apiKey: openAiKey, model: imageModel, quality: imageQuality as ImageQuality, perDay: imagesPerDay },
   };
 }

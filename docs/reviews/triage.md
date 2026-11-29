@@ -42,6 +42,7 @@
 | 34 | EXT-03 part 2 of 3, the old site records a click (old site commit `05eed0f`; ADR-037) | Codex | triaged: 2 accepted and fixed |
 | 35 | EXT-03 part 3 of 3, the new system records a click (new site working tree, not committed; ADR-038) | Codex | triaged: no findings |
 | 36 | PUB-04 part 1 of 2, the engine's daily limit (commit `3b89deb` on branch `PUB-04-linkedin-page`; ADR-039) | Codex | triaged: 2 accepted and fixed |
+| 37 | PUB-04 part 2 of 2, the LinkedIn publisher (working tree on branch `PUB-04-linkedin-page`, not committed; ADR-042) | Codex | triaged: 4 accepted and fixed |
 
 <!-- One section per batch:
 
@@ -494,3 +495,14 @@ No bug found; both findings are about a missing test and a stale line. Fixes on 
 |---|---|---|
 | RV36-01 | accepted and fixed | True: the claim tests lowered the setting, and the restore test only refused a new approval. Added "holds back one approved before a post recorded on the restore page filled the day": approved with a limit of 1, then a LinkedIn post of that day recorded on the restore page; at its time `claim` holds it back with `LIMIT_NOTE` and the admin is told once. It fails with the claim's check taken out |
 | RV36-02 | accepted and fixed | True: `docs/requirements.md` (PUB-04) and the card's criterion still said 1 to start. Both now say 2, the day's post and the archive post, naming ADR-039 |
+
+## Batch 37: PUB-04 part 2 (the LinkedIn publisher)
+
+All four are true. Each fix has a test that failed before it. Fixes on branch `PUB-04-linkedin-page`, not committed yet.
+
+| Finding | Verdict | What was done |
+|---|---|---|
+| RV37-01 | accepted and fixed | True: after the kill switch said go, the Post click could wait up to 30 seconds for the button and then land after the switch went on. Post is now checked ready right before the kill switch, with no pause between, and the click waits at most `POST_CLICK_MS` (1 second). A click Playwright gave up on (`TimeoutError`) never landed, so it is `NothingPublished`. Any other click error stays `MayHavePublished`. Test: the stand-in page covers Post for 2.5 seconds once the caption is in, and nothing is posted. It fails with the old 30-second wait |
+| RV37-02 | accepted and fixed | True: the link was the page's first `/feed/update/urn:li:` link, which an older post could be. It is now the link named "View post" (`LINKEDIN_UI.viewPost`) with that address. Test: an older post's link above everything, and the notice's link is the one given back |
+| RV37-03 | accepted and fixed | True: `newPage()` ran outside the steps before Post, so a failure there became `unknown`. It is now `NothingPublished`. Test: a context with no page whose `newPage` rejects |
+| RV37-04 | accepted and fixed | True: when the answer could not be saved, that alert left out the screenshot. Both alerts now end with the same line (`pictureOf`). Test: `settle` throws, and the one alert names the screenshot |

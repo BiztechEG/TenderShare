@@ -10,6 +10,8 @@ import { RESTORE_ITEMS } from './tenders/restore-items.ts';
 import { actionsByKind, ARCHIVE_KIND, type ArchivePost, createArchivePost } from './tenders/archive-post.ts';
 import { createFacebookPublisher } from './engine/publish/facebook.ts';
 import { createInstagramPublisher } from './engine/publish/instagram.ts';
+import { createBrowser, openProfile, profileDir } from './engine/publish/browser.ts';
+import { createLinkedInPublisher } from './engine/publish/linkedin.ts';
 import { createTelegramPublisher } from './engine/publish/telegram.ts';
 import { createDayPosts, DAY_POSTS_JOB, DAY_POSTS_PATTERN, DIGEST_KIND, type DayPosts } from './tenders/day-posts.ts';
 import { TENDERS_SCHEMA } from './tenders/db/steps.ts';
@@ -55,6 +57,8 @@ const sameDisk = backupWarning(config);
 if (sameDisk) log.warn(sameDisk);
 
 let program: Program;
+// The program's browser profile, shared by the browser publishers so it opens in one place at a time (ADR-040).
+const browser = createBrowser(() => openProfile(profileDir(config.dataDir), { visible: false }));
 // Made with the posts, so the board and the bot have its "swap" and "new image" from the start (CNT-10).
 let dayPosts: DayPosts | undefined;
 let archivePost: ArchivePost | undefined;
@@ -98,6 +102,8 @@ try {
       ...(config.facebook ? { facebook: createFacebookPublisher(config.facebook) } : {}),
       // The account (PUB-03): its image from an unpublished photo of the page, with the page's token (ADR-006).
       ...(config.facebook && config.instagram ? { instagram: createInstagramPublisher({ ...config.facebook, accountId: config.instagram.accountId }) } : {}),
+      // The company page (PUB-04): through the program's browser, off the screen, one post at a time (ADR-040, ADR-042).
+      ...(config.linkedin ? { linkedin: createLinkedInPublisher({ browser, pageId: config.linkedin.pageId, screenshotDir: path.join(config.dataDir, 'screenshots') }) } : {}),
     },
   });
 } catch (err) {
@@ -121,6 +127,9 @@ else log.info(`Facebook posts go to page ${config.facebook.pageId} (Graph API ${
 
 if (!config.instagram) log.warn('INSTAGRAM_ACCOUNT_ID is not set: approved posts are not published on Instagram, and are missed an hour after their time');
 else log.info(`Instagram posts go to account ${config.instagram.accountId}`);
+
+if (!config.linkedin) log.warn('LINKEDIN_PAGE_ID is not set: approved posts are not published on LinkedIn, and are missed an hour after their time');
+else log.info(`LinkedIn posts go to company page ${config.linkedin.pageId} through the program's browser`);
 
 if (!config.images) log.warn('OPENAI_API_KEY is not set (or OPENAI_IMAGES_PER_DAY is 0): every post takes a sector library image');
 else log.info(`Post images from OpenAI: ${config.images.model}, ${config.images.quality} quality, at most ${config.images.perDay} a day`);

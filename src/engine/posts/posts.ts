@@ -207,8 +207,8 @@ const COUNTED: readonly TargetState[] = ['approved', 'publishing', 'published', 
 /** When its time comes, only those that reached `publishing` count: an approved one later that day waits its turn */
 const REACHED: readonly TargetState[] = ['publishing', 'published', 'failed', 'unknown'];
 
-/** What a platform answered for a target its publisher claimed (PUB-01, ADR-016) */
-export type Outcome = { state: 'published'; link: string } | { state: 'failed' | 'unknown'; error: string };
+/** What a platform answered for a target its publisher claimed (PUB-01, ADR-016); a browser publisher's failure has its screenshot (PUB-04) */
+export type Outcome = { state: 'published'; link: string } | { state: 'failed' | 'unknown'; error: string; screenshot?: string };
 
 /** A target handed to its publisher: the post as it was approved */
 export interface Claimed {
@@ -680,11 +680,11 @@ export function createPosts(db: Db, options: PostsOptions) {
         .get(targetId) as { post_id: number; revision: number } | undefined;
       if (!row) throw new Error(`Target ${targetId} is not publishing: its answer was not saved`);
       if (outcome.state === 'published') {
-        db.prepare("UPDATE post_targets SET state = 'published', external_id = ?, last_error = NULL WHERE id = ?").run(outcome.link, targetId);
+        db.prepare("UPDATE post_targets SET state = 'published', external_id = ?, last_error = NULL, screenshot = NULL WHERE id = ?").run(outcome.link, targetId);
         event(row.post_id, targetId, row.revision, 'scheduler', 'published', { link: outcome.link });
       } else {
-        db.prepare('UPDATE post_targets SET state = ?, last_error = ? WHERE id = ?').run(outcome.state, outcome.error, targetId);
-        event(row.post_id, targetId, row.revision, 'scheduler', outcome.state, { error: outcome.error });
+        db.prepare('UPDATE post_targets SET state = ?, last_error = ?, screenshot = ? WHERE id = ?').run(outcome.state, outcome.error, outcome.screenshot ?? null, targetId);
+        event(row.post_id, targetId, row.revision, 'scheduler', outcome.state, { error: outcome.error, ...(outcome.screenshot ? { screenshot: outcome.screenshot } : {}) });
       }
     }),
 

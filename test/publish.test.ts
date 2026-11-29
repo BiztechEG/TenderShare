@@ -5,7 +5,7 @@ import { InputFile } from 'grammy';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Platform } from '../src/engine/platforms.ts';
 import { createPosts, type Outcome } from '../src/engine/posts/posts.ts';
-import { createPublishing, NothingPublished, type Publisher } from '../src/engine/publish/publisher.ts';
+import { createPublishing, MayHavePublished, NothingPublished, type Publisher } from '../src/engine/publish/publisher.ts';
 import { createTelegramPublisher, TELEGRAM_CAPTION_LIMIT, TELEGRAM_TEXT_LIMIT } from '../src/engine/publish/telegram.ts';
 import { postsDb, ready, TEST_KINDS } from './fixtures/posts.ts';
 import { TOKEN } from './fixtures/telegram.ts';
@@ -263,5 +263,54 @@ describe('PUB-01 the Telegram channel publisher', () => {
     const lost = await failing(reset).publish(claimed({ image: imageFile() })).catch((e: unknown) => e);
     expect(lost).not.toBeInstanceOf(NothingPublished);
     expect((lost as Error).message).not.toContain(TOKEN);
+  });
+});
+
+describe('PUB-04 a browser publisher failure keeps its screenshot', () => {
+  const SHOT = 'C:/data/screenshots/linkedin-2-2026-11-27T08-00-30-000Z.png';
+  const failing = (err: Error) => (): Partial<Record<Platform, Publisher>> => ({
+    facebook: {
+      browser: true,
+      publish: async () => {
+        throw err;
+      },
+    },
+  });
+  const screenshotOf = (db: ReturnType<typeof postsDb>, id: number) => (db.prepare('SELECT screenshot FROM post_targets WHERE id = ?').get(id) as { screenshot: string | null }).screenshot;
+
+  it('saves it with a failed target and gives its path in the alert', async () => {
+    const { db, publishing, target, alerts } = approved('2026-11-27T10:00', failing(new NothingPublished('لينكدإن طلب تسجيل الدخول', SHOT)));
+    await publishing.run();
+    expect(target('facebook').state).toBe('failed');
+    expect(screenshotOf(db, target('facebook').id)).toBe(SHOT);
+    expect(alerts).toEqual([`البوست 1 على فيسبوك (ميعاده 2026-11-27 10:00) ماتنشرش: لينكدإن طلب تسجيل الدخول. اديله ميعاد جديد من البورد لو عايزه يتبعت تاني\nصورة الصفحة ساعتها: ${SHOT}`]);
+  });
+
+  it('saves it with a target that may have gone out, which becomes unknown and is never retried', async () => {
+    const { db, publishing, target, alerts } = approved('2026-11-27T10:00', failing(new MayHavePublished('لينكدإن ماأكدش النشر', SHOT)), [1]);
+    await publishing.run();
+    expect(target('facebook').state).toBe('unknown');
+    expect(screenshotOf(db, target('facebook').id)).toBe(SHOT);
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0]).toContain('مش معروف اتنشر ولا لأ (لينكدإن ماأكدش النشر)');
+    expect(alerts[0]!.endsWith(`\nصورة الصفحة ساعتها: ${SHOT}`)).toBe(true);
+  });
+
+  it('names it in the alert when the answer could not be saved (RV37-04)', async () => {
+    const { posts, publishing, alerts } = approved('2026-11-27T10:00', failing(new NothingPublished('لينكدإن طلب تسجيل الدخول', SHOT)));
+    posts.settle = (() => {
+      throw new Error('database is locked');
+    }) as unknown as typeof posts.settle;
+    await publishing.run();
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0]).toContain('ماتسجلتش في قاعدة البيانات');
+    expect(alerts[0]!.endsWith(`\nصورة الصفحة ساعتها: ${SHOT}`)).toBe(true);
+  });
+
+  it('saves none when the failure has no screenshot', async () => {
+    const { db, publishing, target, alerts } = approved('2026-11-27T10:00', failing(new NothingPublished('رفض')));
+    await publishing.run();
+    expect(screenshotOf(db, target('facebook').id)).toBeNull();
+    expect(alerts[0]).not.toContain('صورة الصفحة');
   });
 });

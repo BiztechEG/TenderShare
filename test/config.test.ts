@@ -32,6 +32,7 @@ describe('ENV-01 settings', () => {
       telegram: null,
       facebook: null,
       instagram: null,
+      linkedin: null,
       images: null,
     });
   });
@@ -195,6 +196,18 @@ describe('PUB-03 the Instagram account setting (ADR-035)', () => {
     const pasted = errorOf({ ...page, INSTAGRAM_ACCOUNT_ID: TOKEN });
     expect(pasted).toContain("INSTAGRAM_ACCOUNT_ID must be the account's ID (digits only); the value set (64 characters) is not");
     expect(pasted).not.toContain(TOKEN);
+  });
+});
+
+describe('PUB-04 the LinkedIn page setting', () => {
+  it('is off when not set, and on with the page number', () => {
+    expect(loadConfig(valid, root).linkedin).toBeNull();
+    expect(loadConfig({ ...valid, LINKEDIN_PAGE_ID: ' 145502081 ' }, root).linkedin).toEqual({ pageId: '145502081' });
+  });
+
+  it('refuses a value that is not the number, such as the whole link, without repeating it', () => {
+    const link = 'https://www.linkedin.com/company/145502081/admin/dashboard';
+    expect(() => loadConfig({ ...valid, LINKEDIN_PAGE_ID: link }, root)).toThrow(`LINKEDIN_PAGE_ID must be the company page's number from its admin link (linkedin.com/company/<number>/admin); the value set (${link.length} characters) is not`);
   });
 });
 
