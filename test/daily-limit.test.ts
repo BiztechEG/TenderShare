@@ -151,6 +151,22 @@ describe('PUB-04 the daily limit checked again when the post\'s time comes (ADR-
     expect(posts.approve(second, 2, 'board', 'admin').approved).toHaveLength(1);
   });
 
+  it('holds back one approved before a post recorded on the restore page filled the day (RV36-01)', () => {
+    const { db, posts, setClock, linkedinOf, told } = limited(1);
+    const approved = posts.create(post('1', [{ platform: 'linkedin', at: '2026-11-27T10:00' }]));
+    posts.approve(approved, 1, 'board', 'admin');
+    // Run from a restored copy, the admin records a LinkedIn post of that day that went out from the lost database.
+    db.prepare('INSERT INTO settings_state (key, value, changed_at) VALUES (?, ?, ?)').run(BACKUP_COPY_KEY, '2026-11-27T05:00:00.000Z', '2026-11-27T06:00:00.000Z');
+    posts.recordRestored({ platform: 'linkedin', at: '2026-11-27T07:30', link: 'https://www.linkedin.com/feed/update/urn:li:activity:3', items: [{ kind: 'tender', id: '700' }] });
+    posts.finishRestore();
+    setClock('2026-11-27T10:00');
+
+    expect(posts.due()).toEqual([{ postId: approved, targetId: linkedinOf(approved).id, platform: 'linkedin' }]);
+    expect(posts.claim(linkedinOf(approved).id)).toBeNull();
+    expect(linkedinOf(approved)).toMatchObject({ state: 'expired', lastError: LIMIT_NOTE });
+    expect(told.map((e) => [e.post.id, e.reason])).toEqual([[approved, 'limit']]);
+  });
+
   it('can be taken off ("شيله")', () => {
     const { posts, setClock, first, second, linkedinOf } = lowered();
     setClock('2026-11-27T10:00');

@@ -116,7 +116,7 @@ Needs an Instagram business account linked to the page and `instagram_content_pu
 > status: in-progress | priority: P2 | layer: core | size: M | phase: 4 | depends: PUB-06
 
 - [ ] A browser profile for the program; the admin logs in once by hand
-- [ ] Approved posts go to the company page with human-like pauses; the daily limit is a setting (1 to start)
+- [ ] Approved posts go to the company page with human-like pauses; the daily limit is a setting (2 to start, the day's post and the archive post: ADR-039)
 - [x] The limit counts the day's targets that are approved or reached `publishing`, with posts recorded after a restore; approving past it is refused, and it is checked again before publishing (docs/architecture/overview.md §2)
 - [x] The same engine limit applies to Instagram, with its own setting (moved from PUB-03, ADR-035)
 - [ ] When the page looks different or posting fails, the post is marked failed with a screenshot, and not retried without the admin
@@ -130,6 +130,8 @@ Needs an Instagram business account linked to the page and `instagram_content_pu
 - 2026-11-29 [decision] ADR-039 (the supervisor chose to count every post and start LinkedIn at 2): `DAILY_LIMIT_<PLATFORM>` (LinkedIn and WhatsApp 2, Instagram 10); approving past it refused as a whole; one held back at its time waits on the board like a missed post; a limit the day's posts do not fit under stops the start
 - 2026-11-29 [decision] ADR-040 (the supervisor): the browser publishers use a real Chromium window kept off the screen; the one-time login opens it visible
 - 2026-11-29 [progress] Part 1 of 2 done: the daily limit in `src/engine/posts/posts.ts` (`dailyLimits`, `overLimit`, `approve`, `claim`, `LIMIT_NOTE`, `waitsForNewTime` in place of `isMissed`), `src/config.ts` (`DAILY_LIMIT_<PLATFORM>`), `src/program.ts` (`expiredText` for `limit`), `src/main.ts`, `.env.example`, ADR-039, overview §2 and §3. Test: `npx vitest run test/daily-limit.test.ts test/config.test.ts test/missed.test.ts`. Next: its review batch, then the LinkedIn publisher
+- 2026-11-29 [decision] ADR-041 (the supervisor): LinkedIn forbids browser automation that posts, so the page may be restricted; the browser publisher is built now with its safeguards, the supervisor asks for LinkedIn's Community Management API in parallel, and PUB-09 moves LinkedIn to it once granted
+- 2026-11-29 [fix] Review batch 36: RV36-01 a test that a post recorded on the restore page after an approval holds that target back at its time; RV36-02 the requirement and this card start the limit at 2, the day's post and the archive (ADR-039)
 
 ## PUB-05 · WhatsApp channel through WhatsApp Web
 > status: todo | priority: P2 | layer: core | size: M | phase: 4 | depends: PUB-04
@@ -143,3 +145,20 @@ Needs an Instagram business account linked to the page and `instagram_content_pu
 - 2026-11-28 [decision] ADR-033: a browser publisher says `browser: true` and is never retried by the engine; it still calls `posts.beforeRetry(targetId)` right before the step that publishes
 - 2026-11-29 [decision] ADR-039: WhatsApp's daily limit is in the engine already (`DAILY_LIMIT_WHATSAPP`, 2: the day's post and the archive)
 - 2026-11-29 [decision] ADR-040: a real Chromium window kept off the screen, with the same saved profile; the QR code login opens it visible
+
+## PUB-09 · LinkedIn company page through the official API
+> status: blocked | priority: P2 | layer: core | size: M | phase: 4 | depends: PUB-04
+
+LinkedIn forbids browser automation that posts (ADR-041). Its Community Management API posts as the company page with
+the `w_organization_social` permission: access is asked for in the LinkedIn Developer Portal with a verified business
+email and organization; the Development tier allows 500 calls an app a day. The member who authorizes the app needs an
+admin or content admin role on the page.
+
+- [ ] The supervisor has asked LinkedIn for the Community Management API for the company page, and the answer is recorded
+- [ ] Granted: approved LinkedIn posts go out through the API at their time, behind the same publisher interface (ADR-032), with retries like the other API publishers (ADR-033); the browser publisher is no longer used for LinkedIn
+- [ ] The access token's lifetime and how it is renewed are checked against LinkedIn's current docs, and the admin is told before it runs out
+- [ ] Refused: the browser publisher stays, and the reason is recorded here
+
+#### Log
+- 2026-11-29 [created] ADR-041: the supervisor chose the browser now and the official API once LinkedIn grants it
+- 2026-11-29 [blocked] Waits on LinkedIn's answer to the supervisor's request for the Community Management API

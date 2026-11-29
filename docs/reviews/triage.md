@@ -41,6 +41,7 @@
 | 33 | EXT-03 part 1 of 3, post links (commit `2859cf5` on branch `EXT-03-click-tracking`; ADR-036) | Codex | triaged: 1 supervisor decision (card FIX-01), 1 accepted and fixed |
 | 34 | EXT-03 part 2 of 3, the old site records a click (old site commit `05eed0f`; ADR-037) | Codex | triaged: 2 accepted and fixed |
 | 35 | EXT-03 part 3 of 3, the new system records a click (new site working tree, not committed; ADR-038) | Codex | triaged: no findings |
+| 36 | PUB-04 part 1 of 2, the engine's daily limit (commit `3b89deb` on branch `PUB-04-linkedin-page`; ADR-039) | Codex | triaged: 2 accepted and fixed |
 
 <!-- One section per batch:
 
@@ -484,3 +485,12 @@ the batch 34 fixes. That is the version the new site must match, so the comparis
 | Finding | Verdict | What was done |
 |---|---|---|
 | (none) | no findings | Nothing to fix |
+
+## Batch 36: PUB-04 part 1 (the daily limit)
+
+No bug found; both findings are about a missing test and a stale line. Fixes on branch `PUB-04-linkedin-page`, not committed yet.
+
+| Finding | Verdict | What was done |
+|---|---|---|
+| RV36-01 | accepted and fixed | True: the claim tests lowered the setting, and the restore test only refused a new approval. Added "holds back one approved before a post recorded on the restore page filled the day": approved with a limit of 1, then a LinkedIn post of that day recorded on the restore page; at its time `claim` holds it back with `LIMIT_NOTE` and the admin is told once. It fails with the claim's check taken out |
+| RV36-02 | accepted and fixed | True: `docs/requirements.md` (PUB-04) and the card's criterion still said 1 to start. Both now say 2, the day's post and the archive post, naming ADR-039 |
