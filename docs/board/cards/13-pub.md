@@ -113,12 +113,12 @@ Needs an Instagram business account linked to the page and `instagram_content_pu
 - 2026-11-28 [fix] Review batch 32: RV32-01 the engine gives each publisher `StillGo` (`posts.beforeRetry`, ADR-027), and Instagram asks it right before `media_publish`, so a kill switch turned on while the container gets ready stops the post (back to `approved`, `KillSwitchOn`); RV32-02 Meta's parsed error message is hidden again, for a token written with JSON escapes; RV32-03 the README finds the account ID with the user token; RV32-04 the README adds `ads_read` and `ads_management` for a role through a Business Manager. Files: `src/engine/publish/publisher.ts`, `src/engine/publish/instagram.ts`, `src/engine/publish/graph.ts`, `README.md`, `test/instagram.test.ts`
 
 ## PUB-04 · LinkedIn company page through the browser
-> status: todo | priority: P2 | layer: core | size: M | phase: 4 | depends: PUB-06
+> status: in-progress | priority: P2 | layer: core | size: M | phase: 4 | depends: PUB-06
 
 - [ ] A browser profile for the program; the admin logs in once by hand
 - [ ] Approved posts go to the company page with human-like pauses; the daily limit is a setting (1 to start)
-- [ ] The limit counts the day's targets that are approved or reached `publishing`, with posts recorded after a restore; approving past it is refused, and it is checked again before publishing (docs/architecture/overview.md §2)
-- [ ] The same engine limit applies to Instagram, with its own setting (moved from PUB-03, ADR-035)
+- [x] The limit counts the day's targets that are approved or reached `publishing`, with posts recorded after a restore; approving past it is refused, and it is checked again before publishing (docs/architecture/overview.md §2)
+- [x] The same engine limit applies to Instagram, with its own setting (moved from PUB-03, ADR-035)
 - [ ] When the page looks different or posting fails, the post is marked failed with a screenshot, and not retried without the admin
 - [ ] Right before the step that publishes, it asks `posts.beforeRetry(targetId)`; when the kill switch went on during the pauses, nothing is sent and the target is back to `approved` (ADR-027, RV24-06)
 
@@ -126,6 +126,10 @@ Needs an Instagram business account linked to the page and `instagram_content_pu
 - 2026-11-23 [created]
 - 2026-11-28 [decision] ADR-033: a browser publisher says `browser: true` and is never retried by the engine; it still calls `posts.beforeRetry(targetId)` right before the step that publishes
 - 2026-11-28 [decision] ADR-035: the engine's daily limit per platform is built here, and Instagram gets its own setting (moved from PUB-03)
+- 2026-11-29 [start] Branch `PUB-04-linkedin-page`. Two parts, each with its own review batch: the engine's daily limit, then the LinkedIn publisher
+- 2026-11-29 [decision] ADR-039 (the supervisor chose to count every post and start LinkedIn at 2): `DAILY_LIMIT_<PLATFORM>` (LinkedIn and WhatsApp 2, Instagram 10); approving past it refused as a whole; one held back at its time waits on the board like a missed post; a limit the day's posts do not fit under stops the start
+- 2026-11-29 [decision] ADR-040 (the supervisor): the browser publishers use a real Chromium window kept off the screen; the one-time login opens it visible
+- 2026-11-29 [progress] Part 1 of 2 done: the daily limit in `src/engine/posts/posts.ts` (`dailyLimits`, `overLimit`, `approve`, `claim`, `LIMIT_NOTE`, `waitsForNewTime` in place of `isMissed`), `src/config.ts` (`DAILY_LIMIT_<PLATFORM>`), `src/program.ts` (`expiredText` for `limit`), `src/main.ts`, `.env.example`, ADR-039, overview §2 and §3. Test: `npx vitest run test/daily-limit.test.ts test/config.test.ts test/missed.test.ts`. Next: its review batch, then the LinkedIn publisher
 
 ## PUB-05 · WhatsApp channel through WhatsApp Web
 > status: todo | priority: P2 | layer: core | size: M | phase: 4 | depends: PUB-04
@@ -137,3 +141,5 @@ Needs an Instagram business account linked to the page and `instagram_content_pu
 #### Log
 - 2026-11-23 [created]
 - 2026-11-28 [decision] ADR-033: a browser publisher says `browser: true` and is never retried by the engine; it still calls `posts.beforeRetry(targetId)` right before the step that publishes
+- 2026-11-29 [decision] ADR-039: WhatsApp's daily limit is in the engine already (`DAILY_LIMIT_WHATSAPP`, 2: the day's post and the archive)
+- 2026-11-29 [decision] ADR-040: a real Chromium window kept off the screen, with the same saved profile; the QR code login opens it visible

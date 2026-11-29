@@ -86,6 +86,8 @@ try {
     },
     telegram: config.telegram ?? undefined,
     killSwitch: config.killSwitch,
+    // How many a platform may post on one Cairo day, the archive post included (PUB-04, ADR-039).
+    dailyLimits: config.dailyLimits,
     backup: config.backup,
     // A post recorded on the restore page is built on tenders, by their IDs, so they count as posted (ENV-06, CNT-01).
     restoreItems: RESTORE_ITEMS,

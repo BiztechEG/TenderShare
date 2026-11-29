@@ -24,6 +24,11 @@ export interface Config {
   postsPerDay: Record<Platform, number>;
   /** Each platform's post times, "HH:MM" Cairo time, earliest first: the day's first post takes the first (CNT-10) */
   postTimes: Record<Platform, string[]>;
+  /**
+   * The most targets a platform may have on one Cairo day, every kind of post counted (PUB-04, ADR-039): approving past
+   * it is refused, and it is checked again when the post's time comes. A platform not named has no limit.
+   */
+  dailyLimits: Partial<Record<Platform, number>>;
   /** Every n-th post of the day is a paid tender's teaser; 0 makes none (CNT-07, ADR-024) */
   paidEvery: number;
   /** The daily archive post (CNT-08, ADR-008, ADR-025): its platforms, the Cairo times it is looked for, and the fewest tenders it is made for */
@@ -144,6 +149,21 @@ export function loadConfig(env: Env, rootDir: string): Config {
   if (TIME.test(archive.from) && TIME.test(archive.until) && archive.from >= archive.until) {
     problems.push(`ARCHIVE_FROM (${archive.from}) must be earlier than ARCHIVE_UNTIL (${archive.until})`);
   }
+  // Each platform's limit, every post counted (ADR-039): the day's posts, Telegram's digest and the archive must fit
+  // under it, or the approval of the last one would be refused every day.
+  const dailyLimits: Partial<Record<Platform, number>> = {};
+  for (const p of PLATFORMS) {
+    const name = `DAILY_LIMIT_${p.toUpperCase()}`;
+    const fallback = DEFAULT_DAILY_LIMITS[p];
+    if (value(name) === undefined && fallback === undefined) continue;
+    const limit = wholeNumber(name, fallback ?? 0, 1, 50);
+    dailyLimits[p] = limit;
+    const extra = [p === 'telegram' && 'the digest', archive.platforms.includes(p) && 'the archive post'].filter((e) => e !== false);
+    const day = postsPerDay[p] + extra.length;
+    if (Number.isInteger(limit) && Number.isInteger(postsPerDay[p]) && day > limit) {
+      problems.push(`${name} is ${limit}, but ${p} gets ${day} posts a day (${[`POSTS_PER_DAY_${p.toUpperCase()}`, ...extra].join(', ')}): raise it, or post less there`);
+    }
+  }
   const digestSize = wholeNumber('TELEGRAM_DIGEST_SIZE', 5, 3, 5);
   const skippedTenderTypes = (value('SKIPPED_TENDER_TYPES') ?? 'استدراك,نتيجة')
     .split(',')
@@ -220,6 +240,7 @@ export function loadConfig(env: Env, rootDir: string): Config {
     entityNameMode: entityNameMode as EntityNameMode,
     postsPerDay,
     postTimes,
+    dailyLimits,
     paidEvery,
     archive,
     digestSize,
@@ -276,6 +297,11 @@ const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 /** CNT-01: 3 for Facebook, Instagram and Telegram (10:00, 14:30, 20:00, PUB-01); 1 for LinkedIn and WhatsApp (PUB-04). */
 const DEFAULT_POSTS_PER_DAY: Record<Platform, number> = { telegram: 3, facebook: 3, instagram: 3, linkedin: 1, whatsapp: 1 };
+/**
+ * ADR-039: LinkedIn and WhatsApp 2 (the day's post and the archive), Instagram 10 (its 3 posts and the archive, far
+ * under Meta's own limit, which PUB-03 asks before each post); Telegram and Facebook none.
+ */
+const DEFAULT_DAILY_LIMITS: Partial<Record<Platform, number>> = { instagram: 10, linkedin: 2, whatsapp: 2 };
 /** PUB-01: 10:00, 14:30 and 20:00; LinkedIn's and WhatsApp's one post is the day's first, at 10:00 (CNT-10, the supervisor on 2026-11-27). */
 const DEFAULT_POST_TIMES: Record<Platform, string> = { telegram: '10:00,14:30,20:00', facebook: '10:00,14:30,20:00', instagram: '10:00,14:30,20:00', linkedin: '10:00', whatsapp: '10:00' };
 
