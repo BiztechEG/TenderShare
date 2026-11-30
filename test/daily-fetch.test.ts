@@ -171,10 +171,18 @@ describe('SRC-04 a malformed answer', () => {
     expect(fetches(db)[0]).toMatchObject({ outcome: 'refused', tender_count: null, left_out: null, reason: expect.stringContaining('tender 2') });
   });
 
-  it('refuses an answer that is not JSON', async () => {
-    const { daily, alerts } = setup([new Response('<html>Server error page</html>', { status: 200 })]);
+  // The program writes every alert to its log too (src/program.ts), so the alert and the fetch record cover the log.
+  it('FIX-05: refuses an answer that is not JSON, and the alert and the fetch record say what came instead', async () => {
+    const page = `<html><body><p>Server error page</p><p>Request: http://site.test/api/social/tenders?since=x with ${SECRET}</p></body></html>`;
+    const { daily, db, alerts, lines } = setup([new Response(page, { status: 200, headers: { 'content-type': 'text/html' } })]);
     expect(await daily.run()).toMatchObject({ outcome: 'refused' });
-    expect(alerts[0]).toContain('the answer is not JSON');
+    const detail = 'the answer is not JSON (200, text/html): "Server error page Request: [a link] with [the secret]"';
+    expect(alerts[0]).toContain(detail);
+    expect(fetches(db)[0]!.reason).toContain(detail);
+    for (const text of [...alerts, ...lines, String(fetches(db)[0]!.reason)]) {
+      expect(text).not.toContain(SECRET);
+      expect(text).not.toContain('since=x');
+    }
   });
 });
 

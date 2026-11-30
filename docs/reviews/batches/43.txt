@@ -1,0 +1,14 @@
+Batch 43: card FIX-05 (a site answer that is not JSON says what came instead).
+
+Read the diff in tools/review/logs/batch-43.diff: uncommitted work on branch FIX-05-not-json-details.
+- src/tenders/site/client.ts: notJson() builds the error for an answer that is not JSON.
+- test/site-client.test.ts (new file).
+- docs/board/cards/03-fix.md: the FIX-05 card (the FIX-06 card there is only recorded, not done: skip it).
+Skip NEXT.md.
+
+Check: the error names the status, the content type and at most about 200 characters of the text, with tags,
+scripts, styles and runs of spaces removed; the secret (SOCIAL_API_SECRET, sent as a Bearer token) can never
+appear in the message, log or alert; the URL is not in it; nothing else in ask() changed; the tests prove each
+rule and would fail without the change. The message goes into the log and a Telegram alert.
+
+Run no builds or tests.

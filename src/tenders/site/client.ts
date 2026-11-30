@@ -97,8 +97,31 @@ async function ask(request: SiteRequest, path: string, notFoundIsAnswer: boolean
   try {
     return JSON.parse(text);
   } catch {
-    throw new ContractError(['the answer is not JSON']);
+    throw notJson(response, text, secret);
   }
+}
+
+/** How much of an answer that is not JSON the error shows */
+const SHOWN = 200;
+
+/**
+ * Says what came instead of JSON (FIX-05): the status, the content type and the answer's first characters, with its
+ * tags, scripts, styles, links and runs of spaces removed, so an HTML error page reads as its text. The secret never
+ * shows, wherever the answer repeats it, and neither does a URL with its query (RV43-01, RV43-02).
+ */
+function notJson(response: Response, text: string, secret: string): ContractError {
+  const hide = (value: string) => (secret ? value.split(secret).join('[the secret]') : value);
+  const type = hide(response.headers.get('content-type') ?? 'no content type');
+  let shown = hide(text)
+    // A script or style ends at its closing tag, spaces allowed, or at the end of an answer cut short (RV43-03)
+    .replace(/<(script|style)\b[\s\S]*?(<\/\1\s*>|$)/gi, ' ')
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/&nbsp;/g, ' ')
+    .replace(/\b[a-z][a-z0-9+.-]*:\/\/\S+/gi, '[a link]')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (shown.length > SHOWN) shown = `${shown.slice(0, SHOWN)}…`;
+  return new ContractError([`the answer is not JSON (${response.status}, ${type}): ${shown ? `"${shown}"` : 'empty'}`]);
 }
 
 function describe(err: unknown): string {
