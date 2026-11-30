@@ -266,3 +266,75 @@ describe('APR-06 the history page', () => {
     expect(await get('/history')).toContain('<nav><a href="/">بورد الموافقة</a><a href="/history" class="here" aria-current="page">التاريخ</a></nav>');
   });
 });
+
+describe('APR-06 review batch 45', () => {
+  function onePost() {
+    let now = new Date('2026-12-01T09:00');
+    const db = postsDb();
+    const posts = createPosts(db, { kinds: TEST_KINDS, now: () => now });
+    const id = posts.create(ready({ endsAt: '2026-12-31T23:59', items: [{ kind: 'tender', id: '700' }], targets: [{ platform: 'telegram', at: '2026-12-01T10:00' }] }));
+    const target = () => posts.get(id)!.targets[0]!;
+    return { db, posts, id, target, at: (t: string) => (now = new Date(t)) };
+  }
+
+  it('RV45-01: a failed post given a new time waits for approval again, and says nobody approved once that closes', async () => {
+    const { posts, id, target, at } = onePost();
+    posts.approve(id, 1, 'board', 'board');
+    at('2026-12-01T10:00');
+    posts.claim(target().id);
+    posts.settle(target().id, { state: 'failed', error: 'Graph 500' });
+    at('2026-12-01T12:00');
+    posts.setTime(id, 1, 'telegram', '2026-12-01T20:00', 'board');
+    const get = boardOf(posts);
+    expect(await get('/history?from=2026-12-01&to=2026-12-01')).toContain('<td class="why decided">مستني الموافقة</td>');
+    at('2026-12-01T19:31');
+    posts.expire();
+    expect(await get('/history?from=2026-12-01&to=2026-12-01')).toContain('<td class="why decided">ماحدش وافق لحد 7:30 م</td>');
+  });
+
+  it('RV45-02: the search finds a post by a tender swapped out of it, as well as the one swapped in', async () => {
+    const { posts, id } = onePost();
+    posts.replaceContent(id, 1, { items: [{ kind: 'tender', id: '701' }] }, 'board', 'item swapped');
+    expect(posts.history({ from: '2026-12-01', to: '2026-12-01', items: [{ kind: 'tender', id: '700' }] }).map((p) => p.id)).toEqual([id]);
+    expect(posts.history({ from: '2026-12-01', to: '2026-12-01', items: [{ kind: 'tender', id: '701' }] }).map((p) => p.id)).toEqual([id]);
+    expect(posts.history({ from: '2026-12-01', to: '2026-12-01', items: [{ kind: 'archive', id: '700' }] })).toEqual([]);
+    expect(posts.history({ from: '2026-12-01', to: '2026-12-01', items: [{ kind: null, id: '700' }] }).map((p) => p.id)).toEqual([id]);
+    expect(await boardOf(posts)('/history?item=700')).toContain('اتبدّل من البورد: 700 بـ 701');
+  });
+
+  it('RV45-03: a retry is recorded with why the attempt before it failed, and the record says so', async () => {
+    const { posts, id, target, at } = onePost();
+    posts.approve(id, 1, 'board', 'board');
+    at('2026-12-01T10:00');
+    posts.claim(target().id);
+    at('2026-12-01T10:01');
+    expect(posts.retry(target().id, 2, 'Graph 500')).toBe('go');
+    posts.settle(target().id, { state: 'published', link: 'https://t.me/c/1/2' });
+    expect(posts.events([id]).get(id)!.find((e) => e.action === 'retrying')!.detail).toEqual({ attempt: 2, error: 'Graph 500' });
+    expect(await boardOf(posts)('/history?from=2026-12-01&to=2026-12-01')).toContain('<span class="at">10:01 ص</span>محاولة رقم 2 على تليجرام (اللي قبلها فشلت: Graph 500)');
+  });
+
+  it('RV45-04: on a narrow screen, where rows are blocks, a closed record stays hidden', async () => {
+    const { posts } = onePost();
+    const html = await boardOf(posts)('/history?from=2026-12-01&to=2026-12-01');
+    const narrow = html.slice(html.indexOf('@media (max-width: 900px)'));
+    expect(narrow.indexOf('#history tr[hidden] { display: none; }')).toBeGreaterThan(narrow.indexOf('#history tr, #history td { display: block; }'));
+  });
+
+  it('RV45-05: only http(s) links become links, escaped inside href, on the platform and in the record', async () => {
+    const { posts, id, target, at } = onePost();
+    posts.create(ready({ endsAt: '2026-12-31T23:59', items: [{ kind: 'tender', id: '702' }], targets: [{ platform: 'facebook', at: '2026-12-01T10:00' }] }));
+    posts.approve(id, 1, 'board', 'board');
+    posts.approve(id + 1, 1, 'board', 'board');
+    at('2026-12-01T10:00');
+    posts.claim(target().id);
+    posts.settle(target().id, { state: 'published', link: 'javascript:alert(1)' });
+    const other = posts.get(id + 1)!.targets[0]!;
+    posts.claim(other.id);
+    posts.settle(other.id, { state: 'published', link: 'https://x.test/?a=1&b="2"' });
+    const html = await boardOf(posts)('/history?from=2026-12-01&to=2026-12-01');
+    expect(html).not.toContain('javascript:');
+    expect(html).not.toMatch(/href="data:/);
+    expect(html.match(/<a href="https:\/\/x\.test\/\?a=1&amp;b=&quot;2&quot;" target="_blank" rel="noreferrer">اللينك<\/a>/g)).toHaveLength(2);
+  });
+});

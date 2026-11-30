@@ -193,19 +193,23 @@ function row(post: Post, view: HistoryView): string {
 <tr class="record" id="record-${post.id}" hidden><td colspan="6"><ol>${record(events, first.slice(0, 10), view.today)}</ol></td></tr>`;
 }
 
-/** Who decided and when: the approval that still holds, a rejection, or approval left to close (APR-06) */
+/**
+ * Who decided and when: waiting for approval while a target waits for it; else the approval that still holds, a
+ * rejection, or approval left to close. A target sent again with a new time, or a platform added, waits for a new
+ * approval, so the one before no longer holds (RV45-01).
+ */
 function decision(post: Post, events: PostEvent[]): string {
+  if (post.targets.some((t) => t.state === 'prepared')) return 'مستني الموافقة';
   let said: string | null = null;
   for (const e of events) {
     const at = clock(localOf(e.at).slice(11, 16));
     const from = FROM[e.source] ? ` ${FROM[e.source]}` : '';
     if (e.action === 'approved') said = `اتوافق عليه${from} · ${at}`;
-    else if (e.action === 'back to prepared') said = null;
+    else if (e.action === 'back to prepared' || (e.action === 'time changed' && e.detail?.was) || (e.action === 'platforms changed' && Array.isArray(e.detail?.on) && e.detail.on.length > 0)) said = null;
     else if (e.action === 'rejected') said = `اترفض${from} · ${at}`;
     else if (e.action === 'expired' && e.detail?.reason === 'approval' && said === null && typeof e.detail.closedAt === 'string') said = `ماحدش وافق لحد ${clock(e.detail.closedAt.slice(11, 16))}`;
   }
   if (said !== null) return said;
-  if (post.targets.some((t) => t.state === 'prepared')) return 'مستني الموافقة';
   return events[0]?.source === 'restore' ? 'اتسجل من صفحة الاسترجاع' : '';
 }
 
@@ -308,10 +312,10 @@ function describeEvent(e: PostEvent, platforms: Platform[], today: string): { ht
     case 'publishing':
       return null;
     case 'retrying':
-      html = `محاولة تانية على ${on}${typeof d.attempt === 'number' ? ` (رقم ${d.attempt})` : ''}`;
+      html = `محاولة${typeof d.attempt === 'number' ? ` رقم ${d.attempt}` : ' تانية'} على ${on}${typeof d.error === 'string' ? ` (اللي قبلها فشلت: ${esc(d.error)})` : ''}`;
       break;
     case 'retry dropped':
-      html = `المحاولة على ${on} اتلغت: ${d.reason === 'kill switch' ? 'النشر اتوقف' : 'البرنامج وقف'}، ومفيش حاجة اتبعتت`;
+      html = `${typeof d.error === 'string' ? `المحاولة على ${on} فشلت: ${esc(d.error)}، واللي بعدها` : `المحاولة على ${on}`} اتلغت: ${d.reason === 'kill switch' ? 'النشر اتوقف' : 'البرنامج وقف'}، ومفيش حاجة اتبعتت`;
       break;
     case 'published':
       html = `اتنشر على ${on}${d.found ? ' (اتعرف لما البرنامج اشتغل)' : ''}${link(d.link)}`;
@@ -395,5 +399,7 @@ const STYLE = `
   #history thead { display: none; }
   #history td { border-bottom: 0; padding: 6px 12px; }
   #history tr { border-bottom: 1px solid #F0ECE4; }
+  /* A closed record stays closed when rows are blocks (RV45-04) */
+  #history tr[hidden] { display: none; }
 }
 `;

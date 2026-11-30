@@ -95,7 +95,7 @@ The engine's tables:
 | `posts` | One prepared post: its kind (named by the idea; for tenders `free`, `paid`, `digest`, `archive`), its end if it has one, current revision, caption per platform, image file |
 | `post_items` | The items a post is built on: the item kind and the idea's ID for it. For tenders: one `tender` for `free` and `paid`, 3 to 5 for `digest`, one `archive_day` for `archive`. "Never posted before" (CNT-01) is answered from here: an item in any post, whatever came of it, is not offered again (APR-01) |
 | `post_targets` | One row per post and platform: planned time, state, the revision it was approved at, who approved it and when, the platform's external ID, attempts, last error, screenshot path for browser publishers |
-| `events` | Every state change and publish attempt with its time and source (board, bot, scheduler, restore): the publish log |
+| `events` | Every state change and publish attempt with its time and source (board, bot, scheduler, restore): the publish log; a retry keeps why the attempt before it failed (RV45-03). The history page reads it as each post's record (APR-06) |
 | `bot_messages` | The approval bot's message with buttons for one revision of a post, per admin chat, and when its buttons were taken off (APR-02) |
 | `settings_state` | Values the admin changes while it runs and the engine's own marks: the kill switch, the day of the last successful backup (`last_backup`), and in a copy only, when it was made (`backup_copy`, ADR-028) |
 | `schema_steps` | Each schema step run, by owner (`engine`, `tenders`), number and name. A database holding a step the program does not know, or a known step under another name, stops the start (ENV-05) |

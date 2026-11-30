@@ -411,13 +411,13 @@ export function createPosts(db: Db, options: PostsOptions) {
    * `prepared` when the post changed while it was sent (another platform's new time): its approval was of an older
    * revision, which `due` no longer takes, so it is approved again (RV30-04)
    */
-  const dropRetry = (targetId: number, reason: 'kill switch' | 'stopped') => {
+  const dropRetry = (targetId: number, reason: 'kill switch' | 'stopped', error?: string) => {
     const row = publishingRow(targetId);
     if (!row) return;
     const current = (db.prepare('SELECT p.revision FROM post_targets t JOIN posts p ON p.id = t.post_id WHERE t.id = ?').get(targetId) as { revision: number }).revision;
     if (row.revision === current) db.prepare("UPDATE post_targets SET state = 'approved' WHERE id = ?").run(targetId);
     else db.prepare("UPDATE post_targets SET state = 'prepared', approved_revision = NULL, approved_by = NULL, approved_at = NULL WHERE id = ?").run(targetId);
-    event(row.post_id, targetId, row.revision, 'scheduler', 'retry dropped', { reason, ...(row.revision === current ? {} : { to: 'prepared', revision: current }) });
+    event(row.post_id, targetId, row.revision, 'scheduler', 'retry dropped', { reason, ...(error === undefined ? {} : { error }), ...(row.revision === current ? {} : { to: 'prepared', revision: current }) });
   };
 
   /** A new revision: approved targets back to `prepared`, and the change itself recorded */
@@ -593,8 +593,15 @@ export function createPosts(db: Db, options: PostsOptions) {
       const params: unknown[] = [];
       if (query.items) {
         if (query.items.length === 0) return [];
-        where.push(`EXISTS (SELECT 1 FROM post_items i WHERE i.post_id = p.id AND (${query.items.map(() => '((? IS NULL OR i.item_kind = ?) AND i.item_id = ?)').join(' OR ')}))`);
-        for (const i of query.items) params.push(i.kind, i.kind, i.id);
+        // Its items now, or one swapped out of it, as its swap event records them (RV45-02)
+        const match = (kind: string, id: string) => `((? IS NULL OR ${kind} = ?) AND ${id} = ?)`;
+        const now = query.items.map(() => match('i.item_kind', 'i.item_id')).join(' OR ');
+        const swapped = query.items.map(() => match("json_extract(s.value, '$.kind')", "json_extract(s.value, '$.id')")).join(' OR ');
+        where.push(
+          `(EXISTS (SELECT 1 FROM post_items i WHERE i.post_id = p.id AND (${now}))
+            OR EXISTS (SELECT 1 FROM events e, json_each(e.detail, '$.from') s WHERE e.post_id = p.id AND e.action = 'item swapped' AND (${swapped})))`,
+        );
+        for (const i of [...query.items, ...query.items]) params.push(i.kind, i.kind, i.id);
       } else {
         where.push(`substr(${FIRST_AT_SQL}, 1, 10) BETWEEN ? AND ?`);
         params.push(query.from, query.to);
@@ -716,11 +723,12 @@ export function createPosts(db: Db, options: PostsOptions) {
      * Before an API publisher's retry (PUB-06, ADR-016): `dropped` when the kill switch is on (the target back to
      * `approved`, as `beforeRetry` does); `late` when the post has ended or the target is now more than an hour past its
      * time (PUB-07): it is not sent late, and the caller marks it failed (RV30-02); `gone` when it is no longer
-     * `publishing` with no platform ID. Else the attempt is counted and logged, and the retry goes on (`go`).
+     * `publishing` with no platform ID. Else the attempt is counted and logged, and the retry goes on (`go`). `error`
+     * is why the attempt before failed: its event keeps it, so the history page shows every try (RV45-03).
      */
-    retry: db.transaction((targetId: number, attempt: number): 'go' | 'dropped' | 'late' | 'gone' => {
+    retry: db.transaction((targetId: number, attempt: number, error?: string): 'go' | 'dropped' | 'late' | 'gone' => {
       if (killSwitch().on) {
-        dropRetry(targetId, 'kill switch');
+        dropRetry(targetId, 'kill switch', error);
         return 'dropped';
       }
       const row = publishingRow(targetId);
@@ -729,12 +737,12 @@ export function createPosts(db: Db, options: PostsOptions) {
       const target = post.targets.find((t) => t.id === targetId)!;
       if (ended(post) || missed(post, target.at)) return 'late';
       db.prepare('UPDATE post_targets SET attempts = attempts + 1 WHERE id = ?').run(targetId);
-      event(row.post_id, targetId, row.revision, 'scheduler', 'retrying', { attempt });
+      event(row.post_id, targetId, row.revision, 'scheduler', 'retrying', { attempt, ...(error === undefined ? {} : { error }) });
       return 'go';
     }),
 
     /** A retry the program's stop cut off (PUB-06): nothing was sent for it, so the target is back to `approved` (one transaction, RV30-06) */
-    dropRetry: db.transaction((targetId: number, reason: 'kill switch' | 'stopped'): void => dropRetry(targetId, reason)),
+    dropRetry: db.transaction((targetId: number, reason: 'kill switch' | 'stopped', error?: string): void => dropRetry(targetId, reason, error)),
 
     /**
      * At start (PUB-06, ADR-016): every target still `publishing`, left by a stop while it was sent. One with its
