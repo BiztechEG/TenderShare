@@ -90,6 +90,12 @@ const AGAIN: readonly TargetState[] = ['expired', 'failed', 'unknown'];
 /** States of a copy's target that may have gone out after the copy was made, as far as the copy knows (ENV-06) */
 export const UNSETTLED: readonly TargetState[] = ['prepared', 'approved', 'publishing', 'failed', 'unknown'];
 const UNSETTLED_SQL = UNSETTLED.map((s) => `'${s}'`).join(', ');
+/**
+ * The events that record a target as going out then: its platform's answer, or the admin's link for an unknown one
+ * (PUB-06). One recorded on the restore page went out earlier, while the program ran from a later copy (ENV-06), so it
+ * is not "published today" (RV44-02).
+ */
+const PUBLISHED_SQL = "'published', 'marked published'";
 
 interface PostRow {
   id: number;
@@ -506,11 +512,14 @@ export function createPosts(db: Db, options: PostsOptions) {
   return {
     create,
     get,
+    /** The posts' clock: the board says today and the time left to approve by it (APR-05) */
+    now,
 
     /**
-     * Posts with a target still to see or already out, by their first time: not only rejected or expired, though a
-     * target expired today (by when it expired, not its time: RV18-04) is shown so the admin can give it a new time
-     * (APR-03), and a missed one until the admin gives it a new time or rejects it, whatever day it closed (ADR-031)
+     * The board's posts, by their first time: those with a target still to see or to go out, whatever its day; one
+     * published today (by its time: APR-05, older ones are history); one expired today (by when it expired, not its
+     * time: RV18-04) so the admin can give it a new time (APR-03); and a missed one until the admin gives it a new time
+     * or rejects it, whatever day it closed (ADR-031)
      */
     list(): Post[] {
       const d = now();
@@ -519,13 +528,35 @@ export function createPosts(db: Db, options: PostsOptions) {
         .prepare(
           `SELECT p.* FROM posts p
            WHERE EXISTS (SELECT 1 FROM post_targets t WHERE t.post_id = p.id
-                         AND (t.state NOT IN ('rejected', 'expired')
+                         AND (t.state NOT IN ('rejected', 'expired', 'published')
+                              OR (t.state = 'published' AND EXISTS (SELECT 1 FROM events e WHERE e.target_id = t.id AND e.action IN (${PUBLISHED_SQL}) AND e.at >= ?))
                               OR (t.state = 'expired' AND t.last_error IN (?, ?))
                               OR (t.state = 'expired' AND EXISTS (SELECT 1 FROM events e WHERE e.target_id = t.id AND e.action = 'expired' AND e.at >= ?))))
            ORDER BY (SELECT MIN(planned_at) FROM post_targets t WHERE t.post_id = p.id), p.id`,
         )
-        .all(MISSED_NOTE, LIMIT_NOTE, today) as PostRow[];
+        .all(today, MISSED_NOTE, LIMIT_NOTE, today) as PostRow[];
       return rows.map(toPost);
+    },
+
+    /**
+     * The targets that went out today, by when they were recorded published, not their time: one due at 23:50 and
+     * published at 00:10 went out the next day (RV44-02). The board's "published today".
+     */
+    publishedToday(): Set<number> {
+      const d = now();
+      const today = new Date(d.getFullYear(), d.getMonth(), d.getDate()).toISOString();
+      const rows = db.prepare(`SELECT DISTINCT target_id FROM events WHERE action IN (${PUBLISHED_SQL}) AND at >= ? AND target_id IS NOT NULL`).all(today) as { target_id: number }[];
+      return new Set(rows.map((r) => r.target_id));
+    },
+
+    /**
+     * When approval of the post closes for the admin (APR-03, APR-05): the first deadline of its targets waiting for
+     * approval, local time; null when none waits, or a kind that never closes waits.
+     */
+    approvalClosesAt(post: Post): string | null {
+      const deadlines = post.targets.filter((t) => t.state === 'prepared').map((t) => deadline(post, t.at));
+      if (deadlines.length === 0 || deadlines.includes(null)) return null;
+      return localTime(new Date(Math.min(...(deadlines as number[]))));
     },
 
     /** The idea's IDs of every item of this kind already in a post, whatever came of it ("never posted before", CNT-01) */
@@ -855,6 +886,22 @@ export function createPosts(db: Db, options: PostsOptions) {
       if (again) db.prepare("UPDATE post_targets SET planned_at = ?, last_error = NULL, state = 'prepared' WHERE id = ?").run(at, target.id);
       else db.prepare('UPDATE post_targets SET planned_at = ? WHERE id = ?').run(at, target.id);
       newRevision(post, source, 'time changed', { platform, from: target.at, to: at, ...(again ? { was: target.state } : {}) });
+    }),
+
+    /**
+     * One time for every platform of the post still waiting or approved (APR-05): one new revision, as `setTime` makes
+     * for one platform. Targets that failed, expired or went out keep theirs; they are given a time one by one.
+     */
+    setTimes: db.transaction((postId: number, revision: number, at: string, source: Source): void => {
+      const post = load(postId);
+      sameRevision(post, revision);
+      const open = post.targets.filter((t) => OPEN.includes(t.state));
+      if (open.length === 0) throw new PostRefused(`البوست ${postId} مالوش منصة ينفع ميعادها يتغيّر`);
+      checkTime(post, at);
+      const moved = open.filter((t) => t.at !== at);
+      if (moved.length === 0) return;
+      for (const t of moved) db.prepare('UPDATE post_targets SET planned_at = ? WHERE id = ?').run(at, t.id);
+      newRevision(post, source, 'time changed', { platforms: moved.map((t) => t.platform), from: moved.map((t) => t.at), to: at });
     }),
 
     /**

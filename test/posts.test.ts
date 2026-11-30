@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createPosts, PostRefused } from '../src/engine/posts/posts.ts';
-import { postsDb, ready, TEST_KINDS } from './fixtures/posts.ts';
+import { postsDb, publishedAt, ready, TEST_KINDS } from './fixtures/posts.ts';
 
 function setup() {
   const db = postsDb();
@@ -275,5 +275,92 @@ describe('APR-01 a change that fails part way leaves nothing behind (RV16-05)', 
     failOn(db, 'created');
     expect(() => posts.create(ready())).toThrow(/disk full/);
     for (const table of ['posts', 'post_items', 'post_targets', 'events']) expect(db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get(), table).toEqual({ n: 0 });
+  });
+});
+
+describe('APR-05 what the board needs from the posts', () => {
+  function clocked(start: string) {
+    let clock = new Date(start);
+    const db = postsDb();
+    const posts = createPosts(db, { kinds: TEST_KINDS, now: () => clock });
+    return { db, posts, at: (t: string) => (clock = new Date(t)) };
+  }
+
+  it('lists a published post only the day it went out; older ones are history', () => {
+    const { db, posts, at } = clocked('2026-11-27T08:00');
+    const id = posts.create(ready());
+    for (const t of posts.get(id)!.targets) publishedAt(db, t.id, new Date('2026-11-27T10:00').toISOString());
+    expect(posts.list().map((p) => p.id)).toEqual([id]);
+    expect(posts.publishedToday()).toEqual(new Set(posts.get(id)!.targets.map((t) => t.id)));
+    at('2026-11-28T08:00');
+    expect(posts.list()).toEqual([]);
+    expect(posts.publishedToday()).toEqual(new Set());
+  });
+
+  it('RV44-02: a post due at 23:50 and published at 00:10 goes out the next day, not the day of its time', () => {
+    const { db, posts, at } = clocked('2026-11-27T20:00');
+    const id = posts.create(ready({ targets: [{ platform: 'telegram', at: '2026-11-27T23:50' }] }));
+    const target = posts.get(id)!.targets[0]!;
+    at('2026-11-28T00:10');
+    publishedAt(db, target.id, new Date('2026-11-28T00:10').toISOString());
+    expect(posts.list().map((p) => p.id)).toEqual([id]);
+    expect(posts.publishedToday()).toEqual(new Set([target.id]));
+  });
+
+  it('RV44-02: a post recorded on the restore page went out earlier, so it is not published today', () => {
+    const { db, posts } = clocked('2026-11-27T08:00');
+    const id = posts.create(ready({ targets: [{ platform: 'telegram', at: '2026-11-27T10:00' }] }));
+    const target = posts.get(id)!.targets[0]!;
+    db.prepare("UPDATE post_targets SET state = 'published' WHERE id = ?").run(target.id);
+    db.prepare("INSERT INTO events (at, post_id, target_id, revision, source, action) VALUES (?, ?, ?, 1, 'restore', 'recorded published')").run(new Date().toISOString(), id, target.id);
+    expect(posts.list()).toEqual([]);
+    expect(posts.publishedToday()).toEqual(new Set());
+  });
+
+  it('still lists, whatever its day, a post with a target to approve, to go out, or failed', () => {
+    const { db, posts, at } = clocked('2026-11-27T08:00');
+    const id = posts.create(ready());
+    db.prepare("UPDATE post_targets SET state = 'published' WHERE platform = 'telegram'").run();
+    db.prepare("UPDATE post_targets SET state = 'failed', last_error = 'x' WHERE platform = 'facebook'").run();
+    at('2026-11-29T08:00');
+    expect(posts.list().map((p) => p.id)).toEqual([id]);
+  });
+
+  it('says when approval closes: 30 minutes before the first waiting time; null when none waits or it never closes', () => {
+    const { posts } = clocked('2026-11-27T08:00');
+    const id = posts.create(ready({ targets: [{ platform: 'telegram', at: '2026-11-27T14:30' }, { platform: 'facebook', at: '2026-11-27T10:00' }] }));
+    expect(posts.approvalClosesAt(posts.get(id)!)).toBe('2026-11-27T09:30');
+    posts.approve(id, 1, 'board', 'admin');
+    expect(posts.approvalClosesAt(posts.get(id)!)).toBeNull();
+    const archive = posts.create(ready({ kind: 'archive', endsAt: null }));
+    expect(posts.approvalClosesAt(posts.get(archive)!)).toBeNull();
+  });
+
+  it('gives every waiting or approved platform one time in one revision, approved again', () => {
+    const { db, posts } = clocked('2026-11-27T08:00');
+    const id = posts.create(ready({ targets: [{ platform: 'telegram', at: '2026-11-27T10:00' }, { platform: 'facebook', at: '2026-11-27T11:00' }, { platform: 'instagram', at: '2026-11-27T12:00' }] }));
+    posts.approve(id, 1, 'board', 'admin');
+    db.prepare("UPDATE post_targets SET state = 'failed', last_error = 'x' WHERE platform = 'instagram'").run();
+    posts.setTimes(id, 1, '2026-11-27T15:00', 'board');
+    const post = posts.get(id)!;
+    expect(post.revision).toBe(2);
+    expect(post.targets.map((t) => [t.platform, t.state, t.at])).toEqual([
+      ['telegram', 'prepared', '2026-11-27T15:00'],
+      ['facebook', 'prepared', '2026-11-27T15:00'],
+      ['instagram', 'failed', '2026-11-27T12:00'],
+    ]);
+    const changed = db.prepare("SELECT detail FROM events WHERE post_id = ? AND action = 'time changed'").all(id) as { detail: string }[];
+    expect(changed.map((e) => JSON.parse(e.detail))).toEqual([{ platforms: ['telegram', 'facebook'], from: ['2026-11-27T10:00', '2026-11-27T11:00'], to: '2026-11-27T15:00' }]);
+    posts.setTimes(id, 2, '2026-11-27T15:00', 'board');
+    expect(posts.get(id)!.revision).toBe(2);
+  });
+
+  it('refuses one time whose approval has closed, past the end, or from an old page', () => {
+    const { posts } = clocked('2026-11-27T08:00');
+    const id = posts.create(ready());
+    expect(() => posts.setTimes(id, 1, '2026-11-27T08:20', 'board')).toThrow(PostRefused);
+    expect(() => posts.setTimes(id, 1, '2026-11-29T10:00', 'board')).toThrow(/بعد آخر البوست/);
+    expect(() => posts.setTimes(id, 2, '2026-11-27T12:00', 'board')).toThrow(/بقى نسخة 1 مش 2/);
+    expect(posts.get(id)!.revision).toBe(1);
   });
 });

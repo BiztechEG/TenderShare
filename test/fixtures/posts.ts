@@ -42,3 +42,10 @@ export const ready = (over: Partial<ReadyPost> = {}): ReadyPost => ({
 
 /** The claimed target's post with these captions: one saved before the posts checked the platforms' limits (FIX-01) */
 export const withCaptions = (claimed: Claimed, captions: ReadyPost['captions']): Claimed => ({ ...claimed, post: { ...claimed.post, captions: { ...claimed.post.captions, ...captions } } });
+
+/** A target recorded published at `at` (ISO) with its link, as the scheduler records it, without a publisher (APR-05) */
+export function publishedAt(db: Db, targetId: number, at: string, link = 'https://example.test/post'): void {
+  db.prepare("UPDATE post_targets SET state = 'published', external_id = ? WHERE id = ?").run(link, targetId);
+  const { post_id } = db.prepare('SELECT post_id FROM post_targets WHERE id = ?').get(targetId) as { post_id: number };
+  db.prepare("INSERT INTO events (at, post_id, target_id, revision, source, action) VALUES (?, ?, ?, 1, 'scheduler', 'published')").run(at, post_id, targetId);
+}

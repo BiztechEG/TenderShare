@@ -66,3 +66,54 @@ description: Requirements from docs/requirements.md, APR module. Nothing is publ
 - 2026-11-28 [decision] ADR-027: the board switch and `KILL_SWITCH` in `.env`, either stops, the board's kept over a restart and unable to lift the setting's; approved targets held past their time follow PUB-07's one-hour rule when it goes off; no switch in the bot
 - 2026-11-28 [done] The kill switch: `KILL_SWITCH=on` in `.env` or the board's "⛔ وقّف كل النشر" (one press; turning it back asks first) stops all publishing; while on, `posts.due()` gives nothing and `posts.claim()` moves nothing to `publishing`, and the board shows a red bar with the reason. The board's switch is kept in `settings_state` over a restart and cannot lift the setting's; the start log says when it is on. `posts.beforeRetry()` is what a publisher asks before each retry: with the switch on the retry is dropped and the target is back to `approved` (event `retry dropped`). No publisher exists yet (phase 4): PUB-02 to PUB-05 call `beforeRetry()`, and a sent request's answer is recorded by PUB-06; held targets past their time follow PUB-07 (ADR-027). Files: `src/engine/posts/posts.ts`, `src/engine/board/page.ts`, `src/engine/board/server.ts`, `src/program.ts`, `src/main.ts`, `src/config.ts`, `.env.example`, ADR-027, `docs/architecture/overview.md`; tests `test/kill-switch.test.ts` (new), `test/config.test.ts`, `test/program.test.ts`. Test: `npm test`; live: `npm start`, press "⛔ وقّف كل النشر" on the board, the red bar shows; restart and it is still on; "رجّع النشر" lifts it; with `KILL_SWITCH=on` in `.env` the board says only `.env` lifts it
 - 2026-11-28 [fix] Review batch 24: RV24-02 `beforeRetry` leaves a target with a platform ID `publishing` (never sent twice); RV24-05 the confirm text tells the one-hour rule; RV24-07 `.env.example` says the setting needs a restart; RV24-09 turning the switch to what it is keeps its time; RV24-01, RV24-04, RV24-06 PUB-07 now comes before PUB-01, and PUB-06, PUB-04 and PUB-05 have `beforeRetry` criteria; RV24-08 tests on targets not publishing
+
+## APR-05 · Approval board redesigned for a quick, safe decision
+> status: review | priority: P2 | layer: ui | size: M | phase: 4 | depends: APR-01
+
+The supervisor saw the board on 2026-11-30 with one paid post: three empty columns took three quarters of the screen,
+the post sat in a narrow column, the time showed in two formats with the browser's date field repeated per platform,
+nothing said when approval closes, and the buttons wrapped unevenly. Behaviour and rules stay as they are (APR-01,
+APR-03, APR-04, ADR-010): this is the page's layout only.
+
+- [x] A mockup (desktop width, one and several waiting posts) approved by the supervisor before any code
+- [x] The posts waiting for approval take most of the screen; approved, published and failed posts take little room, and an empty state takes one line
+- [x] The board shows today only: waiting, approved still to go out, published today, and what needs the admin (failed, unknown, missed) from any day until it is handled; older posts are on the history page (APR-06). Today the board lists every published post ever, so it grows without end
+- [x] Moved to APR-06: the board's link to the history page (`/history` comes with it)
+- [x] A status bar on top: the day, the last fetch and its result, the next post's time and platforms, and the kill switch with its state
+- [x] Each waiting post shows when its approval closes (30 minutes before its first time, APR-03), and stands out once less than an hour is left
+- [x] Times in one Arabic format; one time field for all the post's platforms, with a per-platform change only when the admin opens it
+- [x] A larger image that opens full size; the title shown once
+- [x] The buttons grouped in one row: approve stands out, reject, new image and swap beside it
+- [x] The board's existing tests still pass; new tests for the status bar and the closing time
+- [x] Checked by eye at 1440 and 1024 pixels wide, in Arabic, right to left
+
+Assumption: the board stays server-rendered HTML with htmx (ADR-010), with no new package.
+
+#### Log
+- 2026-11-30 [created] The supervisor's request after seeing the board with a real post (S9)
+- 2026-11-30 [start] The mockup first, as a static page outside the program; the branch waits until review batch 43 (FIX-05) has run on the current working tree
+- 2026-11-30 [note] The supervisor saw the first mockup and asked for history on its own pages: the board shows today only, and the history page is APR-06
+- 2026-11-30 [progress] The supervisor approved both mockups (APR-05 and APR-06); the branch `APR-05-board-redesign` started from main after FIX-05
+- 2026-11-30 [done] The board rebuilt as approved: a status bar (the day, the last fetch from the idea, the next post, the kill switch), the waiting posts large with when approval closes (amber under an hour), times in one Arabic format, one time for all platforms (`setTimes`, `/posts/:id/times`) and a platform's own on request, the image opening full size, the buttons in one row; a side of approved, published today and what needs the admin; `list()` keeps published posts only the day of their time. Files: `src/engine/board/page.ts`, `src/engine/board/server.ts`, `src/engine/posts/posts.ts` (`approvalClosesAt`, `setTimes`), `src/engine/posts/actions.ts` (`StatusNote`), `src/tenders/site/daily-fetch.ts` (`lastFetchNote`), `src/main.ts`. Test: `npx vitest run test/board.test.ts test/posts.test.ts test/daily-fetch.test.ts`; by eye: open `http://127.0.0.1:4300` after a restart, at 1440 and 1024 wide
+- 2026-11-30 [fix] Review batch 44 (RV44-01 to 05): new image and swap back on an approved post, "published today" by when it went out (`publishedToday`), a post up to an hour late counted as the next one, the time left counted down on an open page, and a failed paid fetch shown in the status bar
+- 2026-11-30 [fix] The pull request's checks failed: CI runs in UTC and the status bar test expected Cairo time; `test/board.test.ts` now sets `TZ=Africa/Cairo` as the other time tests do (the program sets it in `src/main.ts`)
+
+## APR-06 · History page
+> status: todo | priority: P2 | layer: ui, core | size: M | phase: 4 | depends: APR-05
+
+The supervisor's request on 2026-11-30, with APR-05's mockup: history grows every day, so it cannot sit on the board.
+Everything it needs is in the database already (posts, their targets with links, and `events`): this card shows it.
+
+- [ ] A mockup approved by the supervisor before any code (with APR-05's)
+- [ ] `/history`, linked from the board's header and from "اتنشر النهارده": one day per page, the newest first, with the previous and next days
+- [ ] Each post of the day: its time, what it is (the idea's line), each platform with its state and, once published, its link
+- [ ] Rejected posts and posts whose approval closed (expired or missed) shown with the reason
+- [ ] Filters: a date range, the platform and the state; a search by tender number gives every post the tender was in
+- [ ] A post opens its record from `events`: created, edited, approved (who, from the board or Telegram), rejected, publish tries and their errors, published, each with its time
+- [ ] Read only: nothing on the page changes a post
+- [ ] Tests for the day pages, the filters, the search and the record
+
+Assumption: the engine searches by item ID (`post_items`), and the tender idea names it a tender number, as ADR-017 keeps the engine apart from tenders.
+
+#### Log
+- 2026-11-30 [created] The supervisor's request on seeing APR-05's mockup (S9)

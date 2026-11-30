@@ -1,0 +1,12 @@
+Batch 44: card APR-05 (the approval board redesigned for a quick, safe decision).
+
+Read the diff in tools/review/logs/batch-44.diff. It is uncommitted work on branch APR-05-board-redesign:
+src/engine/board/page.ts (rebuilt), src/engine/board/server.ts, src/engine/posts/posts.ts (list, approvalClosesAt,
+setTimes, now), src/engine/posts/actions.ts (StatusNote), src/tenders/site/daily-fetch.ts (lastFetchNote),
+src/main.ts, their tests, and the cards APR-05 and APR-06 in docs/board/cards/12-apr.md with docs/requirements.md.
+
+Check the card's criteria against the code, that behaviour and rules stay as before (APR-01, APR-03, APR-04, PUB-06,
+ADR-031: every action, confirmation and form the old board had is still reachable), that list() still shows what
+needs the admin from any day, that setTimes keeps the revision and approval rules of setTime, that every text put
+into the page is escaped, and that src/engine imports nothing from src/tenders (ADR-017).
+Skip NEXT.md. Run no builds or tests.

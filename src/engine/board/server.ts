@@ -60,6 +60,10 @@ export function buildBoardServer(options: BoardOptions): FastifyInstance {
     canRegenerate: actions.regenerate !== undefined,
     canSwap: actions.swap !== undefined,
     killSwitch: posts.killSwitch,
+    closesAt: posts.approvalClosesAt,
+    status: actions.status?.bind(actions),
+    publishedToday: posts.publishedToday,
+    now: posts.now,
   };
   const html = (reply: FastifyReply, text: string) => reply.type('text/html; charset=utf-8').header('cache-control', 'no-store').send(text);
 
@@ -110,6 +114,11 @@ export function buildBoardServer(options: BoardOptions): FastifyInstance {
     const p = platform(form);
     posts.setTime(id, revision, p, form.get('at') ?? '', 'board');
     return `البوست ${id}: ميعاد ${PLATFORM_NAMES[p]} اتحفظ`;
+  });
+  // One time for all the post's platforms still waiting or approved (APR-05)
+  act('times', (id, revision, form) => {
+    posts.setTimes(id, revision, form.get('at') ?? '', 'board');
+    return `البوست ${id}: الميعاد اتحفظ لكل المنصات`;
   });
   // An unknown target the admin found on its platform (PUB-06, ADR-016)
   act('published', (id, revision, form) => {
