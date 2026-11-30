@@ -1,6 +1,6 @@
 import { PLATFORM_NAMES, PLATFORMS, type Platform } from '../platforms.ts';
 import type { StatusNote } from '../posts/actions.ts';
-import { waitsForNewTime, type KillSwitch, localTime, MISSED_AFTER_MINUTES, type Post, STATE_NAMES, type Target, type TargetState, UNSETTLED } from '../posts/posts.ts';
+import { waitsForNewTime, type KillSwitch, localTime, MISSED_AFTER_MINUTES, type PlatformSwitch, type Post, STATE_NAMES, type Target, type TargetState, UNSETTLED } from '../posts/posts.ts';
 
 /**
  * The board's groups by target state (APR-01, APR-05): the posts waiting for approval take the page, the rest a narrow
@@ -27,6 +27,10 @@ export interface PageOptions {
   canSwap: boolean;
   /** The kill switch as it is now (APR-04); without it the board shows no switch */
   killSwitch?: (() => KillSwitch) | undefined;
+  /** Each platform's switch as it is now (APR-07); without it the board shows none */
+  platformSwitches?: (() => Record<Platform, PlatformSwitch>) | undefined;
+  /** The platforms with a publisher set up; the others show that instead of a switch (APR-07) */
+  setUp?: readonly Platform[] | undefined;
   /** When approval of a post closes, local time (APR-03); without it the board does not say */
   closesAt?: ((post: Post) => string | null) | undefined;
   /** What the idea shows in the status bar, such as its last fetch (APR-05) */
@@ -160,7 +164,7 @@ interface View {
   name: (post: Post) => string;
 }
 
-/** The day, the idea's notes (the last fetch), the next post to go out, and the kill switch (APR-05) */
+/** The day, the idea's notes (the last fetch), the next post to go out, each platform's switch (APR-07) and the kill switch (APR-05) */
 function statusBar(posts: Post[], kill: KillSwitch | undefined, view: View): string {
   const item = (label: string, value: string, ok = true, detail?: string) =>
     `<div class="stat${ok ? '' : ' bad'}"${detail ? ` title="${esc(detail)}"` : ''}><span>${esc(label)}</span><b>${value}</b></div>`;
@@ -171,7 +175,11 @@ function statusBar(posts: Post[], kill: KillSwitch | undefined, view: View): str
   // out once publishing resumes (RV44-03).
   const nowText = localTime(view.now);
   const from = localTime(new Date(view.now.getTime() - MISSED_AFTER_MINUTES * 60_000));
-  const ahead = posts.flatMap((p) => p.targets.filter((t) => t.state === 'approved' && t.at >= from)).sort((a, b) => a.at.localeCompare(b.at));
+  // A platform switched off sends nothing, so its targets are not next (APR-07).
+  const switches = view.options.platformSwitches?.();
+  const ahead = posts
+    .flatMap((p) => p.targets.filter((t) => t.state === 'approved' && t.at >= from && switches?.[t.platform].on !== false))
+    .sort((a, b) => a.at.localeCompare(b.at));
   const first = ahead[0];
   const late = first && first.at < nowText ? (kill?.on ? ' · متأخر لحد ما النشر يرجع' : ' · متأخر وبيتنشر دلوقتي') : '';
   const next = first
@@ -182,7 +190,28 @@ function statusBar(posts: Post[], kill: KillSwitch | undefined, view: View): str
     : kill.on
       ? '<div class="switch on"><b>⛔ النشر واقف</b></div>'
       : `<div class="switch off"><span class="dot"></span> النشر شغال <button class="stop" hx-post="/kill-switch" hx-vals='{"on": "on"}'>⛔ وقّف كل النشر</button></div>`;
-  return `<div class="status">${item('النهارده', esc(fullDay(view.today)))}${notes.join('')}${item('البوست الجاي', next)}${switchPart}</div>`;
+  const platformsPart = switches ? `<div class="platforms" role="group" aria-label="المنصات">${PLATFORMS.map((p) => platformChip(p, switches[p], view.options.setUp)).join('')}</div>` : '';
+  return `<div class="status">${item('النهارده', esc(fullDay(view.today)))}${notes.join('')}${item('البوست الجاي', next)}${platformsPart}${switchPart}</div>`;
+}
+
+/**
+ * A platform's switch (APR-07, ADR-046): on, a click turns it off after a question; off, it says so and a click turns
+ * it on. A platform with no publisher set up says that instead, since there is nothing to switch.
+ */
+function platformChip(platform: Platform, state: PlatformSwitch, setUp: readonly Platform[] | undefined): string {
+  const name = PLATFORM_NAMES[platform];
+  if (setUp && !setUp.includes(platform)) return `<span class="pswitch unset" title="${esc(`${name} مالهاش إعدادات في .env`)}">${esc(name)} · مش متظبطة</span>`;
+  const since = state.changedAt ? ` من ${localTime(new Date(state.changedAt)).replace('T', ' ')}` : '';
+  const turn = (on: 'on' | 'off', question: string, title: string, label: string) =>
+    `<button class="pswitch ${on === 'on' ? 'off' : 'on'}" hx-post="/platform-switch" hx-vals='{"platform": "${platform}", "on": "${on}"}' hx-confirm="${esc(question)}" title="${esc(title)}"><span class="dot"></span>${esc(label)}</button>`;
+  return state.on
+    ? turn('off', `تقفل ${name}؟ مفيش حاجة هتتنشر عليها، والبوستات الجديدة هتتعمل من غيرها لحد ما تفتحها.`, `${name} شغالة: اضغط عشان تقفلها`, name)
+    : turn(
+        'on',
+        `تفتح ${name}؟ المتوافق عليه اللي ميعاده فات من أقل من ساعة هيتنشر عليها على طول، والبوستات اللي اتعملت وهي مقفولة مش هتتضاف لها لوحدها.`,
+        `${name} مقفولة${since}: اضغط عشان تفتحها`,
+        `${name} · مقفولة`,
+      );
 }
 
 const names = (targets: { platform: Platform }[]) => [...new Set(targets.map((t) => PLATFORM_NAMES[t.platform]))].join(' و');
@@ -465,6 +494,12 @@ details { margin: 6px 0; }
 .switch { margin-inline-start: auto; display: flex; align-items: center; gap: 10px; background: #2C3B60; padding: 6px 10px; border-radius: 10px; }
 .switch .dot { width: 9px; height: 9px; border-radius: 50%; background: #3DDC84; }
 .switch.on { background: #B3261E; }
+.platforms { display: flex; flex-wrap: wrap; gap: 6px; }
+.pswitch { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; padding: 4px 10px; border-radius: 999px; border: 1px solid #4A5A80; background: #2C3B60; color: #fff; }
+.pswitch .dot { width: 8px; height: 8px; border-radius: 50%; background: #3DDC84; }
+.pswitch.off { background: transparent; border-color: #FFB4A9; color: #FFB4A9; }
+.pswitch.off .dot { background: transparent; border: 1px solid #FFB4A9; }
+.pswitch.unset { opacity: .55; border-style: dashed; background: transparent; }
 .switch button.stop { background: transparent; color: #fff; border-color: #FF8A80; }
 
 .layout { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 20px; align-items: start; margin-top: 12px; }

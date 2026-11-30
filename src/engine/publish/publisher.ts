@@ -15,8 +15,9 @@ export interface Publisher {
 
 /**
  * Asked by a publisher that works in steps right before the step that makes the post public (PUB-03, PUB-04, PUB-05,
- * ADR-027, RV32-01): false when the kill switch went on meanwhile; the target is then back to `approved` and the
- * publisher throws KillSwitchOn, sending nothing more. The engine always gives it.
+ * ADR-027, RV32-01): false when the kill switch went on meanwhile, or the platform was switched off (APR-07); the
+ * target is then back to `approved` and the publisher throws KillSwitchOn, sending nothing more. The engine always
+ * gives it.
  */
 export type StillGo = () => boolean;
 
@@ -147,7 +148,7 @@ export function createPublishing({ posts, publishers, log, alert, retryWaits = R
         link = await publisher.publish(claimed, () => posts.beforeRetry(target.id));
       } catch (err) {
         if (err instanceof KillSwitchOn) {
-          log.info(`Post ${post.id} on ${target.platform}: the kill switch went on before it was published; it is approved again`);
+          log.info(`Post ${post.id} on ${target.platform}: the kill switch went on, or its platform was switched off, before it was published; it is approved again`);
           return;
         }
         const why = err instanceof Error ? err.message : String(err);
@@ -176,7 +177,7 @@ export function createPublishing({ posts, publishers, log, alert, retryWaits = R
           }
           // The kill switch on, or the target no longer ours: nothing more is sent (ADR-027).
           if (decision === 'dropped' || decision === 'gone') {
-            log.info(`Post ${post.id} on ${target.platform}: its retry was dropped (${decision === 'dropped' ? 'the kill switch is on' : 'it is no longer being published'})`);
+            log.info(`Post ${post.id} on ${target.platform}: its retry was dropped (${decision === 'dropped' ? 'the kill switch is on, or its platform is switched off' : 'it is no longer being published'})`);
             return;
           }
           if (decision === 'late') {

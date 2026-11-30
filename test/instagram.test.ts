@@ -216,8 +216,22 @@ describe('PUB-03 Instagram in the minute publishing', () => {
       alert: (t) => alerts.push(t),
       retryWaits: [0, 0],
     });
-    return { publishing, steps, alerts, target: () => posts.get(id)!.targets[0]! };
+    return { posts, publishing, steps, alerts, target: () => posts.get(id)!.targets[0]! };
   }
+
+  it('APR-07: publishes with Facebook switched off, the photo uploaded unpublished to the page; sends nothing with Instagram switched off (ADR-047)', async () => {
+    const facebookOff = approved();
+    facebookOff.posts.setPlatformSwitch('facebook', false);
+    await facebookOff.publishing.run();
+    expect(facebookOff.steps()).toEqual(['limit', 'photo', 'images', 'container', 'status', 'publish', 'permalink']);
+    expect(facebookOff.target().state).toBe('published');
+
+    const instagramOff = approved();
+    instagramOff.posts.setPlatformSwitch('instagram', false);
+    await instagramOff.publishing.run();
+    expect(instagramOff.steps()).toEqual([]);
+    expect(instagramOff.target().state).toBe('approved');
+  });
 
   it('publishes an approved post once at its time, with its link saved', async () => {
     const { publishing, steps, target } = approved();

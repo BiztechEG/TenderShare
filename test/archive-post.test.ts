@@ -487,3 +487,66 @@ describe('CNT-08 the admin actions on the archive post', () => {
     expect(calls).toEqual(['swap paid']);
   });
 });
+
+describe('APR-07 the archive post and a platform switched off on the board (ADR-046)', () => {
+  it('is made without a platform switched off', async () => {
+    const { archive, posts } = setup({ at: '10:17' });
+    posts.setPlatformSwitch('linkedin', false);
+    expect(await archive.check()).toEqual({ outcome: 'posted', postId: 1 });
+    expect(posts.get(1)!.targets.map((t) => t.platform)).toEqual(['telegram', 'facebook', 'instagram', 'whatsapp']);
+    expect(Object.keys(posts.get(1)!.captions)).not.toContain('linkedin');
+  });
+
+  it('with every archive platform switched off, asks nothing and leaves the day undecided; a later check makes it once one is on', async () => {
+    const { archive, posts, requests, logged, at } = setup({ at: '10:17', rules: { ...RULES, platforms: ['telegram', 'facebook'] } });
+    posts.setPlatformSwitch('telegram', false);
+    posts.setPlatformSwitch('facebook', false);
+    expect(await archive.check()).toEqual({ outcome: 'off' });
+    expect(requests).toEqual([]);
+    // Said once a day, not at every check (RV50-05).
+    at('10:47');
+    expect(await archive.check()).toEqual({ outcome: 'off' });
+    expect(logged).toEqual(['No archive post yet: every archive platform is switched off on the board; a check of the window makes it once one is on']);
+    posts.setPlatformSwitch('facebook', true);
+    expect(await archive.check()).toEqual({ outcome: 'posted', postId: 1 });
+    expect(posts.get(1)!.targets.map((t) => t.platform)).toEqual(['facebook']);
+  });
+
+  it('every archive platform still switched off when the window has passed: the day is decided missing with that reason, and nobody is alerted (RV51-01)', async () => {
+    const { archive, posts, rows, alerts, logged, at } = setup({ at: '14:30', rules: { ...RULES, platforms: ['telegram'] } });
+    posts.setPlatformSwitch('telegram', false);
+    expect(await archive.check()).toEqual({ outcome: 'off' });
+    at('15:30');
+    expect(await archive.check()).toEqual({ outcome: 'missing' });
+    expect(rows()).toMatchObject([{ outcome: 'missing', reason: 'every archive platform was switched off on the board until 15:00' }]);
+    expect(alerts).toEqual([]);
+    expect(logged.at(-1)).toBe('No archive post today: every archive platform was switched off on the board until 15:00');
+    posts.setPlatformSwitch('telegram', true);
+    expect(await archive.check()).toEqual({ outcome: 'done' });
+  });
+
+  it('every archive platform switched off while the post is made, even at the last check: off, the day undecided, no image kept (RV48-03)', async () => {
+    let turn = () => {};
+    const { archive, posts, rows, alerts, dataDir } = setup({
+      at: '15:00',
+      rules: { ...RULES, platforms: ['telegram', 'facebook'] },
+      render: async () => {
+        turn();
+        return { png: Buffer.from('archive png'), titleLines: 1 };
+      },
+    });
+    turn = () => {
+      posts.setPlatformSwitch('telegram', false);
+      posts.setPlatformSwitch('facebook', false);
+    };
+    expect(await archive.check()).toEqual({ outcome: 'off' });
+    expect(posts.list()).toEqual([]);
+    expect(rows()).toEqual([]);
+    expect(alerts).toEqual([]);
+    expect(existsSync(path.join(dataDir, 'images', DAY, 'archive.png'))).toBe(false);
+
+    turn = () => {};
+    posts.setPlatformSwitch('facebook', true);
+    expect(await archive.check()).toEqual({ outcome: 'posted', postId: 1 });
+  });
+});

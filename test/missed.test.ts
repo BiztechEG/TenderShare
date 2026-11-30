@@ -34,7 +34,7 @@ describe('PUB-07 a post more than one hour past its time is not published late',
     expect(told).toHaveLength(2);
     expect(target('telegram')).toMatchObject({ state: 'expired', lastError: MISSED_NOTE, approvedRevision: null });
     expect(expiredText(told[0]!)).toBe(
-      'البوست 1 على تليجرام (ميعاده 2026-11-27 10:00) اتوافق عليه بس ماتنشرش، وعدّى على ميعاده أكتر من ساعة (الجهاز كان مقفول أو النشر كان واقف): مش هيتنشر متأخر. اديله ميعاد جديد من البورد ووافق عليه تاني',
+      'البوست 1 على تليجرام (ميعاده 2026-11-27 10:00) اتوافق عليه بس ماتنشرش، وعدّى على ميعاده أكتر من ساعة (الجهاز كان مقفول، أو النشر كان واقف، أو المنصة كانت مقفولة من البورد): مش هيتنشر متأخر. اديله ميعاد جديد من البورد ووافق عليه تاني',
     );
     // Told once: the next minute's run finds nothing.
     expect(posts.expire()).toEqual([]);

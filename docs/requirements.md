@@ -19,6 +19,7 @@ Every requirement of TenderShare with a stable ID. Format: [conventions.md](conv
 | S7 | Conversation with the supervisor: each day's post images made through OpenAI's image API (ADR-023) | 2026-11-27 |
 | S8 | Supervisor's decision on LinkedIn's rules against browser automation: the browser now, the official API once granted (ADR-041) | 2026-11-29 |
 | S9 | Conversation with the supervisor: the approval board's design, after seeing it with a real post | 2026-11-30 |
+| S10 | Conversation with the supervisor before the first real test posts: a switch per platform (ADR-046) | 2026-11-30 |
 
 ## SRC · Site data API
 
@@ -58,6 +59,7 @@ Every requirement of TenderShare with a stable ID. Format: [conventions.md](conv
 | APR-04 | A kill switch on the board and in the settings stops all publishing at once | feature | S2 | agreed |
 | APR-05 | The board is laid out for a quick, safe decision: the posts waiting for approval take most of the screen, a status bar shows the day, the last fetch, the next post and the kill switch, and each post shows when its approval closes, its time in one Arabic format and a larger image | feature | S9 | agreed |
 | APR-06 | A history page, apart from the board, day by day with the newest first: every post published with each platform's link, rejected or past its approval with the reason, filtered by date, platform and state, searched by tender number, and each post's record of what happened to it (who approved from where, edits, publish tries and their errors) | feature | S9 | agreed |
+| APR-07 | A switch per platform on the board: turned off, nothing is published to that platform and new posts are made without it; the switches are kept across restarts, and the kill switch still stops everything | feature | S10 | agreed |
 
 ## PUB · Publishing
 

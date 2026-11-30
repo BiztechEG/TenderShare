@@ -1,0 +1,18 @@
+# مراجعة: الدفعة 48
+
+راجعت `git diff HEAD` والملفين الجديدين على فرع `APR-07-platform-switches`، قراءة فقط. ما شغّلتش builds أو tests، وما فتحتش الملفات المستبعدة.
+
+| # | الخطورة | المكان | الملاحظة | الدليل | الاقتراح |
+|---|---|---|---|---|---|
+| RV48-01 | عالية | `src/engine/publish/browser.ts:160–181` | ممكن LinkedIn أو WhatsApp ينشر بعد قفل منصته: فحص الـ switch بيحصل قبل `await button.evaluate`، وخلال الانتظار الـ board يقدر يقفل المنصة. بعدها الكود بينفّذ ضغطة النشر من غير فحص تاني. الفجوة موجودة في الـ helper المشترك اللي APR-07 بيعتمد عليه. | `go = stillGo ? stillGo() : true;` ثم `free = await button.evaluate(` ثم `await button.page().mouse.click(point.x, point.y);` | أعد فحص `stillGo` بعد الـ `evaluate` ومباشرة قبل إرسال ضغطة النشر. أضف test باسم APR-07 يقفل المنصة أثناء انتظار الـ `evaluate` ويتأكد إن مفيش click وإن الـ target رجع `approved`. |
+| RV48-02 | متوسطة | `src/tenders/day-posts.ts:264–312` | حالة الـ switches بتتقرأ مرة قبل تجهيز الصور. لو الأدمن قفل منصة أثناء التجهيز، البوستات الجديدة بتتحفظ ليها targets رغم إنها مقفولة؛ ولو Telegram اتقفل، الـ digest ممكن يتعمل برضه. لما المنصة تتفتح، الـ targets دي تقدر تتنشر بعد الموافقة، بعكس ADR-046 للبوستات المتعملة وهي مقفولة. | `const switches = posts.platformSwitches();` قبل `await nextRendered(...)`؛ وبعده الفلترة بتراجع الوقت بس: `m.targets.filter((t) => open(t.at))`، والـ digest بيستخدم `switches.telegram.on`. | اقرأ الحالة الحالية قبل الحفظ، واستبعد المنصات اللي اتقفلت من الـ targets والـ captions والـ digest، واحذف البوستات اللي بقت بلا targets. أضف test يغيّر الـ switch أثناء تجهيز الصورة. |
+| RV48-03 | متوسطة | `src/tenders/archive-post.ts:109–119, 190–198`؛ `src/engine/posts/posts.ts:463` | قفل كل منصات الـ archive أثناء الـ fetch أو الـ rendering بيتعامل كفشل إنشاء، مش `off`. `save` بيقرأ قائمة فاضية ويمررها لـ `posts.create` فتترفض؛ ولو دي آخر محاولة في النافذة، اليوم بيتسجل `missing` نهائيًا. فتح منصة بعدها حتى قبل نهاية النافذة مش هيعيد المحاولة لأن اليوم بقى محسوم. | `const platforms = onPlatforms();` ثم `targets: platforms.map(...)`؛ الإنشاء بيرفض `ready.targets.length === 0`؛ والـ catch بينفّذ `if (last) return gaveUp(...)`، اللي بيسجّل `decide(day, 'missing', null, why)`. | عالج اختفاء كل المنصات بعد الانتظار كنتيجة `off`، مع تنظيف الصورة وترك اليوم غير محسوم. اختبر القفل أثناء التجهيز، خصوصًا آخر محاولة داخل النافذة. |
+| RV48-04 | متوسطة | `test/platform-switches.test.ts:76–90`؛ `test/day-posts.test.ts:891–928` | تغطية APR-07 ناقصة بالنسبة لشرط «كل rule»: اختبار منع الإرسال بيستدعي دوال الـ posts مباشرة من غير publishing run أو publisher فعلي. واختبارات اليوم ما بتختبرش انخفاض العدد عند قفل المنصات صاحبة العدد الأكبر، ولا مكان الـ paid teaser بوجود paid candidates. بالتالي ممكن التوصيل أو حساب الـ slots يتكسر والاختبارات تفضل خضرا. | اختبار الإرسال بيكتفي بـ `expect(posts.beforeRetry(facebook)).toBe(false)`؛ اختبارات اليوم بتستخدم `setup()` ببيانات `FIVE` المجانية، وتتوقع `toBe(3)` أو صفر. | أضف tests باسم APR-07 للـ publishing run والـ retry المنتظر، ولعدد مختلف لكل منصة مع قفل صاحبة العدد الأكبر، ولـ paid teaser مع free وpaid candidates. اختبارات الـ races المطلوبة فوق تكمل تغطية آخر خطوة للنشر والتجهيز. |
+
+## ما يبدو سليمًا
+
+- `due` و`claim` و`retry` و`beforeRetry` بيراجعوا حالة المنصة، والـ kill switch له الأولوية.
+- الـ switches محفوظة في `settings_state` وبتبدأ `on` من غير migration جديدة.
+- الـ POST route الجديدة داخلة تحت فحوص Host وOrigin و`HX-Request` المشتركة.
+- الـ engine ما بيستوردش من `src/tenders`، بما يتفق مع ADR-017.
+- الـ status bar بيستبعد المنصات المقفولة من «البوست الجاي»، والـ targets الموجودة بتفضل محفوظة.

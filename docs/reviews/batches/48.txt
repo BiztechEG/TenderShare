@@ -1,0 +1,14 @@
+Review batch 48: APR-07, a switch per platform on the board (card in docs/board/cards/12-apr.md, ADR-046).
+
+The work is not committed: review the working tree on branch APR-07-platform-switches, `git diff HEAD` plus the new
+files docs/adr/046-platform-switches.md and test/platform-switches.test.ts.
+
+Read ADR-046 first: off, nothing is sent to that platform (due, claim, retry, beforeRetry), its approved targets wait
+and the one-hour missed rule applies; the day's posts, the digest and the archive post are made without it; targets
+already made stay; switches kept in settings_state, on at first; the kill switch wins.
+
+Check: no path sends to a platform switched off (the publishing run, retries, browser publishers' last step); the
+engine still imports nothing from src/tenders (ADR-017); the board's new POST route keeps the board's local-only and
+htmx-only checks; the idea's day and archive logic with some or all platforms off (counts, the paid teaser slot, the
+digest, the archive window); the status bar's next post; tests cover each rule with APR-07 in their names.
+Skip src/tenders/render. Run no builds or tests.

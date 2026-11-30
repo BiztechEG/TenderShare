@@ -1,0 +1,10 @@
+Batch 49: a re-review of only the batch 48 fixes on card APR-07 (a switch per platform, ADR-046).
+The work is not committed: branch APR-07-platform-switches, working tree. Read docs/reviews/batch-48.md (the findings)
+and the batch 48 section of docs/reviews/triage.md (what was done), then check each fix:
+- RV48-01: src/engine/publish/browser.ts publishClick (git diff HEAD -- src/engine/publish/browser.ts) and test/browser.test.ts.
+- RV48-02: src/tenders/day-posts.ts prepareDay, the switches read again before saving ("still", "timely", "kept", "off").
+- RV48-03: src/tenders/archive-post.ts post(), save() and checkOnce() answering 'off'.
+- RV48-04 and the fixes' tests: test/platform-switches.test.ts (the "publishing run" describe), test/day-posts.test.ts
+  and test/archive-post.test.ts (the APR-07 describes, tests marked RV48-0x).
+The diff is in tools/review/logs/batch-49.diff. Skip everything else of APR-07: batch 48 already read it.
+Run no builds or tests. Do not open .env or data/.
