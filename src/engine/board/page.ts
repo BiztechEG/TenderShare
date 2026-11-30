@@ -87,8 +87,16 @@ export function page(posts: Post[], options: PageOptions, flash?: Flash): string
   return shell('بورد الموافقة', 'board', board(posts, options, flash));
 }
 
-/** A page of the board: htmx puts every action's answer into the element `target` */
-function shell(title: string, target: string, body: string): string {
+/** The pages the header links to (APR-06) */
+const NAV = [
+  { href: '/', title: 'بورد الموافقة' },
+  { href: '/history', title: 'التاريخ' },
+];
+
+/** A page of the board: htmx puts every action's answer into the element `target`; the header links the pages (APR-06) */
+export function shell(title: string, target: string, body: string, style = ''): string {
+  const links = NAV.map((n) => `<a href="${n.href}"${n.title === title ? ' class="here" aria-current="page"' : ''}>${esc(n.title)}</a>`).join('');
+  const own = NAV.some((n) => n.title === title) ? '' : `<span class="here">${esc(title)}</span>`;
   return `<!doctype html>
 <html lang="ar" dir="rtl">
 <head>
@@ -96,10 +104,10 @@ function shell(title: string, target: string, body: string): string {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>TenderShare · ${esc(title)}</title>
 <script src="/static/htmx.js"></script>
-<style>${STYLE}</style>
+<style>${STYLE}${style}</style>
 </head>
 <body hx-target="#${target}" hx-swap="outerHTML">
-<header><h1>${esc(title)}</h1><p>مفيش حاجة بتتنشر من غير موافقتك.</p></header>
+<header><h1>TenderShare</h1><nav>${links}${own}</nav><p>مفيش حاجة بتتنشر من غير موافقتك.</p></header>
 <p id="request-error" class="flash err" role="alert" hidden></p>
 ${body}
 <script>${SCRIPT}</script>
@@ -128,17 +136,19 @@ export function board(posts: Post[], options: PageOptions, flash?: Flash): strin
   const published = inStates(posts, GROUPS.published.states, (t) => t.state === 'publishing' || isToday(t)).map(({ post, targets }) => publishedItem(post, targets, view));
   const attention = inStates(posts, GROUPS.attention.states).map(({ post, targets }) => attentionItem(post, targets, view));
 
-  const group = (key: keyof typeof GROUPS, items: string[], tag: 'ul' | 'div') =>
+  const group = (key: keyof typeof GROUPS, items: string[], tag: 'ul' | 'div', more = '') =>
     `<section class="group ${key}"><h2>${esc(GROUPS[key].title)} <span class="count">${items.length}</span></h2>${
       items.length > 0 ? `<${tag} class="items">${items.join('')}</${tag}>` : '<p class="empty">مفيش</p>'
-    }</section>`;
+    }${more}</section>`;
+  // What went out before today is on the history page (APR-06).
+  const history = '<a class="more" href="/history">كل اللي اتنشر قبل كده في التاريخ ←</a>';
 
   return `<main id="board">
 ${statusBar(posts, kill, view)}
 ${kill?.on ? killSwitchBanner(kill) : ''}${message}
 <div class="layout">
 <div class="main">${group('waiting', waiting, 'div')}</div>
-<aside class="side">${group('approved', approved, 'ul')}${group('published', published, 'ul')}${group('attention', attention, 'ul')}</aside>
+<aside class="side">${group('approved', approved, 'ul')}${group('published', published, 'ul', history)}${group('attention', attention, 'ul')}</aside>
 </div>
 </main>`;
 }
@@ -416,9 +426,12 @@ ${kindField}
 const STYLE = `
 * { box-sizing: border-box; }
 body { margin: 0; font-family: "Segoe UI", Tahoma, sans-serif; background: #F6EFE4; color: #1F2A44; font-size: 15px; }
-header { padding: 14px 24px 6px; background: #1F2A44; color: #fff; display: flex; align-items: baseline; gap: 16px; }
+header { padding: 14px 24px 6px; background: #1F2A44; color: #fff; display: flex; align-items: center; flex-wrap: wrap; gap: 8px 20px; }
 header h1 { margin: 0; font-size: 22px; }
-header p { margin: 0; opacity: .75; font-size: 14px; }
+header nav { display: flex; gap: 6px; }
+header nav a, header nav span { color: #C9D1E3; text-decoration: none; padding: 5px 12px; border-radius: 8px; }
+header nav .here { background: #2C3B60; color: #fff; }
+header p { margin: 0; opacity: .75; font-size: 14px; margin-inline-start: auto; }
 main { padding: 16px 24px 32px; }
 a { color: #2C3B60; }
 button { font: inherit; padding: 6px 14px; border-radius: 8px; border: 1px solid #1F2A44; background: #fff; cursor: pointer; }
@@ -461,6 +474,7 @@ details { margin: 6px 0; }
 .side .group { background: #fff; border-radius: 12px; padding: 12px 14px; margin-bottom: 14px; box-shadow: 0 1px 4px rgba(31,42,68,.08); }
 .side .group.attention { border: 1px solid #F1B5AE; }
 .side .group h2 { font-size: 16px; }
+.side .more { display: block; margin-top: 8px; font-size: 13px; }
 
 .post { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 18px; background: #fff; border-radius: 14px; padding: 16px; margin-bottom: 16px; box-shadow: 0 2px 8px rgba(31,42,68,.08); border: 1px solid #E8DFD0; }
 .post.urgent { border: 2px solid #F0A040; }

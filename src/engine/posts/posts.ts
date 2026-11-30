@@ -65,6 +65,29 @@ export interface Post {
   createdAt: string;
 }
 
+/** What the history page asks for (APR-06); days are local "YYYY-MM-DD" */
+export interface HistoryQuery {
+  from: string;
+  to: string;
+  platform?: Platform | undefined;
+  /** Posts with a target in one of these states (on the platform, when one is asked) */
+  states?: readonly TargetState[] | undefined;
+  /** Posts built on one of these items, whatever their day: the days are not used then. A null kind is any kind. */
+  items?: readonly { kind: string | null; id: string }[] | undefined;
+}
+
+/** One thing recorded of a post (APR-06), as `events` has it */
+export interface PostEvent {
+  /** ISO */
+  at: string;
+  /** The platform of its target; null for the whole post */
+  platform: Platform | null;
+  revision: number;
+  source: Source;
+  action: string;
+  detail: Record<string, unknown> | null;
+}
+
 /** A post's new content from a regenerate or a swap; what is left out stays */
 export interface NewContent {
   captions?: Partial<Record<Platform, string>>;
@@ -96,6 +119,8 @@ const UNSETTLED_SQL = UNSETTLED.map((s) => `'${s}'`).join(', ');
  * is not "published today" (RV44-02).
  */
 const PUBLISHED_SQL = "'published', 'marked published'";
+/** A post's first time: the history page puts it on that day (APR-06) */
+const FIRST_AT_SQL = '(SELECT MIN(f.planned_at) FROM post_targets f WHERE f.post_id = p.id)';
 
 interface PostRow {
   id: number;
@@ -557,6 +582,60 @@ export function createPosts(db: Db, options: PostsOptions) {
       const deadlines = post.targets.filter((t) => t.state === 'prepared').map((t) => deadline(post, t.at));
       if (deadlines.length === 0 || deadlines.includes(null)) return null;
       return localTime(new Date(Math.min(...(deadlines as number[]))));
+    },
+
+    /**
+     * The history page's posts (APR-06), newest first: those whose first time is within the days asked, or built on
+     * one of the items asked whatever their day; only those with a target on the platform and in the states asked.
+     */
+    history(query: HistoryQuery): Post[] {
+      const where: string[] = [];
+      const params: unknown[] = [];
+      if (query.items) {
+        if (query.items.length === 0) return [];
+        where.push(`EXISTS (SELECT 1 FROM post_items i WHERE i.post_id = p.id AND (${query.items.map(() => '((? IS NULL OR i.item_kind = ?) AND i.item_id = ?)').join(' OR ')}))`);
+        for (const i of query.items) params.push(i.kind, i.kind, i.id);
+      } else {
+        where.push(`substr(${FIRST_AT_SQL}, 1, 10) BETWEEN ? AND ?`);
+        params.push(query.from, query.to);
+      }
+      const target: string[] = [];
+      if (query.platform) {
+        target.push('t.platform = ?');
+        params.push(query.platform);
+      }
+      if (query.states) {
+        if (query.states.length === 0) return [];
+        target.push(`t.state IN (${query.states.map(() => '?').join(', ')})`);
+        params.push(...query.states);
+      }
+      if (target.length > 0) where.push(`EXISTS (SELECT 1 FROM post_targets t WHERE t.post_id = p.id AND ${target.join(' AND ')})`);
+      const rows = db.prepare(`SELECT p.* FROM posts p WHERE ${where.join(' AND ')} ORDER BY ${FIRST_AT_SQL} DESC, p.id DESC`).all(...params) as PostRow[];
+      return rows.map(toPost);
+    },
+
+    /** The nearest days before and after this one with a post, by the day of its first time (APR-06); null when none */
+    nearDays(day: string): { before: string | null; after: string | null } {
+      const days = 'SELECT substr(MIN(planned_at), 1, 10) AS d FROM post_targets GROUP BY post_id';
+      const before = db.prepare(`SELECT MAX(d) AS d FROM (${days}) WHERE d < ?`).get(day) as { d: string | null };
+      const after = db.prepare(`SELECT MIN(d) AS d FROM (${days}) WHERE d > ?`).get(day) as { d: string | null };
+      return { before: before.d, after: after.d };
+    },
+
+    /** Everything recorded of these posts, oldest first, by post (APR-06) */
+    events(postIds: readonly number[]): Map<number, PostEvent[]> {
+      const byPost = new Map<number, PostEvent[]>(postIds.map((id) => [id, []]));
+      if (postIds.length === 0) return byPost;
+      const rows = db
+        .prepare(
+          `SELECT e.post_id, e.at, t.platform, e.revision, e.source, e.action, e.detail FROM events e LEFT JOIN post_targets t ON t.id = e.target_id
+           WHERE e.post_id IN (${postIds.map(() => '?').join(', ')}) ORDER BY e.id`,
+        )
+        .all(...postIds) as { post_id: number; at: string; platform: Platform | null; revision: number; source: Source; action: string; detail: string | null }[];
+      for (const r of rows) {
+        byPost.get(r.post_id)!.push({ at: r.at, platform: r.platform, revision: r.revision, source: r.source, action: r.action, detail: r.detail === null ? null : JSON.parse(r.detail) });
+      }
+      return byPost;
     },
 
     /** The idea's IDs of every item of this kind already in a post, whatever came of it ("never posted before", CNT-01) */

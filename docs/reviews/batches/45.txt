@@ -1,0 +1,14 @@
+Batch 45: card APR-06 (the history page, read only).
+
+Read the diff in tools/review/logs/batch-45.diff. It is uncommitted work on branch APR-06-history-page:
+src/engine/board/history.ts (new: the page and how its filters are read), src/engine/board/page.ts (shell exported, the
+header's links, the link under "published today"), src/engine/board/server.ts (GET /history), src/engine/posts/posts.ts
+(history, nearDays, events), src/program.ts and src/main.ts (searchLabel), test/history.test.ts (new), the card APR-06
+in docs/board/cards/12-apr.md and docs/architecture/overview.md.
+
+Check the card's criteria against the code; that the page changes nothing (no form or request that writes); that
+every text put into the page is escaped and only http(s) links become links; that the SQL in history() is built from
+fixed parts with every value bound; that the filters cope with bad or missing input (dates, range, platform, state,
+search); that each event in the record is described right for what posts.ts writes; that the board's behaviour is
+unchanged apart from its header and the new link; and that src/engine imports nothing from src/tenders (ADR-017).
+Run no builds or tests.

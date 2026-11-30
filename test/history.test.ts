@@ -1,0 +1,268 @@
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { MAX_HISTORY_DAYS } from '../src/engine/board/history.ts';
+import type { RestoreItem } from '../src/engine/board/page.ts';
+import { buildBoardServer } from '../src/engine/board/server.ts';
+import { createPosts, type Posts } from '../src/engine/posts/posts.ts';
+import { postsDb, ready, TEST_KINDS } from './fixtures/posts.ts';
+
+// Times on the page are local, as in the program, where main sets Cairo; CI runs in UTC.
+let savedTz: string | undefined;
+beforeAll(() => {
+  savedTz = process.env.TZ;
+  process.env.TZ = 'Africa/Cairo';
+});
+afterAll(() => {
+  if (savedTz === undefined) delete process.env.TZ;
+  else process.env.TZ = savedTz;
+});
+
+const cleanup: (() => unknown)[] = [];
+afterEach(async () => {
+  for (const done of cleanup.splice(0).reverse()) await done();
+});
+
+const ITEMS: RestoreItem[] = [{ kind: 'tender', label: 'مناقصات', field: 'أرقام المناقصات', parse: (text) => (/^\d+$/.test(text.trim().replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x660))) ? text.trim().replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x660)) : null) }];
+
+/**
+ * Two days of posts made through the posts' own actions, as the program makes them: on 2026-11-29 one published; on
+ * 2026-11-30 one rejected from the bot, one whose approval closed, one approved on the board and published, and one
+ * approved from the bot whose WhatsApp failed after its Instagram caption was edited.
+ */
+function twoDays() {
+  let now = new Date('2026-11-29T09:00');
+  const at = (t: string) => (now = new Date(t));
+  const db = postsDb();
+  const posts = createPosts(db, { kinds: TEST_KINDS, now: () => now });
+  const make = (id: string, targets: { platform: 'telegram' | 'facebook' | 'instagram' | 'whatsapp' | 'linkedin'; at: string }[]) =>
+    posts.create(ready({ endsAt: '2026-12-31T23:59', items: [{ kind: 'tender', id }], targets, captions: { telegram: 'ت', facebook: 'ف', instagram: 'إ', whatsapp: 'و', linkedin: 'ل' } }));
+  const out = (postId: number, platform: string, outcome: Parameters<Posts['settle']>[1]) => {
+    const t = posts.get(postId)!.targets.find((x) => x.platform === platform)!;
+    expect(posts.claim(t.id)).not.toBeNull();
+    posts.settle(t.id, outcome);
+  };
+
+  const old = make('100', [{ platform: 'linkedin', at: '2026-11-29T17:00' }]);
+  posts.approve(old, 1, 'board', 'board');
+  at('2026-11-29T17:00');
+  out(old, 'linkedin', { state: 'published', link: 'https://www.linkedin.com/feed/update/1' });
+
+  at('2026-11-30T10:00');
+  const rejected = make('200', [
+    { platform: 'telegram', at: '2026-11-30T14:30' },
+    { platform: 'facebook', at: '2026-11-30T14:30' },
+  ]);
+  at('2026-11-30T11:12');
+  posts.reject(rejected, 1, 'bot');
+  at('2026-11-30T12:00');
+  const late = make('300', [{ platform: 'facebook', at: '2026-11-30T17:30' }]);
+  at('2026-11-30T15:30');
+  const done = make('400', [
+    { platform: 'telegram', at: '2026-11-30T22:00' },
+    { platform: 'facebook', at: '2026-11-30T22:00' },
+  ]);
+  at('2026-11-30T15:52');
+  posts.approve(done, 1, 'board', 'board');
+  at('2026-11-30T15:41');
+  const failed = make('500', [
+    { platform: 'facebook', at: '2026-11-30T20:00' },
+    { platform: 'instagram', at: '2026-11-30T20:00' },
+  ]);
+  at('2026-11-30T15:58');
+  posts.setCaption(failed, 1, 'instagram', 'إنستجرام بعد التعديل', 'board');
+  at('2026-11-30T16:01');
+  posts.setPlatforms(failed, 2, ['facebook', 'instagram', 'whatsapp'], 'board');
+  at('2026-11-30T16:05');
+  posts.approve(failed, 3, 'bot', 'bot');
+  at('2026-11-30T17:01');
+  posts.expire();
+  at('2026-11-30T20:00');
+  out(failed, 'facebook', { state: 'published', link: 'https://www.facebook.com/1/posts/2' });
+  out(failed, 'instagram', { state: 'published', link: 'https://www.instagram.com/p/abc/' });
+  at('2026-11-30T20:02');
+  out(failed, 'whatsapp', { state: 'failed', error: 'واتساب طلب <b>login</b> تاني', screenshot: 'C:/data/s.png' });
+  at('2026-11-30T22:00');
+  out(done, 'telegram', { state: 'published', link: 'https://t.me/c/1/10' });
+  out(done, 'facebook', { state: 'published', link: 'https://www.facebook.com/1/posts/3' });
+  at('2026-11-30T23:00');
+  return { db, posts, at, ids: { old, rejected, late, done, failed } };
+}
+
+function boardOf(posts: Posts, describe?: (post: { id: number; items: { id: string }[] }) => string) {
+  const app = buildBoardServer({ version: 't', posts, restoreItems: ITEMS, searchLabel: 'رقم المناقصة', ...(describe ? { actions: { describe } } : {}) });
+  cleanup.push(() => app.close());
+  return async (url: string) => {
+    const res = await app.inject({ method: 'GET', url });
+    expect(res.statusCode).toBe(200);
+    return res.body;
+  };
+}
+
+/** The post's row and its record */
+const rowOf = (html: string, id: number) => {
+  const start = html.indexOf(`<tr data-post="${id}">`);
+  if (start < 0) return '';
+  const end = html.indexOf('</tr>', html.indexOf(`<tr class="record" id="record-${id}"`));
+  return html.slice(start, end);
+};
+const postsIn = (html: string) => [...html.matchAll(/<tr data-post="(\d+)">/g)].map((m) => Number(m[1]));
+
+describe('APR-06 what the history page needs from the posts', () => {
+  it('gives the posts of the days asked by their first time, newest first, filtered by platform and state', () => {
+    const { posts, ids } = twoDays();
+    const day = (q: Partial<Parameters<Posts['history']>[0]> = {}) => posts.history({ from: '2026-11-30', to: '2026-11-30', ...q }).map((p) => p.id);
+    expect(day()).toEqual([ids.done, ids.failed, ids.late, ids.rejected]);
+    expect(posts.history({ from: '2026-11-29', to: '2026-11-30' }).map((p) => p.id)).toEqual([ids.done, ids.failed, ids.late, ids.rejected, ids.old]);
+    expect(day({ platform: 'telegram' })).toEqual([ids.done, ids.rejected]);
+    expect(day({ states: ['failed', 'unknown'] })).toEqual([ids.failed]);
+    // Both asked: the same target is on the platform and in the state.
+    expect(day({ platform: 'whatsapp', states: ['published'] })).toEqual([]);
+    expect(day({ states: [] })).toEqual([]);
+  });
+
+  it('finds every post built on an item, whatever its day; a null kind is any kind', () => {
+    const { posts, ids, at } = twoDays();
+    at('2026-12-02T09:00');
+    const again = posts.create(ready({ endsAt: '2026-12-31T23:59', items: [{ kind: 'tender', id: '100' }], targets: [{ platform: 'telegram', at: '2026-12-02T18:00' }] }));
+    expect(posts.history({ from: '2026-11-30', to: '2026-11-30', items: [{ kind: 'tender', id: '100' }] }).map((p) => p.id)).toEqual([again, ids.old]);
+    expect(posts.history({ from: '2026-11-30', to: '2026-11-30', items: [{ kind: null, id: '500' }] }).map((p) => p.id)).toEqual([ids.failed]);
+    expect(posts.history({ from: '2026-11-30', to: '2026-11-30', items: [{ kind: 'archive', id: '500' }] })).toEqual([]);
+    expect(posts.history({ from: '2026-11-30', to: '2026-11-30', items: [] })).toEqual([]);
+  });
+
+  it('says the nearest days with a post before and after a day', () => {
+    const { posts } = twoDays();
+    expect(posts.nearDays('2026-11-30')).toEqual({ before: '2026-11-29', after: null });
+    expect(posts.nearDays('2026-11-29')).toEqual({ before: null, after: '2026-11-30' });
+    expect(posts.nearDays('2026-11-15')).toEqual({ before: null, after: '2026-11-29' });
+  });
+
+  it("gives each post's events oldest first, with the platform of each target's", () => {
+    const { posts, ids } = twoDays();
+    const events = posts.events([ids.rejected, ids.done]);
+    expect(events.get(ids.rejected)!.map((e) => [e.action, e.platform, e.source])).toEqual([
+      ['created', null, 'idea'],
+      ['rejected', 'telegram', 'bot'],
+      ['rejected', 'facebook', 'bot'],
+    ]);
+    expect(events.get(ids.done)!.at(-1)).toMatchObject({ action: 'published', platform: 'facebook', detail: { link: 'https://www.facebook.com/1/posts/3' } });
+    expect(posts.events([])).toEqual(new Map());
+  });
+});
+
+describe('APR-06 the history page', () => {
+  it("shows today by default: each post's time, the idea's line, each platform with its state and link, and who decided", async () => {
+    const { posts, ids } = twoDays();
+    const html = await boardOf(posts, (p) => `مناقصة ${p.items[0]!.id}`)('/history');
+    expect(html).toContain('<h2>الاتنين 30 نوفمبر 2026</h2>');
+    expect(postsIn(html)).toEqual([ids.done, ids.failed, ids.late, ids.rejected]);
+    const done = rowOf(html, ids.done);
+    expect(done).toContain('<td class="time">10:00 م</td>');
+    expect(done).toContain('<b>مناقصة 400</b><span>بوست 4</span>');
+    expect(done).toContain('<div class="p">تليجرام <span class="s published">اتنشر</span> <a href="https://t.me/c/1/10" target="_blank" rel="noreferrer">اللينك</a></div>');
+    expect(done).toContain('<td class="why decided">اتوافق عليه من البورد · 3:52 م</td>');
+    expect(rowOf(html, ids.failed)).toContain('<td class="why decided">اتوافق عليه من تليجرام · 4:05 م</td>');
+    expect(html).toContain('<span class="pill published">اتنشر 2</span><span class="pill rejected">اترفض 1</span><span class="pill expired">فات ميعاده 1</span><span class="pill failed">فشل 1</span>');
+  });
+
+  it('shows rejected posts and those whose approval closed, with the reason, and a failure with its error', async () => {
+    const { posts, ids } = twoDays();
+    const html = await boardOf(posts)('/history');
+    expect(rowOf(html, ids.rejected)).toContain('<span class="s rejected">اترفض</span>');
+    expect(rowOf(html, ids.rejected)).toContain('<td class="why decided">اترفض من تليجرام · 11:12 ص</td>');
+    expect(rowOf(html, ids.late)).toContain('<span class="s expired">الموافقة فاتت</span>');
+    expect(rowOf(html, ids.late)).toContain('<td class="why decided">ماحدش وافق لحد 5:00 م</td>');
+    expect(rowOf(html, ids.failed)).toContain('واتساب <span class="s failed">فشل</span> <span class="why">واتساب طلب &lt;b&gt;login&lt;/b&gt; تاني</span>');
+  });
+
+  it("opens a post's record from its events: created, edited, approved from the bot, published with links, failed", async () => {
+    const { posts, ids } = twoDays();
+    const html = await boardOf(posts)('/history');
+    const row = rowOf(html, ids.failed);
+    expect(row).toContain(`<button type="button" class="rec-btn" data-record="${ids.failed}" aria-expanded="false">السجل</button>`);
+    expect(row).toContain(`<tr class="record" id="record-${ids.failed}" hidden>`);
+    const lines = [...row.matchAll(/<li class="([a-z]*)"><span class="at">([^<]*)<\/span>(.*?)<\/li>/g)].map((m) => `${m[2]} ${m[3]}`);
+    expect(lines).toEqual([
+      '3:41 م البوست اتعمل لـ فيسبوك وإنستجرام على 500',
+      '3:58 م كابشن إنستجرام اتعدّل من البورد',
+      '4:01 م المنصات اتغيّرت من البورد: اتضاف واتساب',
+      '4:05 م اتوافق عليه على فيسبوك وإنستجرام وواتساب من تليجرام',
+      '8:00 م اتنشر على فيسبوك <a href="https://www.facebook.com/1/posts/2" target="_blank" rel="noreferrer">اللينك</a>',
+      '8:00 م اتنشر على إنستجرام <a href="https://www.instagram.com/p/abc/" target="_blank" rel="noreferrer">اللينك</a>',
+      '8:02 م فشل على واتساب: واتساب طلب &lt;b&gt;login&lt;/b&gt; تاني (صورة الشاشة محفوظة)',
+    ]);
+    expect(rowOf(html, ids.late)).toContain('<span class="at">5:01 م</span>فات ميعاد الموافقة على فيسبوك (كان 5:00 م)');
+    expect(rowOf(html, ids.rejected)).toContain('<span class="at">11:12 ص</span>اترفض على تليجرام وفيسبوك من تليجرام');
+  });
+
+  it('goes to the days before and after that have posts, keeping the filters', async () => {
+    const { posts } = twoDays();
+    const get = boardOf(posts);
+    const today = await get('/history?platform=linkedin&state=published');
+    expect(today).toContain('<a href="/history?from=2026-11-29&amp;to=2026-11-29&amp;platform=linkedin&amp;state=published">→ الأحد 29 نوفمبر</a>');
+    const before = await get('/history?from=2026-11-29&to=2026-11-29');
+    expect(before).toContain('<h2>الأحد 29 نوفمبر 2026</h2>');
+    expect(before).toContain('<a href="/history?from=2026-11-30&amp;to=2026-11-30">الاتنين 30 نوفمبر ←</a>');
+    // A day with none is shown so, with its neighbours.
+    const empty = await get('/history?from=2026-11-20&to=2026-11-20');
+    expect(empty).toContain('مفيش بوستات اليوم ده');
+    expect(empty).toContain('الأحد 29 نوفمبر ←');
+  });
+
+  it('shows a range of days one after another, newest first, with the platform and state filters', async () => {
+    const { posts, ids } = twoDays();
+    const get = boardOf(posts);
+    const range = await get('/history?from=2026-11-01&to=2026-11-30&state=published');
+    expect(range.indexOf('الاتنين 30 نوفمبر 2026')).toBeLessThan(range.indexOf('الأحد 29 نوفمبر 2026'));
+    expect(postsIn(range)).toEqual([ids.done, ids.failed, ids.old]);
+    expect(range).toContain('<option value="published" selected>اتنشر</option>');
+    expect(postsIn(await get('/history?from=2026-11-30&to=2026-11-29&platform=whatsapp'))).toEqual([ids.failed]);
+    expect(await get('/history?from=2026-11-01&to=2026-11-10')).toContain('مفيش بوستات في المدى ده');
+  });
+
+  it(`cuts a range to the last ${MAX_HISTORY_DAYS} days, and says when a date or a search cannot be read`, async () => {
+    const { posts } = twoDays();
+    const get = boardOf(posts);
+    const long = await get('/history?from=2026-01-01&to=2026-11-30');
+    expect(long).toContain(`المدى أطول من ${MAX_HISTORY_DAYS} يوم: اتعرض آخر ${MAX_HISTORY_DAYS} يوم منه`);
+    expect(long).toContain('<input type="date" name="from" value="2026-10-31">');
+    const bad = await get('/history?from=2026-02-30');
+    expect(bad).toContain('فيه تاريخ مش صحيح');
+    expect(bad).toContain('<h2>الاتنين 30 نوفمبر 2026</h2>');
+    const word = await get('/history?item=%3Cscript%3E');
+    expect(word).toContain('&quot;&lt;script&gt;&quot; مش رقم المناقصة');
+    expect(word).not.toContain('<script>"');
+  });
+
+  it("searches by the tender number as the idea reads it, whatever the day, and names what it found", async () => {
+    const { posts, ids, at } = twoDays();
+    at('2026-12-02T09:00');
+    const again = posts.create(ready({ endsAt: '2026-12-31T23:59', items: [{ kind: 'tender', id: '100' }], targets: [{ platform: 'telegram', at: '2026-12-02T18:00' }] }));
+    const html = await boardOf(posts)('/history?item=%D9%A1%D9%A0%D9%A0');
+    expect(html).toContain('<label class="search">رقم المناقصة<input type="search" name="item" value="١٠٠"');
+    expect(html).toContain('كل البوستات اللي فيها ١٠٠');
+    expect(postsIn(html)).toEqual([again, ids.old]);
+    expect(html).toContain('<td class="time">النهارده 6:00 م</td>');
+    expect(html).toContain('<td class="time">الأحد 29 نوفمبر 5:00 م</td>');
+    expect(await boardOf(posts)('/history?item=999')).toContain('مفيش بوست فيه ده');
+  });
+
+  it('is read only: nothing on it changes a post, and every text put in it is escaped', async () => {
+    const { posts } = twoDays();
+    const html = await boardOf(posts, () => '<img src=x onerror=alert(1)>')('/history');
+    expect(html).not.toMatch(/hx-(post|put|patch|delete)/);
+    expect(html).not.toMatch(/method="post"/i);
+    expect(html).toContain('<form class="filters" method="get" action="/history">');
+    expect(html).not.toContain('<img src=x');
+    expect(html).toContain('&lt;img src=x onerror=alert(1)&gt;');
+  });
+
+  it("is linked from the board's header and from \"اتنشر النهارده\"", async () => {
+    const { posts } = twoDays();
+    const get = boardOf(posts);
+    const board = await get('/');
+    expect(board).toContain('<nav><a href="/" class="here" aria-current="page">بورد الموافقة</a><a href="/history">التاريخ</a></nav>');
+    const published = board.slice(board.indexOf('<section class="group published">'), board.indexOf('<section class="group attention">'));
+    expect(published).toContain('<a class="more" href="/history">كل اللي اتنشر قبل كده في التاريخ ←</a>');
+    expect(await get('/history')).toContain('<nav><a href="/">بورد الموافقة</a><a href="/history" class="here" aria-current="page">التاريخ</a></nav>');
+  });
+});

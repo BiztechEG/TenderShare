@@ -33,6 +33,8 @@ export interface ProgramOptions {
   backup?: { dir: string; keep: number };
   /** What a post recorded on the board's restore page is built on (ENV-06): the idea's item kind and its name there */
   restoreItems?: readonly RestoreItem[];
+  /** How the history page's search names an item's ID (APR-06), such as "رقم المناقصة"; it reads the IDs as restoreItems do */
+  searchLabel?: string;
   /** The platforms published to (PUB-01 to PUB-05); a due target of a platform with none waits, and is missed after an hour */
   publishers?: Partial<Record<Platform, Publisher>>;
   /** The most targets a platform may have on one Cairo day (PUB-04, ADR-039); a platform not named has no limit */
@@ -121,7 +123,7 @@ export async function startProgram(options: ProgramOptions): Promise<Program> {
     throw new StartError(`Expired approvals could not be closed: ${reason(err)}`);
   }
   scheduler.add({ name: EXPIRY_JOB, pattern: '* * * * *', run: expire });
-  const board = buildBoardServer({ version, posts, log, ...(actions ? { actions } : {}), ...(options.restoreItems ? { restoreItems: options.restoreItems } : {}) });
+  const board = buildBoardServer({ version, posts, log, ...(actions ? { actions } : {}), ...(options.restoreItems ? { restoreItems: options.restoreItems } : {}), ...(options.searchLabel ? { searchLabel: options.searchLabel } : {}) });
   try {
     await board.listen({ host: BOARD_HOST, port: boardPort });
   } catch (err) {

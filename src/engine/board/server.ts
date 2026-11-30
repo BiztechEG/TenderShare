@@ -6,6 +6,7 @@ import type { Logger } from '../logger.ts';
 import { PLATFORM_NAMES, PLATFORMS, type Platform } from '../platforms.ts';
 import { adminActions, type IdeaActions } from '../posts/actions.ts';
 import { PostRefused, type Posts } from '../posts/posts.ts';
+import { historyPage, historyView } from './history.ts';
 import { board, type Flash, page, type PageOptions, restoreBody, type RestoreItem, restorePage, type RestoreView } from './page.ts';
 
 /** The board listens on the loopback address only, so no other machine can open it. */
@@ -23,6 +24,8 @@ export interface BoardOptions {
   log?: Logger;
   /** What a post recorded on the restore page can be built on (the idea's, ENV-06): each item kind and how to read its IDs */
   restoreItems?: readonly RestoreItem[];
+  /** How the history page's search names an item's ID (APR-06); the IDs are read as restoreItems read them */
+  searchLabel?: string;
 }
 
 const HTMX_FILE = createRequire(import.meta.url).resolve('htmx.org/dist/htmx.min.js');
@@ -36,7 +39,7 @@ const LOCAL_HOSTS = new Set(['127.0.0.1', 'localhost']);
  * site's page cannot send to it.
  */
 export function buildBoardServer(options: BoardOptions): FastifyInstance {
-  const { version, posts, actions = {}, log, restoreItems = [] } = options;
+  const { version, posts, actions = {}, log, restoreItems = [], searchLabel } = options;
   const app = Fastify({ logger: false });
 
   app.addHook('onRequest', async (request, reply) => {
@@ -68,6 +71,10 @@ export function buildBoardServer(options: BoardOptions): FastifyInstance {
   const html = (reply: FastifyReply, text: string) => reply.type('text/html; charset=utf-8').header('cache-control', 'no-store').send(text);
 
   app.get('/', async (_request, reply) => html(reply, page(posts.list(), pageOptions)));
+  // The history page (APR-06): read only, by day, with filters and a search by item
+  app.get('/history', async (request, reply) =>
+    html(reply, historyPage(historyView(posts, (request.query ?? {}) as Record<string, unknown>, { describe: pageOptions.describe, items: restoreItems, searchLabel, now: posts.now() }))),
+  );
   app.get('/static/htmx.js', async (_request, reply) => reply.type('text/javascript; charset=utf-8').send(await readFile(HTMX_FILE)));
   app.get<{ Params: { id: string } }>('/posts/:id/image', async (request, reply) => {
     const post = posts.get(Number(request.params.id));
