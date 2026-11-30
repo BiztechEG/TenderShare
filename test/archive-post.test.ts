@@ -50,8 +50,8 @@ afterEach(() => {
   for (const undo of cleanup.splice(0).reverse()) undo();
 });
 
-/** What the fake site answers: an archive, a status with no archive, or a thrown network error */
-type Answer = Archive | number | Error;
+/** What the fake site answers: an archive, a status with no archive, a thrown network error, or a whole response */
+type Answer = Archive | number | Error | Response;
 
 function setup(options: { answers?: Answer[]; rules?: Config['archive']; at?: string; render?: Renderer['render']; wrapPosts?: (posts: Posts) => Posts } = {}) {
   const dataDir = mkdtempSync(path.join(tmpdir(), 'tendershare-archive-'));
@@ -68,6 +68,7 @@ function setup(options: { answers?: Answer[]; rules?: Config['archive']; at?: st
     requests.push({ url, auth: new Headers(init.headers).get('Authorization') });
     const answer = answers.length > 1 ? answers.shift()! : answers[0]!;
     if (answer instanceof Error) throw answer;
+    if (answer instanceof Response) return answer.clone();
     if (typeof answer === 'number') return new Response(JSON.stringify({ message: 'no' }), { status: answer });
     return new Response(JSON.stringify({ data: answer, meta: { system: 'legacy', generated_at: `${DAY}T10:30:00+02:00` } }), { status: 200 });
   };
@@ -388,6 +389,19 @@ describe('CNT-08 when the archive does not come', () => {
     at('10:00');
     expect(await archive.check()).toMatchObject({ outcome: 'posted' });
     expect(logged.join('\n')).not.toContain(SECRET);
+  });
+
+  it('FIX-05 CNT-08: an answer that is not JSON says what came instead, in the alert and the log', async () => {
+    const page = `<p>Server error page</p><p>Request: http://site.test/api/social/archive?date=${DAY} with ${SECRET}</p>`;
+    const { archive, alerts, logged } = setup({ answers: [new Response(page, { status: 200, headers: { 'content-type': 'text/html' } })] });
+    expect(await archive.check()).toEqual({ outcome: 'failed' });
+    const detail = 'the answer is not JSON (200, text/html): "Server error page Request: [a link] with [the secret]"';
+    expect(alerts).toEqual([expect.stringContaining(detail)]);
+    expect(logged.join('\n')).toContain(detail);
+    for (const text of [...alerts, ...logged]) {
+      expect(text).not.toContain(SECRET);
+      expect(text).not.toContain(`date=${DAY}`);
+    }
   });
 
   it('tells the admin of an answer that breaks the contract, and gives up at the last check', async () => {

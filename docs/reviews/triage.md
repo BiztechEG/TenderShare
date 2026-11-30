@@ -48,6 +48,7 @@
 | 40 | FIX-01, caption limits checked before approval (working tree on branch `FIX-01-caption-limits`, not committed; ADR-044) | Codex | triaged: 3 accepted and fixed |
 | 41 | FIX-02, LinkedIn's preview bot let through (working trees of TenderShare on branch `FIX-02-linkedin-preview-bot`, the old site and the new system, not committed; ADR-045) | Codex | triaged: 1 accepted and fixed |
 | 42 | FIX-03, the SRC-01 paid-order test of the old site (TenderShare branch `FIX-03-src01-deposit-test` and the old site's test file, not committed) | Codex | triaged: no findings |
+| 43 | FIX-05, a site answer that is not JSON says what came instead (working tree on branch `FIX-05-not-json-details`, not committed) | Codex | triaged: 4 accepted and fixed |
 
 <!-- One section per batch:
 
@@ -554,3 +555,14 @@ True. The fix is tests only, and it was checked against a wrong check. Fixes in 
 ## Batch 42: FIX-03, the SRC-01 paid-order test of the old site
 
 No findings. The reviewer confirmed the test still needs the tender with no deposit last, that the paid answer sends no deposit, and that it matches the new system's SRC-02 test. Nothing to fix.
+
+## Batch 43: FIX-05, a site answer that is not JSON says what came instead
+
+All four true. Fixed in the working tree, not committed yet; `node tools/checks/run-checks.mjs` passes.
+
+| Finding | Verdict | What was done |
+|---|---|---|
+| RV43-01 | accepted and fixed | True: only the answer's text hid the secret; the content type went in as it came. `notJson()` in `src/tenders/site/client.ts` now hides the secret in both, as `[the secret]` like the callers do. Test: a content type that repeats the secret (`test/site-client.test.ts`) |
+| RV43-02 | accepted and fixed | True: the card says the URL's query is not logged, and an error page that repeats the request kept it. Any `scheme://…` in the shown text becomes `[a link]`. Test: an archive error page that repeats its URL |
+| RV43-03 | accepted and fixed | True: `</script >` and a script or style the answer cuts short kept their content. The pattern now ends at a closing tag with spaces or at the end of the answer. Tests: both cases for script and style |
+| RV43-04 | accepted and fixed | True: the tests read only `err.message`, and the daily fetch's test accepted the old message. `test/daily-fetch.test.ts` now checks the details, without the secret or the query, in the alert and the fetch record (the program writes every alert to its log, `src/program.ts`); `test/archive-post.test.ts` checks them in the alert and the log |

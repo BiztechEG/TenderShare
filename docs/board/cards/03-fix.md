@@ -80,3 +80,34 @@ Moved from EXT-03 (2026-11-29, the supervisor's choice). In the new system `/s/{
 #### Log
 - 2026-11-29 [created] Moved from EXT-03: the new system's backend records clicks, its website does not pass them on yet
 - 2026-11-29 [blocked] Waits on the website developer to ship FE-40
+
+## FIX-05 · A site answer that is not JSON says what came instead
+> status: review | priority: P2 | layer: core | size: S | phase: 4 | depends: SRC-04
+
+Found on 2026-11-30: the daily fetch and the archive failed all day with "The site's answer breaks the contract: the
+answer is not JSON". The site (WAMP serving an old 2024 copy of the old site with PHP 8.1) answered 200 with an
+HTML page of xdebug warnings, but neither the log nor the alert said so: finding it took reading Apache's setup.
+
+- [x] The error says the status, the content type and the first characters of the answer (tags and runs of spaces
+  removed, at most about 200 characters), in the log and the alert
+- [x] Nothing secret goes in it: the request's key is never part of the answer, and the URL's query is not logged
+- [x] Tests for the tenders and the archive endpoints (SRC-04, CNT-08)
+
+#### Log
+- 2026-11-30 [created] Found when the daily fetch failed on an HTML answer; the supervisor chose a card
+- 2026-11-30 [start] The site client's not-JSON error gets the status, the content type and the answer's first characters
+- 2026-11-30 [done] `src/tenders/site/client.ts`: an answer that is not JSON now says its status, its content type and up to 200 characters of its text (tags, scripts, styles and runs of spaces removed; the secret replaced by ***), so today's WAMP page would have read "( ! ) Deprecated: …" in the alert. Tests: `test/site-client.test.ts` (FIX-05, SRC-04, CNT-08), `npx vitest run test/site-client.test.ts`
+- 2026-11-30 [fix] Review batch 43 (RV43-01 to 04): the secret hidden in the content type too, links in the answer shown as `[a link]`, a script or style with a spaced or missing closing tag left out, and the details checked in the daily fetch's and the archive's alerts (`test/daily-fetch.test.ts`, `test/archive-post.test.ts`)
+
+## FIX-06 · A program test writes into the real log
+> status: todo | priority: P3 | layer: core | size: S | phase: 4 | depends: ENV-01
+
+Found on 2026-11-30: `test/program.test.ts` ("a DATA_DIR that is a file", RV11-02) starts the program with a file as
+`DATA_DIR`. The program then logs the error through its fallback logger in the repository's own `data/logs/`, so every
+test run adds an `ERROR The log folder could not be made in …\a-file` line to the running program's log.
+
+- [ ] The test leaves the repository's `data/` untouched, and still checks that the reason is logged
+- [ ] The fallback stays where an admin looks for it when `.env` is wrong (README says `data/logs/`)
+
+#### Log
+- 2026-11-30 [created] Found in the program's log while looking into the failed fetch; the supervisor chose a card
