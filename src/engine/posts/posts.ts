@@ -65,6 +65,29 @@ export interface Post {
   createdAt: string;
 }
 
+/** What the history page asks for (APR-06); days are local "YYYY-MM-DD" */
+export interface HistoryQuery {
+  from: string;
+  to: string;
+  platform?: Platform | undefined;
+  /** Posts with a target in one of these states (on the platform, when one is asked) */
+  states?: readonly TargetState[] | undefined;
+  /** Posts built on one of these items, whatever their day: the days are not used then. A null kind is any kind. */
+  items?: readonly { kind: string | null; id: string }[] | undefined;
+}
+
+/** One thing recorded of a post (APR-06), as `events` has it */
+export interface PostEvent {
+  /** ISO */
+  at: string;
+  /** The platform of its target; null for the whole post */
+  platform: Platform | null;
+  revision: number;
+  source: Source;
+  action: string;
+  detail: Record<string, unknown> | null;
+}
+
 /** A post's new content from a regenerate or a swap; what is left out stays */
 export interface NewContent {
   captions?: Partial<Record<Platform, string>>;
@@ -96,6 +119,8 @@ const UNSETTLED_SQL = UNSETTLED.map((s) => `'${s}'`).join(', ');
  * is not "published today" (RV44-02).
  */
 const PUBLISHED_SQL = "'published', 'marked published'";
+/** A post's first time: the history page puts it on that day (APR-06) */
+const FIRST_AT_SQL = '(SELECT MIN(f.planned_at) FROM post_targets f WHERE f.post_id = p.id)';
 
 interface PostRow {
   id: number;
@@ -386,13 +411,13 @@ export function createPosts(db: Db, options: PostsOptions) {
    * `prepared` when the post changed while it was sent (another platform's new time): its approval was of an older
    * revision, which `due` no longer takes, so it is approved again (RV30-04)
    */
-  const dropRetry = (targetId: number, reason: 'kill switch' | 'stopped') => {
+  const dropRetry = (targetId: number, reason: 'kill switch' | 'stopped', error?: string) => {
     const row = publishingRow(targetId);
     if (!row) return;
     const current = (db.prepare('SELECT p.revision FROM post_targets t JOIN posts p ON p.id = t.post_id WHERE t.id = ?').get(targetId) as { revision: number }).revision;
     if (row.revision === current) db.prepare("UPDATE post_targets SET state = 'approved' WHERE id = ?").run(targetId);
     else db.prepare("UPDATE post_targets SET state = 'prepared', approved_revision = NULL, approved_by = NULL, approved_at = NULL WHERE id = ?").run(targetId);
-    event(row.post_id, targetId, row.revision, 'scheduler', 'retry dropped', { reason, ...(row.revision === current ? {} : { to: 'prepared', revision: current }) });
+    event(row.post_id, targetId, row.revision, 'scheduler', 'retry dropped', { reason, ...(error === undefined ? {} : { error }), ...(row.revision === current ? {} : { to: 'prepared', revision: current }) });
   };
 
   /** A new revision: approved targets back to `prepared`, and the change itself recorded */
@@ -559,6 +584,67 @@ export function createPosts(db: Db, options: PostsOptions) {
       return localTime(new Date(Math.min(...(deadlines as number[]))));
     },
 
+    /**
+     * The history page's posts (APR-06), newest first: those whose first time is within the days asked, or built on
+     * one of the items asked whatever their day; only those with a target on the platform and in the states asked.
+     */
+    history(query: HistoryQuery): Post[] {
+      const where: string[] = [];
+      const params: unknown[] = [];
+      if (query.items) {
+        if (query.items.length === 0) return [];
+        // Its items now, or one swapped out of it, as its swap event records them (RV45-02)
+        const match = (kind: string, id: string) => `((? IS NULL OR ${kind} = ?) AND ${id} = ?)`;
+        const now = query.items.map(() => match('i.item_kind', 'i.item_id')).join(' OR ');
+        const swapped = query.items.map(() => match("json_extract(s.value, '$.kind')", "json_extract(s.value, '$.id')")).join(' OR ');
+        where.push(
+          `(EXISTS (SELECT 1 FROM post_items i WHERE i.post_id = p.id AND (${now}))
+            OR EXISTS (SELECT 1 FROM events e, json_each(e.detail, '$.from') s WHERE e.post_id = p.id AND e.action = 'item swapped' AND (${swapped})))`,
+        );
+        for (const i of [...query.items, ...query.items]) params.push(i.kind, i.kind, i.id);
+      } else {
+        where.push(`substr(${FIRST_AT_SQL}, 1, 10) BETWEEN ? AND ?`);
+        params.push(query.from, query.to);
+      }
+      const target: string[] = [];
+      if (query.platform) {
+        target.push('t.platform = ?');
+        params.push(query.platform);
+      }
+      if (query.states) {
+        if (query.states.length === 0) return [];
+        target.push(`t.state IN (${query.states.map(() => '?').join(', ')})`);
+        params.push(...query.states);
+      }
+      if (target.length > 0) where.push(`EXISTS (SELECT 1 FROM post_targets t WHERE t.post_id = p.id AND ${target.join(' AND ')})`);
+      const rows = db.prepare(`SELECT p.* FROM posts p WHERE ${where.join(' AND ')} ORDER BY ${FIRST_AT_SQL} DESC, p.id DESC`).all(...params) as PostRow[];
+      return rows.map(toPost);
+    },
+
+    /** The nearest days before and after this one with a post, by the day of its first time (APR-06); null when none */
+    nearDays(day: string): { before: string | null; after: string | null } {
+      const days = 'SELECT substr(MIN(planned_at), 1, 10) AS d FROM post_targets GROUP BY post_id';
+      const before = db.prepare(`SELECT MAX(d) AS d FROM (${days}) WHERE d < ?`).get(day) as { d: string | null };
+      const after = db.prepare(`SELECT MIN(d) AS d FROM (${days}) WHERE d > ?`).get(day) as { d: string | null };
+      return { before: before.d, after: after.d };
+    },
+
+    /** Everything recorded of these posts, oldest first, by post (APR-06) */
+    events(postIds: readonly number[]): Map<number, PostEvent[]> {
+      const byPost = new Map<number, PostEvent[]>(postIds.map((id) => [id, []]));
+      if (postIds.length === 0) return byPost;
+      const rows = db
+        .prepare(
+          `SELECT e.post_id, e.at, t.platform, e.revision, e.source, e.action, e.detail FROM events e LEFT JOIN post_targets t ON t.id = e.target_id
+           WHERE e.post_id IN (${postIds.map(() => '?').join(', ')}) ORDER BY e.id`,
+        )
+        .all(...postIds) as { post_id: number; at: string; platform: Platform | null; revision: number; source: Source; action: string; detail: string | null }[];
+      for (const r of rows) {
+        byPost.get(r.post_id)!.push({ at: r.at, platform: r.platform, revision: r.revision, source: r.source, action: r.action, detail: r.detail === null ? null : JSON.parse(r.detail) });
+      }
+      return byPost;
+    },
+
     /** The idea's IDs of every item of this kind already in a post, whatever came of it ("never posted before", CNT-01) */
     itemsInPosts(kind: string): Set<string> {
       const rows = db.prepare('SELECT DISTINCT item_id FROM post_items WHERE item_kind = ?').all(kind) as { item_id: string }[];
@@ -637,11 +723,12 @@ export function createPosts(db: Db, options: PostsOptions) {
      * Before an API publisher's retry (PUB-06, ADR-016): `dropped` when the kill switch is on (the target back to
      * `approved`, as `beforeRetry` does); `late` when the post has ended or the target is now more than an hour past its
      * time (PUB-07): it is not sent late, and the caller marks it failed (RV30-02); `gone` when it is no longer
-     * `publishing` with no platform ID. Else the attempt is counted and logged, and the retry goes on (`go`).
+     * `publishing` with no platform ID. Else the attempt is counted and logged, and the retry goes on (`go`). `error`
+     * is why the attempt before failed: its event keeps it, so the history page shows every try (RV45-03).
      */
-    retry: db.transaction((targetId: number, attempt: number): 'go' | 'dropped' | 'late' | 'gone' => {
+    retry: db.transaction((targetId: number, attempt: number, error?: string): 'go' | 'dropped' | 'late' | 'gone' => {
       if (killSwitch().on) {
-        dropRetry(targetId, 'kill switch');
+        dropRetry(targetId, 'kill switch', error);
         return 'dropped';
       }
       const row = publishingRow(targetId);
@@ -650,12 +737,12 @@ export function createPosts(db: Db, options: PostsOptions) {
       const target = post.targets.find((t) => t.id === targetId)!;
       if (ended(post) || missed(post, target.at)) return 'late';
       db.prepare('UPDATE post_targets SET attempts = attempts + 1 WHERE id = ?').run(targetId);
-      event(row.post_id, targetId, row.revision, 'scheduler', 'retrying', { attempt });
+      event(row.post_id, targetId, row.revision, 'scheduler', 'retrying', { attempt, ...(error === undefined ? {} : { error }) });
       return 'go';
     }),
 
     /** A retry the program's stop cut off (PUB-06): nothing was sent for it, so the target is back to `approved` (one transaction, RV30-06) */
-    dropRetry: db.transaction((targetId: number, reason: 'kill switch' | 'stopped'): void => dropRetry(targetId, reason)),
+    dropRetry: db.transaction((targetId: number, reason: 'kill switch' | 'stopped', error?: string): void => dropRetry(targetId, reason, error)),
 
     /**
      * At start (PUB-06, ADR-016): every target still `publishing`, left by a stop while it was sent. One with its

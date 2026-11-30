@@ -97,6 +97,8 @@ try {
     backup: config.backup,
     // A post recorded on the restore page is built on tenders, by their IDs, so they count as posted (ENV-06, CNT-01).
     restoreItems: RESTORE_ITEMS,
+    // The history page finds every post a tender, or a day's archive, was in, by the same IDs (APR-06).
+    searchLabel: 'رقم المناقصة أو يوم الأرشيف',
     // The channel (PUB-01): the approval bot's token, the bot an admin there with posting rights only.
     publishers: {
       ...(config.telegram?.channel ? { telegram: createTelegramPublisher({ token: config.telegram.token, channel: config.telegram.channel }) } : {}),

@@ -50,6 +50,8 @@
 | 42 | FIX-03, the SRC-01 paid-order test of the old site (TenderShare branch `FIX-03-src01-deposit-test` and the old site's test file, not committed) | Codex | triaged: no findings |
 | 43 | FIX-05, a site answer that is not JSON says what came instead (working tree on branch `FIX-05-not-json-details`, not committed) | Codex | triaged: 4 accepted and fixed |
 | 44 | APR-05, the approval board redesigned (working tree on branch `APR-05-board-redesign`, not committed) | Codex | triaged: 5 accepted and fixed |
+| 45 | APR-06, the history page (commit `8492200` on branch `APR-06-history-page`) | Codex | triaged: 4 accepted and fixed, 1 accepted in part |
+| 46 | APR-06, the batch 45 fixes (working tree on branch `APR-06-history-page`, not committed) | Codex | no findings |
 
 <!-- One section per batch:
 
@@ -579,3 +581,19 @@ All five true. Fixed in the working tree, not committed yet; `node tools/checks/
 | RV44-03 | accepted and fixed | True: an approved post up to an hour late still goes out (PUB-07), and the bar skipped it. "البوست الجاي" now starts an hour back, and a late one says "متأخر وبيتنشر دلوقتي", or "متأخر لحد ما النشر يرجع" while the kill switch is on. Test: a post five minutes late, with and without the switch, and gone after an hour |
 | RV44-04 | accepted and fixed | True: the time left was fixed when the page was made. The closing line carries its moment (`data-closes`), and a script counts down every 30 seconds and marks the post under an hour, touching only that line and the post's frame, so a form being filled stays. It uses the server's own `duration`. Test: the markup, the script, and its `duration` run from the page; checked in Chromium with a fake clock: "فاضل ساعة ودقيقة" became "فاضل 58 دقيقة" and urgent with no reload, no page error |
 | RV44-05 | accepted and fixed | True: a failed paid fetch after a good free one showed as success. `lastFetchNote` now says "N مجانية، والمدفوع فشل/اترفض/اتوقف" as a problem, its reason on hover. Test in `test/daily-fetch.test.ts` |
+
+## Batch 45: APR-06, the history page
+
+The run warned that the working tree changed: the supervisor asked for the commit while it ran, so `8492200` moved HEAD; `git diff --stat HEAD` was empty, no file was edited, and the report reads the committed code. Fixes in the working tree, not committed yet; `node tools/checks/run-checks.mjs` passes.
+
+| Finding | Verdict | What was done |
+|---|---|---|
+| RV45-01 | accepted and fixed | True: a failed target given a new time goes back to `prepared` with a `time changed` event, and the summary kept the old approval. `decision()` in `src/engine/board/history.ts` now says "مستني الموافقة" while any target waits, and a target sent again or a platform added clears the approval before it, so a new approval that closes says "ماحدش وافق". Test: approve, fail, new time, then the approval closes |
+| RV45-02 | accepted and fixed | True: a swap replaces `post_items`, so the tender swapped out was not found. `history()` also matches the items an `item swapped` event records in `from` (`json_each`, every value bound). Test: the search finds the post by the tender before and after the swap, by kind and by any kind |
+| RV45-03 | accepted in part | True that a retry's reason was only in the log: `posts.retry()` and `dropRetry()` now take why the attempt before failed and keep it in the `retrying` or `retry dropped` event (the publisher passes it), and the record says "محاولة رقم 2 على تليجرام (اللي قبلها فشلت: …)". The line for the first attempt's start stays hidden: its outcome (published, failed or unknown) comes in the same minute, and an attempt cut by a stop is recorded `unknown` at start. Tests: the record line (`test/history.test.ts`), the events with their error (`test/retries.test.ts`) |
+| RV45-04 | accepted and fixed | True: under 900px every row was a block, the closed records too. `#history tr[hidden] { display: none; }` comes after that rule. Test: the rule's order; checked in Chromium at 760px: closed, opened, closed again |
+| RV45-05 | accepted and fixed | True, a missing test only: `javascript:` links are not made links, and a link with `&` and quotes is escaped inside `href`, on the platform and in the record (`test/history.test.ts`) |
+
+## Batch 46: APR-06, the batch 45 fixes
+
+A re-review of only the batch 45 fixes (RV45-01 to 05). Codex found nothing to change and read each fix as sound. Nothing to triage.

@@ -159,9 +159,9 @@ export function createPublishing({ posts, publishers, log, alert, retryWaits = R
           // gone out (RV30-05).
           let decision: 'go' | 'dropped' | 'late' | 'gone' | 'stopped';
           try {
-            if (await wait(next)) decision = posts.retry(target.id, attempt + 1);
+            if (await wait(next)) decision = posts.retry(target.id, attempt + 1, why);
             else {
-              posts.dropRetry(target.id, 'stopped');
+              posts.dropRetry(target.id, 'stopped', why);
               decision = 'stopped';
             }
           } catch (dbErr) {

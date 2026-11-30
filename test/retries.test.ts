@@ -57,7 +57,7 @@ describe('PUB-06 an API publisher retries twice, only when nothing was published
     expect(sent).toEqual([1, 1, 1]);
     expect(target()).toMatchObject({ state: 'failed', lastError: 'تليجرام مش بيرد (ECONNREFUSED)' });
     expect(attempts()).toBe(3);
-    expect(events('retrying')).toEqual([{ detail: '{"attempt":2}' }, { detail: '{"attempt":3}' }]);
+    expect(events('retrying')).toEqual([{ detail: '{"attempt":2,"error":"تليجرام مش بيرد (ECONNREFUSED)"}' }, { detail: '{"attempt":3,"error":"تليجرام مش بيرد (ECONNREFUSED)"}' }]);
     expect(alerts).toEqual(['البوست 1 على تليجرام (ميعاده 2026-11-27 10:00) ماتنشرش بعد 3 محاولات: تليجرام مش بيرد (ECONNREFUSED). اديله ميعاد جديد من البورد لو عايزه يتبعت تاني']);
     await publishing.run();
     expect(sent).toHaveLength(3);
@@ -97,7 +97,7 @@ describe('PUB-06 an API publisher retries twice, only when nothing was published
     await publishing.run();
     expect(sent).toHaveLength(1);
     expect(target().state).toBe('approved');
-    expect(events('retry dropped')).toEqual([{ detail: '{"reason":"kill switch"}' }]);
+    expect(events('retry dropped')).toEqual([{ detail: '{"reason":"kill switch","error":"تليجرام مش بيرد (ECONNREFUSED)"}' }]);
     expect(alerts).toEqual([]);
     await publishing.run();
     expect(sent).toHaveLength(1);
@@ -116,7 +116,7 @@ describe('PUB-06 an API publisher retries twice, only when nothing was published
     await run;
     expect(sent).toHaveLength(1);
     expect(target().state).toBe('approved');
-    expect(events('retry dropped')).toEqual([{ detail: '{"reason":"stopped"}' }]);
+    expect(events('retry dropped')).toEqual([{ detail: '{"reason":"stopped","error":"تليجرام مش بيرد (ECONNREFUSED)"}' }]);
     await publishing.run();
     expect(sent).toHaveLength(1);
   });
@@ -294,7 +294,7 @@ describe('PUB-06 review batch 30', () => {
     await publishing.run();
     expect(posts.get(id)!.revision).toBe(2);
     expect(target()).toMatchObject({ state: 'prepared', approvedRevision: null });
-    expect(events('retry dropped')).toEqual([{ detail: '{"reason":"kill switch","to":"prepared","revision":2}' }]);
+    expect(events('retry dropped')).toEqual([{ detail: '{"reason":"kill switch","error":"تليجرام مش بيرد (ECONNREFUSED)","to":"prepared","revision":2}' }]);
   });
 
   it('RV30-05 a retry the database cannot record leaves the target failed, not publishing, and tells the admin', async () => {

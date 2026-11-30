@@ -1,0 +1,12 @@
+Batch 46: re-review of the fixes for batch 45 (card APR-06, the history page).
+
+Read the diff in tools/review/logs/batch-46.diff: uncommitted fixes on branch APR-06-history-page, on top of commit
+8492200 that batch 45 reviewed. Findings and verdicts: docs/reviews/batch-45.md and "Batch 45" in
+docs/reviews/triage.md.
+
+Check that each fix does what its triage row says and breaks nothing: RV45-01 decision() in
+src/engine/board/history.ts; RV45-02 the swapped-items search in history() in src/engine/posts/posts.ts (SQL built
+from fixed parts, every value bound, json_each on the swap event's "from"); RV45-03 the error passed by
+src/engine/publish/publisher.ts to posts.retry() and posts.dropRetry() and shown in the record (escaped); RV45-04 the
+narrow-screen CSS; RV45-05 and the other new tests in test/history.test.ts and test/retries.test.ts.
+Run no builds or tests.

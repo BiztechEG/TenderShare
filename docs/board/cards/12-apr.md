@@ -99,21 +99,24 @@ Assumption: the board stays server-rendered HTML with htmx (ADR-010), with no ne
 - 2026-11-30 [fix] The pull request's checks failed: CI runs in UTC and the status bar test expected Cairo time; `test/board.test.ts` now sets `TZ=Africa/Cairo` as the other time tests do (the program sets it in `src/main.ts`)
 
 ## APR-06 · History page
-> status: todo | priority: P2 | layer: ui, core | size: M | phase: 4 | depends: APR-05
+> status: review | priority: P2 | layer: ui, core | size: M | phase: 4 | depends: APR-05
 
 The supervisor's request on 2026-11-30, with APR-05's mockup: history grows every day, so it cannot sit on the board.
 Everything it needs is in the database already (posts, their targets with links, and `events`): this card shows it.
 
-- [ ] A mockup approved by the supervisor before any code (with APR-05's)
-- [ ] `/history`, linked from the board's header and from "اتنشر النهارده": one day per page, the newest first, with the previous and next days
-- [ ] Each post of the day: its time, what it is (the idea's line), each platform with its state and, once published, its link
-- [ ] Rejected posts and posts whose approval closed (expired or missed) shown with the reason
-- [ ] Filters: a date range, the platform and the state; a search by tender number gives every post the tender was in
-- [ ] A post opens its record from `events`: created, edited, approved (who, from the board or Telegram), rejected, publish tries and their errors, published, each with its time
-- [ ] Read only: nothing on the page changes a post
-- [ ] Tests for the day pages, the filters, the search and the record
+- [x] A mockup approved by the supervisor before any code (with APR-05's)
+- [x] `/history`, linked from the board's header and from "اتنشر النهارده": one day per page, the newest first, with the previous and next days
+- [x] Each post of the day: its time, what it is (the idea's line), each platform with its state and, once published, its link
+- [x] Rejected posts and posts whose approval closed (expired or missed) shown with the reason
+- [x] Filters: a date range, the platform and the state; a search by tender number gives every post the tender was in
+- [x] A post opens its record from `events`: created, edited, approved (who, from the board or Telegram), rejected, publish tries and their errors, published, each with its time
+- [x] Read only: nothing on the page changes a post
+- [x] Tests for the day pages, the filters, the search and the record
 
 Assumption: the engine searches by item ID (`post_items`), and the tender idea names it a tender number, as ADR-017 keeps the engine apart from tenders.
 
 #### Log
 - 2026-11-30 [created] The supervisor's request on seeing APR-05's mockup (S9)
+- 2026-11-30 [start] The history page on the approved mockup, branch `APR-06-history-page` from main after APR-05
+- 2026-11-30 [done] `/history` as approved, read only: a day per page by each post's first time (newest first, the nearest days with posts), a range of at most 31 days, platform and state filters, a search by tender number or archive day whatever the day; each post with its platforms' states, links and reasons, who decided, and its record ("السجل"); linked from the header (now on every page) and from "اتنشر النهارده". Files: `src/engine/board/history.ts` (new), `src/engine/board/page.ts` (`shell`, header), `src/engine/board/server.ts`, `src/engine/posts/posts.ts` (`history`, `nearDays`, `events`), `src/program.ts`, `src/main.ts` (`searchLabel`). Test: `npx vitest run test/history.test.ts`; by eye: `http://127.0.0.1:4300/history` after a restart, at 1440 and 1024 wide
+- 2026-11-30 [fix] Review batch 45 (RV45-01 to 05): a post sent again or given a platform waits for a new approval in the summary, the search finds a tender swapped out, a retry keeps why the attempt before failed (`retrying` and `retry dropped` events), a closed record stays hidden on a narrow screen, and tests for the links
