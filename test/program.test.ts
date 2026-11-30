@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -27,6 +27,24 @@ function tempDir(): string {
   return dir;
 }
 const quiet: Logger = { info: () => {}, warn: () => {}, error: () => {} };
+
+/**
+ * A temporary program folder: the repository's `src` and `node_modules` linked in (junctions need no admin on
+ * Windows; removing the folder removes the links, not what they point to) and its `package.json` copied.
+ */
+function linkedRoot(): string {
+  const root = tempDir();
+  for (const name of ['src', 'node_modules']) symlinkSync(path.join(rootDir, name), path.join(root, name), 'junction');
+  copyFileSync(path.join(rootDir, 'package.json'), path.join(root, 'package.json'));
+  return root;
+}
+
+/** The lines of the log files in `logsDir` that name `text`. */
+function linesNaming(logsDir: string, text: string): string[] {
+  return readdirSync(logsDir).flatMap((name) =>
+    readFileSync(path.join(logsDir, name), 'utf8').split(/\r?\n/).filter((line) => line.includes(text)),
+  );
+}
 
 /** A port nobody listens on right now. */
 async function freePort(): Promise<number> {
@@ -139,9 +157,12 @@ describe('ENV-05 a database that is not ready stops the start', () => {
 });
 
 describe('ENV-05 main logs why it could not start', () => {
-  /** Runs `node src/main.ts` with only these settings (no `.env` value can pass the check without them). */
-  const runMain = (dataDir: string) =>
-    spawnSync(process.execPath, [path.join(rootDir, 'src', 'main.ts')], {
+  /**
+   * Runs `node src/main.ts` with only these settings (no `.env` value can pass the check without them). Given a
+   * root, main runs from there, so its fallback log lands in that root's `data/logs`, not the repository's (FIX-06).
+   */
+  const runMain = (dataDir: string, root = rootDir) =>
+    spawnSync(process.execPath, ['--preserve-symlinks', '--preserve-symlinks-main', path.join(root, 'src', 'main.ts')], {
       env: { ...process.env, DATA_DIR: dataDir, SITE_API_URL: 'https://example.test', SOCIAL_API_SECRET: 'test-only', BOARD_PORT: '4399' },
       encoding: 'utf8',
       timeout: 20_000,
@@ -157,12 +178,16 @@ describe('ENV-05 main logs why it could not start', () => {
     expect(readFileSync(path.join(dir, 'logs', logFile!), 'utf8')).toMatch(/ERROR The database could not be opened/);
   });
 
-  it('a DATA_DIR that is a file: exit 1, the reason logged (RV11-02)', () => {
+  it('a DATA_DIR that is a file: exit 1, the reason logged (RV11-02) in a temporary root, not the repository\'s log (FIX-06)', () => {
     const file = path.join(tempDir(), 'a-file');
     writeFileSync(file, 'not a folder');
-    const result = runMain(file);
+    const root = linkedRoot();
+    const result = runMain(file, root);
     expect(result.status).toBe(1);
     expect(result.stderr).toMatch(/ERROR The log folder could not be made in .*a-file/);
+    // The fallback is the data/logs next to the code main runs from (where the README sends an admin whose .env is
+    // wrong): the temporary root here, so the repository's own log is neither written nor read (RV47-01).
+    expect(linesNaming(path.join(root, 'data', 'logs'), file)).toEqual([expect.stringMatching(/ERROR The log folder could not be made in .*a-file/)]);
   });
 });
 

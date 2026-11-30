@@ -100,14 +100,17 @@ HTML page of xdebug warnings, but neither the log nor the alert said so: finding
 - 2026-11-30 [fix] Review batch 43 (RV43-01 to 04): the secret hidden in the content type too, links in the answer shown as `[a link]`, a script or style with a spaced or missing closing tag left out, and the details checked in the daily fetch's and the archive's alerts (`test/daily-fetch.test.ts`, `test/archive-post.test.ts`)
 
 ## FIX-06 · A program test writes into the real log
-> status: todo | priority: P3 | layer: core | size: S | phase: 4 | depends: ENV-01
+> status: review | priority: P3 | layer: core | size: S | phase: 4 | depends: ENV-01
 
 Found on 2026-11-30: `test/program.test.ts` ("a DATA_DIR that is a file", RV11-02) starts the program with a file as
 `DATA_DIR`. The program then logs the error through its fallback logger in the repository's own `data/logs/`, so every
 test run adds an `ERROR The log folder could not be made in …\a-file` line to the running program's log.
 
-- [ ] The test leaves the repository's `data/` untouched, and still checks that the reason is logged
-- [ ] The fallback stays where an admin looks for it when `.env` is wrong (README says `data/logs/`)
+- [x] The test leaves the repository's `data/` untouched, and still checks that the reason is logged
+- [x] The fallback stays where an admin looks for it when `.env` is wrong (README says `data/logs/`)
 
 #### Log
 - 2026-11-30 [created] Found in the program's log while looking into the failed fetch; the supervisor chose a card
+- 2026-11-30 [start] The test runs main from a temporary root that links to the repository's code, so the fallback log lands in that root's data/logs
+- 2026-11-30 [done] `test/program.test.ts`: the RV11-02 test runs main from a temporary root with the repository's `src` and `node_modules` linked in (`--preserve-symlinks-main`), and checks the reason in that root's `data/logs`; no program code changed. Test: `npx vitest run test/program.test.ts -t ENV-05`
+- 2026-11-30 [fix] RV47-01: the test no longer reads the repository's real log to show it is untouched (runtime data, docs/testing.md §3); the fallback is the root main runs from, which the test proves
