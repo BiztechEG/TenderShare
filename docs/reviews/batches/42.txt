@@ -1,0 +1,14 @@
+Batch 42: card FIX-03 (a SRC-01 test of the old site failed on a local database).
+
+Read the diff in tools/review/logs/batch-42.diff. It is uncommitted work:
+- TenderShare, branch FIX-03-src01-deposit-test: the card FIX-03 in docs/board/cards/03-fix.md (status, criteria, log).
+- The old site, I:\wamp64\www\Laravel6 (shown as Laravel6/): tests/Feature/SocialTendersApiTest.php only.
+  Its other uncommitted files belong to FIX-02 and are not part of this batch.
+
+The test inserted a paid tender with deposit null; the live and testing column is int NOT NULL DEFAULT 0,
+so "no deposit" is 0. Check that the test still proves a tender with no deposit comes last in the paid list
+and that the deposit is not sent (app/Http/Controllers/Api/SocialTendersController.php), and that it matches
+the new system's test_src02_paid_access_orders_by_deposit_without_sending_it in
+F:\Biztech\Projects\Tender\TenderEgypt\tests\Feature\Api\SocialTendersApiTest.php.
+
+Run no builds or tests.

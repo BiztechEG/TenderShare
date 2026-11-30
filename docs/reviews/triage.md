@@ -47,6 +47,7 @@
 | 39 | Re-review of the batch 38 fixes (PUB-05, and PUB-04's click; working tree on branch `PUB-05-whatsapp-channel`) | Codex | triaged: 2 accepted and fixed |
 | 40 | FIX-01, caption limits checked before approval (working tree on branch `FIX-01-caption-limits`, not committed; ADR-044) | Codex | triaged: 3 accepted and fixed |
 | 41 | FIX-02, LinkedIn's preview bot let through (working trees of TenderShare on branch `FIX-02-linkedin-preview-bot`, the old site and the new system, not committed; ADR-045) | Codex | triaged: 1 accepted and fixed |
+| 42 | FIX-03, the SRC-01 paid-order test of the old site (TenderShare branch `FIX-03-src01-deposit-test` and the old site's test file, not committed) | Codex | triaged: no findings |
 
 <!-- One section per batch:
 
@@ -549,3 +550,7 @@ True. The fix is tests only, and it was checked against a wrong check. Fixes in 
 | Finding | Verdict | What was done |
 |---|---|---|
 | RV41-01 | accepted and fixed | True: the refusal cases were refused by `Java/` and `python-requests`, both listed before `Apache-HttpClient`, so a check that stopped at the allowed Apache-HttpClient would still pass them. Added to `BlockAutomatedClientsTest`: `Apache-HttpClient/4.5.13` alone, and LinkedIn's agent with `python-requests` (listed before), `okhttp/4.12.0` (listed after) and `PostmanRuntime/7.39.0` (listed last). With the check changed to stop when `allowed()` matches, the after and last cases fail; with the real check, all 42 guard and click tests pass. FE-41's unit tests in `docs/plans/port-from-laravel6-fe-changes-2.md` list the same cases and say the check goes on through the list |
+
+## Batch 42: FIX-03, the SRC-01 paid-order test of the old site
+
+No findings. The reviewer confirmed the test still needs the tender with no deposit last, that the paid answer sends no deposit, and that it matches the new system's SRC-02 test. Nothing to fix.
