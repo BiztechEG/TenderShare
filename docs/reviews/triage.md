@@ -49,6 +49,7 @@
 | 41 | FIX-02, LinkedIn's preview bot let through (working trees of TenderShare on branch `FIX-02-linkedin-preview-bot`, the old site and the new system, not committed; ADR-045) | Codex | triaged: 1 accepted and fixed |
 | 42 | FIX-03, the SRC-01 paid-order test of the old site (TenderShare branch `FIX-03-src01-deposit-test` and the old site's test file, not committed) | Codex | triaged: no findings |
 | 43 | FIX-05, a site answer that is not JSON says what came instead (working tree on branch `FIX-05-not-json-details`, not committed) | Codex | triaged: 4 accepted and fixed |
+| 44 | APR-05, the approval board redesigned (working tree on branch `APR-05-board-redesign`, not committed) | Codex | triaged: 5 accepted and fixed |
 
 <!-- One section per batch:
 
@@ -566,3 +567,15 @@ All four true. Fixed in the working tree, not committed yet; `node tools/checks/
 | RV43-02 | accepted and fixed | True: the card says the URL's query is not logged, and an error page that repeats the request kept it. Any `scheme://…` in the shown text becomes `[a link]`. Test: an archive error page that repeats its URL |
 | RV43-03 | accepted and fixed | True: `</script >` and a script or style the answer cuts short kept their content. The pattern now ends at a closing tag with spaces or at the end of the answer. Tests: both cases for script and style |
 | RV43-04 | accepted and fixed | True: the tests read only `err.message`, and the daily fetch's test accepted the old message. `test/daily-fetch.test.ts` now checks the details, without the secret or the query, in the alert and the fetch record (the program writes every alert to its log, `src/program.ts`); `test/archive-post.test.ts` checks them in the alert and the log |
+
+## Batch 44: APR-05, the approval board redesigned
+
+All five true. Fixed in the working tree, not committed yet; `node tools/checks/run-checks.mjs` passes.
+
+| Finding | Verdict | What was done |
+|---|---|---|
+| RV44-01 | accepted and fixed | True: the old board offered a new image and another item on an approved post too. "عدّل أو ارفض" of an approved post has both again (`approvedItem` in `src/engine/board/page.ts`). Test: an approved post regenerated from the board goes back to waiting |
+| RV44-02 | accepted and fixed | True: a post due at 23:50 and published at 00:10 left the board on success. `list()` and the new `publishedToday()` in `src/engine/posts/posts.ts` go by the `published` or `marked published` event of today; a post recorded on the restore page went out earlier, so it is not counted. Tests: the midnight case and the restore case (`test/posts.test.ts`); the board tests record a real publish event (`publishedAt` in `test/fixtures/posts.ts`) |
+| RV44-03 | accepted and fixed | True: an approved post up to an hour late still goes out (PUB-07), and the bar skipped it. "البوست الجاي" now starts an hour back, and a late one says "متأخر وبيتنشر دلوقتي", or "متأخر لحد ما النشر يرجع" while the kill switch is on. Test: a post five minutes late, with and without the switch, and gone after an hour |
+| RV44-04 | accepted and fixed | True: the time left was fixed when the page was made. The closing line carries its moment (`data-closes`), and a script counts down every 30 seconds and marks the post under an hour, touching only that line and the post's frame, so a form being filled stays. It uses the server's own `duration`. Test: the markup, the script, and its `duration` run from the page; checked in Chromium with a fake clock: "فاضل ساعة ودقيقة" became "فاضل 58 دقيقة" and urgent with no reload, no page error |
+| RV44-05 | accepted and fixed | True: a failed paid fetch after a good free one showed as success. `lastFetchNote` now says "N مجانية، والمدفوع فشل/اترفض/اتوقف" as a problem, its reason on hover. Test in `test/daily-fetch.test.ts` |

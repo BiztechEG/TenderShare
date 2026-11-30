@@ -1,6 +1,7 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { Db } from '../../engine/db/database.ts';
 import type { Logger } from '../../engine/logger.ts';
+import type { StatusNote } from '../../engine/posts/actions.ts';
 import type { Job } from '../../engine/schedule/scheduler.ts';
 import { WINDOW_DAYS } from '../content/select.ts';
 import { addDays, inCairo } from '../dates.ts';
@@ -171,6 +172,40 @@ export function createDailyFetch(options: DailyFetchOptions): DailyFetch {
       stopping.abort();
     },
   };
+}
+
+interface FetchRow {
+  day: string;
+  finished_at: string;
+  outcome: 'ok' | 'failed' | 'refused' | 'stopped';
+  tender_count: number | null;
+  left_out: number | null;
+  reason: string | null;
+}
+
+/**
+ * The board's status line on the last free fetch (APR-05): when it ended and what came of it, with the paid fetch of
+ * the same day when there was one (CNT-07). A failure of either says so, its whole reason on hover.
+ */
+export function lastFetchNote(db: Db): StatusNote {
+  const label = 'آخر جلب';
+  const last = (access: string, day?: string) =>
+    db.prepare(`SELECT * FROM tender_fetches WHERE access = ?${day ? ' AND day = ?' : ''} ORDER BY id DESC LIMIT 1`).get(...(day ? [access, day] : [access])) as FetchRow | undefined;
+  const free = last('free');
+  if (!free) return { label, text: 'لسه ماحصلش', ok: false };
+  if (free.outcome !== 'ok') {
+    const what = free.outcome === 'stopped' ? 'اتوقف قبل ما يخلص' : free.outcome === 'refused' ? 'اترفض: رد الموقع مش مظبوط' : 'فشل: الموقع ماردش';
+    return { label, at: free.finished_at, text: what, ok: false, ...(free.reason ? { detail: free.reason } : {}) };
+  }
+  const paid = last('paid', free.day);
+  const leftOut = free.left_out ? ` (${free.left_out} اتسابت)` : '';
+  const count = `${free.tender_count ?? 0} مجانية${leftOut}`;
+  if (!paid || paid.outcome === 'ok') {
+    return { label, at: paid?.finished_at ?? free.finished_at, text: `${count}${paid ? ` و${paid.tender_count ?? 0} مدفوعة` : ''}`, ok: true };
+  }
+  // The free fetch went well and the paid one did not: today's teasers take free tenders, and the admin is told (RV44-05).
+  const why = paid.outcome === 'stopped' ? 'اتوقف' : paid.outcome === 'refused' ? 'اترفض' : 'فشل';
+  return { label, at: paid.finished_at, text: `${count}، والمدفوع ${why}`, ok: false, ...(paid.reason ? { detail: paid.reason } : {}) };
 }
 
 /**

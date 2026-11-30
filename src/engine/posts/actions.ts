@@ -7,6 +7,20 @@ export interface IdeaActions {
   swap?(post: Post): Promise<NewContent | null>;
   /** A line naming the post for the admin */
   describe?(post: Post): string;
+  /** What the idea shows in the board's status bar (APR-05), such as its last fetch */
+  status?(): StatusNote[];
+}
+
+/** One item of the board's status bar (APR-05) */
+export interface StatusNote {
+  label: string;
+  /** When it happened, ISO; the board says it in its own words */
+  at?: string;
+  text: string;
+  /** False shows it as a problem */
+  ok: boolean;
+  /** The whole reason, shown on hover */
+  detail?: string;
 }
 
 /**

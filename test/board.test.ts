@@ -3,8 +3,9 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { BOARD_HOST, type BoardActions, buildBoardServer } from '../src/engine/board/server.ts';
+import { clock, duration, when } from '../src/engine/board/page.ts';
 import { createPosts, type Post } from '../src/engine/posts/posts.ts';
-import { postsDb, ready, TEST_KINDS } from './fixtures/posts.ts';
+import { postsDb, publishedAt, ready, TEST_KINDS } from './fixtures/posts.ts';
 
 const cleanup: (() => unknown)[] = [];
 afterEach(async () => {
@@ -49,12 +50,12 @@ function setup(actions?: BoardActions) {
   return { db, posts, app, id, image, act };
 }
 
-/** The titles of the columns the post's card is in */
+/** The titles of the board's groups the post is in (APR-05) */
 function columnOf(html: string, id: number): string[] {
   return html
-    .split('<section class="column">')
+    .split('<section class="group ')
     .slice(1)
-    .filter((section) => section.includes(`id="post-${id}"`))
+    .filter((section) => section.includes(`data-post="${id}"`))
     .map((section) => section.slice(section.indexOf('<h2>') + 4, section.indexOf(' <span')));
 }
 
@@ -85,9 +86,9 @@ describe('APR-01 the board page', () => {
     expect(res.headers['content-type']).toContain('text/html');
     const html = res.body;
     expect(html).toContain('<html lang="ar" dir="rtl">');
-    expect(columnOf(html, 1)).toEqual(['مستني الموافقة']);
+    expect(columnOf(html, 1)).toEqual(['مستني موافقتك']);
     expect(html).toContain('src="/posts/1/image?r=1"');
-    expect(html).toContain('<b>تليجرام</b> 10:00 · 2026-11-27');
+    expect(html).toContain('<span class="label">الميعاد</span> <b>النهارده 10:00 ص</b> <span class="chips"><span class="chip">تليجرام</span><span class="chip">فيسبوك</span><span class="chip off">إنستجرام</span></span>');
     expect(html).toContain('hx-post="/posts/1/approve"');
     expect(html).toContain('max="2026-11-28T23:59"');
     expect(html).toContain('&lt;b&gt;9&lt;/b&gt;');
@@ -227,10 +228,10 @@ describe('APR-01 board review fixes', () => {
     const { db, posts, id, app } = setup();
     posts.setCaption(id, 1, 'telegram', 'نص <اتنشر>', 'board');
     posts.setCaption(id, 2, 'facebook', 'نص فشل', 'board');
-    db.prepare("UPDATE post_targets SET state = 'published' WHERE platform = 'telegram'").run();
+    publishedAt(db, posts.get(id)!.targets.find((t) => t.platform === 'telegram')!.id, '2026-11-27T06:00:00Z');
     db.prepare("UPDATE post_targets SET state = 'failed', last_error = 'token expired' WHERE platform = 'facebook'").run();
     const html = (await app.inject({ method: 'GET', url: '/' })).body;
-    expect(columnOf(html, id)).toEqual(['اتنشر', 'فشل']);
+    expect(columnOf(html, id)).toEqual(['اتنشر النهارده', 'محتاج تدخلك']);
     expect(html).toContain('<pre class="caption">نص &lt;اتنشر&gt;</pre>');
     expect(html).toContain('<pre class="caption">نص فشل</pre>');
     expect(html).toContain('(token expired)');
@@ -284,12 +285,12 @@ describe('APR-03 on the board', () => {
     return { app, id, approve, posts };
   }
 
-  it('an approval partly late says which platform was not approved; the expired one shows under "فشل" with a time form', async () => {
+  it('an approval partly late says which platform was not approved; the expired one shows under "محتاج تدخلك" with a time form', async () => {
     const { id, approve } = late('2026-11-27T09:45');
     const res = await approve();
     expect(res.body).toContain('البوست 1 اتوافق عليه على فيسبوك؛ فات ميعاد الموافقة على تليجرام، فمتوافقش عليه');
-    expect(columnOf(res.body, id)).toEqual(['متوافق عليه', 'فشل']);
-    expect(res.body).toContain('<b>تليجرام</b> 10:00 · 2026-11-27 · فات ميعاد موافقته<form hx-post="/posts/1/time"');
+    expect(columnOf(res.body, id)).toEqual(['متوافق عليه', 'محتاج تدخلك']);
+    expect(res.body).toContain('<b>تليجرام</b> النهارده 10:00 ص · <span class="state">فات ميعاد موافقته</span><details class="again"><summary>غيّر الميعاد</summary><form hx-post="/posts/1/time"');
   });
 
   it('an approval wholly late is shown as refused', async () => {
@@ -298,5 +299,161 @@ describe('APR-03 on the board', () => {
     expect(res.body).toContain('class="flash err"');
     expect(res.body).toContain('البوست 1: فات ميعاد الموافقة على تليجرام، فيسبوك، فمتوافقش عليه');
     expect(posts.get(id)!.targets.map((t) => t.state)).toEqual(['expired', 'expired']);
+  });
+});
+
+describe('APR-05 the board laid out for a quick, safe decision', () => {
+  function clocked(start: string, actions?: BoardActions) {
+    let now = new Date(start);
+    const db = postsDb();
+    const posts = createPosts(db, { kinds: TEST_KINDS, now: () => now });
+    const app = buildBoardServer({ version: 't', posts, ...(actions ? { actions } : {}) });
+    cleanup.push(() => app.close());
+    const get = async () => (await app.inject({ method: 'GET', url: '/' })).body;
+    const post = (url: string, form: Record<string, string>) =>
+      app.inject({ method: 'POST', url, headers: { 'content-type': 'application/x-www-form-urlencoded', 'hx-request': 'true' }, payload: new URLSearchParams(form).toString() });
+    return { db, posts, get, post, at: (t: string) => (now = new Date(t)) };
+  }
+  const bar = (html: string) => html.slice(html.indexOf('<div class="status">'), html.indexOf('<div class="layout">'));
+
+  it('says every time one Arabic way', () => {
+    expect([clock('00:05'), clock('09:00'), clock('12:00'), clock('17:30')]).toEqual(['12:05 ص', '9:00 ص', '12:00 م', '5:30 م']);
+    expect(when('2026-11-30T17:30', '2026-11-30')).toBe('النهارده 5:30 م');
+    expect(when('2026-12-01T09:00', '2026-11-30')).toBe('بكرة 9:00 ص');
+    expect(when('2026-11-29T09:00', '2026-11-30')).toBe('امبارح 9:00 ص');
+    expect(when('2026-12-03T14:30', '2026-11-30')).toBe('الخميس 3 ديسمبر 2:30 م');
+    expect([1, 2, 10, 40, 60, 90, 120, 190].map(duration)).toEqual(['دقيقة', 'دقيقتين', '10 دقايق', '40 دقيقة', 'ساعة', 'ساعة و30 دقيقة', 'ساعتين', '3 ساعات و10 دقايق']);
+  });
+
+  it("the status bar says the day, the idea's notes, the next post to go out, and the kill switch", async () => {
+    const status = () => [
+      { label: 'آخر جلب', at: '2026-11-27T05:40:00Z', text: '32 مجانية', ok: true },
+      { label: 'تاني', text: 'مشكلة', ok: false, detail: 'السبب كله' },
+    ];
+    const { posts, get, post } = clocked('2026-11-27T08:00', { status });
+    const id = posts.create(ready());
+    let html = bar(await get());
+    expect(html).toContain('<span>النهارده</span><b>الجمعة 27 نوفمبر</b>');
+    expect(html).toContain('<span>آخر جلب</span><b>النهارده 7:40 ص · 32 مجانية</b>');
+    expect(html).toContain('<div class="stat bad" title="السبب كله"><span>تاني</span><b>مشكلة ⚠️</b>');
+    expect(html).toContain('<span>البوست الجاي</span><b>مفيش بوست متوافق عليه</b>');
+    expect(html).toContain('النشر شغال');
+    posts.approve(id, 1, 'board', 'admin');
+    expect(bar(await get())).toContain('<span>البوست الجاي</span><b>النهارده 10:00 ص · تليجرام وفيسبوك</b>');
+    const stopped = bar((await post('/kill-switch', { on: 'on' })).body);
+    expect(stopped).toContain('⛔ النشر واقف');
+    expect(stopped).not.toContain('النشر شغال');
+  });
+
+  it('each waiting post says when its approval closes, and stands out once less than an hour is left', async () => {
+    const { posts, get, at } = clocked('2026-11-27T08:00');
+    posts.create(ready());
+    let html = await get();
+    expect(html).toContain('<span class="icon">🕓</span> الموافقة بتقفل <b>النهارده 9:30 ص</b> · <span class="left">فاضل ساعة و30 دقيقة</span></p>');
+    expect(html).toContain('<article class="post" data-post="1">');
+    at('2026-11-27T08:50');
+    html = await get();
+    expect(html).toContain('<p class="closes urgent" data-closes=');
+    expect(html).toContain('<span class="icon">⏳</span> الموافقة بتقفل <b>النهارده 9:30 ص</b> · <span class="left">فاضل 40 دقيقة</span></p>');
+    expect(html).toContain('<article class="post urgent" data-post="1">');
+  });
+
+  it("one time field for all the platforms; a platform's own time only once opened", async () => {
+    const { posts, get, post } = clocked('2026-11-27T08:00');
+    const id = posts.create(ready());
+    const html = await get();
+    expect(html.match(/name="at"/g)).toHaveLength(3);
+    expect(html.indexOf(`hx-post="/posts/${id}/times"`)).toBeLessThan(html.indexOf('ميعاد مختلف لمنصة'));
+    expect(html.indexOf('ميعاد مختلف لمنصة')).toBeLessThan(html.indexOf(`hx-post="/posts/${id}/time"`));
+    const res = await post(`/posts/${id}/times`, { revision: '1', at: '2026-11-27T12:00' });
+    expect(res.body).toContain('البوست 1: الميعاد اتحفظ لكل المنصات');
+    expect(res.body).toContain('<span class="label">الميعاد</span> <b>النهارده 12:00 م</b>');
+    expect(posts.get(id)!.targets.map((t) => t.at)).toEqual(['2026-11-27T12:00', '2026-11-27T12:00']);
+    expect((await post(`/posts/${id}/times`, { revision: '1', at: '2026-11-27T13:00' })).body).toContain('بقى نسخة 2 مش 1');
+  });
+
+  it('platforms at different times are each shown with theirs', async () => {
+    const { posts, get } = clocked('2026-11-27T08:00');
+    posts.create(ready({ targets: [{ platform: 'telegram', at: '2026-11-27T10:00' }, { platform: 'facebook', at: '2026-11-28T14:30' }] }));
+    expect(await get()).toContain('<b>كل منصة في ميعادها</b> <span class="chips"><span class="chip">تليجرام 10:00 ص</span><span class="chip">فيسبوك بكرة 2:30 م</span>');
+  });
+
+  it('the image opens full size, the title shows once, and the buttons sit in one row with approve first', async () => {
+    const { posts, get } = clocked('2026-11-27T08:00', { describe: () => 'مناقصة 501', regenerate: async () => null, swap: async () => null });
+    posts.create(ready());
+    const html = await get();
+    expect(html).toContain('<a class="figure" href="/posts/1/image?r=1" target="_blank"');
+    expect(html.match(/مناقصة 501/g)).toHaveLength(1);
+    const start = html.indexOf('<div class="actions">');
+    const row = html.slice(start, html.indexOf('</div>', start));
+    expect([...row.matchAll(/hx-post="\/posts\/1\/(\w+)"/g)].map((m) => m[1])).toEqual(['approve', 'reject', 'regenerate', 'swap']);
+    expect(row).toContain('class="approve"');
+  });
+
+  it('shows today only: a post published another day leaves the board, and an empty group takes one line', async () => {
+    const { db, posts, get, at } = clocked('2026-11-27T08:00');
+    posts.create(ready());
+    for (const t of posts.get(1)!.targets) publishedAt(db, t.id, '2026-11-27T06:00:00Z', 'https://t.me/c/1');
+    let html = await get();
+    expect(columnOf(html, 1)).toEqual(['اتنشر النهارده']);
+    expect(html).toContain('<a href="https://t.me/c/1" target="_blank" rel="noreferrer">اللينك</a>');
+    at('2026-11-28T08:00');
+    html = await get();
+    expect(html).not.toContain('data-post="1"');
+    expect(html.match(/<p class="empty">مفيش<\/p>/g)).toHaveLength(4);
+  });
+});
+
+describe('APR-05 review batch 44', () => {
+  function clocked(start: string, actions?: BoardActions) {
+    let now = new Date(start);
+    const db = postsDb();
+    const posts = createPosts(db, { kinds: TEST_KINDS, now: () => now });
+    const app = buildBoardServer({ version: 't', posts, ...(actions ? { actions } : {}) });
+    cleanup.push(() => app.close());
+    const get = async () => (await app.inject({ method: 'GET', url: '/' })).body;
+    const post = (url: string, form: Record<string, string>) =>
+      app.inject({ method: 'POST', url, headers: { 'content-type': 'application/x-www-form-urlencoded', 'hx-request': 'true' }, payload: new URLSearchParams(form).toString() });
+    return { db, posts, get, post, at: (t: string) => (now = new Date(t)) };
+  }
+  const nextPost = (html: string) => /<span>البوست الجاي<\/span><b>([^<]*)<\/b>/.exec(html)?.[1];
+
+  it('RV44-01: an approved post still offers a new image and another item, and comes back for approval after', async () => {
+    const { posts, get, post } = clocked('2026-11-27T08:00', { regenerate: async (p) => ({ image: p.image.replace('1.png', '2.png') }), swap: async () => null });
+    const id = posts.create(ready());
+    posts.approve(id, 1, 'board', 'admin');
+    const side = (await get()).split('<section class="group approved">')[1]!.split('</section>')[0]!;
+    expect(side).toContain(`hx-post="/posts/${id}/regenerate"`);
+    expect(side).toContain(`hx-post="/posts/${id}/swap"`);
+    const res = await post(`/posts/${id}/regenerate`, { revision: '1' });
+    expect(res.body).toContain('البوست 1: صورة جديدة');
+    expect(columnOf(res.body, id)).toEqual(['مستني موافقتك']);
+  });
+
+  it('RV44-03: the next post counts an approved one less than an hour late, first, and says why it waits', async () => {
+    const { posts, get, post, at } = clocked('2026-11-27T08:00');
+    const early = posts.create(ready({ targets: [{ platform: 'telegram', at: '2026-11-27T10:00' }] }));
+    const later = posts.create(ready({ targets: [{ platform: 'facebook', at: '2026-11-27T12:00' }] }));
+    posts.approve(early, 1, 'board', 'admin');
+    posts.approve(later, 1, 'board', 'admin');
+    at('2026-11-27T10:05');
+    expect(nextPost(await get())).toBe('النهارده 10:00 ص · تليجرام · متأخر وبيتنشر دلوقتي');
+    expect(nextPost((await post('/kill-switch', { on: 'on' })).body)).toBe('النهارده 10:00 ص · تليجرام · متأخر لحد ما النشر يرجع');
+    at('2026-11-27T11:01');
+    expect(nextPost(await get())).toBe('النهارده 12:00 م · فيسبوك');
+  });
+
+  it('RV44-04: the open page counts the time left down by itself and marks the post once under an hour', async () => {
+    const { posts, get } = clocked('2026-11-27T08:00');
+    posts.create(ready());
+    const html = await get();
+    expect(html).toContain(`<p class="closes" data-closes="${new Date('2026-11-27T09:30').getTime()}"><span class="icon">🕓</span>`);
+    expect(html).toContain('<span class="left">فاضل ساعة و30 دقيقة</span>');
+    expect(html).toContain('setInterval(countDown, 30000)');
+    expect(html).toContain('const urgent = left < 60;');
+    // The page says the time left with the server's own words
+    const script = html.slice(html.indexOf('function duration'), html.indexOf('const countDown'));
+    const duration = new Function(`${script}; return duration;`)() as (m: number) => string;
+    expect([40, 90, 190].map(duration)).toEqual(['40 دقيقة', 'ساعة و30 دقيقة', '3 ساعات و10 دقايق']);
   });
 });

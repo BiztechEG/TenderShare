@@ -20,7 +20,7 @@ import { TENDER_KINDS } from './tenders/kinds.ts';
 import { LIBRARY_DIR } from './tenders/render/check-images.ts';
 import { createGeneratedImages, openAiImages } from './tenders/render/generated-images.ts';
 import { libraryWarning } from './tenders/render/sector-images.ts';
-import { createDailyFetch, FETCH_JOB } from './tenders/site/daily-fetch.ts';
+import { createDailyFetch, FETCH_JOB, lastFetchNote } from './tenders/site/daily-fetch.ts';
 
 // Every time in the program is Cairo time; set before any Date is made.
 process.env.TZ = TIMEZONE;
@@ -87,7 +87,8 @@ try {
         secret: config.socialApiSecret,
         rules: config.archive,
       });
-      return actionsByKind({ [ARCHIVE_KIND]: archivePost.actions, [DIGEST_KIND]: dayPosts.digestActions }, dayPosts.actions);
+      // The board's status bar names the last fetch (APR-05).
+      return { ...actionsByKind({ [ARCHIVE_KIND]: archivePost.actions, [DIGEST_KIND]: dayPosts.digestActions }, dayPosts.actions), status: () => [lastFetchNote(db)] };
     },
     telegram: config.telegram ?? undefined,
     killSwitch: config.killSwitch,

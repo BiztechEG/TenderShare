@@ -1,16 +1,18 @@
-import { PLATFORM_NAMES, PLATFORMS } from '../platforms.ts';
-import { waitsForNewTime, type KillSwitch, localTime, type Post, STATE_NAMES, type Target, type TargetState, UNSETTLED } from '../posts/posts.ts';
+import { PLATFORM_NAMES, PLATFORMS, type Platform } from '../platforms.ts';
+import type { StatusNote } from '../posts/actions.ts';
+import { waitsForNewTime, type KillSwitch, localTime, MISSED_AFTER_MINUTES, type Post, STATE_NAMES, type Target, type TargetState, UNSETTLED } from '../posts/posts.ts';
 
 /**
- * The board's columns by target state (APR-01); rejected targets are not shown, expired ones only the day they expire
- * (APR-03), missed ones until the admin gives them a new time or takes them off (ADR-031)
+ * The board's groups by target state (APR-01, APR-05): the posts waiting for approval take the page, the rest a narrow
+ * side. Rejected targets are not shown; published ones only the day of their time; expired ones the day they expire
+ * (APR-03), missed ones until the admin gives them a new time or takes them off (ADR-031).
  */
-export const COLUMNS: { title: string; states: readonly TargetState[] }[] = [
-  { title: 'مستني الموافقة', states: ['prepared'] },
-  { title: 'متوافق عليه', states: ['approved'] },
-  { title: 'اتنشر', states: ['publishing', 'published'] },
-  { title: 'فشل', states: ['failed', 'unknown', 'expired'] },
-];
+export const GROUPS = {
+  waiting: { title: 'مستني موافقتك', states: ['prepared'] },
+  approved: { title: 'متوافق عليه', states: ['approved'] },
+  published: { title: 'اتنشر النهارده', states: ['publishing', 'published'] },
+  attention: { title: 'محتاج تدخلك', states: ['failed', 'unknown', 'expired'] },
+} as const satisfies Record<string, { title: string; states: readonly TargetState[] }>;
 
 export interface Flash {
   ok: boolean;
@@ -25,11 +27,59 @@ export interface PageOptions {
   canSwap: boolean;
   /** The kill switch as it is now (APR-04); without it the board shows no switch */
   killSwitch?: (() => KillSwitch) | undefined;
+  /** When approval of a post closes, local time (APR-03); without it the board does not say */
+  closesAt?: ((post: Post) => string | null) | undefined;
+  /** What the idea shows in the status bar, such as its last fetch (APR-05) */
+  status?: (() => StatusNote[]) | undefined;
+  /** The targets that went out today (RV44-02); without it, those whose time is today */
+  publishedToday?: (() => Set<number>) | undefined;
+  now?: (() => Date) | undefined;
 }
+
+/** A waiting post stands out once less than this is left before its approval closes (APR-05) */
+export const URGENT_MINUTES = 60;
 
 /** Text put into HTML, escaped */
 export function esc(value: unknown): string {
   return String(value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+
+const DAYS = ['الأحد', 'الاتنين', 'التلات', 'الأربع', 'الخميس', 'الجمعة', 'السبت'];
+const MONTHS = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
+
+/** "14:30" → "2:30 م" */
+export function clock(hhmm: string): string {
+  const [h = 0, m = 0] = hhmm.split(':').map(Number);
+  return `${h % 12 === 0 ? 12 : h % 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'ص' : 'م'}`;
+}
+
+/** A local "YYYY-MM-DD" in full: "الاتنين 30 نوفمبر" */
+export function fullDay(day: string): string {
+  const d = new Date(`${day}T12:00`);
+  return `${DAYS[d.getDay()]} ${d.getDate()} ${MONTHS[d.getMonth()]}`;
+}
+
+const nextDay = (day: string, by: number) => {
+  const d = new Date(`${day}T12:00`);
+  d.setDate(d.getDate() + by);
+  return localTime(d).slice(0, 10);
+};
+
+/** A local "YYYY-MM-DDTHH:MM" as the board says every time (APR-05): "النهارده 5:30 م", "بكرة 9:00 ص", "الخميس 3 ديسمبر 2:30 م" */
+export function when(at: string, today: string): string {
+  const day = at.slice(0, 10);
+  const name = day === today ? 'النهارده' : day === nextDay(today, 1) ? 'بكرة' : day === nextDay(today, -1) ? 'امبارح' : fullDay(day);
+  return `${name} ${clock(at.slice(11, 16))}`;
+}
+
+/** Minutes as the admin reads them: "40 دقيقة", "3 ساعات و10 دقايق" */
+export function duration(minutes: number): string {
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  const hours = h === 1 ? 'ساعة' : h === 2 ? 'ساعتين' : `${h} ساعات`;
+  const mins = m === 1 ? 'دقيقة' : m === 2 ? 'دقيقتين' : m <= 10 ? `${m} دقايق` : `${m} دقيقة`;
+  if (h === 0) return mins;
+  return m === 0 ? hours : `${hours} و${mins}`;
 }
 
 /** The whole page: htmx sends every action's answer, the board again, into #board */
@@ -57,27 +107,81 @@ ${body}
 </html>`;
 }
 
-/** The columns, with the answer to the last action on top */
+/** The posts with targets in these states, each with those targets */
+const inStates = (posts: Post[], states: readonly TargetState[], keep: (t: Target) => boolean = () => true) =>
+  posts.map((post) => ({ post, targets: post.targets.filter((t) => states.includes(t.state) && keep(t)) })).filter(({ targets }) => targets.length > 0);
+
+/** The status bar, the waiting posts, and the side with the rest; the answer to the last action on top */
 export function board(posts: Post[], options: PageOptions, flash?: Flash): string {
-  const columns = COLUMNS.map((column) => {
-    const cards = posts
-      .map((post) => ({ post, targets: post.targets.filter((t) => column.states.includes(t.state)) }))
-      .filter(({ targets }) => targets.length > 0)
-      .map(({ post, targets }) => card(post, targets, column.states, options));
-    return `<section class="column"><h2>${esc(column.title)} <span class="count">${cards.length}</span></h2>${cards.join('') || '<p class="empty">مفيش</p>'}</section>`;
-  });
+  const now = (options.now ?? (() => new Date()))();
+  const today = localTime(now).slice(0, 10);
   const message = flash ? `<p class="flash ${flash.ok ? 'ok' : 'err'}" role="status">${esc(flash.text)}</p>` : '';
-  const stop = options.killSwitch ? killSwitchBar(options.killSwitch()) : '';
-  return `<main id="board">${stop}${message}<div class="columns">${columns.join('')}</div></main>`;
+  const kill = options.killSwitch?.();
+  const name = (post: Post) => (options.describe ? options.describe(post) : `${post.kind} · ${post.items.map((i) => `${i.kind} ${i.id}`).join('، ')}`);
+  const view: View = { options, now, today, name };
+
+  const waiting = inStates(posts, GROUPS.waiting.states).map(({ post }) => waitingCard(post, view));
+  const approved = inStates(posts, GROUPS.approved.states).map(({ post, targets }) => approvedItem(post, targets, view));
+  // Published today by when it went out, not its time (RV44-02); by its time when the posts do not say.
+  const wentOut = options.publishedToday?.();
+  const isToday = (t: Target) => (wentOut ? wentOut.has(t.id) : t.at.slice(0, 10) === today);
+  const published = inStates(posts, GROUPS.published.states, (t) => t.state === 'publishing' || isToday(t)).map(({ post, targets }) => publishedItem(post, targets, view));
+  const attention = inStates(posts, GROUPS.attention.states).map(({ post, targets }) => attentionItem(post, targets, view));
+
+  const group = (key: keyof typeof GROUPS, items: string[], tag: 'ul' | 'div') =>
+    `<section class="group ${key}"><h2>${esc(GROUPS[key].title)} <span class="count">${items.length}</span></h2>${
+      items.length > 0 ? `<${tag} class="items">${items.join('')}</${tag}>` : '<p class="empty">مفيش</p>'
+    }</section>`;
+
+  return `<main id="board">
+${statusBar(posts, kill, view)}
+${kill?.on ? killSwitchBanner(kill) : ''}${message}
+<div class="layout">
+<div class="main">${group('waiting', waiting, 'div')}</div>
+<aside class="side">${group('approved', approved, 'ul')}${group('published', published, 'ul')}${group('attention', attention, 'ul')}</aside>
+</div>
+</main>`;
 }
 
+interface View {
+  options: PageOptions;
+  now: Date;
+  today: string;
+  name: (post: Post) => string;
+}
+
+/** The day, the idea's notes (the last fetch), the next post to go out, and the kill switch (APR-05) */
+function statusBar(posts: Post[], kill: KillSwitch | undefined, view: View): string {
+  const item = (label: string, value: string, ok = true, detail?: string) =>
+    `<div class="stat${ok ? '' : ' bad'}"${detail ? ` title="${esc(detail)}"` : ''}><span>${esc(label)}</span><b>${value}</b></div>`;
+  const notes = (view.options.status?.() ?? []).map((n) =>
+    item(n.label, `${n.at ? `${esc(when(localTime(new Date(n.at)), view.today))} · ` : ''}${esc(n.text)}${n.ok ? '' : ' ⚠️'}`, n.ok, n.detail),
+  );
+  // An approved target up to an hour past its time still goes out (PUB-07), first: held by the kill switch, it goes
+  // out once publishing resumes (RV44-03).
+  const nowText = localTime(view.now);
+  const from = localTime(new Date(view.now.getTime() - MISSED_AFTER_MINUTES * 60_000));
+  const ahead = posts.flatMap((p) => p.targets.filter((t) => t.state === 'approved' && t.at >= from)).sort((a, b) => a.at.localeCompare(b.at));
+  const first = ahead[0];
+  const late = first && first.at < nowText ? (kill?.on ? ' · متأخر لحد ما النشر يرجع' : ' · متأخر وبيتنشر دلوقتي') : '';
+  const next = first
+    ? `${esc(when(first.at, view.today))} · ${esc(names(ahead.filter((t) => t.at === first.at)))}${esc(late)}`
+    : 'مفيش بوست متوافق عليه';
+  const switchPart = !kill
+    ? ''
+    : kill.on
+      ? '<div class="switch on"><b>⛔ النشر واقف</b></div>'
+      : `<div class="switch off"><span class="dot"></span> النشر شغال <button class="stop" hx-post="/kill-switch" hx-vals='{"on": "on"}'>⛔ وقّف كل النشر</button></div>`;
+  return `<div class="status">${item('النهارده', esc(fullDay(view.today)))}${notes.join('')}${item('البوست الجاي', next)}${switchPart}</div>`;
+}
+
+const names = (targets: { platform: Platform }[]) => [...new Set(targets.map((t) => PLATFORM_NAMES[t.platform]))].join(' و');
+
 /**
- * The kill switch (APR-04, ADR-027): turned on with one press, no question asked; turned off only after a question. A
+ * The kill switch while on (APR-04, ADR-027): why it is on, and turning the board's own off only after a question. A
  * stop set in the settings is said so, and only `.env` lifts it.
  */
-function killSwitchBar(state: KillSwitch): string {
-  const turn = (on: boolean, label: string, extra = '') => `<button hx-post="/kill-switch" hx-vals='{"on": "${on ? 'on' : 'off'}"}'${extra}>${esc(label)}</button>`;
-  if (!state.on) return `<div class="kill off">${turn(true, '⛔ وقّف كل النشر', ' class="stop"')}</div>`;
+function killSwitchBanner(state: KillSwitch): string {
   const since = state.changedAt ? ` من ${localTime(new Date(state.changedAt)).replace('T', ' ')}` : '';
   const reasons: string[] = [];
   if (state.restored !== null) reasons.push(`${esc(restoredLine(state.restored))} <a href="/restore">افتح صفحة الاسترجاع</a>.`);
@@ -86,68 +190,141 @@ function killSwitchBar(state: KillSwitch): string {
   // Turning off the board's switch while another reason holds says so; only the board's switch is turned here.
   const others = state.bySetting || state.restored !== null;
   const resume = state.byBoard
-    ? turn(false, others ? 'شيل إيقاف البورد' : 'رجّع النشر', ` hx-confirm="${others ? 'إيقاف البورد هيتشال، بس النشر هيفضل واقف للسبب التاني. تكمل؟' : 'النشر هيرجع: البوستات المتوافق عليها اللي ميعادها فات من أقل من ساعة هتتنشر على طول، واللي فات أكتر من ساعة هترجع البورد تستنى ميعاد جديد. تكمل؟'}"`)
+    ? `<button hx-post="/kill-switch" hx-vals='{"on": "off"}' hx-confirm="${others ? 'إيقاف البورد هيتشال، بس النشر هيفضل واقف للسبب التاني. تكمل؟' : 'النشر هيرجع: البوستات المتوافق عليها اللي ميعادها فات من أقل من ساعة هتتنشر على طول، واللي فات أكتر من ساعة هترجع البورد تستنى ميعاد جديد. تكمل؟'}">${others ? 'شيل إيقاف البورد' : 'رجّع النشر'}</button>`
     : '';
   return `<div class="kill on" role="alert"><p><b>⛔ النشر واقف: مفيش حاجة بتتنشر على أي منصة.</b> ${reasons.join(' ')} الموافقة والتعديل شغالين عادي.</p>${resume}</div>`;
 }
 
-function card(post: Post, targets: Target[], states: readonly TargetState[], options: PageOptions): string {
-  const open = states.includes('prepared') || states.includes('approved');
-  const action = (path: string, label: string, extra = '') =>
-    `<button hx-post="/posts/${post.id}/${path}" hx-vals='{"revision": ${post.revision}}'${extra}>${esc(label)}</button>`;
-  const title = options.describe ? options.describe(post) : `${post.kind} · ${post.items.map((i) => `${i.kind} ${i.id}`).join('، ')}`;
+const action = (post: Post, path: string, label: string, extra = '') =>
+  `<button hx-post="/posts/${post.id}/${path}" hx-vals='{"revision": ${post.revision}}'${extra}>${esc(label)}</button>`;
+const hidden = (post: Post, platform?: Platform) =>
+  `<input type="hidden" name="revision" value="${post.revision}">${platform ? `<input type="hidden" name="platform" value="${platform}">` : ''}`;
+const timeInput = (post: Post, at: string) => `<input type="datetime-local" name="at" value="${esc(at)}"${post.endsAt ? ` max="${esc(post.endsAt)}"` : ''} required>`;
+const live = (t: Target) => t.state !== 'rejected' && t.state !== 'expired';
+const image = (post: Post, cls: string) =>
+  post.image ? `<a class="${cls}" href="/posts/${post.id}/image?r=${post.revision}" target="_blank" title="افتح الصورة بحجمها"><img src="/posts/${post.id}/image?r=${post.revision}" alt="" loading="lazy"></a>` : '';
+const meta = (post: Post) => `<p class="meta">بوست ${post.id} · نسخة ${post.revision}${post.endsAt ? ` · آخره ${esc(post.endsAt.replace('T', ' '))}` : ''}</p>`;
 
+/** One platform's own time; the button says what it does for a target that failed or expired */
+function timeForm(post: Post, t: Target, label = 'غيّر الميعاد'): string {
+  // An unknown target may be out already: the admin is asked first (PUB-06, ADR-016).
+  const confirm = t.state === 'unknown' ? ` hx-confirm="اتأكدت إنه مش على ${esc(PLATFORM_NAMES[t.platform])}؟ لو كان اتنشر هيتنشر مرتين."` : '';
+  return `<form hx-post="/posts/${post.id}/time" class="inline"${confirm}>${hidden(post, t.platform)}${timeInput(post, t.at)}<button>${esc(label)}</button></form>`;
+}
+
+/** The edits of a post still open: one time for all its platforms, a platform's own time, its platforms and captions */
+function editForms(post: Post, view: View): { times: string; captions: string } {
+  const open = post.targets.filter((t) => t.state === 'prepared' || t.state === 'approved');
+  const first = open.map((t) => t.at).sort()[0] ?? post.targets[0]?.at ?? '';
+  const own = open.map((t) => `<li><b>${esc(PLATFORM_NAMES[t.platform])}</b> ${esc(when(t.at, view.today))}${timeForm(post, t)}</li>`).join('');
+  const platforms = `<form hx-post="/posts/${post.id}/platforms" class="platforms">${hidden(post)}${PLATFORMS.map((p) => {
+    const on = post.targets.some((t) => t.platform === p && live(t));
+    return `<label><input type="checkbox" name="platform" value="${p}"${on ? ' checked' : ''}${post.captions[p] ? '' : ' disabled'}> ${esc(PLATFORM_NAMES[p])}</label>`;
+  }).join('')}<button>احفظ المنصات</button></form>`;
+  const times = `<details class="change"><summary>غيّر الميعاد أو المنصات</summary>
+<form hx-post="/posts/${post.id}/times" class="inline">${hidden(post)}<label>ميعاد واحد لكل المنصات ${timeInput(post, first)}</label><button>غيّر الميعاد</button></form>
+<details><summary>ميعاد مختلف لمنصة</summary><ul class="own">${own}</ul></details>
+${platforms}
+</details>`;
+  const editable = post.targets.filter(live);
+  const captions = `<details><summary>الكابشن (${esc(names(editable))})</summary>${editable
+    .map(
+      (t) =>
+        `<form hx-post="/posts/${post.id}/caption">${hidden(post, t.platform)}<label>${esc(PLATFORM_NAMES[t.platform])}<textarea name="caption" rows="8" dir="rtl">${esc(post.captions[t.platform] ?? '')}</textarea></label><button>احفظ الكابشن</button></form>`,
+    )
+    .join('')}</details>`;
+  return { times, captions };
+}
+
+/** A post waiting for approval: large, with its closing time, its time and platforms, and the buttons (APR-05) */
+function waitingCard(post: Post, view: View): string {
+  const closes = view.options.closesAt?.(post) ?? null;
+  const left = closes === null ? null : Math.max(0, Math.floor((new Date(closes).getTime() - view.now.getTime()) / 60_000));
+  const urgent = left !== null && left < URGENT_MINUTES;
+  const closing =
+    closes === null
+      ? ''
+      : // data-closes lets the page count down by itself while it stays open (RV44-04, SCRIPT)
+        `<p class="closes${urgent ? ' urgent' : ''}" data-closes="${new Date(closes).getTime()}"><span class="icon">${urgent ? '⏳' : '🕓'}</span> الموافقة بتقفل <b>${esc(when(closes, view.today))}</b> · <span class="left">${left === 0 ? 'قفلت' : `فاضل ${esc(duration(left!))}`}</span></p>`;
+
+  const shown = post.targets.filter(live);
+  const times = [...new Set(shown.map((t) => t.at))];
+  const chips = PLATFORMS.filter((p) => post.captions[p]).map((p) => {
+    const t = shown.find((x) => x.platform === p);
+    const own = t && times.length > 1 ? ` ${esc(t.at.slice(0, 10) === view.today ? clock(t.at.slice(11, 16)) : when(t.at, view.today))}` : '';
+    return `<span class="chip${t ? '' : ' off'}">${esc(PLATFORM_NAMES[p])}${own}</span>`;
+  });
+  const at = times.length === 1 ? `<b>${esc(when(times[0]!, view.today))}</b>` : '<b>كل منصة في ميعادها</b>';
+  const { times: change, captions } = editForms(post, view);
+
+  return `<article class="post${urgent ? ' urgent' : ''}" data-post="${post.id}">
+${image(post, 'figure')}
+<div class="body">
+<h3>${esc(view.name(post))}</h3>
+${closing}
+<div class="when"><div class="when-line"><span class="label">الميعاد</span> ${at} <span class="chips">${chips.join('')}</span></div>${change}</div>
+${captions}
+<div class="actions">${action(post, 'approve', '✓ موافقة', ' class="approve"')}${action(post, 'reject', 'رفض', ' class="reject" hx-confirm="ترفض البوست ده على كل المنصات اللي لسه مانشرتش؟"')}<span class="spacer"></span>${
+    view.options.canRegenerate ? action(post, 'regenerate', 'صورة جديدة') : ''
+  }${view.options.canSwap ? action(post, 'swap', 'بدّل بغيره') : ''}</div>
+${meta(post)}
+</div>
+</article>`;
+}
+
+/** A small line on the side: the image, the post's name, a line under it, and what can be done */
+function sideItem(post: Post, view: View, line: string, extra: string, cls = ''): string {
+  return `<li class="item${cls}" data-post="${post.id}">${image(post, 'thumb')}<div class="text"><b class="name">${esc(view.name(post))}</b><span class="line">${line}</span>${extra}</div></li>`;
+}
+
+/** Captions of targets that can no longer be edited, read only (RV16-02) */
+const readCaptions = (post: Post, targets: Target[]) =>
+  `<details><summary>الكابشن</summary>${targets.map((t) => `<p class="caption-name">${esc(PLATFORM_NAMES[t.platform])}</p><pre class="caption">${esc(post.captions[t.platform] ?? '')}</pre>`).join('')}</details>`;
+
+/** Approved, still to go out: its time, and the same edits as a waiting post, each a new revision approved again */
+function approvedItem(post: Post, targets: Target[], view: View): string {
+  const times = [...new Set(targets.map((t) => t.at))].sort();
+  const line = `${times.map((at) => esc(when(at, view.today))).join('، ')} · ${esc(names(targets))}`;
+  const { times: change, captions } = editForms(post, view);
+  // A new image or another item stays open until it starts publishing, approved again after (RV44-01).
+  const edit = `<details class="edit"><summary>عدّل أو ارفض</summary>${change}${captions}<div class="actions">${action(post, 'reject', 'رفض', ' class="reject" hx-confirm="ترفض البوست ده على كل المنصات اللي لسه مانشرتش؟"')}${
+    view.options.canRegenerate ? action(post, 'regenerate', 'صورة جديدة') : ''
+  }${view.options.canSwap ? action(post, 'swap', 'بدّل بغيره') : ''}</div>${meta(post)}</details>`;
+  return sideItem(post, view, line, edit);
+}
+
+/** Published today, or going out now: each platform with its link */
+function publishedItem(post: Post, targets: Target[], view: View): string {
+  const line = targets
+    .map((t) => {
+      const link = t.state === 'published' && t.externalId && /^https?:\/\//.test(t.externalId) ? ` <a href="${esc(t.externalId)}" target="_blank" rel="noreferrer">اللينك</a>` : '';
+      return `${esc(PLATFORM_NAMES[t.platform])} ${esc(clock(t.at.slice(11, 16)))} ${t.state === 'published' ? '✓' : `· ${esc(STATE_NAMES[t.state])}`}${link}`;
+    })
+    .join('<br>');
+  return sideItem(post, view, line, readCaptions(post, targets));
+}
+
+/**
+ * Failed, unknown, expired or missed: why, and what the admin can do. An expired target can be given a new time whose
+ * approval is still open (APR-03); a failed or unknown one is sent again that way (PUB-06, ADR-016), and an unknown
+ * one may be out already: the admin is asked, and can record its link. A missed, failed or unknown target stays until
+ * given a new time or taken off (ADR-031, PUB-06).
+ */
+function attentionItem(post: Post, targets: Target[], view: View): string {
   const lines = targets.map((t) => {
-    const when = `${t.at.slice(11)} · ${t.at.slice(0, 10)}`;
-    const state = open ? '' : ` · ${esc(STATE_NAMES[t.state])}${t.lastError ? ` (${esc(t.lastError)})` : ''}`;
-    // An expired target can be given a new time whose approval is still open (APR-03); a failed or unknown one is sent
-    // again that way (PUB-06, ADR-016). An unknown one may be out already: the admin is asked, and can record its link.
     const again = t.state === 'failed' || t.state === 'unknown';
-    const confirm = t.state === 'unknown' ? ` hx-confirm="اتأكدت إنه مش على ${esc(PLATFORM_NAMES[t.platform])}؟ لو كان اتنشر هيتنشر مرتين."` : '';
-    const edit =
-      open || t.state === 'expired' || again
-        ? `<form hx-post="/posts/${post.id}/time" class="inline"${confirm}><input type="hidden" name="revision" value="${post.revision}"><input type="hidden" name="platform" value="${t.platform}"><input type="datetime-local" name="at" value="${esc(t.at)}"${post.endsAt ? ` max="${esc(post.endsAt)}"` : ''} required><button>${again ? 'ابعته تاني في الميعاد ده' : 'غيّر الميعاد'}</button></form>`
-        : '';
     const found =
       t.state === 'unknown'
-        ? `<form hx-post="/posts/${post.id}/published" class="inline"><input type="hidden" name="revision" value="${post.revision}"><input type="hidden" name="platform" value="${t.platform}"><input type="url" name="link" placeholder="لينك البوست على ${esc(PLATFORM_NAMES[t.platform])}" required><button>لقيته: اتنشر</button></form>`
+        ? `<form hx-post="/posts/${post.id}/published" class="inline">${hidden(post, t.platform)}<input type="url" name="link" placeholder="لينك البوست على ${esc(PLATFORM_NAMES[t.platform])}" required><button>لقيته: اتنشر</button></form>`
         : '';
-    return `<li><b>${esc(PLATFORM_NAMES[t.platform])}</b> ${esc(when)}${state}${found}${edit}</li>`;
+    const why = t.lastError ? ` (${esc(t.lastError)})` : '';
+    const label = again ? 'ابعته تاني' : 'غيّر الميعاد';
+    return `<li><b>${esc(PLATFORM_NAMES[t.platform])}</b> ${esc(when(t.at, view.today))} · <span class="state">${esc(STATE_NAMES[t.state])}</span>${why}${found}<details class="again"><summary>${label}</summary>${timeForm(post, t, again ? 'ابعته تاني في الميعاد ده' : 'غيّر الميعاد')}</details></li>`;
   });
-
-  const captions = open
-    ? ''
-    : `<details><summary>الكابشن</summary>${targets.map((t) => `<p class="caption-name">${esc(PLATFORM_NAMES[t.platform])}</p><pre class="caption">${esc(post.captions[t.platform] ?? '')}</pre>`).join('')}</details>`;
-
-  const editing = open
-    ? `<details><summary>الكابشن والمنصات</summary>
-${post.targets
-  .filter((t) => t.state !== 'rejected' && t.state !== 'expired')
-  .map(
-    (t) => `<form hx-post="/posts/${post.id}/caption"><input type="hidden" name="revision" value="${post.revision}"><input type="hidden" name="platform" value="${t.platform}"><label>${esc(PLATFORM_NAMES[t.platform])}<textarea name="caption" rows="8" dir="rtl">${esc(post.captions[t.platform] ?? '')}</textarea></label><button>احفظ الكابشن</button></form>`,
-  )
-  .join('')}
-<form hx-post="/posts/${post.id}/platforms" class="platforms"><input type="hidden" name="revision" value="${post.revision}">${PLATFORMS.map((p) => {
-        const live = post.targets.some((t) => t.platform === p && t.state !== 'rejected' && t.state !== 'expired');
-        return `<label><input type="checkbox" name="platform" value="${p}"${live ? ' checked' : ''}${post.captions[p] ? '' : ' disabled'}> ${esc(PLATFORM_NAMES[p])}</label>`;
-      }).join('')}<button>احفظ المنصات</button></form>
-</details>`
+  const remove = targets.some((t) => waitsForNewTime(t) || t.state === 'failed' || t.state === 'unknown')
+    ? `<div class="actions">${action(post, 'reject', 'شيله', ' class="reject" hx-confirm="تشيل البوست ده من البورد؟ مش هيتنشر على أي منصة لسه مانشرتش."')}</div>`
     : '';
-
-  const buttons = open
-    ? `<div class="actions">${states.includes('prepared') ? action('approve', 'موافقة', ' class="approve"') : ''}${action('reject', 'رفض', ' class="reject" hx-confirm="ترفض البوست ده على كل المنصات اللي لسه مانشرتش؟"')}${options.canRegenerate ? action('regenerate', 'صورة جديدة') : ''}${options.canSwap ? action('swap', 'بدّل بغيره') : ''}</div>`
-    : // A missed, failed or unknown target stays until given a new time or taken off here (ADR-031, PUB-06).
-      targets.some((t) => waitsForNewTime(t) || t.state === 'failed' || t.state === 'unknown')
-      ? `<div class="actions">${action('reject', 'شيله', ' class="reject" hx-confirm="تشيل البوست ده من البورد؟ مش هيتنشر على أي منصة لسه مانشرتش."')}</div>`
-      : '';
-
-  return `<article class="post" id="post-${post.id}">
-<h3>${esc(title)}</h3>
-${post.image ? `<img src="/posts/${post.id}/image?r=${post.revision}" alt="" loading="lazy">` : ''}
-<ul>${lines.join('')}</ul>
-${captions}${editing}${buttons}
-<p class="meta">بوست ${post.id} · نسخة ${post.revision}${post.endsAt ? ` · آخره ${esc(post.endsAt.replace('T', ' '))}` : ''}</p>
-</article>`;
+  return sideItem(post, view, `<ul class="targets">${lines.join('')}</ul>`, `${readCaptions(post, targets)}${remove}`, ' bad');
 }
 
 /** The restore page's notice of the copy the program runs from (ADR-028) */
@@ -238,42 +415,116 @@ ${kindField}
 
 const STYLE = `
 * { box-sizing: border-box; }
-body { margin: 0; font-family: "Segoe UI", Tahoma, sans-serif; background: #F6EFE4; color: #1F2A44; }
-header { padding: 16px 24px; background: #1F2A44; color: #fff; display: flex; align-items: baseline; gap: 16px; }
+body { margin: 0; font-family: "Segoe UI", Tahoma, sans-serif; background: #F6EFE4; color: #1F2A44; font-size: 15px; }
+header { padding: 14px 24px 6px; background: #1F2A44; color: #fff; display: flex; align-items: baseline; gap: 16px; }
 header h1 { margin: 0; font-size: 22px; }
-header p { margin: 0; opacity: .8; }
-main { padding: 16px 24px; }
-.columns { display: grid; grid-template-columns: repeat(4, minmax(260px, 1fr)); gap: 16px; align-items: start; }
-.column h2 { font-size: 18px; margin: 0 0 12px; }
-.count { background: #1F2A44; color: #fff; border-radius: 999px; padding: 0 10px; font-size: 14px; }
-.empty { opacity: .6; }
-.post { background: #fff; border-radius: 12px; padding: 12px; margin-bottom: 12px; box-shadow: 0 2px 8px rgba(31,42,68,.08); border-top: 4px solid #F55601; }
-.post h3 { font-size: 15px; margin: 0 0 8px; }
-.post img { width: 100%; border-radius: 8px; display: block; background: #eee; }
-.post ul { padding: 0; list-style: none; margin: 8px 0; }
-.post li { margin: 4px 0; }
+header p { margin: 0; opacity: .75; font-size: 14px; }
+main { padding: 16px 24px 32px; }
+a { color: #2C3B60; }
+button { font: inherit; padding: 6px 14px; border-radius: 8px; border: 1px solid #1F2A44; background: #fff; cursor: pointer; }
+button.approve { background: #1F7A3A; color: #fff; border-color: #1F7A3A; font-weight: bold; font-size: 17px; padding: 9px 26px; }
+button.reject { color: #B3261E; border-color: #B3261E; }
+button.stop { color: #B3261E; border-color: #B3261E; font-weight: bold; }
 form { margin: 6px 0; }
-form.inline { display: inline-flex; gap: 4px; margin-inline-start: 8px; }
-textarea { width: 100%; font: inherit; }
+form.inline { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-inline-start: 8px; }
+input, select, textarea { font: inherit; }
+textarea { width: 100%; }
 label { display: block; margin: 4px 0; }
+form.inline label { display: inline-flex; align-items: center; gap: 6px; margin: 0; }
 .platforms label { display: inline-block; margin-inline-end: 10px; }
-.actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
-button { font: inherit; padding: 4px 12px; border-radius: 6px; border: 1px solid #1F2A44; background: #fff; cursor: pointer; }
-button.approve { background: #1F7A3A; color: #fff; border-color: #1F7A3A; }
-button.reject { background: #fff; color: #B3261E; border-color: #B3261E; }
+summary { cursor: pointer; color: #2C3B60; }
+details { margin: 6px 0; }
+.empty { opacity: .6; margin: 4px 0; }
 .flash { padding: 10px 14px; border-radius: 8px; }
+.flash.ok { background: #E3F4E8; }
+.flash.err { background: #FBE4E2; color: #8C1D18; }
+#request-error { margin: 16px 24px 0; }
 .kill { margin-bottom: 12px; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .kill.on { background: #B3261E; color: #fff; padding: 12px 16px; border-radius: 8px; }
 .kill.on p { margin: 0; flex: 1; }
-.kill.off { justify-content: flex-end; }
-button.stop { color: #B3261E; border-color: #B3261E; font-weight: bold; }
-.flash.ok { background: #E3F4E8; }
-.flash.err { background: #FBE4E2; color: #8C1D18; }
-.meta { font-size: 12px; opacity: .6; margin: 6px 0 0; }
-#request-error { margin: 16px 24px 0; }
+
+/* The status bar sits under the header, the same colour, so it reads as one band */
+.status { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 28px; background: #1F2A44; color: #fff; margin: -16px -24px 16px; padding: 4px 24px 14px; }
+.stat { display: flex; flex-direction: column; }
+.stat span { font-size: 12px; opacity: .7; }
+.stat b { font-size: 15px; }
+.stat.bad b { color: #FFB4A9; }
+.switch { margin-inline-start: auto; display: flex; align-items: center; gap: 10px; background: #2C3B60; padding: 6px 10px; border-radius: 10px; }
+.switch .dot { width: 9px; height: 9px; border-radius: 50%; background: #3DDC84; }
+.switch.on { background: #B3261E; }
+.switch button.stop { background: transparent; color: #fff; border-color: #FF8A80; }
+
+.layout { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 20px; align-items: start; margin-top: 12px; }
+.group h2 { font-size: 18px; margin: 0 0 10px; }
+.count { background: #F55601; color: #fff; border-radius: 999px; padding: 0 9px; font-size: 13px; }
+.side .count { background: #1F2A44; }
+.side .group { background: #fff; border-radius: 12px; padding: 12px 14px; margin-bottom: 14px; box-shadow: 0 1px 4px rgba(31,42,68,.08); }
+.side .group.attention { border: 1px solid #F1B5AE; }
+.side .group h2 { font-size: 16px; }
+
+.post { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 18px; background: #fff; border-radius: 14px; padding: 16px; margin-bottom: 16px; box-shadow: 0 2px 8px rgba(31,42,68,.08); border: 1px solid #E8DFD0; }
+.post.urgent { border: 2px solid #F0A040; }
+.post .figure img { width: 100%; border-radius: 10px; display: block; background: #eee; }
+.post h3 { font-size: 19px; margin: 0 0 10px; line-height: 1.5; }
+.closes { margin: 0 0 12px; padding: 8px 12px; border-radius: 8px; background: #E7F4EC; color: #1F7A3A; }
+.closes.urgent { background: #FFF4E0; color: #B45309; }
+.when { border: 1px solid #E8DFD0; border-radius: 10px; padding: 10px 12px; margin-bottom: 8px; }
+.when-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.when-line .label { opacity: .7; }
+.when-line b { font-size: 17px; }
+.chips { display: inline-flex; flex-wrap: wrap; gap: 6px; }
+.chip { padding: 2px 10px; border-radius: 8px; background: #EEF1F8; border: 1px solid #C9D1E3; font-size: 14px; }
+.chip.off { background: transparent; border-style: dashed; opacity: .55; }
+.own { list-style: none; padding: 0; margin: 4px 0; }
+.own li { margin: 4px 0; }
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; padding-top: 12px; border-top: 1px solid #F0EAE0; }
+.actions .spacer { flex: 1; }
+.meta { font-size: 12px; opacity: .6; margin: 8px 0 0; }
+
+.items { list-style: none; padding: 0; margin: 0; }
+.item { display: flex; gap: 10px; padding: 8px 0; border-top: 1px solid #F0EAE0; }
+.item:first-child { border-top: 0; }
+.item .thumb img { width: 46px; height: 46px; object-fit: cover; border-radius: 6px; display: block; }
+.item .text { flex: 1; min-width: 0; font-size: 14px; }
+.item .name { display: block; font-size: 14px; margin-bottom: 2px; overflow-wrap: anywhere; }
+.item .line { display: block; opacity: .8; font-size: 13px; }
+.item .actions { margin-top: 6px; padding-top: 6px; }
+.item form.inline { margin-inline-start: 0; }
+.targets { list-style: none; padding: 0; margin: 0; }
+.targets li { margin: 4px 0; }
+.state { color: #B3261E; }
 .caption-name { font-weight: bold; margin: 6px 0 2px; }
 .caption { white-space: pre-wrap; font: inherit; margin: 0; background: #F6EFE4; padding: 8px; border-radius: 6px; }
+
+/* Narrower screens: the side goes under the posts, its groups side by side */
+@media (max-width: 1180px) {
+  .layout { grid-template-columns: 1fr; }
+  .side { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; }
+  .side .group { margin-bottom: 0; }
+}
+@media (max-width: 760px) {
+  .post { grid-template-columns: 1fr; }
+}
 `;
+
+
+/**
+ * The time left to approve, counted down every 30 seconds on an open page, and the post standing out once under an
+ * hour (RV44-04); it touches only that line and the post's frame, so a form being filled stays as it is. `duration`
+ * is the same function the server says it with.
+ */
+const COUNTDOWN = `${duration.toString()}
+const countDown = () => {
+  for (const line of document.querySelectorAll('[data-closes]')) {
+    const left = Math.max(0, Math.floor((Number(line.dataset.closes) - Date.now()) / 60000));
+    const urgent = left < ${URGENT_MINUTES};
+    line.querySelector('.left').textContent = left === 0 ? 'قفلت' : 'فاضل ' + duration(left);
+    line.querySelector('.icon').textContent = urgent ? '⏳' : '🕓';
+    line.classList.toggle('urgent', urgent);
+    line.closest('.post')?.classList.toggle('urgent', urgent);
+  }
+};
+setInterval(countDown, 30000);`;
 
 /** A request that got no board back (the program stopped, or refused it) is said so, not left silent (RV16-03) */
 const SCRIPT = `
@@ -282,4 +533,5 @@ const say = (text) => { requestError.textContent = text; requestError.hidden = f
 document.body.addEventListener('htmx:sendError', () => say('البورد مش بيرد: اتأكد إن البرنامج شغال وجرّب تاني.'));
 document.body.addEventListener('htmx:responseError', (e) => say('الطلب اترفض (' + e.detail.xhr.status + '): ' + (e.detail.xhr.responseText || '').slice(0, 200)));
 document.body.addEventListener('htmx:afterSwap', () => { requestError.hidden = true; });
+${COUNTDOWN}
 `;

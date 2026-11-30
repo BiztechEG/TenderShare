@@ -8,7 +8,7 @@ import { type Db, openDatabase, runSchemaSteps } from '../src/engine/db/database
 import { ENGINE_SCHEMA } from '../src/engine/db/steps.ts';
 import { TENDERS_SCHEMA } from '../src/tenders/db/steps.ts';
 import type { FetchFn } from '../src/tenders/site/client.ts';
-import { createDailyFetch, FETCH_JOB, FETCH_LIMIT, FETCH_PATTERN, FETCH_TRIES, REQUEST_TIMEOUT_MS, RETRY_WAIT_MS } from '../src/tenders/site/daily-fetch.ts';
+import { createDailyFetch, FETCH_JOB, lastFetchNote, FETCH_LIMIT, FETCH_PATTERN, FETCH_TRIES, REQUEST_TIMEOUT_MS, RETRY_WAIT_MS } from '../src/tenders/site/daily-fetch.ts';
 import type { Tender } from '../src/tenders/site/tender.ts';
 import { paidTender, tender } from './fixtures/tenders.ts';
 
@@ -561,5 +561,35 @@ describe('CNT-07 review batch 21', () => {
       ['paid', 'failed'],
     ]);
     expect(setup([], { paid: true, db }).daily.dueAtStart()).toBe(false);
+  });
+});
+
+describe("APR-05 the board's line on the last fetch", () => {
+  it('says there was none yet', () => {
+    expect(lastFetchNote(database())).toEqual({ label: 'آخر جلب', text: 'لسه ماحصلش', ok: false });
+  });
+
+  it('names how many came, the ones left out, and the paid ones of the same day, with when it ended', async () => {
+    const bad = { ...tender({ id: 3 }), deadline: '2026-11-20' };
+    const { daily, db } = setup([ok([tender({ id: 1 }), tender({ id: 2 }), bad]), ok([paidTender({ id: 30 })])], { paid: true });
+    await daily.run();
+    expect(lastFetchNote(db)).toEqual({ label: 'آخر جلب', at: SEVEN.toISOString(), text: '2 مجانية (1 اتسابت) و1 مدفوعة', ok: true });
+  });
+
+  it('says a fetch failed or was refused, its whole reason on hover', async () => {
+    const { daily, db } = setup([ok([tender({ id: 1 }), tender({ id: 2, access: 'paid' })])]);
+    await daily.run();
+    expect(lastFetchNote(db)).toMatchObject({ text: 'اترفض: رد الموقع مش مظبوط', ok: false, detail: expect.stringContaining('tender 2') });
+    const down = setup(Array.from({ length: FETCH_TRIES }, () => new Response('', { status: 503 })));
+    await down.daily.run();
+    expect(lastFetchNote(down.db)).toMatchObject({ text: 'فشل: الموقع ماردش', ok: false, detail: expect.stringContaining('503') });
+  });
+});
+
+describe('APR-05 review batch 44', () => {
+  it('RV44-05: a paid fetch that failed after a free one that went well is shown as a problem, with its reason', async () => {
+    const { daily, db } = setup([ok([tender({ id: 1 })]), ok([tender({ id: 2 })])], { paid: true });
+    await daily.run();
+    expect(lastFetchNote(db)).toMatchObject({ text: '1 مجانية، والمدفوع اترفض', ok: false, detail: expect.stringContaining('tender 2') });
   });
 });
