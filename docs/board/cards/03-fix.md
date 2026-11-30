@@ -49,17 +49,20 @@ The new system's website refuses it the same way: its FE-07 list in `proxy.js` n
 - 2026-11-29 [done] Old site (`I:\wamp64\www\Laravel6`): `allowed_agents` in `config/tender_guard.php` and `BlockAutomatedClients::allowed()`, tests in `BlockAutomatedClientsTest` and `SocialClicksTest` (FIX-02). New system (`TenderEgypt`): FE-41 amends FE-07 in `docs/plans/port-from-laravel6-fe-changes-2.md` (and the FE-07 and FE-40 notes), and `BlockAutomatedApiClientsTest` lists the previews as not refused. ADR-045. Test: in the old site, `php vendor/bin/phpunit --filter "BlockAutomatedClientsTest|SocialClicksTest"` with `DB_HOST=127.0.0.1`; in the new one, `php artisan test --filter BlockAutomatedApiClientsTest`
 
 ## FIX-03 · A SRC-01 test of the old site fails on a local database
-> status: todo | priority: P3 | layer: core | size: S | phase: 4 | depends: ENV-03
+> status: review | priority: P3 | layer: core | size: S | phase: 4 | depends: ENV-03
 
 Found while doing EXT-03 (2026-11-28). In the old site, `SocialTendersApiTest::test_src01_paid_access_orders_by_deposit_without_sending_it`
 inserts a tender with a null `deposit`, and the local `tenderegypt_testing` database refuses it ("Column 'deposit'
 cannot be null"). It fails the same way without EXT-03's changes.
 
-- [ ] Find whether the test or the testing schema is wrong (the live column, read only, decides)
-- [ ] The test passes, and still checks that a tender with no deposit comes last in the paid list
+- [x] Find whether the test or the testing schema is wrong (the live column, read only, decides)
+- [x] The test passes, and still checks that a tender with no deposit comes last in the paid list
 
 #### Log
 - 2026-11-28 [created] Found while running the old site's tests for EXT-03; fails without EXT-03's changes too
+- 2026-11-30 [start] Comparing the test, the local testing schema and the live `tenders.deposit` column (read only)
+- 2026-11-30 [note] The test was wrong: the live `tenders.deposit` is `int NOT NULL DEFAULT 0` (read only, 2026-11-30), with no null among 367,533 paid tenders and 178,799 at 0; the testing schema and the 2026-08-12 backup say the same. Only the 2017 migration says nullable. The new system's SRC-02 test already uses 0
+- 2026-11-30 [done] Old site (`I:wamp64wwwLaravel6`): `test_src01_paid_access_orders_by_deposit_without_sending_it` in `tests/Feature/SocialTendersApiTest.php` gives the tender with no deposit 0, not null; it still comes last. Test: `php vendor/bin/phpunit --filter SocialTendersApiTest` with `DB_HOST=127.0.0.1` and the local root user: OK (11 tests)
 
 ## FIX-04 · The new system records post clicks once its website ships FE-40
 > status: blocked | priority: P2 | layer: core | size: S | phase: 4 | depends: EXT-03
