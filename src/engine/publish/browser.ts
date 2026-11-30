@@ -134,13 +134,13 @@ export interface PublishClick {
 }
 
 /**
- * The click that publishes (RV37-01, RV38-02, RV38-03, RV39-01):
+ * The click that publishes (RV37-01, RV38-02, RV38-03, RV39-01, RV48-01):
  * 1. waits until the button can be clicked at once: Playwright's checks without the click (`trial`), then reads where
  *    it is. A button not clickable in time sent nothing;
- * 2. asks the kill switch;
- * 3. clicks with nothing that could wait: the button must be the top element at its point and enabled at once, or
- *    nothing is clicked, and the mouse clicks there. A Playwright click would wait for a button that was covered
- *    meanwhile, and land after the switch went on. From the mouse click, any error may have sent it (RV38-03).
+ * 2. the button must be the top element at its point and enabled, or nothing is clicked. A Playwright click would wait
+ *    for a button that was covered meanwhile, and land after the switch went on;
+ * 3. asks the kill switch and the platform's switch, and with nothing awaited in between, the mouse clicks at the
+ *    point. From the mouse click, any error may have sent it (RV38-03).
  */
 export async function publishClick(button: Locator, stillGo: StillGo | undefined, { what, site, timeout, shot, ready }: PublishClick): Promise<void> {
   const why = (err: unknown) => (err instanceof Error ? err.message : String(err));
@@ -154,14 +154,6 @@ export async function publishClick(button: Locator, stillGo: StillGo | undefined
   } catch (err) {
     throw new NothingPublished(`ما اتنشرش على ${site}: زرار ${what} ماكانش جاهز للضغط: ${why(err)}`, await shot());
   }
-  // The kill switch may have gone on while the post was got ready (RV32-01). A database error here sent nothing.
-  let go: boolean;
-  try {
-    go = stillGo ? stillGo() : true;
-  } catch (err) {
-    throw new NothingPublished(`ماقدرتش أتأكد من مفتاح الإيقاف قبل النشر: ${why(err)}`, await shot());
-  }
-  if (!go) throw new KillSwitchOn();
   let free: boolean;
   try {
     free = await button.evaluate(
@@ -174,9 +166,18 @@ export async function publishClick(button: Locator, stillGo: StillGo | undefined
       { timeout: POST_CLICK_MS },
     );
   } catch (err) {
-    throw new NothingPublished(`ما اتنشرش على ${site}: زرار ${what} اتشال بعد مفتاح الإيقاف، فماتضغطش: ${why(err)}`, await shot());
+    throw new NothingPublished(`ما اتنشرش على ${site}: زرار ${what} اتشال قبل الضغط، فماتضغطش: ${why(err)}`, await shot());
   }
-  if (!free) throw new NothingPublished(`ما اتنشرش على ${site}: زرار ${what} اتغطّى أو اتقفل بعد مفتاح الإيقاف، فماتضغطش`, await shot());
+  if (!free) throw new NothingPublished(`ما اتنشرش على ${site}: زرار ${what} اتغطّى أو اتقفل قبل الضغط، فماتضغطش`, await shot());
+  // The kill switch, or the platform's switch, may have changed while the post was got ready (RV32-01, APR-07); nothing
+  // is awaited between this and the click (RV48-01). A database error here sent nothing.
+  let go: boolean;
+  try {
+    go = stillGo ? stillGo() : true;
+  } catch (err) {
+    throw new NothingPublished(`ماقدرتش أتأكد من مفتاح الإيقاف قبل النشر: ${why(err)}`, await shot());
+  }
+  if (!go) throw new KillSwitchOn();
   try {
     await button.page().mouse.click(point.x, point.y);
   } catch (err) {

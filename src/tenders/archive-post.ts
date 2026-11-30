@@ -35,7 +35,7 @@ export interface ArchivePostOptions {
 
 /** What one check came to; `outside` and `done` asked nothing */
 export type ArchiveCheck =
-  | { outcome: 'outside' | 'done' | 'restoring' | 'waiting' | 'too_few' | 'missing' | 'failed' }
+  | { outcome: 'outside' | 'done' | 'restoring' | 'off' | 'waiting' | 'too_few' | 'missing' | 'failed' }
   | { outcome: 'posted'; postId: number };
 
 export interface ArchivePost {
@@ -61,8 +61,8 @@ const EVERY_MINUTES = 30;
 /**
  * The day's archive post (CNT-08, ADR-008, ADR-025): from ARCHIVE_FROM to ARCHIVE_UNTIL, every 30 minutes, the program
  * asks the site for today's archive until it exists. With at least ARCHIVE_MIN_TENDERS tenders it becomes one post
- * on the archive platforms, due as soon as it is approved and dropped at the end of the day; a day gets one archive
- * post at most, whatever comes of it.
+ * on the archive platforms not switched off on the board (APR-07), due as soon as it is approved and dropped at the
+ * end of the day; a day gets one archive post at most, whatever comes of it.
  */
 export function createArchivePost(options: ArchivePostOptions): ArchivePost {
   const { db, posts, log, alert, dataDir, siteApiUrl, secret, rules, onPosted, renderer = createRenderer, fetchFn = fetch, timeoutMs = REQUEST_TIMEOUT_MS, now = () => new Date() } = options;
@@ -75,6 +75,7 @@ export function createArchivePost(options: ArchivePostOptions): ArchivePost {
   const two = (n: number) => String(n).padStart(2, '0');
   // A failure is told once a day; until the last check it is only logged, the next check tries again.
   let alertedDay = '';
+  let offDay = '';
 
   // Nothing the program writes may carry the secret, even if an error repeats it.
   const safe = (text: string) => (secret ? text.replaceAll(secret, '[the secret]') : text);
@@ -82,7 +83,8 @@ export function createArchivePost(options: ArchivePostOptions): ArchivePost {
   const decide = (day: string, outcome: 'too_few' | 'missing', archive: Archive | null, reason: string | null) =>
     write.run({ day, outcome, tender_count: archive?.tender_count ?? null, record: archive && JSON.stringify(archive), post_id: null, reason, at: now().toISOString() });
 
-  async function post(day: string, time: string, archive: Archive): Promise<number> {
+  /** The post's id, or null when every archive platform was switched off while it was made (RV48-03) */
+  async function post(day: string, time: string, archive: Archive): Promise<number | null> {
     const browser = await renderer();
     let png: Buffer;
     try {
@@ -96,17 +98,21 @@ export function createArchivePost(options: ArchivePostOptions): ArchivePost {
     for (let n = 2; existsSync(file); n++) file = path.join(dir, `archive-${n}.png`);
     writeFileSync(file, png);
     // The post and the mark that the day is done, or neither; an image no post shows is not kept (RV22-04).
+    let id: number | null;
     try {
-      return save(day, time, archive, file);
+      id = save(day, time, archive, file);
     } catch (err) {
       rmSync(file, { force: true });
       throw err;
     }
+    if (id === null) rmSync(file, { force: true });
+    return id;
   }
 
-  function save(day: string, time: string, archive: Archive, file: string): number {
+  function save(day: string, time: string, archive: Archive, file: string): number | null {
     const caption = buildArchiveCaption(archive);
-    const platforms = PLATFORMS.filter((p) => rules.platforms.includes(p));
+    const platforms = onPlatforms();
+    if (platforms.length === 0) return null;
     return db.transaction(() => {
       const id = posts.create(
         {
@@ -125,6 +131,12 @@ export function createArchivePost(options: ArchivePostOptions): ArchivePost {
     })();
   }
 
+  /** The archive platforms not switched off on the board (APR-07, ADR-046) */
+  const onPlatforms = () => {
+    const switches = posts.platformSwitches();
+    return PLATFORMS.filter((p) => rules.platforms.includes(p) && switches[p].on);
+  };
+
   async function checkOnce(): Promise<ArchiveCheck> {
     const { day, hour, minute } = inCairo(now());
     const time = `${two(hour)}:${two(minute)}`;
@@ -133,6 +145,22 @@ export function createArchivePost(options: ArchivePostOptions): ArchivePost {
     if (decided.get(day) || posts.itemsInPosts(ITEM).has(day)) return { outcome: 'done' };
     // On a restored copy nothing is made until the restore page is done; a later check of the window makes it (RV26-01).
     if (posts.killSwitch().restored !== null) return { outcome: 'restoring' };
+    // Every archive platform switched off: nothing to make it for; a later check of the window makes it once one is on.
+    // Said once a day, not at every check (RV50-05).
+    if (onPlatforms().length === 0) {
+      // Still off when the window has passed: the day is decided with that reason; the admin chose it, so no alert (RV51-01).
+      if (time > rules.until) {
+        const why = `every archive platform was switched off on the board until ${rules.until}`;
+        decide(day, 'missing', null, why);
+        log.info(`No archive post today: ${why}`);
+        return { outcome: 'missing' };
+      }
+      if (offDay !== day) {
+        offDay = day;
+        log.info('No archive post yet: every archive platform is switched off on the board; a check of the window makes it once one is on');
+      }
+      return { outcome: 'off' };
+    }
     const gaveUp = (why: string): ArchiveCheck => {
       decide(day, 'missing', null, why);
       log.warn(`No archive post today: ${why}`);
@@ -176,6 +204,10 @@ export function createArchivePost(options: ArchivePostOptions): ArchivePost {
     }
     try {
       const postId = await post(day, time, archive);
+      if (postId === null) {
+        log.info('No archive post yet: every archive platform was switched off on the board while it was made; a later check of the window makes it once one is on');
+        return { outcome: 'off' };
+      }
       log.info(`Today's archive post made: post ${postId}, ${archive.tender_count} tenders`);
       onPosted?.(postId);
       return { outcome: 'posted', postId };

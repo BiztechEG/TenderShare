@@ -26,6 +26,8 @@ export interface BoardOptions {
   restoreItems?: readonly RestoreItem[];
   /** How the history page's search names an item's ID (APR-06); the IDs are read as restoreItems read them */
   searchLabel?: string;
+  /** The platforms with a publisher set up (APR-07); without it every platform shows its switch */
+  setUp?: readonly Platform[];
 }
 
 const HTMX_FILE = createRequire(import.meta.url).resolve('htmx.org/dist/htmx.min.js');
@@ -39,7 +41,7 @@ const LOCAL_HOSTS = new Set(['127.0.0.1', 'localhost']);
  * site's page cannot send to it.
  */
 export function buildBoardServer(options: BoardOptions): FastifyInstance {
-  const { version, posts, actions = {}, log, restoreItems = [], searchLabel } = options;
+  const { version, posts, actions = {}, log, restoreItems = [], searchLabel, setUp } = options;
   const app = Fastify({ logger: false });
 
   app.addHook('onRequest', async (request, reply) => {
@@ -63,6 +65,8 @@ export function buildBoardServer(options: BoardOptions): FastifyInstance {
     canRegenerate: actions.regenerate !== undefined,
     canSwap: actions.swap !== undefined,
     killSwitch: posts.killSwitch,
+    platformSwitches: posts.platformSwitches,
+    setUp,
     closesAt: posts.approvalClosesAt,
     status: actions.status?.bind(actions),
     publishedToday: posts.publishedToday,
@@ -151,6 +155,23 @@ export function buildBoardServer(options: BoardOptions): FastifyInstance {
     const state = posts.setKillSwitch(value === 'on');
     log?.warn(`The kill switch was turned ${value} from the board${state.bySetting ? '; KILL_SWITCH=on in .env still stops publishing' : ''}`);
     const text = value === 'on' ? 'النشر وقف: مفيش حاجة هتتنشر لحد ما ترجّعه' : state.on ? 'إيقاف البورد اتشال، بس النشر لسه واقف من الإعدادات' : 'النشر رجع';
+    return html(reply, board(posts.list(), pageOptions, { ok: true, text }));
+  });
+
+  // A platform's switch (APR-07, ADR-046), kept over a restart: off, nothing goes to it and new posts are made without it.
+  app.post('/platform-switch', async (request, reply) => {
+    const form = request.body instanceof URLSearchParams ? request.body : new URLSearchParams();
+    const platform = form.get('platform') ?? '';
+    const value = form.get('on');
+    if (!(PLATFORMS as readonly string[]).includes(platform)) return html(reply, board(posts.list(), pageOptions, { ok: false, text: `"${platform}" مش منصة` }));
+    if (value !== 'on' && value !== 'off') return html(reply, board(posts.list(), pageOptions, { ok: false, text: `"${value ?? ''}" مش on ولا off` }));
+    const p = platform as Platform;
+    // A second click of a page not refreshed changes nothing, and is not logged as a change (RV50-04).
+    const was = posts.platformSwitches()[p].on;
+    posts.setPlatformSwitch(p, value === 'on');
+    if (was !== (value === 'on')) log?.warn(`The ${p} switch was turned ${value} from the board`);
+    const name = PLATFORM_NAMES[p];
+    const text = value === 'on' ? `${name} اتفتحت` : `${name} اتقفلت: مفيش حاجة هتتنشر عليها، والبوستات الجديدة هتتعمل من غيرها`;
     return html(reply, board(posts.list(), pageOptions, { ok: true, text }));
   });
 

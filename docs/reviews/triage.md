@@ -53,6 +53,10 @@
 | 45 | APR-06, the history page (commit `8492200` on branch `APR-06-history-page`) | Codex | triaged: 4 accepted and fixed, 1 accepted in part |
 | 46 | APR-06, the batch 45 fixes (working tree on branch `APR-06-history-page`, not committed) | Codex | no findings |
 | 47 | FIX-06, a program test wrote into the real log (working tree on branch `FIX-06-fallback-log-test`, not committed) | Codex | triaged: 1 accepted and fixed |
+| 48 | APR-07, a switch per platform (working tree on branch `APR-07-platform-switches`, not committed) | Codex | triaged: 4 accepted and fixed |
+| 49 | APR-07, the batch 48 fixes (working tree on branch `APR-07-platform-switches`, not committed) | Codex | triaged: 1 accepted and fixed |
+| 50 | APR-07, a fresh full review of the final state (working tree on branch `APR-07-platform-switches`, not committed) | agents (devflow:reviewer) | triaged: 2 supervisor decisions (ADR-047), 4 accepted and fixed (1 in part) |
+| 51 | APR-07, the batch 50 fixes (working tree on branch `APR-07-platform-switches`, not committed) | agents (devflow:reviewer) | triaged: 1 accepted and fixed, 1 accepted in part, 1 rejected |
 
 <!-- One section per batch:
 
@@ -604,3 +608,43 @@ A re-review of only the batch 45 fixes (RV45-01 to 05). Codex found nothing to c
 | Finding | Verdict | What was done |
 |---|---|---|
 | RV47-01 | accepted and fixed | True: to show the repository's log was untouched, the test read every real log file, which is runtime data (docs/testing.md §3) and ties the test to its state. The check is gone: main's fallback is the `data/logs` of the root it runs from, and the test proves the reason lands in the temporary root's, so nothing in the repository's `data/` is written or read. Test: `npx vitest run test/program.test.ts -t ENV-05` |
+
+## Batch 48: APR-07, a switch per platform
+
+| Finding | Verdict | What was done |
+|---|---|---|
+| RV48-01 | accepted and fixed | True: `publishClick` asked the switches, then awaited the page's hit test, then clicked; a switch turned off during that wait was not seen. The hit test now comes first, then the switches, then the mouse click with nothing awaited in between; the messages say "before the click". Tests: the order `trial, hit test, kill switch, mouse click`, a switch turned off during the hit test clicks nothing (`test/browser.test.ts`), and a browser publisher in a publishing run leaves the target `approved` with a `platform off` event (`test/platform-switches.test.ts`) |
+| RV48-02 | accepted and fixed | True: the day posts read the switches once, before the images were made. They are read again before saving: a platform switched off meanwhile is taken out of the targets and captions, a post left with no platform is not made, and no digest is made if Telegram was switched off. The log names it with the platforms left out, not as a time that passed. Test: platforms switched off during the render (`test/day-posts.test.ts`, RV48-02) |
+| RV48-03 | accepted and fixed | True: every archive platform switched off during the fetch or the render reached `posts.create` with no target, was refused and counted as a failure, and at the last check of the window decided the day as `missing`. Now `save` returns nothing then, the image is removed, and the check answers `off` with the day undecided. Test: switched off during the render at the last check, then posted once a platform is on (`test/archive-post.test.ts`) |
+| RV48-04 | accepted and fixed | True, missing tests only: a publishing run with fake publishers sends nothing to a platform switched off and sends it once on; a retry waiting is dropped with `platform off` and nobody is told (`test/platform-switches.test.ts`); the day has fewer posts when the platforms with the most are off, and the paid teaser keeps its place with LinkedIn and WhatsApp off (`test/day-posts.test.ts`) |
+
+## Batch 49: APR-07, the batch 48 fixes
+
+A re-review of only the batch 48 fixes (RV48-01 to 04). Codex read RV48-01 to 03 as sound.
+
+| Finding | Verdict | What was done |
+|---|---|---|
+| RV49-01 | accepted and fixed | True, a missing test only: the retry test switched the platform off inside the first attempt, before the wait, so it would pass even if the check moved before the wait. A new test lets the first attempt fail with the platform on, switches it off while the 200 ms wait runs, and shows no second attempt, the target `approved`, a `platform off` event and no alert (`test/platform-switches.test.ts`, RV49-01). The code already checks after the wait (`posts.retry`) |
+
+## Batch 50: APR-07, a fresh full review of the final state
+
+The supervisor asked for another review; with 30% of Codex's weekly limit left, the supervisor chose the kit's read-only review agent.
+
+| Finding | Verdict | What was done |
+|---|---|---|
+| RV50-01 | supervisor decision, then fixed | True: Instagram uploads its image as an unpublished photo of the Facebook page before it asks any switch, so it still reaches Facebook when Facebook is off. The supervisor chose Instagram goes out as usual: the upload publishes nothing on Facebook (ADR-047). Test: Instagram published with Facebook off, and nothing sent with Instagram off (`test/instagram.test.ts`, APR-07) |
+| RV50-02 | supervisor decision, then fixed | True: with every platform off when the day was made, it was marked done with no posts, and turning one on later made nothing. The supervisor chose that the day waits (ADR-047): it is not made nor marked while no platform of the day is on, checked before the images and again before saving, and the job's next run makes it for the times still open; said once a day. Tests: all off, then Telegram on at 12:00 makes the 14:30 and 20:00 posts; all off during the render (`test/day-posts.test.ts`) |
+| RV50-03 | accepted and fixed | True: the alert for an approved target missed by more than an hour named only a stopped machine or the kill switch. It now also says "or the platform was switched off on the board" (`src/program.ts` `expiredText`, and its tests) |
+| RV50-04 | accepted in part | True that a second click from a page not refreshed logged a change that did not happen: it is logged only when the switch changes. Not done: a row in `events` for the history page. The card and ADR-046 ask for the log, and the history page shows posts, not settings. Test: `test/platform-switches.test.ts` |
+| RV50-05 | accepted and fixed | True: with every archive platform off, each check answered `off` without a word. It now logs once a day that the archive post waits. Test: two checks, one log line (`test/archive-post.test.ts`) |
+| RV50-06 | accepted and fixed | True, a missing test: `startProgram` turns its publishers into the board's `setUp`. A program test with only a Telegram publisher shows Telegram's switch and "مش متظبطة" for the other four (`test/program.test.ts`, APR-07) |
+
+## Batch 51: APR-07, the batch 50 fixes
+
+A re-review of only the batch 50 fixes and ADR-047, by the kit's read-only review agent.
+
+| Finding | Verdict | What was done |
+|---|---|---|
+| RV51-01 | accepted and fixed | True: with every archive platform still off after `ARCHIVE_UNTIL`, the check kept answering `off` (its line saying a later check would make it), and a platform turned on after the window gave up with the wrong reason and an alert. Now, past the window and still off, the day is decided `missing` with the reason "every archive platform was switched off on the board until HH:MM", logged, with no alert: the admin chose it. Test: `test/archive-post.test.ts` (RV51-01) |
+| RV51-02 | rejected | A platform with no publisher still getting targets is not a switch matter: the day's posts follow `POSTS_PER_DAY_<PLATFORM>`, as before APR-07, and a platform not used is set to 0 there. On the admin's machine all five publishers are set up, so every platform has its switch on the board |
+| RV51-03 | accepted in part | True: the digest-only branch of `anyOn` had no test. Added: with `POSTS_PER_DAY_TELEGRAM` 0 and the digest on, the day waits while Telegram is off and makes the digest once it is on (`test/day-posts.test.ts`, RV51-03). Not added: a second day's log line, a plain day comparison (`offDay !== day`) |

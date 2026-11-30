@@ -179,6 +179,16 @@ export interface KillSwitch {
   restored: string | null;
 }
 
+/** A platform's switch on the board (APR-07, ADR-046): off, nothing is sent to it and new posts are made without it */
+export interface PlatformSwitch {
+  on: boolean;
+  /** When it was last turned, ISO; null if never (it starts on) */
+  changedAt: string | null;
+}
+
+/** Why a retry or the last step before publishing was dropped: nothing was sent (ADR-027, ADR-046) */
+export type DropReason = 'kill switch' | 'platform off' | 'stopped';
+
 /** The kind of a post recorded on the restore page: one published while the program ran from a later database (ENV-06) */
 export const RESTORED_KIND = 'restored';
 
@@ -191,6 +201,8 @@ export interface RestoredPost {
 }
 
 const KILL_SWITCH_KEY = 'kill_switch';
+/** A platform's switch in `settings_state` (APR-07); no row: on */
+const platformKey = (platform: Platform) => `platform_switch:${platform}`;
 
 /** What `approve` did: the targets approved, and those whose approval had closed, expired in the same transaction */
 export interface Approval {
@@ -268,6 +280,16 @@ export function createPosts(db: Db, options: PostsOptions) {
     const byBoard = row?.value === 'on';
     const restored = (readSwitch.get(BACKUP_COPY_KEY) as { value: string } | undefined)?.value ?? null;
     return { on: bySetting || byBoard || restored !== null, bySetting, byBoard, changedAt: row?.changed_at ?? null, restored };
+  };
+  const platformSwitch = (platform: Platform): PlatformSwitch => {
+    const row = readSwitch.get(platformKey(platform)) as { value: string; changed_at: string } | undefined;
+    return { on: row?.value !== 'off', changedAt: row?.changed_at ?? null };
+  };
+  /** Why nothing may be sent to this target now: the kill switch, or its platform's switch (ADR-046); null: go on */
+  const stopped = (targetId: number): DropReason | null => {
+    if (killSwitch().on) return 'kill switch';
+    const row = db.prepare('SELECT platform FROM post_targets WHERE id = ?').get(targetId) as { platform: Platform } | undefined;
+    return row && !platformSwitch(row.platform).on ? 'platform off' : null;
   };
   /** The restore page acts only on a restored copy, before the admin says it is done (ENV-06) */
   const restoring = (): string => {
@@ -411,7 +433,7 @@ export function createPosts(db: Db, options: PostsOptions) {
    * `prepared` when the post changed while it was sent (another platform's new time): its approval was of an older
    * revision, which `due` no longer takes, so it is approved again (RV30-04)
    */
-  const dropRetry = (targetId: number, reason: 'kill switch' | 'stopped', error?: string) => {
+  const dropRetry = (targetId: number, reason: DropReason, error?: string) => {
     const row = publishingRow(targetId);
     if (!row) return;
     const current = (db.prepare('SELECT p.revision FROM post_targets t JOIN posts p ON p.id = t.post_id WHERE t.id = ?').get(targetId) as { revision: number }).revision;
@@ -520,6 +542,7 @@ export function createPosts(db: Db, options: PostsOptions) {
     if (!row) return { claimed: null };
     const post = load(row.post_id);
     const target = post.targets.find((t) => t.id === targetId)!;
+    if (!platformSwitch(target.platform).on) return { claimed: null };
     // A target its platform already answered with an ID went out: it is never sent again (ADR-016).
     if (target.state !== 'approved' || target.approvedRevision !== post.revision || target.externalId !== null || ended(post) || missed(post, target.at)) return { claimed: null };
     if (ruleOf(post.kind).waitsForTime && instant(target.at) > now().getTime()) return { claimed: null };
@@ -675,7 +698,8 @@ export function createPosts(db: Db, options: PostsOptions) {
 
     /**
      * Targets ready for their publisher now: approved at the post's current revision, and for a kind that waits, its
-     * time come and not missed (PUB-07); never past the post's end; none while the kill switch is on (APR-04).
+     * time come and not missed (PUB-07); never past the post's end; none while the kill switch is on (APR-04), and none
+     * on a platform switched off (APR-07).
      */
     due(): { postId: number; targetId: number; platform: Platform }[] {
       if (killSwitch().on) return [];
@@ -688,7 +712,7 @@ export function createPosts(db: Db, options: PostsOptions) {
       return rows
         .filter((r) => {
           const post = { kind: r.kind, endsAt: r.ends_at };
-          if (ended(post) || missed(post, r.planned_at)) return false;
+          if (!platformSwitch(r.platform).on || ended(post) || missed(post, r.planned_at)) return false;
           return !ruleOf(r.kind).waitsForTime || instant(r.planned_at) <= now().getTime();
         })
         .map((r) => ({ postId: r.post_id, targetId: r.id, platform: r.platform }));
@@ -709,13 +733,15 @@ export function createPosts(db: Db, options: PostsOptions) {
 
     /**
      * Asked by a publisher before each retry of a target it claimed (ADR-016), and by a browser publisher right before
-     * the step that publishes (PUB-04, PUB-05): true, go on; false, the kill switch is on and nothing is to be sent.
-     * The target goes back to `approved` only while nothing was published, that is it has no platform ID yet; one with
-     * an ID stays `publishing` for PUB-06 to settle, so it is never sent twice (APR-04).
+     * the step that publishes (PUB-04, PUB-05): true, go on; false, the kill switch is on or the target's platform was
+     * switched off (APR-07), and nothing is to be sent. The target goes back to `approved` only while nothing was
+     * published, that is it has no platform ID yet; one with an ID stays `publishing` for PUB-06 to settle, so it is
+     * never sent twice (APR-04).
      */
     beforeRetry: db.transaction((targetId: number): boolean => {
-      if (!killSwitch().on) return true;
-      dropRetry(targetId, 'kill switch');
+      const why = stopped(targetId);
+      if (why === null) return true;
+      dropRetry(targetId, why);
       return false;
     }),
 
@@ -727,8 +753,9 @@ export function createPosts(db: Db, options: PostsOptions) {
      * is why the attempt before failed: its event keeps it, so the history page shows every try (RV45-03).
      */
     retry: db.transaction((targetId: number, attempt: number, error?: string): 'go' | 'dropped' | 'late' | 'gone' => {
-      if (killSwitch().on) {
-        dropRetry(targetId, 'kill switch', error);
+      const why = stopped(targetId);
+      if (why !== null) {
+        dropRetry(targetId, why, error);
         return 'dropped';
       }
       const row = publishingRow(targetId);
@@ -742,7 +769,7 @@ export function createPosts(db: Db, options: PostsOptions) {
     }),
 
     /** A retry the program's stop cut off (PUB-06): nothing was sent for it, so the target is back to `approved` (one transaction, RV30-06) */
-    dropRetry: db.transaction((targetId: number, reason: 'kill switch' | 'stopped', error?: string): void => dropRetry(targetId, reason, error)),
+    dropRetry: db.transaction((targetId: number, reason: DropReason, error?: string): void => dropRetry(targetId, reason, error)),
 
     /**
      * At start (PUB-06, ADR-016): every target still `publishing`, left by a stop while it was sent. One with its
@@ -823,6 +850,21 @@ export function createPosts(db: Db, options: PostsOptions) {
     setKillSwitch(on: boolean): KillSwitch {
       if (killSwitch().byBoard !== on) writeSwitch.run(KILL_SWITCH_KEY, on ? 'on' : 'off', stamp());
       return killSwitch();
+    },
+
+    /** Every platform's switch (APR-07, ADR-046); one never turned is on */
+    platformSwitches(): Record<Platform, PlatformSwitch> {
+      return Object.fromEntries(PLATFORMS.map((p) => [p, platformSwitch(p)])) as Record<Platform, PlatformSwitch>;
+    },
+
+    /**
+     * Turns a platform's switch on the board; it is kept over a restart (APR-07, ADR-046). Off, nothing is sent to it
+     * and the idea makes new posts without it; its targets stay and wait. Turning it to what it already is changes
+     * nothing, so the time it was turned stays true.
+     */
+    setPlatformSwitch(platform: Platform, on: boolean): PlatformSwitch {
+      if (platformSwitch(platform).on !== on) writeSwitch.run(platformKey(platform), on ? 'on' : 'off', stamp());
+      return platformSwitch(platform);
     },
 
     /**

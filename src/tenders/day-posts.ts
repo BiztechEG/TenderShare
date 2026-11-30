@@ -250,6 +250,19 @@ export function createDayPosts(options: DayPostsOptions): DayPosts {
     };
   };
 
+  /** Whether a platform the day posts on (its posts, or Telegram's digest) is switched on (APR-07) */
+  const anyOn = (switches: Record<Platform, { on: boolean }>) =>
+    PLATFORMS.some((p) => switches[p].on && (rules.postsPerDay[p] > 0 || (p === 'telegram' && (rules.digestSize ?? 0) > 0)));
+  let offDay = '';
+  /** The day waits while every platform is switched off; said once a day, not at every run (ADR-047) */
+  const allOff = (day: string): null => {
+    if (offDay !== day) {
+      offDay = day;
+      log.info("Today's posts wait: every platform is switched off on the board; they are made once one is on, for the times still open");
+    }
+    return null;
+  };
+
   async function prepareDay(): Promise<number | null> {
     const day = inCairo(now()).day;
     if (!fetchDone(db, day, rules.paidEvery > 0) || prepared.get(day)) return null;
@@ -260,10 +273,16 @@ export function createDayPosts(options: DayPostsOptions): DayPosts {
     // Post i goes to each platform that has an i-th post a day, at that platform's i-th time; a slot whose approval
     // has already closed is dropped, and a post with none left is not made: the best tenders take the slots still open.
     // Every n-th post is a paid tender's teaser, counted before any is dropped, so it keeps its time (ADR-024).
-    const count = Math.max(0, ...PLATFORMS.map((p) => rules.postsPerDay[p]));
+    // A platform switched off on the board is left out of the day's posts and the digest (APR-07, ADR-046).
+    // With every platform of the day switched off the day is not made, nor marked done: the job's next run after one is
+    // turned on makes it, with the times still open (ADR-047).
+    const switches = posts.platformSwitches();
+    if (!anyOn(switches)) return allOff(day);
+    const perDay = (p: Platform) => (switches[p].on ? rules.postsPerDay[p] : 0);
+    const count = Math.max(0, ...PLATFORMS.map(perDay));
     const slots = Array.from({ length: count }, (_, i) => ({
       access: (rules.paidEvery > 0 && (i + 1) % rules.paidEvery === 0 ? 'paid' : 'free') as Access,
-      targets: PLATFORMS.filter((p) => i < rules.postsPerDay[p])
+      targets: PLATFORMS.filter((p) => i < perDay(p))
         .map((platform) => ({ platform, at: `${day}T${rules.postTimes[platform][i]}` }))
         .filter((t) => open(t.at)),
     })).filter((slot) => slot.targets.length > 0);
@@ -289,8 +308,13 @@ export function createDayPosts(options: DayPostsOptions): DayPosts {
       }
     }
 
-    // A time whose approval closed while the images were made is dropped now, not refused with the whole day (RV20-02).
-    const kept = made.map((m) => ({ ...m, targets: m.targets.filter((t) => open(t.at)) })).filter((m) => m.targets.length > 0);
+    // A time whose approval closed while the images were made is dropped now, not refused with the whole day (RV20-02);
+    // so is a platform switched off meanwhile (RV48-02).
+    const timely = made.map((m) => ({ ...m, targets: m.targets.filter((t) => open(t.at)) })).filter((m) => m.targets.length > 0);
+    const still = posts.platformSwitches();
+    if (!anyOn(still)) return allOff(day);
+    const kept = timely.map((m) => ({ ...m, targets: m.targets.filter((t) => still[t.platform].on) })).filter((m) => m.targets.length > 0);
+    const off = PLATFORMS.filter((p) => !(switches[p].on && still[p].on) && rules.postsPerDay[p] > 0);
     const ready: ReadyPost[] = kept.map((m) => ({
         kind: m.tender.access,
         endsAt: null,
@@ -300,7 +324,8 @@ export function createDayPosts(options: DayPostsOptions): DayPosts {
         targets: m.targets,
       }));
 
-    const digest = digestFor(day, kept.map((m) => m.tender));
+    const telegramOn = switches.telegram.on && still.telegram.on;
+    const digest = telegramOn ? digestFor(day, kept.map((m) => m.tender)) : null;
 
     // All of the day's posts and the mark that it is done, or none of them.
     db.transaction(() => {
@@ -310,11 +335,12 @@ export function createDayPosts(options: DayPostsOptions): DayPosts {
     })();
     for (const post of ready) unshown.delete(Number(post.items[0]!.id));
     const fewer = made.length < slots.length ? ` of ${slots.length} (not enough tenders)` : '';
-    const late = made.length - ready.length;
+    const late = made.length - timely.length;
     const dropped = count - slots.length + late;
     const paid = ready.filter((p) => p.kind === 'paid').length;
-    const digestLine = (rules.digestSize ?? 0) === 0 ? '' : digest ? `; the ${DIGEST_TIME} digest with ${digest.items.length} tenders` : `; no ${DIGEST_TIME} digest (its approval has closed, or fewer than ${DIGEST_MIN} tenders)`;
-    log.info(`Today's posts made: ${ready.length}${paid > 0 ? ` (${paid} paid)` : ''}${fewer}${dropped > 0 ? `; ${dropped} whose times had passed were dropped` : ''}${digestLine}`);
+    const digestLine = (rules.digestSize ?? 0) === 0 ? '' : !telegramOn ? `; no ${DIGEST_TIME} digest (Telegram is switched off)` : digest ? `; the ${DIGEST_TIME} digest with ${digest.items.length} tenders` : `; no ${DIGEST_TIME} digest (its approval has closed, or fewer than ${DIGEST_MIN} tenders)`;
+    const offLine = off.length > 0 ? `; switched off on the board, so left out: ${off.join(', ')}` : '';
+    log.info(`Today's posts made: ${ready.length}${paid > 0 ? ` (${paid} paid)` : ''}${fewer}${dropped > 0 ? `; ${dropped} whose times had passed were dropped` : ''}${digestLine}${offLine}`);
     return ready.length + (digest ? 1 : 0);
   }
 

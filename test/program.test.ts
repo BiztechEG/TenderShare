@@ -426,7 +426,7 @@ describe('PUB-07 posts missed while the program was off', () => {
     const program = await startProgram({ dataDir: dir, boardPort: port, version: 't', log: quiet, kinds: TEST_KINDS, alert: (text) => alerts.push(text) });
     cleanup.push(() => program.board.server.listening && program.stop());
     expect(alerts).toEqual([
-      `البوست 1 على تليجرام (ميعاده ${day} 10:00) اتوافق عليه بس ماتنشرش، وعدّى على ميعاده أكتر من ساعة (الجهاز كان مقفول أو النشر كان واقف): مش هيتنشر متأخر. اديله ميعاد جديد من البورد ووافق عليه تاني`,
+      `البوست 1 على تليجرام (ميعاده ${day} 10:00) اتوافق عليه بس ماتنشرش، وعدّى على ميعاده أكتر من ساعة (الجهاز كان مقفول، أو النشر كان واقف، أو المنصة كانت مقفولة من البورد): مش هيتنشر متأخر. اديله ميعاد جديد من البورد ووافق عليه تاني`,
     ]);
     expect(program.posts.get(id)!.targets[0]).toMatchObject({ state: 'expired', lastError: MISSED_NOTE });
     expect(program.posts.due()).toEqual([]);
@@ -596,5 +596,23 @@ describe("CNT-10 the idea's actions in the program", () => {
     const html = await (await fetch(`http://127.0.0.1:${port}/`)).text();
     expect(html).toContain('hx-post="/posts/1/regenerate"');
     expect(html).toContain('hx-post="/posts/1/swap"');
+  });
+});
+
+describe('APR-07 the platform switches in the program (RV50-06)', () => {
+  it('the board shows a switch for each platform with a publisher, and the others as not set up', async () => {
+    const port = await freePort();
+    const program = await startProgram({
+      dataDir: tempDir(),
+      boardPort: port,
+      version: 't',
+      log: quiet,
+      kinds: TEST_KINDS,
+      publishers: { telegram: { publish: async () => 'https://t.me/tenders/1' } },
+    });
+    cleanup.push(() => program.board.server.listening && program.stop());
+    const html = await (await fetch(`http://127.0.0.1:${port}/`)).text();
+    expect(html).toContain('hx-vals=\'{"platform": "telegram", "on": "off"}\'');
+    for (const name of ['فيسبوك', 'إنستجرام', 'لينكدإن', 'واتساب']) expect(html).toContain(`${name} · مش متظبطة`);
   });
 });

@@ -123,7 +123,7 @@ export async function startProgram(options: ProgramOptions): Promise<Program> {
     throw new StartError(`Expired approvals could not be closed: ${reason(err)}`);
   }
   scheduler.add({ name: EXPIRY_JOB, pattern: '* * * * *', run: expire });
-  const board = buildBoardServer({ version, posts, log, ...(actions ? { actions } : {}), ...(options.restoreItems ? { restoreItems: options.restoreItems } : {}), ...(options.searchLabel ? { searchLabel: options.searchLabel } : {}) });
+  const board = buildBoardServer({ version, posts, log, ...(actions ? { actions } : {}), ...(options.restoreItems ? { restoreItems: options.restoreItems } : {}), ...(options.searchLabel ? { searchLabel: options.searchLabel } : {}), setUp: Object.keys(options.publishers ?? {}) as Platform[] });
   try {
     await board.listen({ host: BOARD_HOST, port: boardPort });
   } catch (err) {
@@ -236,7 +236,7 @@ export function expiredText({ post, target, closedAt, reason }: Expired): string
   if (reason === 'limit')
     return `${where} ماتنشرش: ${PLATFORM_NAMES[target.platform]} وصل لحده في اليوم ده (DAILY_LIMIT_${target.platform.toUpperCase()}). اديله ميعاد في يوم تاني من البورد ووافق عليه تاني، أو شيله`;
   if (reason === 'missed')
-    return `${where} اتوافق عليه بس ماتنشرش، وعدّى على ميعاده أكتر من ساعة (الجهاز كان مقفول أو النشر كان واقف): مش هيتنشر متأخر. اديله ميعاد جديد من البورد ووافق عليه تاني`;
+    return `${where} اتوافق عليه بس ماتنشرش، وعدّى على ميعاده أكتر من ساعة (الجهاز كان مقفول، أو النشر كان واقف، أو المنصة كانت مقفولة من البورد): مش هيتنشر متأخر. اديله ميعاد جديد من البورد ووافق عليه تاني`;
   return reason === 'ended'
     ? `${where} اتوافق عليه بس ماتنشرش قبل آخره ${closedAt.replace('T', ' ')}: اتشال ومش هيتنشر`
     : `${where} ماتوافقش عليه قبل ${closedAt.replace('T', ' ')}: مش هيتنشر. تقدر تديله ميعاد جديد من البورد`;

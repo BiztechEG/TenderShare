@@ -315,7 +315,7 @@ function describeEvent(e: PostEvent, platforms: Platform[], today: string): { ht
       html = `محاولة${typeof d.attempt === 'number' ? ` رقم ${d.attempt}` : ' تانية'} على ${on}${typeof d.error === 'string' ? ` (اللي قبلها فشلت: ${esc(d.error)})` : ''}`;
       break;
     case 'retry dropped':
-      html = `${typeof d.error === 'string' ? `المحاولة على ${on} فشلت: ${esc(d.error)}، واللي بعدها` : `المحاولة على ${on}`} اتلغت: ${d.reason === 'kill switch' ? 'النشر اتوقف' : 'البرنامج وقف'}، ومفيش حاجة اتبعتت`;
+      html = `${typeof d.error === 'string' ? `المحاولة على ${on} فشلت: ${esc(d.error)}، واللي بعدها` : `المحاولة على ${on}`} اتلغت: ${d.reason === 'kill switch' ? 'النشر اتوقف' : d.reason === 'platform off' ? `${on} اتقفلت من البورد` : 'البرنامج وقف'}، ومفيش حاجة اتبعتت`;
       break;
     case 'published':
       html = `اتنشر على ${on}${d.found ? ' (اتعرف لما البرنامج اشتغل)' : ''}${link(d.link)}`;

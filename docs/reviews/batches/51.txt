@@ -1,0 +1,11 @@
+Batch 51: a re-review of only the batch 50 fixes on card APR-07 (a switch per platform), working tree on branch
+APR-07-platform-switches, not committed. Read docs/reviews/batch-50.md (the findings), the batch 50 section of
+docs/reviews/triage.md (what was done) and the new docs/adr/047-platform-switches-instagram-and-all-off.md (the
+supervisor's decisions on RV50-01 and RV50-02). Then check each fix:
+- RV50-02: src/tenders/day-posts.ts, anyOn, allOff and the two checks in prepareDay; test/day-posts.test.ts (ADR-047 tests).
+- RV50-01: test/instagram.test.ts (the APR-07 test); no code change by decision.
+- RV50-03: src/program.ts expiredText. RV50-04: src/engine/board/server.ts POST /platform-switch.
+- RV50-05: src/tenders/archive-post.ts offDay. RV50-06: test/program.test.ts (the APR-07 describe).
+The diff of these files is in tools/review/logs/batch-51.diff (it also holds earlier APR-07 changes to the same files,
+already reviewed in batches 48 to 50: look only at the batch 50 fixes).
+Run no builds or tests. Do not open .env or data/.

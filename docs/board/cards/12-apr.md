@@ -120,3 +120,30 @@ Assumption: the engine searches by item ID (`post_items`), and the tender idea n
 - 2026-11-30 [start] The history page on the approved mockup, branch `APR-06-history-page` from main after APR-05
 - 2026-11-30 [done] `/history` as approved, read only: a day per page by each post's first time (newest first, the nearest days with posts), a range of at most 31 days, platform and state filters, a search by tender number or archive day whatever the day; each post with its platforms' states, links and reasons, who decided, and its record ("السجل"); linked from the header (now on every page) and from "اتنشر النهارده". Files: `src/engine/board/history.ts` (new), `src/engine/board/page.ts` (`shell`, header), `src/engine/board/server.ts`, `src/engine/posts/posts.ts` (`history`, `nearDays`, `events`), `src/program.ts`, `src/main.ts` (`searchLabel`). Test: `npx vitest run test/history.test.ts`; by eye: `http://127.0.0.1:4300/history` after a restart, at 1440 and 1024 wide
 - 2026-11-30 [fix] Review batch 45 (RV45-01 to 05): a post sent again or given a platform waits for a new approval in the summary, the search finds a tender swapped out, a retry keeps why the attempt before failed (`retrying` and `retry dropped` events), a closed record stays hidden on a narrow screen, and tests for the links
+
+## APR-07 · A switch per platform
+> status: review | priority: P1 | layer: core, ui | size: M | phase: 4 | depends: APR-04, APR-05
+
+The supervisor's request on 2026-11-30, before the first real test posts: every publisher is set up, so a test on one platform needs the others off (S10, ADR-046). The supervisor chose to build it before the test posts.
+
+- [x] A switch for each platform in the board's status bar beside "وقّف كل النشر", showing whether it is on; a platform with no publisher set up says so instead
+- [x] Off: nothing is sent to that platform; its approved targets wait, and one more than an hour past its time when the switch goes on again is missed and back on the board for a new time (ADR-027, ADR-030)
+- [x] Off: the day's posts, the archive post and the digest are made without that platform; a post made while it was off keeps its platforms when the switch goes on
+- [x] The switches are kept in the database across restarts, each on at first; every change is logged
+- [x] The kill switch stays as it is and stops everything whatever the platform switches say
+- [x] Tests for each rule, with APR-07 in their names
+
+Assumption: a platform can still be added to a post by hand while its switch is off; its target waits like an approved one.
+
+#### Log
+- 2026-11-30 [created] The supervisor's request before the first real Telegram test post (S10)
+- 2026-11-30 [decision] ADR-046: off stops publishing and leaves the platform out of new posts; the switches on the board, kept in the database; built before the test posts (the supervisor)
+- 2026-11-30 [start] Branch `APR-07-platform-switches` from main: the switches in the engine beside the kill switch, then the idea and the board
+- 2026-11-30 [done] The switches in the engine (`platformSwitches`, `setPlatformSwitch`; `due`, `claim`, `retry` and `beforeRetry` skip or drop a platform switched off), the board's status bar and `POST /platform-switch`, and the idea (`day-posts.ts`, `archive-post.ts`) leaving it out of new posts. Files: `src/engine/posts/posts.ts`, `src/engine/board/page.ts`, `server.ts`, `history.ts`, `src/engine/publish/publisher.ts`, `src/program.ts`, `src/tenders/day-posts.ts`, `archive-post.ts`, ADR-046, overview, README. Test: `npx vitest run test/platform-switches.test.ts` and `-t APR-07` in `test/day-posts.test.ts` and `test/archive-post.test.ts`; by eye, the switches at 1440 and 760, clicked in Chromium
+- 2026-11-30 [fix] RV48-01: the browser click asks the switches after the page's hit test, with nothing awaited before the click (`src/engine/publish/browser.ts`)
+- 2026-11-30 [fix] RV48-02, RV48-03: the day posts and the archive post read the switches again after the images are made; a platform switched off meanwhile is left out, and an archive with none left is `off`, not a failure
+- 2026-11-30 [fix] RV48-04, RV49-01: APR-07 tests for a publishing run, a platform switched off while a retry waits, fewer posts a day and the paid teaser's place
+- 2026-11-30 [decision] ADR-047: Instagram goes out with Facebook switched off; with every platform off the day's posts wait until one is on (the supervisor, RV50-01, RV50-02)
+- 2026-11-30 [fix] RV50-02 to 06: the day waits with every platform off; the missed-time alert names a platform switched off; a switch clicked to what it is logs nothing; the archive says once a day it waits; a program test for the switches shown
+- 2026-11-30 [fix] RV51-01, RV51-03: the archive still off after its window is decided missing with that reason and no alert; a test for the digest-only day
+- 2026-11-30 [note] Used for the first real Telegram test post: Facebook, Instagram, LinkedIn and WhatsApp off on the board, post 1 on Telegram only, approved on the board at the supervisor's request, published at 23:30 with nothing sent elsewhere

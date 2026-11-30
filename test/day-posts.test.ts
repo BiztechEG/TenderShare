@@ -887,3 +887,114 @@ describe('FIX-01 review batch 40 (day posts)', () => {
     expect(logged).toContain("No 09:00 digest: 3 tenders' caption is over Telegram's limit of 4096");
   });
 });
+
+describe('APR-07 the day posts and a platform switched off on the board (ADR-046)', () => {
+  it('are made without a platform switched off, and the log says it was left out', async () => {
+    const { day, made, posts, logged } = setup();
+    posts.setPlatformSwitch('facebook', false);
+    posts.setPlatformSwitch('linkedin', false);
+    expect(await day.prepare()).toBe(3);
+    expect(made()).toEqual([
+      { tender: 101, targets: ['telegram 10:00', 'instagram 10:00', 'whatsapp 10:00'] },
+      { tender: 102, targets: ['telegram 14:30', 'instagram 14:30'] },
+      { tender: 103, targets: ['telegram 20:00', 'instagram 20:00'] },
+    ]);
+    expect(Object.keys(posts.list()[0]!.captions).sort()).toEqual(['instagram', 'telegram', 'whatsapp']);
+    expect(logged.at(-1)).toContain('; switched off on the board, so left out: facebook, linkedin');
+  });
+
+  it('with Telegram switched off, make no digest and say why', async () => {
+    const { day, posts, logged } = setup({ rules: { ...RULES, digestSize: 5 } });
+    posts.setPlatformSwitch('telegram', false);
+    expect(await day.prepare()).toBe(3);
+    expect(posts.list().some((p) => p.kind === DIGEST_KIND)).toBe(false);
+    expect(posts.list().flatMap((p) => p.targets.map((t) => t.platform))).not.toContain('telegram');
+    expect(logged.at(-1)).toContain('; no 09:00 digest (Telegram is switched off)');
+  });
+
+  it('with every platform switched off, the day waits: no post, no browser, not marked done; made once one is on, for the times still open (ADR-047)', async () => {
+    const { day, posts, browsers, db, made, logged, at } = setup();
+    for (const p of ['telegram', 'facebook', 'instagram', 'linkedin', 'whatsapp'] as const) posts.setPlatformSwitch(p, false);
+    expect(await day.prepare()).toBeNull();
+    expect(await day.prepare()).toBeNull();
+    expect(browsers.opened).toBe(0);
+    expect(db.prepare('SELECT 1 FROM prepared_days').get()).toBeUndefined();
+    expect(logged).toEqual(["Today's posts wait: every platform is switched off on the board; they are made once one is on, for the times still open"]);
+    at('12:00');
+    posts.setPlatformSwitch('telegram', true);
+    expect(await day.prepare()).toBe(2);
+    expect(made()).toEqual([
+      { tender: 101, targets: ['telegram 14:30'] },
+      { tender: 102, targets: ['telegram 20:00'] },
+    ]);
+  });
+
+  it('every platform switched off while the images are made: the day waits too (ADR-047)', async () => {
+    let turn = () => {};
+    const { day, posts, db } = setup({ onRender: () => turn() });
+    turn = () => {
+      for (const p of ['telegram', 'facebook', 'instagram', 'linkedin', 'whatsapp'] as const) posts.setPlatformSwitch(p, false);
+    };
+    expect(await day.prepare()).toBeNull();
+    expect(posts.list()).toEqual([]);
+    expect(db.prepare('SELECT 1 FROM prepared_days').get()).toBeUndefined();
+    turn = () => {};
+    posts.setPlatformSwitch('facebook', true);
+    expect(await day.prepare()).toBe(3);
+  });
+
+  it('with only the digest on Telegram, the day waits while Telegram is off, and makes the digest once it is on (RV51-03)', async () => {
+    const rules = { ...RULES, postsPerDay: { telegram: 0, facebook: 3, instagram: 3, linkedin: 1, whatsapp: 1 }, digestSize: 5 };
+    const { day, posts, db } = setup({ rules });
+    for (const p of ['telegram', 'facebook', 'instagram', 'linkedin', 'whatsapp'] as const) posts.setPlatformSwitch(p, false);
+    expect(await day.prepare()).toBeNull();
+    expect(db.prepare('SELECT 1 FROM prepared_days').get()).toBeUndefined();
+    posts.setPlatformSwitch('telegram', true);
+    expect(await day.prepare()).toBe(1);
+    expect(posts.list().map((p) => p.kind)).toEqual([DIGEST_KIND]);
+  });
+
+  it('turned on later, a post made before keeps its platforms', async () => {
+
+    const other = setup();
+    other.posts.setPlatformSwitch('facebook', false);
+    await other.day.prepare();
+    other.posts.setPlatformSwitch('facebook', true);
+    expect(other.posts.list()[0]!.targets.map((t) => t.platform)).not.toContain('facebook');
+  });
+
+  it('with the platforms of the most posts switched off, the day has fewer posts, and no paid teaser before its place (RV48-04)', async () => {
+    const { day, posts, made, kinds, pages } = setup({ tenders: [...FIVE, ...PAID] });
+    for (const p of ['telegram', 'facebook', 'instagram'] as const) posts.setPlatformSwitch(p, false);
+    expect(await day.prepare()).toBe(1);
+    expect(made()).toEqual([{ tender: 101, targets: ['linkedin 10:00', 'whatsapp 10:00'] }]);
+    expect(kinds()).toEqual(['101 free']);
+    expect(pages).toHaveLength(1);
+  });
+
+  it('the paid teaser keeps its place with LinkedIn and WhatsApp switched off (RV48-04)', async () => {
+    const { day, posts, made, kinds } = setup({ tenders: [...FIVE, ...PAID] });
+    posts.setPlatformSwitch('linkedin', false);
+    posts.setPlatformSwitch('whatsapp', false);
+    expect(await day.prepare()).toBe(3);
+    expect(made()).toEqual([
+      { tender: 101, targets: ['telegram 10:00', 'facebook 10:00', 'instagram 10:00'] },
+      { tender: 102, targets: ['telegram 14:30', 'facebook 14:30', 'instagram 14:30'] },
+      { tender: 201, targets: ['telegram 20:00', 'facebook 20:00', 'instagram 20:00'] },
+    ]);
+    expect(kinds()).toEqual(['101 free', '102 free', '201 paid']);
+  });
+
+  it('a platform switched off while the images are made is left out of them, and a post with no platform left is not made (RV48-02)', async () => {
+    let turn = () => {};
+    const { day, posts, made, logged } = setup({ rules: { ...RULES, digestSize: 5 }, onRender: () => turn() });
+    turn = () => {
+      for (const p of ['telegram', 'facebook', 'instagram'] as const) posts.setPlatformSwitch(p, false);
+    };
+    expect(await day.prepare()).toBe(1);
+    expect(made()).toEqual([{ tender: 101, targets: ['linkedin 10:00', 'whatsapp 10:00'] }]);
+    expect(Object.keys(posts.list()[0]!.captions).sort()).toEqual(['linkedin', 'whatsapp']);
+    expect(posts.list().some((p) => p.kind === DIGEST_KIND)).toBe(false);
+    expect(logged.at(-1)).toBe("Today's posts made: 1; no 09:00 digest (Telegram is switched off); switched off on the board, so left out: telegram, facebook, instagram");
+  });
+});

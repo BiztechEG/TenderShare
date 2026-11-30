@@ -47,7 +47,7 @@ Needs Windows, Git and **Node.js 22.18 or later** (an LTS release; the program r
    npm run typecheck
    npm test
    ```
-4. Run it in a terminal: `npm start`. It prints `TenderShare <version> started` and the approval board opens at **http://127.0.0.1:4300** and `/health` answers (`BOARD_PORT` changes the port). The board opens only on this machine. `Ctrl+C` stops it. Logs are in `data/logs/`, including the reason when the settings in `.env` are wrong and it does not start.
+4. Run it in a terminal: `npm start`. It prints `TenderShare <version> started` and the approval board opens at **http://127.0.0.1:4300** and `/health` answers (`BOARD_PORT` changes the port). The board opens only on this machine. `Ctrl+C` stops it. The board's top bar has a switch for each platform (APR-07): one turned off gets nothing published and is left out of new posts until it is turned on, so a test on one platform can keep the others off. Logs are in `data/logs/`, including the reason when the settings in `.env` are wrong and it does not start.
 5. Start it with Windows, hidden, as the logged-in admin (ADR-009):
    ```
    powershell -ExecutionPolicy Bypass -File scripts\task-install.ps1 -StartNow

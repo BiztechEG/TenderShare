@@ -1,0 +1,11 @@
+Batch 50: a fresh, full review of card APR-07 (a switch per platform on the board, ADR-046) in its final state,
+after the batch 48 and 49 fixes. Read docs/requirements.md (APR-07), docs/adr/046-platform-switches.md and the APR-07
+card in docs/board/cards/12-apr.md for what it must do.
+The work is not committed: branch APR-07-platform-switches, working tree. The whole diff (git diff HEAD plus the new
+files docs/adr/046-platform-switches.md and test/platform-switches.test.ts) is in tools/review/logs/batch-50.diff.
+Main files: src/engine/posts/posts.ts, src/engine/board/page.ts, server.ts, history.ts, src/engine/publish/browser.ts,
+publisher.ts, src/program.ts, src/tenders/day-posts.ts, archive-post.ts, and their tests.
+Look for: anything published to a platform switched off, a switch not kept or not shown right, the kill switch no
+longer winning, posts made for a platform off, missing tests for a rule (docs/testing.md section 2), ADR-017 (the engine
+imports nothing from src/tenders).
+Skip docs/reviews/ and earlier batches' findings already fixed. Run no builds or tests. Do not open .env or data/.
