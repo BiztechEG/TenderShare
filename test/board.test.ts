@@ -1,13 +1,25 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { BOARD_HOST, type BoardActions, buildBoardServer } from '../src/engine/board/server.ts';
 import { clock, duration, when } from '../src/engine/board/page.ts';
 import { createPosts, type Post } from '../src/engine/posts/posts.ts';
 import { postsDb, publishedAt, ready, TEST_KINDS } from './fixtures/posts.ts';
 
 const cleanup: (() => unknown)[] = [];
+
+// Times on the board are local, as in the program, where main sets Cairo; CI runs in UTC.
+let savedTz: string | undefined;
+beforeAll(() => {
+  savedTz = process.env.TZ;
+  process.env.TZ = 'Africa/Cairo';
+});
+afterAll(() => {
+  if (savedTz === undefined) delete process.env.TZ;
+  else process.env.TZ = savedTz;
+});
+
 afterEach(async () => {
   for (const done of cleanup.splice(0).reverse()) await done();
 });
