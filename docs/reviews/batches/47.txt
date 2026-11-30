@@ -1,0 +1,13 @@
+Review batch 47: FIX-06, a program test wrote into the real log (card in docs/board/cards/03-fix.md).
+
+The work is not committed: review the working tree on branch FIX-06-fallback-log-test, `git diff HEAD`
+(test/program.test.ts and the card). No program code changed.
+
+The RV11-02 test starts `node src/main.ts` with a DATA_DIR that is a file. main.ts then logs through its
+fallback logger in `<repo>/data/logs`, so every test run added a line to the running program's log. The test now
+runs main from a temporary root with the repository's src and node_modules linked in as junctions and
+package.json copied, using --preserve-symlinks and --preserve-symlinks-main, so the fallback writes there.
+
+Check: the test still proves the reason is logged in the fallback's data/logs; nothing can reach the repository's
+data/ or delete the linked folders when the temporary root is removed (Windows and the Linux CI); the flags do not
+change what main loads. Read src/main.ts for the fallback. Run no builds or tests.

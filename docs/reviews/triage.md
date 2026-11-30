@@ -52,6 +52,7 @@
 | 44 | APR-05, the approval board redesigned (working tree on branch `APR-05-board-redesign`, not committed) | Codex | triaged: 5 accepted and fixed |
 | 45 | APR-06, the history page (commit `8492200` on branch `APR-06-history-page`) | Codex | triaged: 4 accepted and fixed, 1 accepted in part |
 | 46 | APR-06, the batch 45 fixes (working tree on branch `APR-06-history-page`, not committed) | Codex | no findings |
+| 47 | FIX-06, a program test wrote into the real log (working tree on branch `FIX-06-fallback-log-test`, not committed) | Codex | triaged: 1 accepted and fixed |
 
 <!-- One section per batch:
 
@@ -597,3 +598,9 @@ The run warned that the working tree changed: the supervisor asked for the commi
 ## Batch 46: APR-06, the batch 45 fixes
 
 A re-review of only the batch 45 fixes (RV45-01 to 05). Codex found nothing to change and read each fix as sound. Nothing to triage.
+
+## Batch 47: FIX-06, a program test wrote into the real log
+
+| Finding | Verdict | What was done |
+|---|---|---|
+| RV47-01 | accepted and fixed | True: to show the repository's log was untouched, the test read every real log file, which is runtime data (docs/testing.md §3) and ties the test to its state. The check is gone: main's fallback is the `data/logs` of the root it runs from, and the test proves the reason lands in the temporary root's, so nothing in the repository's `data/` is written or read. Test: `npx vitest run test/program.test.ts -t ENV-05` |
