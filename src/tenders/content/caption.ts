@@ -2,6 +2,7 @@ import type { EntityNameMode } from '../../config.ts';
 import type { Platform } from '../../engine/platforms.ts';
 import { type Archive, PAID_HIDDEN } from '../site/contract.ts';
 import type { Money, Tender } from '../site/tender.ts';
+import { sectorKey } from './sector-names.ts';
 import { SECTORS } from './sectors.ts';
 
 export interface Caption {
@@ -33,6 +34,11 @@ const HASHTAG_FIRST = '#مناقصات_مصر';
 const HASHTAG_LAST = '#مناقصات';
 /** Used in the opening sentence when the API has no type, so the sentence still reads (ADR-018). */
 export const GENERIC_TYPE = 'عملية';
+/** A sector's wording, for either spelling of its name (CNT-12) */
+const wordingOf = (sector: string | null) => {
+  const key = sectorKey(sector);
+  return key === null ? undefined : SECTORS[key];
+};
 /** Written by people for an unknown value; treated as no value. */
 const UNKNOWN = 'غير محدد';
 
@@ -51,7 +57,7 @@ export function buildCaption(tender: Tender, entityNameMode: EntityNameMode): Ca
   const entity = (entityNameMode === 'real' ? text(tender.entity) : null) ?? GENERIC_ENTITY;
   const title = text(tender.title)?.replace(/[.،\s]+$/u, '');
   const city = text(tender.city);
-  const wording = sector === null ? undefined : SECTORS[sector];
+  const wording = wordingOf(sector);
 
   const header = known([type, sector], ' | ');
   const money = known([price('التأمين', tender.deposit), price('الكراسة', tender.document_price)], ' | ');
@@ -81,7 +87,7 @@ function buildTeaser(tender: Tender): Caption {
   const sector = text(tender.sector);
   const title = text(tender.title)?.replace(/[.،\s]+$/u, '');
   const city = text(tender.city);
-  const wording = sector === null ? undefined : SECTORS[sector];
+  const wording = wordingOf(sector);
   const header = known([type, sector], ' | ');
 
   const lines = [

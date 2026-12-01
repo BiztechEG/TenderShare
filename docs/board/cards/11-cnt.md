@@ -243,19 +243,22 @@ Assumption: the line's wording is "تابعنا كمان على:" followed by ea
 - 2026-12-01 [created] The supervisor's request while redesigning the board live (S11): a "follow us" line with links, on every kind of post
 
 ## CNT-12 · The program follows the site's corrected sector names
-> status: todo | priority: P1 | layer: core | size: S | phase: 4 | depends: CNT-02, CNT-04
+> status: review | priority: P1 | layer: core | size: S | phase: 4 | depends: CNT-02, CNT-04
 
-A review of the first day's posts (S12) found misspelled sector names from the site ("اجهزة حاساب و برمجيات", "وسائل النقل و انتقال") in the image, the caption and the archive post. The supervisor corrects the names in both systems' databases; the program must keep working before, during and after that change.
+A review of the first day's posts (S12) found misspelled sector names from the site ("اجهزة حاساب و برمجيات", "وسائل النقل و انتقال") in the image, the caption and the archive post. The supervisor corrected the names in the site's database (ADR-048); the program must follow them with no gap.
 
-- [ ] Each of the 39 sectors has its corrected name next to its current one; the sector wording (CNT-02), the sector images (CNT-04) and the contract check's known sectors (ADR-011) accept either name
-- [ ] The list of corrections is given to the supervisor before they change the databases, and this card is merged first
-- [ ] A test per rule: a tender with the old name and one with the corrected name get the same "who is it for" line, hashtag and sector image (CNT-12)
-- [ ] After the supervisor's change, `npm run contract:check` shows both systems with the same names
-
-Assumption: the program shows the name the API sends; it does not rewrite names itself (the supervisor chose to fix them at the source).
+- [x] The sector wording (CNT-02), the sector images (CNT-04) and the contract check's ADR-011 sectors are keyed by the corrected names, read from the live database after the change
+- [x] A tender with a former name (fetched before the change, or from a system not corrected yet) gets the same sector wording and images; small spelling differences are ignored
+- [x] `npm run contract:check` fails on a sector known under neither name
+- [x] A test per rule: a tender with a former name and one with the corrected name get the same "who is it for" line, hashtag and sector image (CNT-12)
+- [x] Moved to PM-03: `npm run contract:check` shows the same names on both systems once the new system is corrected too
 
 #### Log
 - 2026-12-01 [created] From the review of the first day's posts (S12); the supervisor chose to correct the names in the databases themselves and asked for the list of corrections
+- 2026-12-01 [start] Branch `CNT-12-corrected-sector-names`, stacked on `FIX-07-board-as-approved` (the running program serves the working tree, and FIX-07 waits for its pull request)
+- 2026-12-01 [decision] ADR-048: names corrected at the source; the program knows each sector under its corrected and its former name; the contract check fails on one it does not know
+- 2026-12-01 [note] The supervisor corrected the names the same day; the live database (read-only, `tender_reader`) holds the 39 corrected names with their slugs unchanged, one more than the list given ("تكنولوجيا واتصالات")
+- 2026-12-01 [done] Tables re-keyed to the corrected names (`src/tenders/content/sectors.ts`, `src/tenders/render/sector-images.ts`, `src/tenders/site/compare.ts`); `FORMER_NAMES` and `sectorKey` (`src/tenders/content/sector-names.ts`) used by the caption wording, the image groups, the day's sector mix and the contract check, which names unknown sectors. Test: `npm test` ("CNT-12", `test/sector-names.test.ts`, `test/contract-check.test.ts`)
 
 ## CNT-13 · A free tender's opening sentence without "طارحة"
 > status: todo | priority: P1 | layer: core | size: S | phase: 4 | depends: CNT-02

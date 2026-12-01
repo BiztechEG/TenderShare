@@ -10,6 +10,8 @@ import { type Archive, ContractError, readArchiveAnswer } from '../src/tenders/s
 import { addDays, inCairo } from '../src/tenders/dates.ts';
 import type { Tender } from '../src/tenders/site/tender.ts';
 import { tender } from './fixtures/tenders.ts';
+/** A sector the program knows, so the check reports none unknown (CNT-12) */
+const KNOWN = 'التشييد والبناء';
 
 const meta = (system: 'legacy' | 'new') => ({ system, generated_at: '2026-11-27T10:00:00+02:00' });
 
@@ -183,9 +185,9 @@ describe('SRC-03 the check over both systems', () => {
     legacy: { url: 'http://legacy.test', secret: LEGACY_KEY, site: 'http://legacy-site.test' },
     new: { url: 'http://new.test', secret: NEW_KEY, site: 'http://new-site.test' },
   };
-  const t1 = tender({ id: 11, title: 'توريد أجهزة كمبيوتر', published_on: '2026-11-26' });
-  const t2 = tender({ id: 12, published_on: '2026-11-25' });
-  const day = archive('2026-11-26', [['المقاولات', 74]]);
+  const t1 = tender({ id: 11, sector: KNOWN, title: 'توريد أجهزة كمبيوتر', published_on: '2026-11-26' });
+  const t2 = tender({ id: 12, sector: KNOWN, published_on: '2026-11-25' });
+  const day = archive('2026-11-26', [[KNOWN, 74]]);
 
   interface Site {
     free?: Tender[];
@@ -350,6 +352,16 @@ describe('SRC-03 the check over both systems', () => {
     const one = await run(fake({ legacy: { free: [t1], archive: null }, new: { free: [t1] } }).fetchFn);
     expect(one.differences).toEqual(['archive 2026-11-26: only the new system has it (the other answered 404)']);
   });
+
+  it('CNT-12: a sector the program knows under neither name is a difference; a former name is known', async () => {
+    const odd = tender({ id: 14, sector: 'قطاع جديد', published_on: '2026-11-25' });
+    const former = tender({ id: 15, sector: 'التشييد و البناء', published_on: '2026-11-25' });
+    const report = await run(fake({ legacy: { free: [odd, former] }, new: { free: [odd, former] } }).fetchFn);
+    expect(report.differences.filter((d) => d.includes('sector'))).toEqual([
+      expect.stringMatching(/^legacy free tenders since \S+: sector "قطاع جديد" is not one the program knows .*\(CNT-12\)$/),
+      expect.stringMatching(/^new free tenders since \S+: sector "قطاع جديد" is not one the program knows/),
+    ]);
+  });
 });
 
 describe('SRC-03 the command', () => {
@@ -379,7 +391,7 @@ describe('SRC-03 the command', () => {
       res.setHeader('content-type', 'application/json');
       if (u.pathname.endsWith('/tenders')) {
         const free = u.searchParams.get('access') === 'free';
-        const t = tender({ id: 21, title: 'مناقصة الأمر', published_on: addDays(today, -1), deadline: addDays(today, 20), public_url: 'https://tenderegypt.test/s/21' });
+        const t = tender({ id: 21, sector: KNOWN, title: 'مناقصة الأمر', published_on: addDays(today, -1), deadline: addDays(today, 20), public_url: 'https://tenderegypt.test/s/21' });
         return res.end(JSON.stringify({ data: free ? [t] : [], meta: m }));
       }
       res.statusCode = 404;

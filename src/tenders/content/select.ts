@@ -1,3 +1,4 @@
+import { sectorKey } from './sector-names.ts';
 import type { Platform } from '../../engine/platforms.ts';
 import { addDays } from '../dates.ts';
 import type { Tender } from '../site/tender.ts';
@@ -86,7 +87,8 @@ function byRank(a: Tender, b: Tender): number {
 function mixSectors(ranked: Tender[], count: number, after: readonly Tender[]): Tender[] {
   const left = [...ranked];
   const used = new Map<string, number>();
-  const sectorOf = (t: Tender) => normalize(t.sector ?? '');
+  // Either spelling of a sector's name is one sector (CNT-12).
+  const sectorOf = (t: Tender) => sectorKey(t.sector) ?? normalize(t.sector ?? '');
   const uses = (t: Tender) => used.get(sectorOf(t)) ?? 0;
   const picked: Tender[] = [];
   let last: string | undefined;

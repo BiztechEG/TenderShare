@@ -12,7 +12,7 @@ const example = (over: Partial<Tender> = {}) =>
     id: 184233,
     title: 'توريد أجهزة كمبيوتر ومستلزماتها',
     type: 'مناقصة عامة',
-    sector: 'اجهزة حاساب و برمجيات',
+    sector: 'أجهزة حاسب وبرمجيات',
     entity: 'الهيئة القومية للأنفاق',
     city: 'القاهرة',
     deposit: egp(50000),
@@ -28,7 +28,7 @@ describe('CNT-02 the approved template', () => {
   it('writes every line of the template, in its order', () => {
     expect(buildCaption(example(), 'real').feed).toBe(
       [
-        '⚡ مناقصة عامة | اجهزة حاساب و برمجيات',
+        '⚡ مناقصة عامة | أجهزة حاسب وبرمجيات',
         'الهيئة القومية للأنفاق طارحة مناقصة عامة لـتوريد أجهزة كمبيوتر ومستلزماتها.',
         '📍 القاهرة',
         '📅 متاحة لحد: الخميس 10 ديسمبر 2026',
@@ -53,10 +53,10 @@ describe('CNT-02 the approved template', () => {
   });
 
   it('collapses the spaces of the API values, so a sector sent with two spaces still finds its wording', () => {
-    const { feed } = buildCaption(example({ sector: 'وسائل النقل و  انتقال', city: '  الجيزة ' }), 'real');
-    expect(feed).toContain('⚡ مناقصة عامة | وسائل النقل و انتقال\n');
+    const { feed } = buildCaption(example({ sector: 'وسائل النقل  والانتقال', city: '  الجيزة ' }), 'real');
+    expect(feed).toContain('⚡ مناقصة عامة | وسائل النقل والانتقال\n');
     expect(feed).toContain('📍 الجيزة\n');
-    expect(feed).toContain(SECTORS['وسائل النقل و انتقال']!.audience);
+    expect(feed).toContain(SECTORS['وسائل النقل والانتقال']!.audience);
   });
 });
 
@@ -73,7 +73,7 @@ describe('CNT-02 a value the API does not have', () => {
 
   it('drops the missing part of the first line, and the whole line when type and sector are both missing', () => {
     expect(lines(buildCaption(example({ sector: null }), 'real').feed)[0]).toBe('⚡ مناقصة عامة');
-    expect(lines(buildCaption(example({ type: null }), 'real').feed)[0]).toBe('⚡ اجهزة حاساب و برمجيات');
+    expect(lines(buildCaption(example({ type: null }), 'real').feed)[0]).toBe('⚡ أجهزة حاسب وبرمجيات');
     expect(buildCaption(example({ type: null, sector: null }), 'real').feed).not.toContain('⚡');
   });
 
@@ -218,15 +218,15 @@ describe('CNT-07 the teaser caption', () => {
     const caption = buildCaption(paidExample(), 'real');
     expect(caption.feed).toBe(
       [
-        '⚡ مناقصة عامة | اجهزة حاساب و برمجيات',
+        '⚡ مناقصة عامة | أجهزة حاسب وبرمجيات',
         '🔥 فرصة جديدة: توريد أجهزة كمبيوتر ومستلزماتها.',
         '📍 القاهرة',
         '📅 متاحة لحد: الخميس 10 ديسمبر 2026',
-        SECTORS['اجهزة حاساب و برمجيات']!.audience,
+        SECTORS['أجهزة حاسب وبرمجيات']!.audience,
         SUBSCRIBE_LINE,
         'https://tenderegypt.com/s/184233',
         WHATSAPP_LINE,
-        `#مناقصات_مصر #${SECTORS['اجهزة حاساب و برمجيات']!.hashtag} #مناقصات`,
+        `#مناقصات_مصر #${SECTORS['أجهزة حاسب وبرمجيات']!.hashtag} #مناقصات`,
       ].join('\n'),
     );
     expect(caption.telegram).toBe(lines(caption.feed).slice(0, -1).join('\n'));
