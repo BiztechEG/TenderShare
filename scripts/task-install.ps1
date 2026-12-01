@@ -1,4 +1,5 @@
-# Registers TenderShare to start hidden when the current user logs in, and start again within 5 minutes if it stops (ADR-009).
+# Registers TenderShare to start hidden when the current user logs in, and start again within 5 minutes if it stops (ADR-009),
+# and puts an icon on the desktop that opens the board (APR-09).
 # Usage: powershell -ExecutionPolicy Bypass -File scripts\task-install.ps1 [-TaskName TenderShare] [-StartNow]
 param(
     [string]$TaskName = 'TenderShare',
@@ -28,6 +29,23 @@ $principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -Ru
 Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $triggers -Settings $settings -Principal $principal `
     -Description 'TenderShare: prepares tender posts, waits for approval, publishes the approved ones.' -Force | Out-Null
 Write-Host "Registered task '$TaskName' for $user (starts at logon)."
+
+# The desktop icon opens the board in the default browser, on BOARD_PORT from .env (4300 when unset), with the
+# company's mark as its icon (APR-09). UTF-16 keeps a folder name in any language readable to Windows.
+$port = 4300
+$envFile = Join-Path $root '.env'
+if (Test-Path $envFile) {
+    $line = Select-String -Path $envFile -Pattern '^\s*BOARD_PORT\s*=\s*(\d+)\s*$' | Select-Object -Last 1
+    if ($line) { $port = [int]$line.Matches[0].Groups[1].Value }
+}
+$shortcut = Join-Path ([Environment]::GetFolderPath('Desktop')) "$TaskName.url"
+Set-Content -Path $shortcut -Encoding Unicode -Value @(
+    '[InternetShortcut]',
+    "URL=http://127.0.0.1:$port/",
+    "IconFile=$root\assets\brand\icon.ico",
+    'IconIndex=0'
+)
+Write-Host "Put '$TaskName' on the desktop: it opens the board on http://127.0.0.1:$port/."
 
 if ($StartNow) {
     Start-ScheduledTask -TaskName $TaskName

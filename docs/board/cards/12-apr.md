@@ -172,3 +172,19 @@ Assumption: the publishers send the image as they send a made one; a JPEG goes o
 
 #### Log
 - 2026-12-01 [created] The supervisor's request while redesigning the board live (S11); from the board only, PNG and JPEG up to 8 MB
+
+## APR-09 · A desktop icon that opens the board
+> status: review | priority: P2 | layer: infra, docs | size: S | phase: 5 | depends: ENV-01
+
+The supervisor asked on 2026-12-01 (S13) how the admin opens the board: by typing `http://127.0.0.1:4300` in a browser. They chose an icon on the desktop made by the install, with an icon of its own.
+
+- [x] `scripts	ask-install.ps1` puts `TenderShare` on the current user's desktop: a shortcut that opens the board in the default browser, on `BOARD_PORT` from `.env` (4300 when unset)
+- [x] The shortcut shows the company's mark (the gavel from `assets/brand/logo.png`) as its icon, from an `.ico` kept in the repository
+- [x] `scripts	ask-remove.ps1` removes the shortcut
+- [x] README says how the admin opens the board: the desktop icon, or the address
+- [x] Tried on this machine: the icon is made with the board's address and the mark, Windows reads its address, and the remove script's part takes it away (the scheduled task was not registered again: that part is unchanged). The supervisor checks it on the desktop
+
+#### Log
+- 2026-12-01 [created] The supervisor's request (S13): a desktop icon for the board, made by the install, with its own icon
+- 2026-12-01 [start] Branch `APR-09-desktop-icon`, stacked on `CNT-12-corrected-sector-names` (the running program serves the working tree)
+- 2026-12-01 [done] `assets/brand/icon.ico` (the logo's gavel on a white rounded square, 16 to 256 px); `scripts/task-install.ps1` writes `TenderShare.url` on the desktop (`BOARD_PORT` from `.env`, 4300 when unset), `scripts/task-remove.ps1` removes it; README and `docs/architecture/overview.md`. Test: the icon parts of both scripts run on this machine; the icon is on the desktop now

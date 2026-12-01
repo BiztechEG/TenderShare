@@ -1,8 +1,13 @@
-# Stops TenderShare and removes its logon task (ADR-009).
+# Stops TenderShare and removes its logon task (ADR-009) and its desktop icon (APR-09).
 # Usage: powershell -ExecutionPolicy Bypass -File scripts\task-remove.ps1 [-TaskName TenderShare]
 param([string]$TaskName = 'TenderShare')
 $ErrorActionPreference = 'Stop'
 
+$shortcut = Join-Path ([Environment]::GetFolderPath('Desktop')) "$TaskName.url"
+if (Test-Path $shortcut) {
+    Remove-Item -Path $shortcut
+    Write-Host "Removed the desktop icon '$TaskName'."
+}
 $task = Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
 if ($null -eq $task) {
     Write-Host "No task named '$TaskName'."

@@ -53,7 +53,7 @@ Needs Windows, Git and **Node.js 22.18 or later** (an LTS release; the program r
    ```
    powershell -ExecutionPolicy Bypass -File scripts\task-install.ps1 -StartNow
    ```
-   It starts at logon and, if it stops, again within 5 minutes. To stop and remove it: `powershell -ExecutionPolicy Bypass -File scripts\task-remove.ps1`. Stopping the task alone is not enough: it leaves node running and the 5-minute repeat starts it again. So before running `npm start` by hand, run `task-remove.ps1`, and afterwards `task-install.ps1` again.
+   It starts at logon and, if it stops, again within 5 minutes. It also puts a **TenderShare** icon, with the company's gavel, on the desktop: the admin opens the board from it, or by typing `http://127.0.0.1:4300` in a browser on this machine (APR-09). The board does not open from another device; away from the machine, approve through the Telegram bot. To stop and remove it (the desktop icon too): `powershell -ExecutionPolicy Bypass -File scripts\task-remove.ps1`. Stopping the task alone is not enough: it leaves node running and the 5-minute repeat starts it again. So before running `npm start` by hand, run `task-remove.ps1`, and afterwards `task-install.ps1` again.
 
 ## Updating to a new release
 
