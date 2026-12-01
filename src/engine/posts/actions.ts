@@ -7,8 +7,17 @@ export interface IdeaActions {
   swap?(post: Post): Promise<NewContent | null>;
   /** A line naming the post for the admin */
   describe?(post: Post): string;
+  /** The post's title and its tags apart, for the board (FIX-07); without it the board shows the line */
+  headline?(post: Post): Headline | null;
   /** What the idea shows in the board's status bar (APR-05), such as its last fetch */
   status?(): StatusNote[];
+}
+
+/** A post as the board heads it (FIX-07): short tags over the title */
+export interface Headline {
+  title: string;
+  /** `strong` stands out, such as a paid post */
+  tags: { text: string; strong?: boolean }[];
 }
 
 /** One item of the board's status bar (APR-05) */

@@ -1,5 +1,5 @@
 import { PLATFORM_NAMES, PLATFORMS, type Platform } from '../platforms.ts';
-import type { StatusNote } from '../posts/actions.ts';
+import type { Headline, StatusNote } from '../posts/actions.ts';
 import { waitsForNewTime, type KillSwitch, localTime, MISSED_AFTER_MINUTES, type PlatformSwitch, type Post, STATE_NAMES, type Target, type TargetState, UNSETTLED } from '../posts/posts.ts';
 
 /**
@@ -22,6 +22,8 @@ export interface Flash {
 export interface PageOptions {
   /** A line naming the post for the admin (the idea's), in place of its kind and items */
   describe?: ((post: Post) => string) | undefined;
+  /** The post's title and tags apart (the idea's, FIX-07); without it the board shows the line */
+  headline?: ((post: Post) => Headline | null) | undefined;
   /** Whether the idea can give a new image, or another item */
   canRegenerate: boolean;
   canSwap: boolean;
@@ -111,9 +113,10 @@ export function shell(title: string, target: string, body: string, style = ''): 
 <style>${STYLE}${style}</style>
 </head>
 <body hx-target="#${target}" hx-swap="outerHTML">
-<header><h1>TenderShare</h1><nav>${links}${own}</nav><p>مفيش حاجة بتتنشر من غير موافقتك.</p></header>
+<header><h1>TenderShare</h1><nav>${links}${own}</nav></header>
 <p id="request-error" class="flash err" role="alert" hidden></p>
 ${body}
+<dialog id="viewer" aria-label="الصورة والكابشن"><button type="button" class="close" aria-label="اقفل">✕</button><div class="viewer-body"><figure><img alt=""><a target="_blank">افتح الصورة لوحدها ←</a></figure><div class="viewer-captions"></div></div></dialog>
 <script>${SCRIPT}</script>
 </body>
 </html>`;
@@ -130,7 +133,8 @@ export function board(posts: Post[], options: PageOptions, flash?: Flash): strin
   const message = flash ? `<p class="flash ${flash.ok ? 'ok' : 'err'}" role="status">${esc(flash.text)}</p>` : '';
   const kill = options.killSwitch?.();
   const name = (post: Post) => (options.describe ? options.describe(post) : `${post.kind} · ${post.items.map((i) => `${i.kind} ${i.id}`).join('، ')}`);
-  const view: View = { options, now, today, name };
+  const head = (post: Post) => options.headline?.(post) ?? null;
+  const view: View = { options, now, today, name, head };
 
   const waiting = inStates(posts, GROUPS.waiting.states).map(({ post }) => waitingCard(post, view));
   const approved = inStates(posts, GROUPS.approved.states).map(({ post, targets }) => approvedItem(post, targets, view));
@@ -140,18 +144,22 @@ export function board(posts: Post[], options: PageOptions, flash?: Flash): strin
   const published = inStates(posts, GROUPS.published.states, (t) => t.state === 'publishing' || isToday(t)).map(({ post, targets }) => publishedItem(post, targets, view));
   const attention = inStates(posts, GROUPS.attention.states).map(({ post, targets }) => attentionItem(post, targets, view));
 
-  const group = (key: keyof typeof GROUPS, items: string[], tag: 'ul' | 'div', more = '') =>
+  const group = (key: keyof typeof GROUPS, items: string[], tag: 'ul' | 'div', more = '', empty = '<p class="empty">مفيش</p>') =>
     `<section class="group ${key}"><h2>${esc(GROUPS[key].title)} <span class="count">${items.length}</span></h2>${
-      items.length > 0 ? `<${tag} class="items">${items.join('')}</${tag}>` : '<p class="empty">مفيش</p>'
+      items.length > 0 ? `<${tag} class="items">${items.join('')}</${tag}>` : empty
     }${more}</section>`;
+  // Nothing to approve takes one line that says what goes out next (FIX-07).
+  const next = nextPost(posts, kill, view);
+  const nothing = `<p class="empty none">✓ مفيش بوستات مستنية موافقتك دلوقتي.${next.first ? ` البوست الجاي: <b>${next.text}</b>` : ''}</p>`;
   // What went out before today is on the history page (APR-06).
   const history = '<a class="more" href="/history">كل اللي اتنشر قبل كده في التاريخ ←</a>';
 
   return `<main id="board">
-${statusBar(posts, kill, view)}
+${statusBar(next.text, kill, view)}
+<p class="rule">مفيش حاجة بتتنشر من غير موافقتك، والموافقة على كل بوست بتقفل في الميعاد المكتوب عليه.</p>
 ${kill?.on ? killSwitchBanner(kill) : ''}${message}
 <div class="layout">
-<div class="main">${group('waiting', waiting, 'div')}</div>
+<div class="main">${group('waiting', waiting, 'div', '', nothing)}</div>
 <aside class="side">${group('approved', approved, 'ul')}${group('published', published, 'ul', history)}${group('attention', attention, 'ul')}</aside>
 </div>
 </main>`;
@@ -162,15 +170,11 @@ interface View {
   now: Date;
   today: string;
   name: (post: Post) => string;
+  head: (post: Post) => Headline | null;
 }
 
-/** The day, the idea's notes (the last fetch), the next post to go out, each platform's switch (APR-07) and the kill switch (APR-05) */
-function statusBar(posts: Post[], kill: KillSwitch | undefined, view: View): string {
-  const item = (label: string, value: string, ok = true, detail?: string) =>
-    `<div class="stat${ok ? '' : ' bad'}"${detail ? ` title="${esc(detail)}"` : ''}><span>${esc(label)}</span><b>${value}</b></div>`;
-  const notes = (view.options.status?.() ?? []).map((n) =>
-    item(n.label, `${n.at ? `${esc(when(localTime(new Date(n.at)), view.today))} · ` : ''}${esc(n.text)}${n.ok ? '' : ' ⚠️'}`, n.ok, n.detail),
-  );
+/** The next post to go out, as HTML, and whether there is one */
+function nextPost(posts: Post[], kill: KillSwitch | undefined, view: View): { text: string; first: boolean } {
   // An approved target up to an hour past its time still goes out (PUB-07), first: held by the kill switch, it goes
   // out once publishing resumes (RV44-03).
   const nowText = localTime(view.now);
@@ -182,9 +186,18 @@ function statusBar(posts: Post[], kill: KillSwitch | undefined, view: View): str
     .sort((a, b) => a.at.localeCompare(b.at));
   const first = ahead[0];
   const late = first && first.at < nowText ? (kill?.on ? ' · متأخر لحد ما النشر يرجع' : ' · متأخر وبيتنشر دلوقتي') : '';
-  const next = first
-    ? `${esc(when(first.at, view.today))} · ${esc(names(ahead.filter((t) => t.at === first.at)))}${esc(late)}`
-    : 'مفيش بوست متوافق عليه';
+  const text = first ? `${esc(when(first.at, view.today))} · ${esc(names(ahead.filter((t) => t.at === first.at)))}${esc(late)}` : 'مفيش بوست متوافق عليه';
+  return { text, first: first !== undefined };
+}
+
+/** The day, the idea's notes (the last fetch), the next post to go out, each platform's switch (APR-07) and the kill switch (APR-05) */
+function statusBar(next: string, kill: KillSwitch | undefined, view: View): string {
+  const item = (label: string, value: string, ok = true, detail?: string) =>
+    `<div class="stat${ok ? '' : ' bad'}"${detail ? ` title="${esc(detail)}"` : ''}><span>${esc(label)}</span><b>${value}</b></div>`;
+  const notes = (view.options.status?.() ?? []).map((n) =>
+    item(n.label, `${n.at ? `${esc(when(localTime(new Date(n.at)), view.today))} · ` : ''}${esc(n.text)}${n.ok ? '' : ' ⚠️'}`, n.ok, n.detail),
+  );
+  const switches = view.options.platformSwitches?.();
   const switchPart = !kill
     ? ''
     : kill.on
@@ -203,7 +216,7 @@ function platformChip(platform: Platform, state: PlatformSwitch, setUp: readonly
   if (setUp && !setUp.includes(platform)) return `<span class="pswitch unset" title="${esc(`${name} مالهاش إعدادات في .env`)}">${esc(name)} · مش متظبطة</span>`;
   const since = state.changedAt ? ` من ${localTime(new Date(state.changedAt)).replace('T', ' ')}` : '';
   const turn = (on: 'on' | 'off', question: string, title: string, label: string) =>
-    `<button class="pswitch ${on === 'on' ? 'off' : 'on'}" hx-post="/platform-switch" hx-vals='{"platform": "${platform}", "on": "${on}"}' hx-confirm="${esc(question)}" title="${esc(title)}"><span class="dot"></span>${esc(label)}</button>`;
+    `<button class="pswitch p-${platform} ${on === 'on' ? 'off' : 'on'}" hx-post="/platform-switch" hx-vals='{"platform": "${platform}", "on": "${on}"}' hx-confirm="${esc(question)}" title="${esc(title)}"><span class="dot"></span>${esc(label)}</button>`;
   return state.on
     ? turn('off', `تقفل ${name}؟ مفيش حاجة هتتنشر عليها، والبوستات الجديدة هتتعمل من غيرها لحد ما تفتحها.`, `${name} شغالة: اضغط عشان تقفلها`, name)
     : turn(
@@ -215,6 +228,23 @@ function platformChip(platform: Platform, state: PlatformSwitch, setUp: readonly
 }
 
 const names = (targets: { platform: Platform }[]) => [...new Set(targets.map((t) => PLATFORM_NAMES[t.platform]))].join(' و');
+
+/** A platform's name in its own colour, so the eye tells them apart (FIX-07; the colours in STYLE) */
+export const platformName = (platform: Platform) => `<span class="pn p-${platform}">${esc(PLATFORM_NAMES[platform])}</span>`;
+const platformNames = (targets: { platform: Platform }[]) => [...new Set(targets.map((t) => t.platform))].map(platformName).join(' و');
+
+/** A mark before a state, in its colour (FIX-07): out ✓, still to come ⏳, went wrong ✗ */
+const MARKS: Record<TargetState, [string, string]> = {
+  prepared: ['⏳', 'wait'],
+  approved: ['⏳', 'go'],
+  publishing: ['⏳', 'go'],
+  published: ['✓', 'ok'],
+  failed: ['✗', 'bad'],
+  unknown: ['?', 'bad'],
+  expired: ['✗', 'late'],
+  rejected: ['✗', 'off'],
+};
+export const stateMark = (state: TargetState) => `<span class="mark m-${MARKS[state][1]}" aria-hidden="true">${MARKS[state][0]}</span>`;
 
 /**
  * The kill switch while on (APR-04, ADR-027): why it is on, and turning the board's own off only after a question. A
@@ -238,33 +268,67 @@ const action = (post: Post, path: string, label: string, extra = '') =>
   `<button hx-post="/posts/${post.id}/${path}" hx-vals='{"revision": ${post.revision}}'${extra}>${esc(label)}</button>`;
 const hidden = (post: Post, platform?: Platform) =>
   `<input type="hidden" name="revision" value="${post.revision}">${platform ? `<input type="hidden" name="platform" value="${platform}">` : ''}`;
-const timeInput = (post: Post, at: string) => `<input type="datetime-local" name="at" value="${esc(at)}"${post.endsAt ? ` max="${esc(post.endsAt)}"` : ''} required>`;
+/** How many days ahead the day list offers when the post does not end sooner (FIX-07) */
+const DAYS_AHEAD = 14;
+
+/**
+ * A time picked in Arabic (FIX-07), in place of the browser's own field, which shows its own language: the day from
+ * today to the post's last day, and the time every 15 minutes, the current one kept if it is between. The board puts
+ * the two together (`day`, `time`, server.ts).
+ */
+function timeInput(post: Post, at: string, today: string): string {
+  const lastDay = post.endsAt && post.endsAt.slice(0, 10) < nextDay(today, DAYS_AHEAD) ? post.endsAt.slice(0, 10) : nextDay(today, DAYS_AHEAD);
+  const day = at.slice(0, 10) >= today ? at.slice(0, 10) : today;
+  const days: string[] = [];
+  for (let d = today; d <= lastDay || days.length === 0; d = nextDay(d, 1)) days.push(d);
+  if (!days.includes(day)) days.push(day);
+  const time = at.slice(11, 16) || '10:00';
+  const times = Array.from({ length: 96 }, (_, i) => `${String(Math.floor(i / 4)).padStart(2, '0')}:${String((i % 4) * 15).padStart(2, '0')}`);
+  if (!times.includes(time)) times.push(time);
+  times.sort();
+  const option = (value: string, label: string, selected: boolean) => `<option value="${value}"${selected ? ' selected' : ''}>${esc(label)}</option>`;
+  const dayLabel = (d: string) => (d === today ? 'النهارده' : d === nextDay(today, 1) ? 'بكرة' : fullDay(d));
+  return `<span class="pick"><select name="day" aria-label="اليوم">${days.map((d) => option(d, dayLabel(d), d === day)).join('')}</select><select name="time" aria-label="الساعة">${times
+    .map((t) => option(t, clock(t), t === time))
+    .join('')}</select></span>`;
+}
 const live = (t: Target) => t.state !== 'rejected' && t.state !== 'expired';
-const image = (post: Post, cls: string) =>
-  post.image ? `<a class="${cls}" href="/posts/${post.id}/image?r=${post.revision}" target="_blank" title="افتح الصورة بحجمها"><img src="/posts/${post.id}/image?r=${post.revision}" alt="" loading="lazy"></a>` : '';
+/**
+ * The post's image; a click opens it in the page's viewer with the post's captions (FIX-07, SCRIPT), the captions
+ * kept beside it in a template. The link still opens the image alone where the script does not run.
+ */
+export const image = (post: Post, cls: string) => {
+  if (!post.image) return '';
+  const src = `/posts/${post.id}/image?r=${post.revision}`;
+  const shown = PLATFORMS.filter((p) => post.captions[p] && post.targets.some((t) => t.platform === p && t.state !== 'rejected'));
+  const captions = shown.map((p) => `<div class="cap p-${p}"><h4>${platformName(p)}</h4><pre>${esc(post.captions[p] ?? '')}</pre></div>`).join('');
+  return `<a class="${cls}" href="${src}" target="_blank" data-viewer title="كبّر الصورة واقرا الكابشن"><img src="${src}" alt="" loading="lazy"></a><template class="viewer-captions">${captions}</template>`;
+};
 const meta = (post: Post) => `<p class="meta">بوست ${post.id} · نسخة ${post.revision}${post.endsAt ? ` · آخره ${esc(post.endsAt.replace('T', ' '))}` : ''}</p>`;
 
 /** One platform's own time; the button says what it does for a target that failed or expired */
-function timeForm(post: Post, t: Target, label = 'غيّر الميعاد'): string {
+function timeForm(post: Post, t: Target, today: string, label = 'غيّر الميعاد'): string {
   // An unknown target may be out already: the admin is asked first (PUB-06, ADR-016).
   const confirm = t.state === 'unknown' ? ` hx-confirm="اتأكدت إنه مش على ${esc(PLATFORM_NAMES[t.platform])}؟ لو كان اتنشر هيتنشر مرتين."` : '';
-  return `<form hx-post="/posts/${post.id}/time" class="inline"${confirm}>${hidden(post, t.platform)}${timeInput(post, t.at)}<button>${esc(label)}</button></form>`;
+  return `<form hx-post="/posts/${post.id}/time" class="inline"${confirm}>${hidden(post, t.platform)}${timeInput(post, t.at, today)}<button>${esc(label)}</button></form>`;
 }
 
 /** The edits of a post still open: one time for all its platforms, a platform's own time, its platforms and captions */
 function editForms(post: Post, view: View): { times: string; captions: string } {
   const open = post.targets.filter((t) => t.state === 'prepared' || t.state === 'approved');
   const first = open.map((t) => t.at).sort()[0] ?? post.targets[0]?.at ?? '';
-  const own = open.map((t) => `<li><b>${esc(PLATFORM_NAMES[t.platform])}</b> ${esc(when(t.at, view.today))}${timeForm(post, t)}</li>`).join('');
-  const platforms = `<form hx-post="/posts/${post.id}/platforms" class="platforms">${hidden(post)}${PLATFORMS.map((p) => {
+  const own = open.map((t) => `<li>${platformName(t.platform)}${timeForm(post, t, view.today)}</li>`).join('');
+  // The platforms as toggles in their colours (FIX-07); one the post has no caption for cannot be added here.
+  const platforms = `<form hx-post="/posts/${post.id}/platforms" class="toggles">${hidden(post)}${PLATFORMS.map((p) => {
     const on = post.targets.some((t) => t.platform === p && live(t));
-    return `<label><input type="checkbox" name="platform" value="${p}"${on ? ' checked' : ''}${post.captions[p] ? '' : ' disabled'}> ${esc(PLATFORM_NAMES[p])}</label>`;
+    const none = post.captions[p] ? '' : ` title="${esc(`مالوش كابشن على ${PLATFORM_NAMES[p]}`)}"`;
+    return `<label class="ptoggle p-${p}"${none}><input type="checkbox" name="platform" value="${p}"${on ? ' checked' : ''}${post.captions[p] ? '' : ' disabled'}><span>${esc(PLATFORM_NAMES[p])}</span></label>`;
   }).join('')}<button>احفظ المنصات</button></form>`;
-  const times = `<details class="change"><summary>غيّر الميعاد أو المنصات</summary>
-<form hx-post="/posts/${post.id}/times" class="inline">${hidden(post)}<label>ميعاد واحد لكل المنصات ${timeInput(post, first)}</label><button>غيّر الميعاد</button></form>
-<details><summary>ميعاد مختلف لمنصة</summary><ul class="own">${own}</ul></details>
-${platforms}
-</details>`;
+  const times = `<details class="change"><summary>✎ غيّر الميعاد أو المنصات</summary><div class="panel">
+<div class="row"><span class="rl">الميعاد</span><form hx-post="/posts/${post.id}/times" class="inline">${hidden(post)}${timeInput(post, first, view.today)}<button>${open.length > 1 ? 'غيّر لكل المنصات' : 'غيّر الميعاد'}</button></form></div>
+<div class="row"><span class="rl">المنصات</span>${platforms}</div>
+${open.length > 1 ? `<details class="own-times"><summary>ميعاد مختلف لمنصة</summary><ul class="own">${own}</ul></details>` : ''}
+</div></details>`;
   const editable = post.targets.filter(live);
   const captions = `<details><summary>الكابشن (${esc(names(editable))})</summary>${editable
     .map(
@@ -288,18 +352,20 @@ function waitingCard(post: Post, view: View): string {
 
   const shown = post.targets.filter(live);
   const times = [...new Set(shown.map((t) => t.at))];
-  const chips = PLATFORMS.filter((p) => post.captions[p]).map((p) => {
+  // All five, those the post is not on dashed; one with no caption cannot be added here (FIX-07).
+  const chips = PLATFORMS.map((p) => {
     const t = shown.find((x) => x.platform === p);
     const own = t && times.length > 1 ? ` ${esc(t.at.slice(0, 10) === view.today ? clock(t.at.slice(11, 16)) : when(t.at, view.today))}` : '';
-    return `<span class="chip${t ? '' : ' off'}">${esc(PLATFORM_NAMES[p])}${own}</span>`;
+    const why = post.captions[p] ? '' : ` title="${esc(`مالوش كابشن على ${PLATFORM_NAMES[p]}`)}"`;
+    return `<span class="chip p-${p}${t ? '' : ' off'}"${why}>${esc(PLATFORM_NAMES[p])}${own}</span>`;
   });
   const at = times.length === 1 ? `<b>${esc(when(times[0]!, view.today))}</b>` : '<b>كل منصة في ميعادها</b>';
   const { times: change, captions } = editForms(post, view);
 
   return `<article class="post${urgent ? ' urgent' : ''}" data-post="${post.id}">
-${image(post, 'figure')}
+<div class="figure-wrap">${image(post, 'figure')}${post.image ? '<p class="hint">اضغط على الصورة تكبر</p>' : ''}</div>
 <div class="body">
-<h3>${esc(view.name(post))}</h3>
+${heading(post, view)}
 ${closing}
 <div class="when"><div class="when-line"><span class="label">الميعاد</span> ${at} <span class="chips">${chips.join('')}</span></div>${change}</div>
 ${captions}
@@ -311,9 +377,23 @@ ${meta(post)}
 </article>`;
 }
 
-/** A small line on the side: the image, the post's name, a line under it, and what can be done */
-function sideItem(post: Post, view: View, line: string, extra: string, cls = ''): string {
-  return `<li class="item${cls}" data-post="${post.id}">${image(post, 'thumb')}<div class="text"><b class="name">${esc(view.name(post))}</b><span class="line">${line}</span>${extra}</div></li>`;
+/** A waiting post's tags over its title (FIX-07), or the idea's one line */
+function heading(post: Post, view: View): string {
+  const head = view.head(post);
+  if (!head) return `<h3>${esc(view.name(post))}</h3>`;
+  const tags = head.tags.map((t) => `<span class="tag${t.strong ? ' strong' : ''}">${esc(t.text)}</span>`).join('');
+  return `${tags ? `<div class="tags">${tags}</div>` : ''}<h3>${esc(head.title)}</h3>`;
+}
+
+/**
+ * A short line on the side (FIX-07): the image, the post's name cut to a line (whole on hover), a line under it, its
+ * links or quick action on the left, and what opens under it
+ */
+function sideItem(post: Post, view: View, line: string, more: string, end = '', cls = ''): string {
+  const title = view.head(post)?.title ?? view.name(post);
+  return `<li class="item${cls}" data-post="${post.id}">${image(post, 'thumb')}<div class="text"><b class="name" title="${esc(view.name(post))}">${esc(title)}</b><span class="line">${line}</span></div>${
+    end ? `<div class="end">${end}</div>` : ''
+  }${more ? `<div class="more-row">${more}</div>` : ''}</li>`;
 }
 
 /** Captions of targets that can no longer be edited, read only (RV16-02) */
@@ -323,7 +403,7 @@ const readCaptions = (post: Post, targets: Target[]) =>
 /** Approved, still to go out: its time, and the same edits as a waiting post, each a new revision approved again */
 function approvedItem(post: Post, targets: Target[], view: View): string {
   const times = [...new Set(targets.map((t) => t.at))].sort();
-  const line = `${times.map((at) => esc(when(at, view.today))).join('، ')} · ${esc(names(targets))}`;
+  const line = `${stateMark('approved')} ${times.map((at) => esc(when(at, view.today))).join('، ')} · ${platformNames(targets)}`;
   const { times: change, captions } = editForms(post, view);
   // A new image or another item stays open until it starts publishing, approved again after (RV44-01).
   const edit = `<details class="edit"><summary>عدّل أو ارفض</summary>${change}${captions}<div class="actions">${action(post, 'reject', 'رفض', ' class="reject" hx-confirm="ترفض البوست ده على كل المنصات اللي لسه مانشرتش؟"')}${
@@ -334,13 +414,24 @@ function approvedItem(post: Post, targets: Target[], view: View): string {
 
 /** Published today, or going out now: each platform with its link */
 function publishedItem(post: Post, targets: Target[], view: View): string {
-  const line = targets
-    .map((t) => {
-      const link = t.state === 'published' && t.externalId && /^https?:\/\//.test(t.externalId) ? ` <a href="${esc(t.externalId)}" target="_blank" rel="noreferrer">اللينك</a>` : '';
-      return `${esc(PLATFORM_NAMES[t.platform])} ${esc(clock(t.at.slice(11, 16)))} ${t.state === 'published' ? '✓' : `· ${esc(STATE_NAMES[t.state])}`}${link}`;
+  // One line per time, its platforms together (FIX-07); a platform still going out says so.
+  const times = [...new Set(targets.map((t) => t.at))].sort();
+  const line = times
+    .map((at) => {
+      const these = targets.filter((t) => t.at === at);
+      const done = these.filter((t) => t.state === 'published');
+      const going = these.filter((t) => t.state !== 'published');
+      return [
+        done.length > 0 ? `${stateMark('published')} ${esc(clock(at.slice(11, 16)))} · ${platformNames(done)}` : '',
+        ...going.map((t) => `${stateMark(t.state)} ${esc(clock(at.slice(11, 16)))} · ${platformName(t.platform)} · ${esc(STATE_NAMES[t.state])}`),
+      ]
+        .filter(Boolean)
+        .join('<br>');
     })
     .join('<br>');
-  return sideItem(post, view, line, readCaptions(post, targets));
+  const links = targets.filter((t) => t.state === 'published' && t.externalId && /^https?:\/\//.test(t.externalId));
+  const end = links.map((t) => `<a class="p-${t.platform}" href="${esc(t.externalId!)}" target="_blank" rel="noreferrer">${links.length === 1 ? 'اللينك' : esc(PLATFORM_NAMES[t.platform])}</a>`).join('');
+  return sideItem(post, view, line, readCaptions(post, targets), end);
 }
 
 /**
@@ -356,14 +447,14 @@ function attentionItem(post: Post, targets: Target[], view: View): string {
       t.state === 'unknown'
         ? `<form hx-post="/posts/${post.id}/published" class="inline">${hidden(post, t.platform)}<input type="url" name="link" placeholder="لينك البوست على ${esc(PLATFORM_NAMES[t.platform])}" required><button>لقيته: اتنشر</button></form>`
         : '';
-    const why = t.lastError ? ` (${esc(t.lastError)})` : '';
+    const why = t.lastError ? `: ${esc(t.lastError)}` : '';
     const label = again ? 'ابعته تاني' : 'غيّر الميعاد';
-    return `<li><b>${esc(PLATFORM_NAMES[t.platform])}</b> ${esc(when(t.at, view.today))} · <span class="state">${esc(STATE_NAMES[t.state])}</span>${why}${found}<details class="again"><summary>${label}</summary>${timeForm(post, t, again ? 'ابعته تاني في الميعاد ده' : 'غيّر الميعاد')}</details></li>`;
+    return `<li><b>${platformName(t.platform)}</b> · ${esc(when(t.at, view.today))}<span class="state">${stateMark(t.state)} ${esc(STATE_NAMES[t.state])}${why}</span>${found}<details class="again"><summary>${label}</summary>${timeForm(post, t, view.today, again ? 'ابعته تاني في الميعاد ده' : 'غيّر الميعاد')}</details></li>`;
   });
   const remove = targets.some((t) => waitsForNewTime(t) || t.state === 'failed' || t.state === 'unknown')
-    ? `<div class="actions">${action(post, 'reject', 'شيله', ' class="reject" hx-confirm="تشيل البوست ده من البورد؟ مش هيتنشر على أي منصة لسه مانشرتش."')}</div>`
+    ? action(post, 'reject', 'شيله', ' class="reject small" hx-confirm="تشيل البوست ده من البورد؟ مش هيتنشر على أي منصة لسه مانشرتش."')
     : '';
-  return sideItem(post, view, `<ul class="targets">${lines.join('')}</ul>`, `${readCaptions(post, targets)}${remove}`, ' bad');
+  return sideItem(post, view, '', `<ul class="targets">${lines.join('')}</ul>${readCaptions(post, targets)}`, remove, ' bad');
 }
 
 /** The restore page's notice of the copy the program runs from (ADR-028) */
@@ -454,19 +545,44 @@ ${kindField}
 
 const STYLE = `
 * { box-sizing: border-box; }
+/* Each platform's colour (FIX-07), its own brand colour, darker where text needs it */
+.p-telegram { --pc: #229ED9; } .p-facebook { --pc: #1877F2; } .p-instagram { --pc: #D62976; } .p-linkedin { --pc: #004182; } .p-whatsapp { --pc: #1DA851; }
+.pn { color: color-mix(in srgb, var(--pc) 80%, #1F2A44); font-weight: 600; }
+a.p-telegram, a.p-facebook, a.p-instagram, a.p-linkedin, a.p-whatsapp { color: color-mix(in srgb, var(--pc) 80%, #1F2A44); }
+/* A state's mark (FIX-07): a small round badge in the state's colour */
+.mark { display: inline-flex; align-items: center; justify-content: center; width: 17px; height: 17px; border-radius: 50%; font-size: 11px; font-weight: bold; line-height: 1; vertical-align: -3px; color: #fff; }
+.m-ok { background: #1F7A3A; } .m-bad { background: #B3261E; } .m-late { background: #B45309; } .m-off { background: #9AA3B2; }
+.m-wait { background: #FFF1D6; color: #B45309; } .m-go { background: #E3ECFB; color: #1E4FA3; }
 body { margin: 0; font-family: "Segoe UI", Tahoma, sans-serif; background: #F6EFE4; color: #1F2A44; font-size: 15px; }
-header { padding: 14px 24px 6px; background: #1F2A44; color: #fff; display: flex; align-items: center; flex-wrap: wrap; gap: 8px 20px; }
-header h1 { margin: 0; font-size: 22px; }
+header { padding: 14px 24px 8px; background: #1F2A44; color: #fff; display: flex; align-items: center; flex-wrap: wrap; gap: 8px 20px; }
+header h1 { margin: 0; font-size: 21px; letter-spacing: .2px; }
 header nav { display: flex; gap: 6px; }
 header nav a, header nav span { color: #C9D1E3; text-decoration: none; padding: 5px 12px; border-radius: 8px; }
 header nav .here { background: #2C3B60; color: #fff; }
-header p { margin: 0; opacity: .75; font-size: 14px; margin-inline-start: auto; }
 main { padding: 16px 24px 32px; }
 a { color: #2C3B60; }
-button { font: inherit; padding: 6px 14px; border-radius: 8px; border: 1px solid #1F2A44; background: #fff; cursor: pointer; }
-button.approve { background: #1F7A3A; color: #fff; border-color: #1F7A3A; font-weight: bold; font-size: 17px; padding: 9px 26px; }
-button.reject { color: #B3261E; border-color: #B3261E; }
-button.stop { color: #B3261E; border-color: #B3261E; font-weight: bold; }
+/* Buttons (FIX-07): soft by default, a clear hover, focus and press; approve the one that stands out */
+button { font: inherit; font-size: 14px; font-weight: 600; line-height: 1.2; padding: 8px 16px; border-radius: 10px; border: 1px solid #D5DBE7; background: #fff; color: #1F2A44; cursor: pointer; box-shadow: 0 1px 2px rgba(31,42,68,.06); transition: background .15s, border-color .15s, box-shadow .15s, transform .05s; }
+button:hover { background: #F3F5FA; border-color: #B9C2D6; }
+button:active { transform: translateY(1px); box-shadow: none; }
+button:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-visible, summary:focus-visible { outline: 2px solid #F55601; outline-offset: 2px; }
+button:disabled { opacity: .5; cursor: not-allowed; }
+button.approve { background: #1F7A3A; color: #fff; border-color: #1F7A3A; font-size: 16px; padding: 10px 28px; box-shadow: 0 2px 6px rgba(31,122,58,.25); }
+button.approve:hover { background: #176030; border-color: #176030; }
+button.reject, button.stop { color: #B3261E; border-color: #F1C4BF; background: #fff; }
+button.reject:hover, button.stop:hover { background: #FDECEA; border-color: #E79A92; }
+button.stop { font-weight: bold; }
+button.small { padding: 4px 12px; font-size: 13px; border-radius: 8px; }
+/* Fields (FIX-07): one look for selects, dates, text and links fields on every page */
+select, input[type="date"], input[type="datetime-local"], input[type="text"], input[type="url"], input[type="search"], textarea {
+  font: inherit; font-size: 14px; color: #1F2A44; background: #fff; border: 1px solid #D5DBE7; border-radius: 10px; padding: 7px 12px; min-height: 38px; box-shadow: inset 0 1px 2px rgba(31,42,68,.04); transition: border-color .15s, box-shadow .15s;
+}
+select:hover, input:hover, textarea:hover { border-color: #B9C2D6; }
+select:focus, input:focus, textarea:focus { border-color: #2C3B60; box-shadow: 0 0 0 3px rgba(44,59,96,.12); outline: none; }
+select { appearance: none; padding-inline-start: 12px; padding-inline-end: 30px; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' stroke='%235A6478' stroke-width='1.8' fill='none' stroke-linecap='round'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: left 11px center; cursor: pointer; }
+input[type="date"], input[type="datetime-local"] { direction: rtl; }
+input[type="date"]::-webkit-calendar-picker-indicator, input[type="datetime-local"]::-webkit-calendar-picker-indicator { cursor: pointer; opacity: .6; }
+textarea { line-height: 1.7; min-height: 120px; }
 form { margin: 6px 0; }
 form.inline { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-inline-start: 8px; }
 input, select, textarea { font: inherit; }
@@ -477,6 +593,8 @@ form.inline label { display: inline-flex; align-items: center; gap: 6px; margin:
 summary { cursor: pointer; color: #2C3B60; }
 details { margin: 6px 0; }
 .empty { opacity: .6; margin: 4px 0; }
+.empty.none { opacity: 1; background: #fff; border: 1px dashed #C9D1E3; border-radius: 12px; padding: 14px 16px; color: #5A6478; }
+.empty.none b { color: #1F2A44; }
 .flash { padding: 10px 14px; border-radius: 8px; }
 .flash.ok { background: #E3F4E8; }
 .flash.err { background: #FBE4E2; color: #8C1D18; }
@@ -485,8 +603,9 @@ details { margin: 6px 0; }
 .kill.on { background: #B3261E; color: #fff; padding: 12px 16px; border-radius: 8px; }
 .kill.on p { margin: 0; flex: 1; }
 
-/* The status bar sits under the header, the same colour, so it reads as one band */
-.status { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 28px; background: #1F2A44; color: #fff; margin: -16px -24px 16px; padding: 4px 24px 14px; }
+/* The status bar sits under the header, the same colour, so it reads as one band; the rule under it, light */
+.status { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 28px; background: #1F2A44; color: #fff; margin: -16px -24px 0; padding: 6px 24px 14px; border-top: 1px solid #2C3B60; }
+.rule { margin: 0 -24px 16px; padding: 9px 24px; background: #fff; border-bottom: 1px solid #E8DFD0; font-size: 13px; color: #5A6478; }
 .stat { display: flex; flex-direction: column; }
 .stat span { font-size: 12px; opacity: .7; }
 .stat b { font-size: 15px; }
@@ -497,10 +616,20 @@ details { margin: 6px 0; }
 .platforms { display: flex; flex-wrap: wrap; gap: 6px; }
 .pswitch { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; padding: 4px 10px; border-radius: 999px; border: 1px solid #4A5A80; background: #2C3B60; color: #fff; }
 .pswitch .dot { width: 8px; height: 8px; border-radius: 50%; background: #3DDC84; }
+.pswitch.on { border-color: var(--pc); box-shadow: inset 3px 0 0 var(--pc); }
 .pswitch.off { background: transparent; border-color: #FFB4A9; color: #FFB4A9; }
 .pswitch.off .dot { background: transparent; border: 1px solid #FFB4A9; }
 .pswitch.unset { opacity: .55; border-style: dashed; background: transparent; }
-.switch button.stop { background: transparent; color: #fff; border-color: #FF8A80; }
+.switch button.stop { background: transparent; color: #fff; border-color: #FF8A80; box-shadow: none; }
+.switch button.stop:hover { background: rgba(255,138,128,.15); }
+.pswitch { font-weight: normal; box-shadow: none; }
+.pswitch:hover { background: #34466F; border-color: #6B7BA3; }
+.pswitch.off:hover { background: rgba(255,180,169,.1); }
+.kill.on button { background: #fff; color: #B3261E; border-color: #fff; }
+summary { list-style: none; }
+summary::-webkit-details-marker { display: none; }
+summary::before { content: "◀"; display: inline-block; width: 14px; margin-inline-end: 4px; font-size: 9px; vertical-align: 1px; opacity: .7; }
+details[open] > summary::before { content: "▼"; }
 
 .layout { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 20px; align-items: start; margin-top: 12px; }
 .group h2 { font-size: 18px; margin: 0 0 10px; }
@@ -511,10 +640,14 @@ details { margin: 6px 0; }
 .side .group h2 { font-size: 16px; }
 .side .more { display: block; margin-top: 8px; font-size: 13px; }
 
-.post { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 18px; background: #fff; border-radius: 14px; padding: 16px; margin-bottom: 16px; box-shadow: 0 2px 8px rgba(31,42,68,.08); border: 1px solid #E8DFD0; }
-.post.urgent { border: 2px solid #F0A040; }
+.post { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 20px; background: #fff; border-radius: 14px; padding: 18px; margin-bottom: 16px; box-shadow: 0 2px 8px rgba(31,42,68,.08); border: 1px solid #E8DFD0; }
+.post.urgent { border: 2px solid #F0A040; padding: 17px; }
 .post .figure img { width: 100%; border-radius: 10px; display: block; background: #eee; }
-.post h3 { font-size: 19px; margin: 0 0 10px; line-height: 1.5; }
+.figure-wrap .hint { margin: 6px 0 0; text-align: center; font-size: 12px; color: #5A6478; }
+.tags { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.tag { font-size: 12px; padding: 2px 10px; border-radius: 999px; background: #EEF1F8; color: #2C3B60; }
+.tag.strong { background: #FFF1E6; color: #C2410C; }
+.post h3 { font-size: 20px; margin: 0 0 12px; line-height: 1.5; }
 .closes { margin: 0 0 12px; padding: 8px 12px; border-radius: 8px; background: #E7F4EC; color: #1F7A3A; }
 .closes.urgent { background: #FFF4E0; color: #B45309; }
 .when { border: 1px solid #E8DFD0; border-radius: 10px; padding: 10px 12px; margin-bottom: 8px; }
@@ -522,28 +655,70 @@ details { margin: 6px 0; }
 .when-line .label { opacity: .7; }
 .when-line b { font-size: 17px; }
 .chips { display: inline-flex; flex-wrap: wrap; gap: 6px; }
-.chip { padding: 2px 10px; border-radius: 8px; background: #EEF1F8; border: 1px solid #C9D1E3; font-size: 14px; }
-.chip.off { background: transparent; border-style: dashed; opacity: .55; }
-.own { list-style: none; padding: 0; margin: 4px 0; }
-.own li { margin: 4px 0; }
+.chip { padding: 2px 10px; border-radius: 8px; font-size: 14px; background: color-mix(in srgb, var(--pc) 12%, #fff); border: 1px solid color-mix(in srgb, var(--pc) 45%, #fff); color: color-mix(in srgb, var(--pc) 75%, #1F2A44); font-weight: 600; }
+.chip.off { background: transparent; border: 1px dashed #C9D1E3; color: #1F2A44; font-weight: normal; opacity: .5; }
+/* The time and platforms panel (FIX-07): a row each, the label on the side */
+details.change > summary { font-size: 14px; }
+.panel { margin-top: 10px; padding: 12px 14px; background: #FAF7F1; border: 1px solid #EFE7DA; border-radius: 10px; display: grid; gap: 12px; }
+.panel .row { display: grid; grid-template-columns: 64px minmax(0, 1fr); align-items: center; gap: 8px 12px; }
+.panel .rl { font-size: 13px; color: #5A6478; font-weight: 600; }
+.panel form { margin: 0; }
+.panel form.inline { margin-inline-start: 0; }
+.pick { display: inline-flex; gap: 6px; }
+.toggles { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.ptoggle { position: relative; display: inline-flex; margin: 0; cursor: pointer; }
+.ptoggle input { position: absolute; opacity: 0; pointer-events: none; }
+.ptoggle span { padding: 6px 13px; border-radius: 999px; border: 1px solid color-mix(in srgb, var(--pc) 45%, #fff); color: color-mix(in srgb, var(--pc) 80%, #1F2A44); background: #fff; font-size: 14px; }
+.ptoggle input:checked + span { background: var(--pc); border-color: var(--pc); color: #fff; font-weight: 600; }
+.ptoggle input:checked + span::before { content: "✓ "; }
+.ptoggle input:focus-visible + span { outline: 2px solid #1F2A44; outline-offset: 2px; }
+.ptoggle input:disabled + span { border: 1px dashed #C9D1E3; color: #9AA3B2; background: transparent; cursor: not-allowed; }
+.toggles button { margin-inline-start: 6px; }
+.own-times { margin: 0; }
+.own-times > summary { font-size: 13px; color: #5A6478; }
+.own { list-style: none; padding: 0; margin: 8px 0 0; display: grid; gap: 6px; }
+.own li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.own li .pn { min-width: 64px; }
+
 .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; padding-top: 12px; border-top: 1px solid #F0EAE0; }
 .actions .spacer { flex: 1; }
 .meta { font-size: 12px; opacity: .6; margin: 8px 0 0; }
 
 .items { list-style: none; padding: 0; margin: 0; }
-.item { display: flex; gap: 10px; padding: 8px 0; border-top: 1px solid #F0EAE0; }
+/* A side line (FIX-07): the image, the name on one line and a line under it, links or a quick action at the end */
+.item { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; column-gap: 10px; align-items: center; padding: 9px 0; border-top: 1px solid #F0EAE0; }
 .item:first-child { border-top: 0; }
-.item .thumb img { width: 46px; height: 46px; object-fit: cover; border-radius: 6px; display: block; }
-.item .text { flex: 1; min-width: 0; font-size: 14px; }
-.item .name { display: block; font-size: 14px; margin-bottom: 2px; overflow-wrap: anywhere; }
-.item .line { display: block; opacity: .8; font-size: 13px; }
+.item .thumb img { width: 44px; height: 44px; object-fit: cover; border-radius: 6px; display: block; }
+.item .text { min-width: 0; font-size: 14px; }
+.item .name { display: block; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.item .line { display: block; color: #5A6478; font-size: 12.5px; }
+.item .line:empty { display: none; }
+.item .end { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; font-size: 13px; }
+.item .more-row { grid-column: 1 / -1; padding-inline-start: 54px; font-size: 13px; }
+.item .more-row details { margin: 2px 0; }
+.item .more-row summary { font-size: 12.5px; color: #5A6478; }
 .item .actions { margin-top: 6px; padding-top: 6px; }
 .item form.inline { margin-inline-start: 0; }
 .targets { list-style: none; padding: 0; margin: 0; }
-.targets li { margin: 4px 0; }
+.targets li { margin: 2px 0; }
+.targets .state { display: block; color: #B3261E; }
 .state { color: #B3261E; }
 .caption-name { font-weight: bold; margin: 6px 0 2px; }
 .caption { white-space: pre-wrap; font: inherit; margin: 0; background: #F6EFE4; padding: 8px; border-radius: 6px; }
+
+/* The image viewer (FIX-07): the image large, the captions beside it */
+#viewer { border: 0; border-radius: 14px; padding: 0; width: min(1180px, 94vw); max-height: 92vh; background: #fff; color: #1F2A44; box-shadow: 0 20px 60px rgba(0,0,0,.35); }
+#viewer::backdrop { background: rgba(20,27,45,.72); }
+#viewer .close { position: absolute; top: 10px; inset-inline-end: 10px; border-radius: 50%; width: 36px; height: 36px; padding: 0; font-size: 16px; z-index: 1; }
+.viewer-body { display: grid; grid-template-columns: minmax(0, auto) minmax(300px, 1fr); max-height: 92vh; }
+.viewer-body figure { margin: 0; padding: 16px; background: #F6EFE4; display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.viewer-body figure img { max-height: calc(92vh - 70px); max-width: 100%; border-radius: 10px; display: block; }
+.viewer-body figure a { font-size: 13px; }
+.viewer-body .viewer-captions { overflow: auto; max-height: 92vh; padding: 56px 18px 18px; }
+.viewer-body .viewer-captions[hidden] { display: none; }
+.viewer-captions .cap { border-inline-start: 4px solid var(--pc); padding: 2px 12px; margin-bottom: 14px; }
+.viewer-captions h4 { margin: 0 0 6px; font-size: 15px; }
+.viewer-captions pre { white-space: pre-wrap; font: inherit; font-size: 14px; line-height: 1.7; margin: 0; }
 
 /* Narrower screens: the side goes under the posts, its groups side by side */
 @media (max-width: 1180px) {
@@ -553,6 +728,7 @@ details { margin: 6px 0; }
 }
 @media (max-width: 760px) {
   .post { grid-template-columns: 1fr; }
+  .viewer-body { grid-template-columns: 1fr; overflow: auto; }
 }
 `;
 
@@ -575,6 +751,27 @@ const countDown = () => {
 };
 setInterval(countDown, 30000);`;
 
+/**
+ * The image viewer (FIX-07): a click on a post's image opens it large in the page with the post's captions, from the
+ * template beside the image; Esc, ✕ or a click outside closes it. Listened on the document, so it works after htmx
+ * puts a new board in.
+ */
+const VIEWER = `
+const viewer = document.getElementById('viewer');
+document.addEventListener('click', (e) => {
+  const link = e.target.closest && e.target.closest('a[data-viewer]');
+  if (!link || !viewer) return;
+  e.preventDefault();
+  viewer.querySelector('figure img').src = link.href;
+  viewer.querySelector('figure a').href = link.href;
+  const captions = link.nextElementSibling;
+  const box = viewer.querySelector('.viewer-captions');
+  box.replaceChildren(...(captions && captions.content ? captions.content.cloneNode(true).childNodes : []));
+  box.hidden = box.childNodes.length === 0;
+  viewer.showModal();
+});
+viewer?.addEventListener('click', (e) => { if (e.target === viewer || e.target.closest('.close')) viewer.close(); });`;
+
 /** A request that got no board back (the program stopped, or refused it) is said so, not left silent (RV16-03) */
 const SCRIPT = `
 const requestError = document.getElementById('request-error');
@@ -583,4 +780,5 @@ document.body.addEventListener('htmx:sendError', () => say('البورد مش ب
 document.body.addEventListener('htmx:responseError', (e) => say('الطلب اترفض (' + e.detail.xhr.status + '): ' + (e.detail.xhr.responseText || '').slice(0, 200)));
 document.body.addEventListener('htmx:afterSwap', () => { requestError.hidden = true; });
 ${COUNTDOWN}
+${VIEWER}
 `;

@@ -1,6 +1,6 @@
 import { PLATFORM_NAMES, PLATFORMS, type Platform } from '../platforms.ts';
 import { localTime, type Post, type PostEvent, type Posts, type Source, STATE_NAMES, type Target, type TargetState } from '../posts/posts.ts';
-import { clock, esc, fullDay, type RestoreItem, shell, when } from './page.ts';
+import { clock, esc, fullDay, image, platformName, type RestoreItem, shell, stateMark, when } from './page.ts';
 
 /** The history page's state filter (APR-06): what came of a post on a platform */
 export const HISTORY_STATES = {
@@ -184,10 +184,11 @@ function row(post: Post, view: HistoryView): string {
       const word = t.state === 'expired' ? expiredWhy(t) : t.state === 'rejected' ? HISTORY_STATES.rejected.title : STATE_NAMES[t.state];
       const own = sameTime ? '' : ` <span class="why">${esc(t.at.slice(0, 10) === first.slice(0, 10) ? clock(t.at.slice(11, 16)) : when(t.at, view.today))}</span>`;
       const why = t.lastError && t.state !== 'published' ? ` <span class="why">${esc(t.lastError)}</span>` : '';
-      return `<div class="p">${esc(PLATFORM_NAMES[t.platform])}${own} <span class="s ${STATE_CLASS[t.state]}">${esc(word)}</span>${t.state === 'published' ? link(t.externalId) : ''}${why}</div>`;
+      return `<div class="p">${platformName(t.platform)}${own} <span class="s ${STATE_CLASS[t.state]}">${stateMark(t.state)} ${esc(word)}</span>${t.state === 'published' ? link(t.externalId) : ''}${why}</div>`;
     })
     .join('');
-  const thumb = post.image ? `<img src="/posts/${post.id}/image?r=${post.revision}" alt="" loading="lazy">` : '';
+  // A click opens the image with the post's captions, as on the board (FIX-07)
+  const thumb = image(post, 'thumb');
   const time = view.filters.item ? when(first, view.today) : clock(first.slice(11, 16));
   return `<tr data-post="${post.id}"><td class="time">${esc(time)}</td><td>${thumb}</td><td class="what"><b>${esc(view.name(post))}</b><span>بوست ${post.id}</span></td><td><div class="plats">${platforms}</div></td><td class="why decided">${esc(decision(post, events))}</td><td><button type="button" class="rec-btn" data-record="${post.id}" aria-expanded="false">السجل</button></td></tr>
 <tr class="record" id="record-${post.id}" hidden><td colspan="6"><ol>${record(events, first.slice(0, 10), view.today)}</ol></td></tr>`;
@@ -357,15 +358,17 @@ const STYLE = `
 #history { max-width: 1280px; margin: 0 auto; }
 .filters { background: #fff; border: 1px solid #E8DFD0; border-radius: 12px; padding: 12px 14px; display: flex; gap: 14px; align-items: end; flex-wrap: wrap; }
 .filters label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; opacity: .85; margin: 0; }
-.filters input, .filters select { padding: 6px 8px; border: 1px solid #E8DFD0; border-radius: 8px; background: #fff; }
 .filters .search input { width: 180px; }
-.filters .go { background: #1F2A44; color: #fff; }
+.filters select { min-width: 130px; }
+.filters .go { background: #1F2A44; color: #fff; border-color: #1F2A44; padding-inline: 22px; }
+.filters .go:hover { background: #2C3B60; }
 .filters .clear { align-self: center; font-size: 14px; }
 #history > .flash { margin-top: 12px; }
 .found { font-size: 18px; margin: 22px 0 0; }
 .day-nav { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 22px 0 10px; }
 .day-nav h2 { margin: 0; font-size: 20px; }
-.day-nav a { text-decoration: none; padding: 6px 12px; border: 1px solid #E8DFD0; border-radius: 8px; background: #fff; font-size: 14px; }
+.day-nav a { text-decoration: none; padding: 8px 14px; border: 1px solid #D5DBE7; border-radius: 10px; background: #fff; font-size: 14px; font-weight: 600; color: #1F2A44; box-shadow: 0 1px 2px rgba(31,42,68,.06); }
+.day-nav a:hover { background: #F3F5FA; border-color: #B9C2D6; }
 .summary { display: flex; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
 .pill { font-size: 13px; padding: 3px 12px; border-radius: 999px; }
 .pill.published, .s.published { background: #E7F4EC; color: #1F7A3A; }
@@ -385,7 +388,7 @@ const STYLE = `
 .p .s { padding: 1px 8px; border-radius: 6px; font-size: 12px; }
 #history .why { font-size: 12px; opacity: .75; }
 #history .decided { white-space: nowrap; }
-.rec-btn { font-size: 13px; padding: 4px 10px; white-space: nowrap; }
+.rec-btn { font-size: 13px; padding: 5px 12px; border-radius: 8px; white-space: nowrap; }
 #history tr.open td { background: #FBFAF6; }
 #history tr.record td { padding: 6px 12px 16px; }
 .record ol { list-style: none; margin: 0; padding: 0 18px 0 0; border-right: 2px solid #E8DFD0; }

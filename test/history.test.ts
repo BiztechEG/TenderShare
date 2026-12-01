@@ -158,7 +158,7 @@ describe('APR-06 the history page', () => {
     const done = rowOf(html, ids.done);
     expect(done).toContain('<td class="time">10:00 م</td>');
     expect(done).toContain('<b>مناقصة 400</b><span>بوست 4</span>');
-    expect(done).toContain('<div class="p">تليجرام <span class="s published">اتنشر</span> <a href="https://t.me/c/1/10" target="_blank" rel="noreferrer">اللينك</a></div>');
+    expect(done).toContain('<div class="p"><span class="pn p-telegram">تليجرام</span> <span class="s published"><span class="mark m-ok" aria-hidden="true">✓</span> اتنشر</span> <a href="https://t.me/c/1/10" target="_blank" rel="noreferrer">اللينك</a></div>');
     expect(done).toContain('<td class="why decided">اتوافق عليه من البورد · 3:52 م</td>');
     expect(rowOf(html, ids.failed)).toContain('<td class="why decided">اتوافق عليه من تليجرام · 4:05 م</td>');
     expect(html).toContain('<span class="pill published">اتنشر 2</span><span class="pill rejected">اترفض 1</span><span class="pill expired">فات ميعاده 1</span><span class="pill failed">فشل 1</span>');
@@ -167,11 +167,11 @@ describe('APR-06 the history page', () => {
   it('shows rejected posts and those whose approval closed, with the reason, and a failure with its error', async () => {
     const { posts, ids } = twoDays();
     const html = await boardOf(posts)('/history');
-    expect(rowOf(html, ids.rejected)).toContain('<span class="s rejected">اترفض</span>');
+    expect(rowOf(html, ids.rejected)).toContain('<span class="s rejected"><span class="mark m-off" aria-hidden="true">✗</span> اترفض</span>');
     expect(rowOf(html, ids.rejected)).toContain('<td class="why decided">اترفض من تليجرام · 11:12 ص</td>');
-    expect(rowOf(html, ids.late)).toContain('<span class="s expired">الموافقة فاتت</span>');
+    expect(rowOf(html, ids.late)).toContain('<span class="s expired"><span class="mark m-late" aria-hidden="true">✗</span> الموافقة فاتت</span>');
     expect(rowOf(html, ids.late)).toContain('<td class="why decided">ماحدش وافق لحد 5:00 م</td>');
-    expect(rowOf(html, ids.failed)).toContain('واتساب <span class="s failed">فشل</span> <span class="why">واتساب طلب &lt;b&gt;login&lt;/b&gt; تاني</span>');
+    expect(rowOf(html, ids.failed)).toContain('<span class="pn p-whatsapp">واتساب</span> <span class="s failed"><span class="mark m-bad" aria-hidden="true">✗</span> فشل</span> <span class="why">واتساب طلب &lt;b&gt;login&lt;/b&gt; تاني</span>');
   });
 
   it("opens a post's record from its events: created, edited, approved from the bot, published with links, failed", async () => {
