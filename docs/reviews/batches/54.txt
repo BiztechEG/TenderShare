@@ -1,0 +1,7 @@
+Batch 54: card APR-09 (a desktop icon that opens the board), branch APR-09-desktop-icon, commit 2609ef9, stacked on
+CNT-12. Diff: tools/review/logs/batch-54.diff (git diff CNT-12-corrected-sector-names...APR-09-desktop-icon).
+Read the card APR-09 in docs/board/cards/12-apr.md. Focus on scripts/task-install.ps1 (the .url shortcut on the
+desktop: BOARD_PORT read from .env, the icon path, the file's encoding, Windows PowerShell 5.1) and
+scripts/task-remove.ps1 (the shortcut removed), README.md and docs/architecture/overview.md.
+assets/brand/icon.ico is a binary image: skip its content.
+Run no builds or tests. Do not open .env or data/.

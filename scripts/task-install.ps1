@@ -30,13 +30,26 @@ Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $triggers -S
     -Description 'TenderShare: prepares tender posts, waits for approval, publishes the approved ones.' -Force | Out-Null
 Write-Host "Registered task '$TaskName' for $user (starts at logon)."
 
-# The desktop icon opens the board in the default browser, on BOARD_PORT from .env (4300 when unset), with the
-# company's mark as its icon (APR-09). UTF-16 keeps a folder name in any language readable to Windows.
+# The desktop icon opens the board in the default browser, with the company's mark as its icon (APR-09). Its port is
+# the one the program takes: BOARD_PORT from Windows' environment first, as Node's .env loading keeps it, then from
+# .env (quotes, `export` and a comment allowed), 4300 when unset; a value the program would refuse is warned about
+# (RV54-01 to RV54-03). UTF-16 keeps a folder name in any language readable to Windows.
 $port = 4300
+$portText = $env:BOARD_PORT
 $envFile = Join-Path $root '.env'
-if (Test-Path $envFile) {
-    $line = Select-String -Path $envFile -Pattern '^\s*BOARD_PORT\s*=\s*(\d+)\s*$' | Select-Object -Last 1
-    if ($line) { $port = [int]$line.Matches[0].Groups[1].Value }
+if (-not $portText -and (Test-Path $envFile)) {
+    $line = Select-String -Path $envFile -Pattern '^\s*(export\s+)?BOARD_PORT\s*=' | Select-Object -Last 1
+    if ($line) {
+        $portText = $line.Line -replace '^\s*(export\s+)?BOARD_PORT\s*=\s*', '' -replace '\s+#.*$', ''
+        $portText = $portText.Trim().Trim('"', "'")
+    }
+}
+if ($portText) {
+    if ($portText -match '^\d{4,5}$' -and [int]$portText -ge 1024 -and [int]$portText -le 65535) {
+        $port = [int]$portText
+    } else {
+        Write-Warning "BOARD_PORT is '$portText', not a whole number from 1024 to 65535: the program will refuse it. The icon uses $port; fix BOARD_PORT and run this script again."
+    }
 }
 $shortcut = Join-Path ([Environment]::GetFolderPath('Desktop')) "$TaskName.url"
 Set-Content -Path $shortcut -Encoding Unicode -Value @(
