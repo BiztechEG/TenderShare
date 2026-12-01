@@ -154,3 +154,21 @@ Assumption: a platform can still be added to a post by hand while its switch is 
 - 2026-11-30 [fix] RV51-01, RV51-03: the archive still off after its window is decided missing with that reason and no alert; a test for the digest-only day
 - 2026-11-30 [note] Used for the first real Telegram test post: Facebook, Instagram, LinkedIn and WhatsApp off on the board, post 1 on Telegram only, approved on the board at the supervisor's request, published at 23:30 with nothing sent elsewhere
 - 2026-12-01 [approved] The supervisor approved it as done, after phase 4's live test on all five platforms
+
+## APR-08 · The admin's own image for a post
+> status: todo | priority: P2 | layer: core, ui | size: M | phase: 4 | depends: APR-01, FIX-07
+
+The supervisor's request on 2026-12-01, while redesigning the board live (S11): the admin must be able to put an
+image of their own on a post, not only a new one made by the program. From the board only; not from the bot.
+
+- [ ] A "صورة من عندك" button beside "صورة جديدة" on a waiting or approved post takes a PNG or JPEG of at most 8 MB
+- [ ] The image is kept in the program's data folder with the post; the post gets a new revision and waits for approval again, as after any edit (APR-01)
+- [ ] A file that is not a PNG or JPEG by its content, or is too large, is refused with the reason
+- [ ] The board warns, without refusing, when the image's shape does not fit Instagram (between 4:5 and 1.91:1) and the post is on Instagram
+- [ ] The post's record says the admin put their own image (APR-06)
+- [ ] Tests for the upload, the refusals, the new revision and the warning
+
+Assumption: the publishers send the image as they send a made one; a JPEG goes out as JPEG.
+
+#### Log
+- 2026-12-01 [created] The supervisor's request while redesigning the board live (S11); from the board only, PNG and JPEG up to 8 MB

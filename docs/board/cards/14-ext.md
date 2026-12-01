@@ -60,3 +60,14 @@ A change in both sites, the old one first (ADR-003). Moved to the publishing pha
 
 #### Log
 - 2026-11-23 [created]
+
+## EXT-05 · A short, tracked link for the archive post
+> status: todo | priority: P3 | layer: core | size: M | phase: 6 | depends: EXT-03, CNT-08
+
+A review of the first day's posts (S12): the archive post's link is the site's long, percent-encoded archive address, without `?s=`, so its clicks are not counted. Deferred by the supervisor on 2026-12-01.
+
+- [ ] Both site systems answer a short archive link (like `/s/a/<date>?s=<platform>`) the same way: the click recorded in `social_clicks`, then on to the day's archive page
+- [ ] The archive post's caption uses it, with its platform
+
+#### Log
+- 2026-12-01 [created] From the review of the first day's posts (S12); deferred by the supervisor
