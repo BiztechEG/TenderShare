@@ -262,7 +262,7 @@ Assumption: the program shows the name the API sends; it does not rewrite names 
 
 A review of the first day's posts (S12): "مكتب الخبير... طارحة مزايدة لـعملية بيع..." has the wrong gender for a masculine entity and a doubled "لـعملية". The supervisor chose the form "<type> من <entity> لـ<title>".
 
-- [ ] The sentence is "<type> من <entity> ل<title>.", for example "مزايدة من مكتب الخبير المثمن أحمد عزت على لبيع خطوط إنتاج ..."
+- [ ] The sentence is "<type> من <entity> لـ<title>." with the ل joined to the title, for example "مزايدة من مكتب الخبير المثمن أحمد عزت علي لبيع خطوط إنتاج ..." (the entity is "مكتب الخبير المثمن أحمد عزت علي"; its title "عملية بيع خطوط إنتاج ..." loses "عملية")
 - [ ] A title starting with "عملية " loses that word; a title starting with "ال" takes "لل" ("للتوريد", not "لالتوريد")
 - [ ] With no type the sentence still reads (ADR-018), and with the entity hidden it says "جهة كبيرة" (CNT-05)
 - [ ] The caption's length limits still hold (FIX-01); tests for each rule (CNT-13)

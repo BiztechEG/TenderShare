@@ -295,12 +295,14 @@ function timeInput(post: Post, at: string, today: string): string {
 const live = (t: Target) => t.state !== 'rejected' && t.state !== 'expired';
 /**
  * The post's image; a click opens it in the page's viewer with the post's captions (FIX-07, SCRIPT), the captions
- * kept beside it in a template. The link still opens the image alone where the script does not run.
+ * kept beside it in a template. The link still opens the image alone where the script does not run. The board shows
+ * the captions of the platforms not rejected; the history page those of all the post's platforms, as it is where a
+ * rejected post is read again (RV52-01).
  */
-export const image = (post: Post, cls: string) => {
+export const image = (post: Post, cls: string, allCaptions = false) => {
   if (!post.image) return '';
   const src = `/posts/${post.id}/image?r=${post.revision}`;
-  const shown = PLATFORMS.filter((p) => post.captions[p] && post.targets.some((t) => t.platform === p && t.state !== 'rejected'));
+  const shown = PLATFORMS.filter((p) => post.captions[p] && post.targets.some((t) => t.platform === p && (allCaptions || t.state !== 'rejected')));
   const captions = shown.map((p) => `<div class="cap p-${p}"><h4>${platformName(p)}</h4><pre>${esc(post.captions[p] ?? '')}</pre></div>`).join('');
   return `<a class="${cls}" href="${src}" target="_blank" data-viewer title="كبّر الصورة واقرا الكابشن"><img src="${src}" alt="" loading="lazy"></a><template class="viewer-captions">${captions}</template>`;
 };

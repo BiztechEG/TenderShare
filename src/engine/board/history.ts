@@ -187,8 +187,8 @@ function row(post: Post, view: HistoryView): string {
       return `<div class="p">${platformName(t.platform)}${own} <span class="s ${STATE_CLASS[t.state]}">${stateMark(t.state)} ${esc(word)}</span>${t.state === 'published' ? link(t.externalId) : ''}${why}</div>`;
     })
     .join('');
-  // A click opens the image with the post's captions, as on the board (FIX-07)
-  const thumb = image(post, 'thumb');
+  // A click opens the image with the post's captions, as on the board (FIX-07), a rejected platform's too (RV52-01)
+  const thumb = image(post, 'thumb', true);
   const time = view.filters.item ? when(first, view.today) : clock(first.slice(11, 16));
   return `<tr data-post="${post.id}"><td class="time">${esc(time)}</td><td>${thumb}</td><td class="what"><b>${esc(view.name(post))}</b><span>بوست ${post.id}</span></td><td><div class="plats">${platforms}</div></td><td class="why decided">${esc(decision(post, events))}</td><td><button type="button" class="rec-btn" data-record="${post.id}" aria-expanded="false">السجل</button></td></tr>
 <tr class="record" id="record-${post.id}" hidden><td colspan="6"><ol>${record(events, first.slice(0, 10), view.today)}</ol></td></tr>`;

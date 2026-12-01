@@ -401,6 +401,16 @@ describe('APR-05 the board laid out for a quick, safe decision', () => {
     expect(posts.get(id)!.targets[0]!.at).toBe('2026-11-28T14:30');
   });
 
+  it("FIX-07, RV52-05: one platform's own time takes a day and a time too, and a full time (at) comes before them", async () => {
+    const { posts, post } = clocked('2026-11-27T08:00');
+    const id = posts.create(ready({ endsAt: '2026-12-31T23:59' }));
+    const own = await post(`/posts/${id}/time`, { revision: '1', platform: 'facebook', day: '2026-11-29', time: '09:45' });
+    expect(own.body).toContain('ميعاد فيسبوك اتحفظ');
+    expect(posts.get(id)!.targets.map((t) => t.at)).toEqual(['2026-11-27T10:00', '2026-11-29T09:45']);
+    await post(`/posts/${id}/times`, { revision: '2', at: '2026-11-28T11:00', day: '2026-11-30', time: '20:00' });
+    expect(posts.get(id)!.targets.map((t) => t.at)).toEqual(['2026-11-28T11:00', '2026-11-28T11:00']);
+  });
+
   it('platforms at different times are each shown with theirs', async () => {
     const { posts, get } = clocked('2026-11-27T08:00');
     posts.create(ready({ targets: [{ platform: 'telegram', at: '2026-11-27T10:00' }, { platform: 'facebook', at: '2026-11-28T14:30' }] }));

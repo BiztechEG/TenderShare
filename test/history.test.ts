@@ -174,6 +174,16 @@ describe('APR-06 the history page', () => {
     expect(rowOf(html, ids.failed)).toContain('<span class="pn p-whatsapp">واتساب</span> <span class="s failed"><span class="mark m-bad" aria-hidden="true">✗</span> فشل</span> <span class="why">واتساب طلب &lt;b&gt;login&lt;/b&gt; تاني</span>');
   });
 
+  it("FIX-07, RV52-01: a post's image opens in the viewer with the captions of all its platforms, a rejected post's too", async () => {
+    const { posts, ids } = twoDays();
+    const html = await boardOf(posts)('/history');
+    const row = rowOf(html, ids.rejected);
+    expect(row).toContain(`<a class="thumb" href="/posts/${ids.rejected}/image?r=1" target="_blank" data-viewer`);
+    const captions = /<template class="viewer-captions">(.*?)<\/template>/.exec(row)![1]!;
+    expect(captions).toBe('<div class="cap p-telegram"><h4><span class="pn p-telegram">تليجرام</span></h4><pre>ت</pre></div><div class="cap p-facebook"><h4><span class="pn p-facebook">فيسبوك</span></h4><pre>ف</pre></div>');
+    expect(html).toContain('<dialog');
+  });
+
   it("opens a post's record from its events: created, edited, approved from the bot, published with links, failed", async () => {
     const { posts, ids } = twoDays();
     const html = await boardOf(posts)('/history');

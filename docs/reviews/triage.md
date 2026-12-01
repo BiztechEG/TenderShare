@@ -57,6 +57,7 @@
 | 49 | APR-07, the batch 48 fixes (working tree on branch `APR-07-platform-switches`, not committed) | Codex | triaged: 1 accepted and fixed |
 | 50 | APR-07, a fresh full review of the final state (working tree on branch `APR-07-platform-switches`, not committed) | agents (devflow:reviewer) | triaged: 2 supervisor decisions (ADR-047), 4 accepted and fixed (1 in part) |
 | 51 | APR-07, the batch 50 fixes (working tree on branch `APR-07-platform-switches`, not committed) | agents (devflow:reviewer) | triaged: 1 accepted and fixed, 1 accepted in part, 1 rejected |
+| 52 | FIX-07 and the docs commit (branch `FIX-07-board-as-approved`, commits `7e8482a` and `cfe1dc6`) | agents (devflow:reviewer; Codex's weekly limit at 7%) | triaged: 4 accepted and fixed, 2 accepted in part |
 
 <!-- One section per batch:
 
@@ -648,3 +649,17 @@ A re-review of only the batch 50 fixes and ADR-047, by the kit's read-only revie
 | RV51-01 | accepted and fixed | True: with every archive platform still off after `ARCHIVE_UNTIL`, the check kept answering `off` (its line saying a later check would make it), and a platform turned on after the window gave up with the wrong reason and an alert. Now, past the window and still off, the day is decided `missing` with the reason "every archive platform was switched off on the board until HH:MM", logged, with no alert: the admin chose it. Test: `test/archive-post.test.ts` (RV51-01) |
 | RV51-02 | rejected | A platform with no publisher still getting targets is not a switch matter: the day's posts follow `POSTS_PER_DAY_<PLATFORM>`, as before APR-07, and a platform not used is set to 0 there. On the admin's machine all five publishers are set up, so every platform has its switch on the board |
 | RV51-03 | accepted in part | True: the digest-only branch of `anyOn` had no test. Added: with `POSTS_PER_DAY_TELEGRAM` 0 and the digest on, the day waits while Telegram is off and makes the digest once it is on (`test/day-posts.test.ts`, RV51-03). Not added: a second day's log line, a plain day comparison (`offDay !== day`) |
+
+## Batch 52: FIX-07, the board as its approved mockup
+
+Codex's weekly limit was at 7%, so the supervisor chose the kit's read-only review agent for batches 52 to 54.
+
+| Finding | Verdict | What was done |
+|---|---|---|
+| RV52-01 | accepted and fixed | True: the history page's image window left out the caption of a rejected platform, so a rejected post opened with no caption on the page where it is read again. `image()` takes `allCaptions`; the history page shows the captions of all the post's platforms, the board still only those not rejected (`src/engine/board/page.ts`, `history.ts`). Test: `test/history.test.ts` (RV52-01) |
+| RV52-02 | accepted in part | The 14-day cap is meant: the day's posts are for today and the next days, and a post with no end is the archive or the digest of one day. Written in the FIX-07 criterion. Not done: hiding times past the post's end on its last day; one time list serves every day, and the board refuses such a time when sent, in Arabic, as it refuses any time past the end |
+| RV52-03 | accepted and fixed | In part wrong: APR-03 in `docs/requirements.md` does say 30 minutes. But the closing time differs by kind (the archive post closes at the day's end, ADR-017), so the line says each post's approval closes at the time shown on it, as each post shows it. The criterion now says that |
+| RV52-04 | accepted and fixed | True that the log did not say the eye check happened. It did, during the live redesign, at 1440 and 1024 wide with screenshots shown to the supervisor, who said the board fits; a `[note]` says so |
+| RV52-05 | accepted in part | Added: a platform's own time from a day and a time, and a full time (`at`) taking precedence (`test/board.test.ts`, RV52-05), and the history page's image link and captions (RV52-01's test). Not added: a browser test of closing the window; it is the browser's own `<dialog>` (Esc) and two lines of script, checked by eye |
+| RV52-06 | accepted and fixed | The example was not wrong in its words: the entity is "مكتب الخبير المثمن أحمد عزت علي" (from the post the supervisor quoted), misspelt "على" in the card. The CNT-13 criterion now spells it "علي", names the entity and the title, and writes "لـ<title>" as the requirement does, the ل joined to the title |
+
