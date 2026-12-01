@@ -62,7 +62,7 @@ Assumptions, waiting for the supervisor:
 - 2026-11-26 [approved] The supervisor merged pull request #8; the sector map wording and the listed assumptions still wait for confirmation
 
 ## CNT-03 · Feed design rendered from HTML
-> status: review | priority: P0 | layer: core, ui | size: M | phase: 3 | depends: CNT-02, CNT-04
+> status: done | priority: P0 | layer: core, ui | size: M | phase: 3 | depends: CNT-02, CNT-04
 
 - [ ] 1080×1350 PNG in the approved style: logo, type badge, title, sub-line, sector image, three cards (city, deadline, deposit or booklet), navy strip with site and WhatsApp (built, with the company logo; waits for the sector images of CNT-04 and the supervisor's look at the samples)
 - [x] Colors `#F55601` (the logo's, ADR-022) and `#1F2A44`, light beige background, local Cairo or Tajawal font
@@ -80,9 +80,10 @@ Assumptions (to confirm): until the logo file is given (`assets/brand/logo.svg` 
 - 2026-11-27 [note] The supervisor merged pull request #12; the card stays in review for the logo, the CNT-04 images and the supervisor's look at the samples
 - 2026-11-27 [progress] Branch `CNT-03-logo`: the company logo from the supervisor's file (`New_tender_logo.png`, a transparent PNG), its empty margins cut and scaled to 252 px high (three times the 84 px it is shown at), is `assets/brand/logo.png`, which the post shows in place of the wordmark. Test: `npm run feed:samples`, then look at `data/samples/`
 - 2026-11-27 [decision] ADR-022: the design's orange is the logo's `#F55601` (was `#E8792B`), so the post shows one orange
+- 2026-12-01 [approved] The supervisor approved it as done, after phase 4's live test on all five platforms
 
 ## CNT-04 · Sector image library
-> status: review | priority: P1 | layer: core | size: S | phase: 3 | depends: ENV-01
+> status: done | priority: P1 | layer: core | size: S | phase: 3 | depends: ENV-01
 
 - [x] 3 to 5 images per main sector, generated once with AI and kept in the project (`assets/sectors/<main sector>/`)
 - [x] The site's 39 sectors are grouped into 13 main sectors, plus `general` for a tender with no sector or an unknown one; the supervisor approved the grouping
@@ -101,6 +102,7 @@ The supervisor made the images once with an AI image tool from the prompts in `a
 - 2026-11-27 [note] The supervisor approved the images after looking at the samples
 - 2026-11-27 [fix] Review batch 17: reading the library never throws, a folder or file it cannot read is named (RV17-01); an image cut short is left out (RV17-02, start and end checked, pixels not decoded); the start's warning tested through `libraryWarning()` (RV17-03)
 - 2026-11-27 [done] `src/tenders/render/sector-images.ts`: the 39 sectors in 13 main sectors plus `general` (`IMAGE_GROUPS`), the library reader and its checks, `pickSectorImage` (never used first, else the one used longest ago, each use in `image_usage`, tenders schema step 3). `npm run images:check` (`check-images.ts`); `main` warns at start while the library is not complete. `assets/sectors/`: the supervisor's 60 images and the prompts README. `npm run feed:samples` shows each sample with its sector's image. Test: `npm test` (`test/sector-images.test.ts`, CNT-04), `npm run images:check` (says complete), `npm run feed:samples` and open `data/samples/`. The daily post takes its image when CNT-10 prepares posts
+- 2026-12-01 [approved] The supervisor approved it as done, after phase 4's live test on all five platforms
 
 ## CNT-05 · Question: name the entity or not
 > status: done | priority: P1 | layer: docs | size: S | phase: 3
@@ -134,7 +136,7 @@ Recommendation: post fewer on a short day; never reach back past 48 hours.
 - 2026-11-24 [note] The paid-teaser idea was agreed and recorded as CNT-07 (ADR-007); it also widens the pool on short days
 
 ## CNT-07 · Paid-tender teasers
-> status: review | priority: P1 | layer: core, ui | size: M | phase: 3 | depends: CNT-01, CNT-02, CNT-03, SRC-01
+> status: done | priority: P1 | layer: core, ui | size: M | phase: 3 | depends: CNT-01, CNT-02, CNT-03, SRC-01
 
 Decided with the supervisor on 2026-11-24 (ADR-007). The goal is more paid subscribers: the post shows that the tender exists and the reader subscribes to see the rest.
 
@@ -153,9 +155,10 @@ Assumption: the Telegram 09:00 "مناقصات النهارده" message stays f
 - 2026-11-27 [decision] ADR-024: every third post of the day is a teaser (`PAID_EVERY`, the 20:00 post with the default times; LinkedIn and WhatsApp stay free), a free or paid post missing takes the other kind, swap keeps the kind, and the teaser caption speaks of an opportunity
 - 2026-11-27 [done] Paid teasers. `PAID_EVERY` (`src/config.ts`, `.env.example`, default 3). The 07:00 fetch asks for `access=paid` after the free tenders and keeps the site's order in `tenders.site_rank` (tenders schema step 5, `src/tenders/site/daily-fetch.ts`); a failed paid fetch is told and the day goes on. `selectTenders` takes paid tenders in the order given (`access: 'paid'`). `src/tenders/day-posts.ts`: every n-th post is a teaser of kind `paid`, a post with no tender of its kind takes the other kind, swap keeps the kind, describe marks a teaser `🔒 مدفوعة` on the board and in the bot. `buildCaption` writes the teaser template (ADR-024) and `feedText` the teaser design (`templates/feed.html`: the lock badge and the locked card); both refuse a paid tender that came with a hidden field (`HiddenFieldsError`), which the day passes over and logs. Test: `npm test` (CNT-07 in `test/day-posts.test.ts`, `caption.test.ts`, `feed.test.ts`, `select.test.ts`, `daily-fetch.test.ts`, `config.test.ts`); `npm run feed:samples` and open `data/samples/feed-paid-teaser.png`; live: after 07:00 the board shows the 20:00 post marked `🔒 مدفوعة`
 - 2026-11-27 [fix] Review batch 21 (`docs/reviews/triage.md`): a paid fetch that does not succeed takes away the older order, so the teasers take free tenders (RV21-01); the day's posts wait for the paid fetch to end and a stop between the two fetches again at start (`fetchDone`, RV21-02); free and paid posts share one mix of sectors (`after` in `selectTenders`, RV21-03)
+- 2026-12-01 [approved] The supervisor approved it as done, after phase 4's live test on all five platforms
 
 ## CNT-08 · Daily archive post
-> status: review | priority: P1 | layer: core, ui | size: M | phase: 3 | depends: SRC-05, APR-02, CNT-03
+> status: done | priority: P1 | layer: core, ui | size: M | phase: 3 | depends: SRC-05, APR-02, CNT-03
 
 Decided with the supervisor on 2026-11-24 (ADR-008). Measured: the old site's archive appears between about 08:00 and 13:30; 109 to 650 tenders on working days, as few as 13 on a weekend day.
 
@@ -174,9 +177,10 @@ Decided with the supervisor on 2026-11-24 (ADR-008). Measured: the old site's ar
 - 2026-11-27 [note] The board and the bot still show "swap" and "new image" on an archive post (the engine's buttons are per program, not per kind); pressing them says the archive post cannot be changed
 - 2026-11-28 [fix] Review batch 22 (`docs/reviews/triage.md`, review agent): a check after the window with the day undecided writes `missing` and alerts once (RV22-01, RV22-02); a one-word sector name too long is cut letter by letter (RV22-03); the image of a post that could not be saved is deleted, more tests (RV22-04); the last "no archive" alert points at the endpoint and `SITE_API_URL` (RV22-05); `ARCHIVE_MIN_TENDERS` from 1 (RV22-06)
 - 2026-11-28 [decision] ADR-029: on a restored copy the archive check waits for the restore page, and a day's archive recorded there counts as done (ENV-06)
+- 2026-12-01 [approved] The supervisor approved it as done, after phase 4's live test on all five platforms
 
 ## CNT-09 · Daily post image from OpenAI's image API
-> status: review | priority: P1 | layer: core | size: M | phase: 3 | depends: CNT-03, CNT-04
+> status: done | priority: P1 | layer: core | size: M | phase: 3 | depends: CNT-03, CNT-04
 
 Asked by the supervisor on 2026-11-27 (ADR-023): the sector library (CNT-04) is made once by the supervisor from its prompts; the image of each day's post comes from the API.
 
@@ -196,9 +200,10 @@ Confirmed by the supervisor on 2026-11-27: the same image serves every platform 
 - 2026-11-28 [decision] ADR-026: `gpt-image-2` at `medium` quality (settings), the cap counts every image of the day, a failure pauses the API for 10 minutes, and the board names a library fallback and its reason
 - 2026-11-28 [done] Each day's post gets its own image from OpenAI (`gpt-image-2`, medium, 1536×1024 JPEG): the prompt is the title, category and sector with every number taken out, never the entity, then the library's style; it is asked only once the tender's text fits; at most `OPENAI_IMAGES_PER_DAY` (10) a Cairo day, a 2-minute limit per request and a 10-minute pause after a failure; otherwise a library image, and the board and the bot name the reason; "new image" asks OpenAI again. Files: `src/tenders/render/generated-images.ts` (new), `src/tenders/day-posts.ts`, `src/tenders/db/steps.ts` (step 7: `generated_images`, `rendered_images.generated_image` and `fallback`), `src/config.ts`, `.env.example`, `src/main.ts`, ADR-026, `docs/architecture/overview.md`; tests `test/generated-images.test.ts` (new), `test/day-posts.test.ts`, `test/config.test.ts`. Test: `npm test`; live: put `OPENAI_API_KEY` in `.env`, `npm start`, and after the day's posts are made the board shows each post with its own image (the start log names the model, quality and cap)
 - 2026-11-28 [fix] Review batch 23: an image paid for and not shown is used by the tender's next post image (RV23-01, RV23-02); a timed-out request counts in the cap (RV23-04); the "off" note fits a cap of 0 too (RV23-03); the prompt never quotes the Arabic (RV23-06); RV23-05 rejected
+- 2026-12-01 [approved] The supervisor approved it as done, after phase 4's live test on all five platforms
 
 ## CNT-10 · Prepare the day's posts after the fetch
-> status: review | priority: P0 | layer: core | size: M | phase: 3 | depends: APR-01, SRC-04, CNT-01, CNT-02, CNT-03
+> status: done | priority: P0 | layer: core | size: M | phase: 3 | depends: APR-01, SRC-04, CNT-01, CNT-02, CNT-03
 
 Found while starting APR-01: no card turned the morning's fetch into posts, which phase 3's goal needs (`docs/plan.md`). It goes on APR-01's branch, once the posts component exists.
 
@@ -218,3 +223,4 @@ Confirmed by the supervisor on 2026-11-27: LinkedIn's and WhatsApp's one post a 
 - 2026-11-27 [fix] Review batch 20 (`docs/reviews/triage.md`): prepare, swap and new image one at a time, a swap's tender kept out of other swaps (RV20-01); a time that closed while the images were made dropped, not the whole day, and the `day-posts` job every 15 minutes while a failure lasts (RV20-02); `rendered_images` (tenders step 4): a new image drawn from the captions' record and never the image shown (RV20-03, RV20-04); an image's use written once its PNG is made (RV20-05); the list made again without a tender passed over (RV20-06); more tests (RV20-07)
 - 2026-11-27 [decision] ADR-024 (on CNT-07's branch): every third post of the day is a paid teaser, a post with no tender of its kind left takes the other kind, and swap keeps the kind
 - 2026-11-28 [decision] ADR-029: on a restored copy the day's posts wait for the restore page; the job's next run after it makes the day (ENV-06)
+- 2026-12-01 [approved] The supervisor approved it as done, after phase 4's live test on all five platforms

@@ -71,7 +71,7 @@ Found while testing SRC-01: in `I:\wamp64\www\Laravel6` no migration creates `us
 - 2026-11-25 [approved] The supervisor approved the merge of branch `SRC-07-import-sectors` (one local pull request for SRC-01, SRC-05, ENV-03, SRC-02, SRC-06, SRC-07). The code is on the old site's branch `SRC-01-social-tenders-api`
 
 ## ENV-04 · Daily database backup
-> status: review | priority: P1 | layer: infra | size: S | phase: 4 | depends: SRC-04, APR-01
+> status: done | priority: P1 | layer: infra | size: S | phase: 4 | depends: SRC-04, APR-01
 
 Found while writing the architecture overview (ARC-01): the database lives only on the admin's PC. ADR-014, ADR-028.
 
@@ -91,9 +91,10 @@ Found while writing the architecture overview (ARC-01): the database lives only 
 - 2026-11-28 [decision] ADR-028: without `BACKUP_DIR` the copies go to `<DATA_DIR>/backups` with a start warning; each copy marks itself; the restore page, the automatic stop on a restored copy and the restore drill move to ENV-06 (the supervisor, 2026-11-28)
 - 2026-11-28 [done] `src/engine/db/backup.ts` (new): `createBackup(db, { dir, keep })`; `run()` makes the day's copy `tendershare-YYYY-MM-DD.db` with better-sqlite3's online `backup()` under a `.part` name, writes `backup_copy` and `last_backup` into the copy (one file, journal mode delete), renames it once whole, then records `last_backup` in the running database and deletes the program's copies past `keep`; any other file in the folder stays. `src/program.ts`: the `backup` option, the hourly job `database-backup` and a run at start; a failure is logged each time, alerted once a day, and never stops the program. `src/config.ts`: `BACKUP_DIR` (default `<DATA_DIR>/backups`, inside the project only under `data/`), `BACKUP_KEEP` (14, 1 to 365), `backupWarning`; `src/main.ts` warns at start when the copies are inside `DATA_DIR`. README: "Backups and restoring a copy" with ADR-014's steps (and the Windows environment note). ADR-028; `docs/architecture/overview.md`. Tests: `test/backup.test.ts` (new), `test/program.test.ts`, `test/config.test.ts` (names start "ENV-04"), passing in Cairo and UTC. How to test: `npm test`; live: `npm start`, the log says "Database copied to …" and the warning about the same PC; `data/backups/tendershare-<today>.db` exists; restart and no second copy is made
 - 2026-11-28 [fix] Review batch 25: RV25-01 a folder named `..backups` in the project is refused; RV25-03 only files holding a copy's mark are counted and deleted; RV25-04 leftover parts deleted; RV25-05 pruning at every check, a failed delete logged and tried again; RV25-02, RV25-06 README restore steps: a hand start stopped and checked by `main.ts` and `/health`, targets `approved` or `publishing`
+- 2026-12-01 [approved] The supervisor approved it as done, after phase 4's live test on all five platforms
 
 ## ENV-06 · Restore page and a restored copy that stops publishing
-> status: review | priority: P1 | layer: core, ui | size: S | phase: 4 | depends: ENV-04, APR-04
+> status: done | priority: P1 | layer: core, ui | size: S | phase: 4 | depends: ENV-04, APR-04
 
 Split from ENV-04 (ADR-028). Needed before the first publisher (PUB-01): until something is published, no post can be missing from a copy.
 
@@ -113,6 +114,7 @@ Split from ENV-04 (ADR-028). Needed before the first publisher (PUB-01): until s
 - 2026-11-28 [fix] Review batch 26 (Codex): RV26-01 nothing new while restoring, every unsettled target listed, a duplicate record of a listed post refused; RV26-02 "not published" refused for a target with a platform ID; RV26-03 an archive day can be recorded and counts as done; RV26-04 tender IDs and days checked, Arabic digits read; RV26-05 a record that fails part way leaves nothing (tests in `test/restore.test.ts`, `test/archive-post.test.ts`, `test/day-posts.test.ts`)
 - 2026-11-28 [fix] Review batch 27 (Codex, re-review of batch 26): RV27-01 nothing expires while restoring, and an item recorded on the restore page for a platform is never approved there again (a copy's target revived after cannot repeat it); RV27-02 the swap is refused on a copy before the idea picks, and never swaps in an item recorded on one of the post's platforms; RV27-03 a tender ID is any whole number above 0 that fits, as the API contract takes it
 - 2026-11-28 [note] Task Scheduler steps of the restore drill run with the supervisor's permission, in a throwaway worktree with a test `.env` (port 4310, no tokens, a closed site port) and a task named `TenderShare-drill` (both scripts take `-TaskName`, so no real task was touched): `task-install.ps1 -StartNow` started it hidden and made the start copy; step 1 `task-remove.ps1` left no node and no board, also after 5 minutes 40 seconds; steps 2 and 3 as written; step 4 `task-install.ps1 -StartNow` started it from the copy with the red bar, the restore link and the start warning naming the copy and `KILL_SWITCH=on`; "done" left only the setting's stop; `KILL_SWITCH=off`, steps 1 and 4 again: no stop. The drill task and worktree were removed after
+- 2026-12-01 [approved] The supervisor approved it as done, after phase 4's live test on all five platforms
 
 ## ENV-05 · Database and scheduler
 > status: done | priority: P0 | layer: core, infra | size: M | phase: 3 | depends: ENV-01
