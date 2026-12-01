@@ -24,7 +24,7 @@ description: Requirements from docs/requirements.md, EXT module. After the first
 - 2026-11-23 [created]
 
 ## EXT-03 · Click tracking in both sites
-> status: review | priority: P1 | layer: core | size: M | phase: 4 | depends: SRC-02
+> status: done | priority: P1 | layer: core | size: M | phase: 4 | depends: SRC-02
 
 A change in both sites, the old one first (ADR-003). Moved to the publishing phase so paid teasers (CNT-07) are measured from the start (ADR-007).
 
@@ -51,6 +51,7 @@ A change in both sites, the old one first (ADR-003). Moved to the publishing pha
 - 2026-11-29 [progress] Review batch 35 (the new site's part): no findings
 - 2026-11-29 [note] The supervisor chose to move the new system's website part (FE-40, by the website developer) to its own card, FIX-04, so this card can go to review
 - 2026-11-29 [done] Post links carry `?s=<platform>` (`src/tenders/content/caption.ts`, `src/tenders/day-posts.ts`); the old site records the click in `social_clicks` and forwards with `utm_source` (`HomeController::short`); the new system's backend records it in `api/legacy/resolve` (`SocialClickRecorder`), its website waits on FE-40 (FIX-04). ADR-036, ADR-037, ADR-038; reviews 33 to 35. Test: `npm test` ("EXT-03"); in each site `php vendor/bin/phpunit --filter SocialClicksTest` on a local testing database
+- 2026-12-01 [approved] The supervisor approved it as done, after phase 4's live test on all five platforms
 
 ## EXT-04 · Educational posts
 > status: todo | priority: P3 | layer: core | size: M | phase: 6 | depends: APR-01

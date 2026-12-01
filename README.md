@@ -6,12 +6,13 @@
 
 Needs Windows, Git and **Node.js 22.18 or later** (an LTS release; the program runs its TypeScript directly).
 
-1. Get the code and install. On the admin's machine install a release tag, never a branch (`docs/process.md` §7); for development, skip the `checkout`:
+1. Get the code and install. On the admin's machine install a release tag, never a branch (`docs/process.md` §7), with `npm ci`, which installs exactly the versions in `package-lock.json`; for development, skip the `checkout` and use `npm install`. Then install the Chromium that Playwright drives: it draws the post images and runs the LinkedIn and WhatsApp publishers:
    ```
    git clone <repository URL> TenderShare
    cd TenderShare
    git checkout v<version>
-   npm install
+   npm ci
+   npx playwright install chromium
    ```
 2. Copy `.env.example` to `.env` and fill it in. `SITE_API_URL` is the site the program reads (the old system today), `SOCIAL_API_SECRET` is the key the site's `.env` holds ([docs/specs/api-contract.md](docs/specs/api-contract.md)). `.env` and the `data/` folder never go to Git. A variable of the same name set in Windows (System or User environment variables) wins over `.env`, so leave the program's settings out of Windows: an old `OPENAI_API_KEY` there once hid the one in `.env`.
    For the Telegram approval bot (APR-02): make a bot with BotFather, put its token in `TELEGRAM_BOT_TOKEN`, start the program, send the bot `/start` and read your chat ID in the log (`ignored an update from chat …`), then put it in `TELEGRAM_CHAT_IDS` and start again. Without a token the bot is off and alerts go to the log only.
@@ -53,6 +54,19 @@ Needs Windows, Git and **Node.js 22.18 or later** (an LTS release; the program r
    powershell -ExecutionPolicy Bypass -File scripts\task-install.ps1 -StartNow
    ```
    It starts at logon and, if it stops, again within 5 minutes. To stop and remove it: `powershell -ExecutionPolicy Bypass -File scripts\task-remove.ps1`. Stopping the task alone is not enough: it leaves node running and the 5-minute repeat starts it again. So before running `npm start` by hand, run `task-remove.ps1`, and afterwards `task-install.ps1` again.
+
+## Updating to a new release
+
+In PowerShell in the program's folder:
+```
+powershell -ExecutionPolicy Bypass -File scripts\task-remove.ps1
+git fetch --tags
+git checkout v<new version>
+npm ci
+npx playwright install chromium
+powershell -ExecutionPolicy Bypass -File scripts\task-install.ps1 -StartNow
+```
+`.env` and `data/` stay as they are. Add any new setting the release's `CHANGELOG.md` section names from `.env.example` to `.env`. The database steps run at start and never delete data. The start log says `TenderShare <new version> started`.
 
 ## Backups and restoring a copy
 

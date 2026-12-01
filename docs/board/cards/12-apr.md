@@ -7,7 +7,7 @@ description: Requirements from docs/requirements.md, APR module. Nothing is publ
 ---
 
 ## APR-01 · Approval board on localhost
-> status: review | priority: P0 | layer: ui, core | size: L | phase: 3 | depends: CNT-03
+> status: done | priority: P0 | layer: ui, core | size: L | phase: 3 | depends: CNT-03
 
 - [x] Columns by state: waiting, approved, published, failed
 - [x] Each card shows the image, caption, time and platforms; caption, time and platforms can be edited
@@ -22,9 +22,10 @@ description: Requirements from docs/requirements.md, APR module. Nothing is publ
 - 2026-11-27 [note] A post published on one platform and still waiting on another shows in both columns, one card per column with that column's platforms
 - 2026-11-27 [done] The posts component and the board. `src/engine/posts/posts.ts`: create, list, approve and reject at a revision, edit caption, time and platforms, replace content (regenerate, swap); each change in one transaction and written to `events`; any change makes a new revision and puts approved targets back to waiting; content fixed once a target is publishing, published or unknown; no time after the post's end. Schema step 2 (`src/engine/db/steps.ts`). `src/engine/board/page.ts` and `server.ts`: four columns, edit forms, the buttons through htmx (served locally, `htmx.org` 2.0.11); answers only a Host of 127.0.0.1 or localhost, and an action only with htmx's header and no foreign Origin; refusals shown in Arabic. `src/program.ts` hands the board the posts and the idea's actions. Tests: `test/posts.test.ts`, `test/board.test.ts` (names start "APR-01"). How to test: `npm test`; `npm start` and open `http://127.0.0.1:4300` (empty until CNT-10 prepares posts; a post can be added by hand with `createPosts(db).create(...)`)
 - 2026-11-27 [fix] Review batch 16: the board refuses to be shown in another site's frame (RV16-01); published and failed cards show their captions (RV16-02); an unexpected error is logged and shown, not a silent 500 (RV16-03); a day or minute that does not exist is refused (RV16-04); tests for a change failing part way (RV16-05) and step 2 on an existing database (RV16-06)
+- 2026-12-01 [approved] The supervisor approved it as done, after phase 4's live test on all five platforms
 
 ## APR-02 · Telegram approval bot
-> status: review | priority: P0 | layer: core | size: M | phase: 3 | depends: APR-01
+> status: done | priority: P0 | layer: core | size: M | phase: 3 | depends: APR-01
 
 - [x] After the 07:00 run it sends each post (image, caption, time) with approve, reject and swap buttons
 - [x] A press updates the same post the board shows
@@ -36,9 +37,10 @@ description: Requirements from docs/requirements.md, APR module. Nothing is publ
 - 2026-11-27 [note] The bot does not wait for the 07:00 run: every minute it sends each post with a target waiting for approval, at its current revision, that it has not sent yet, so the day's posts go out within a minute of the run (CNT-10 makes them) and a post changed on the board is sent again. Reject asks to confirm, as on the board. A message from another chat is logged with its chat ID, which is how the admin finds theirs for `TELEGRAM_CHAT_IDS`: a token with no chat IDs is allowed for that, and the start warns that the bot answers no chat. Alerts (expiry, a failed fetch) go to the log and to the admin's chats
 - 2026-11-27 [done] `src/engine/telegram/bot.ts`: the grammY approval bot (image, then the post's times and captions with approve, reject and swap buttons carrying the revision; buttons taken off older messages; one sync at a time; a chat Telegram refuses or a network failure logged once; the token kept out of the log); `src/engine/posts/actions.ts`: the approve, reject, regenerate and swap actions shared by the board and the bot; engine schema step 3 `bot_messages`; `src/program.ts`: the bot made before expiry so the start's alerts reach the chats, started after the board, the one-minute job `telegram-offer`, `program.alert` for the idea's jobs; settings `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_IDS` (grammY 1.48, ADR-009). Tests: `test/approval-bot.test.ts` on a fake Telegram, `test/program.test.ts`, `test/config.test.ts`, `test/database.test.ts` (names start "APR-02"). How to test: `npm test`; live: a BotFather token in `.env`, send the bot `/start`, read the chat ID in the log, put it in `TELEGRAM_CHAT_IDS`, start again and send `/start`: the bot answers
 - 2026-11-27 [fix] Review batch 19 (`docs/reviews/triage.md`): the stop waits for presses being handled and survives Telegram not answering it (RV19-01, RV19-06); buttons that could not come off for now stay to do (RV19-02); a photo is not sent twice when only its message failed (RV19-03); an unreadable image costs only its photo (RV19-04); a late "back" never gives buttons back (RV19-05)
+- 2026-12-01 [approved] The supervisor approved it as done, after phase 4's live test on all five platforms
 
 ## APR-03 · No publishing without approval
-> status: review | priority: P0 | layer: core | size: S | phase: 3 | depends: APR-01
+> status: done | priority: P0 | layer: core | size: S | phase: 3 | depends: APR-01
 
 - [x] Only an approved post can reach a publisher
 - [x] A scheduled post (`free`, `paid`, `digest`) not approved 30 minutes before its time is not published, and the admin is alerted; an archive post is published as soon as it is approved, until the end of its day, and dropped after (ADR-008)
@@ -52,9 +54,10 @@ description: Requirements from docs/requirements.md, APR module. Nothing is publ
 - 2026-11-27 [note] The alert goes to the log for now (`Alert: …`); APR-02 sends it on Telegram. A target that expired can be given a new time whose approval is still open: it waits for approval again, and shows under "فشل" on the board the day it expired. Missed approved targets (PUB-07), the kill switch (APR-04) and the daily limits (PUB-03 to PUB-05) are checked by their own cards in `due` and `claim`
 - 2026-11-27 [done] `src/engine/posts/posts.ts`: a rule per post kind (`KindRule`, the tender kinds in `src/tenders/kinds.ts`); each target's approval deadline (30 minutes before its time, or the post's end for one that goes out once approved); `approve` expires a late target in the same transaction instead of approving it; every new time (create, time, added platform) must leave its approval open; `expire` closes late prepared targets and approved ones whose post ended; `due` and `claim`, the only way to `publishing`, at the current revision. `src/program.ts`: expiry before the board starts, then the one-minute job `approval-expiry`, with an alert per target. Board: the approval message names a late platform; expired targets under "فشل" with a time form. Tests: `test/approval-rules.test.ts`, `test/board.test.ts`, `test/program.test.ts` (names start "APR-03"), passing in Cairo and UTC. How to test: `npm test`
 - 2026-11-27 [fix] Review batch 18: RV18-01 deadlines and due times compared as moments, so Cairo's clock changes count right (a minute the clock skips is refused); RV18-02 a post's end must be a real minute; RV18-03 every expired target, by the job or a late approval, alerted once through `onExpired`; RV18-04 the board shows an expired target the day it expired
+- 2026-12-01 [approved] The supervisor approved it as done, after phase 4's live test on all five platforms
 
 ## APR-04 · Kill switch
-> status: review | priority: P1 | layer: core, ui | size: S | phase: 3 | depends: APR-01
+> status: done | priority: P1 | layer: core, ui | size: S | phase: 3 | depends: APR-01
 
 - [x] A switch on the board and a setting stop all publishing at once
 - [x] While it is on, no publisher runs and the board shows it clearly; nothing is scheduled on a platform, so nothing gets out while it is on (ADR-015)
@@ -66,9 +69,10 @@ description: Requirements from docs/requirements.md, APR module. Nothing is publ
 - 2026-11-28 [decision] ADR-027: the board switch and `KILL_SWITCH` in `.env`, either stops, the board's kept over a restart and unable to lift the setting's; approved targets held past their time follow PUB-07's one-hour rule when it goes off; no switch in the bot
 - 2026-11-28 [done] The kill switch: `KILL_SWITCH=on` in `.env` or the board's "⛔ وقّف كل النشر" (one press; turning it back asks first) stops all publishing; while on, `posts.due()` gives nothing and `posts.claim()` moves nothing to `publishing`, and the board shows a red bar with the reason. The board's switch is kept in `settings_state` over a restart and cannot lift the setting's; the start log says when it is on. `posts.beforeRetry()` is what a publisher asks before each retry: with the switch on the retry is dropped and the target is back to `approved` (event `retry dropped`). No publisher exists yet (phase 4): PUB-02 to PUB-05 call `beforeRetry()`, and a sent request's answer is recorded by PUB-06; held targets past their time follow PUB-07 (ADR-027). Files: `src/engine/posts/posts.ts`, `src/engine/board/page.ts`, `src/engine/board/server.ts`, `src/program.ts`, `src/main.ts`, `src/config.ts`, `.env.example`, ADR-027, `docs/architecture/overview.md`; tests `test/kill-switch.test.ts` (new), `test/config.test.ts`, `test/program.test.ts`. Test: `npm test`; live: `npm start`, press "⛔ وقّف كل النشر" on the board, the red bar shows; restart and it is still on; "رجّع النشر" lifts it; with `KILL_SWITCH=on` in `.env` the board says only `.env` lifts it
 - 2026-11-28 [fix] Review batch 24: RV24-02 `beforeRetry` leaves a target with a platform ID `publishing` (never sent twice); RV24-05 the confirm text tells the one-hour rule; RV24-07 `.env.example` says the setting needs a restart; RV24-09 turning the switch to what it is keeps its time; RV24-01, RV24-04, RV24-06 PUB-07 now comes before PUB-01, and PUB-06, PUB-04 and PUB-05 have `beforeRetry` criteria; RV24-08 tests on targets not publishing
+- 2026-12-01 [approved] The supervisor approved it as done, after phase 4's live test on all five platforms
 
 ## APR-05 · Approval board redesigned for a quick, safe decision
-> status: review | priority: P2 | layer: ui | size: M | phase: 4 | depends: APR-01
+> status: done | priority: P2 | layer: ui | size: M | phase: 4 | depends: APR-01
 
 The supervisor saw the board on 2026-11-30 with one paid post: three empty columns took three quarters of the screen,
 the post sat in a narrow column, the time showed in two formats with the browser's date field repeated per platform,
@@ -97,9 +101,10 @@ Assumption: the board stays server-rendered HTML with htmx (ADR-010), with no ne
 - 2026-11-30 [done] The board rebuilt as approved: a status bar (the day, the last fetch from the idea, the next post, the kill switch), the waiting posts large with when approval closes (amber under an hour), times in one Arabic format, one time for all platforms (`setTimes`, `/posts/:id/times`) and a platform's own on request, the image opening full size, the buttons in one row; a side of approved, published today and what needs the admin; `list()` keeps published posts only the day of their time. Files: `src/engine/board/page.ts`, `src/engine/board/server.ts`, `src/engine/posts/posts.ts` (`approvalClosesAt`, `setTimes`), `src/engine/posts/actions.ts` (`StatusNote`), `src/tenders/site/daily-fetch.ts` (`lastFetchNote`), `src/main.ts`. Test: `npx vitest run test/board.test.ts test/posts.test.ts test/daily-fetch.test.ts`; by eye: open `http://127.0.0.1:4300` after a restart, at 1440 and 1024 wide
 - 2026-11-30 [fix] Review batch 44 (RV44-01 to 05): new image and swap back on an approved post, "published today" by when it went out (`publishedToday`), a post up to an hour late counted as the next one, the time left counted down on an open page, and a failed paid fetch shown in the status bar
 - 2026-11-30 [fix] The pull request's checks failed: CI runs in UTC and the status bar test expected Cairo time; `test/board.test.ts` now sets `TZ=Africa/Cairo` as the other time tests do (the program sets it in `src/main.ts`)
+- 2026-12-01 [approved] The supervisor approved it as done, after phase 4's live test on all five platforms
 
 ## APR-06 · History page
-> status: review | priority: P2 | layer: ui, core | size: M | phase: 4 | depends: APR-05
+> status: done | priority: P2 | layer: ui, core | size: M | phase: 4 | depends: APR-05
 
 The supervisor's request on 2026-11-30, with APR-05's mockup: history grows every day, so it cannot sit on the board.
 Everything it needs is in the database already (posts, their targets with links, and `events`): this card shows it.
@@ -120,9 +125,10 @@ Assumption: the engine searches by item ID (`post_items`), and the tender idea n
 - 2026-11-30 [start] The history page on the approved mockup, branch `APR-06-history-page` from main after APR-05
 - 2026-11-30 [done] `/history` as approved, read only: a day per page by each post's first time (newest first, the nearest days with posts), a range of at most 31 days, platform and state filters, a search by tender number or archive day whatever the day; each post with its platforms' states, links and reasons, who decided, and its record ("السجل"); linked from the header (now on every page) and from "اتنشر النهارده". Files: `src/engine/board/history.ts` (new), `src/engine/board/page.ts` (`shell`, header), `src/engine/board/server.ts`, `src/engine/posts/posts.ts` (`history`, `nearDays`, `events`), `src/program.ts`, `src/main.ts` (`searchLabel`). Test: `npx vitest run test/history.test.ts`; by eye: `http://127.0.0.1:4300/history` after a restart, at 1440 and 1024 wide
 - 2026-11-30 [fix] Review batch 45 (RV45-01 to 05): a post sent again or given a platform waits for a new approval in the summary, the search finds a tender swapped out, a retry keeps why the attempt before failed (`retrying` and `retry dropped` events), a closed record stays hidden on a narrow screen, and tests for the links
+- 2026-12-01 [approved] The supervisor approved it as done, after phase 4's live test on all five platforms
 
 ## APR-07 · A switch per platform
-> status: review | priority: P1 | layer: core, ui | size: M | phase: 4 | depends: APR-04, APR-05
+> status: done | priority: P1 | layer: core, ui | size: M | phase: 4 | depends: APR-04, APR-05
 
 The supervisor's request on 2026-11-30, before the first real test posts: every publisher is set up, so a test on one platform needs the others off (S10, ADR-046). The supervisor chose to build it before the test posts.
 
@@ -147,3 +153,4 @@ Assumption: a platform can still be added to a post by hand while its switch is 
 - 2026-11-30 [fix] RV50-02 to 06: the day waits with every platform off; the missed-time alert names a platform switched off; a switch clicked to what it is logs nothing; the archive says once a day it waits; a program test for the switches shown
 - 2026-11-30 [fix] RV51-01, RV51-03: the archive still off after its window is decided missing with that reason and no alert; a test for the digest-only day
 - 2026-11-30 [note] Used for the first real Telegram test post: Facebook, Instagram, LinkedIn and WhatsApp off on the board, post 1 on Telegram only, approved on the board at the supervisor's request, published at 23:30 with nothing sent elsewhere
+- 2026-12-01 [approved] The supervisor approved it as done, after phase 4's live test on all five platforms
