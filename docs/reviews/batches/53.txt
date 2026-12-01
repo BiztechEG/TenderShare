@@ -1,0 +1,10 @@
+Batch 53: card CNT-12 (the program follows the site's corrected sector names), branch CNT-12-corrected-sector-names,
+commit 0b0af59, stacked on FIX-07. Diff: tools/review/logs/batch-53.diff
+(git diff FIX-07-board-as-approved...CNT-12-corrected-sector-names).
+Read the card CNT-12 in docs/board/cards/11-cnt.md and docs/adr/048-sector-names-corrected-at-the-source.md.
+Focus on: src/tenders/content/sector-names.ts (FORMER_NAMES, looseName, sectorKey, unknownSectors) and its users:
+caption.ts, select.ts, render/sector-images.ts, site/compare.ts (ADR-011 moves), site/contract-check.ts (unknown
+sectors as differences); the re-keyed tables in content/sectors.ts and render/sector-images.ts (39 names); whether
+looseName can make two different sectors match, and whether any code still compares sector names directly.
+Tests: test/sector-names.test.ts, test/contract-check.test.ts and the re-keyed fixtures.
+Run no builds or tests. Do not open .env or data/.

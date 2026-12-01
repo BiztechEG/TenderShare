@@ -40,7 +40,8 @@ export const FORMER_NAMES: Readonly<Record<string, string>> = {
 
 /**
  * The spelling differences that do not change a sector: hamza forms and seats (شئون and شؤون), ة and ه, ى and ي, a
- * spaced `و`, extra spaces. They are ignored when names are matched.
+ * spaced `و`, extra spaces. They are ignored when names are matched. So a new sector the site adds that differs from
+ * a known one only by these is taken for it and does not fail the contract check (RV53-04); no two of the 39 do.
  */
 export function looseName(name: string): string {
   return name

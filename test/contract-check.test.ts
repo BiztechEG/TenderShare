@@ -94,6 +94,29 @@ describe('SRC-03 comparing the tenders', () => {
     expect(result.allowed).toHaveLength(2);
   });
 
+  it('CNT-12, RV53-01: allows them under the former names too, and with one system corrected and the other not', () => {
+    const OLD_BOOKS = 'كتب و ادوات مكتبية';
+    const OLD_COMPUTERS = 'اجهزة حاساب و برمجيات';
+    const pairs: [string, string][] = [
+      [OLD_BOOKS, OLD_COMPUTERS],
+      [BOOKS, OLD_COMPUTERS],
+      [OLD_BOOKS, COMPUTERS],
+    ];
+    for (const [books, computers] of pairs) {
+      const copier = tender({ id: 5, category: COPIER, sector: books });
+      const none = tender({ id: 6, category: null, sector: null });
+      const result = compareTenders('free', [copier, none], [{ ...copier, sector: computers }, { ...none, category: UNCATEGORIZED, sector: computers }]);
+      expect(result.differences, `${books} / ${computers}`).toEqual([]);
+      expect(result.allowed).toHaveLength(2);
+      expect(compareTenders('free', [copier], [{ ...copier, sector: computers, city: 'الجيزة' }]).allowed).toEqual([]);
+      expect(compareTenders('free', [{ ...copier, sector: computers }], [{ ...copier, sector: books }]).allowed).toEqual([]);
+    }
+    const day = '2026-10-16';
+    const old = archive(day, [['المقاولات', 80], [OLD_COMPUTERS, 40], [OLD_BOOKS, 30]]);
+    expect(compareArchives(day, old, archive(day, [['المقاولات', 80], [OLD_COMPUTERS, 45], [OLD_BOOKS, 25]])).allowed).toHaveLength(1);
+    expect(compareArchives(day, old, archive(day, [['المقاولات', 80], [OLD_COMPUTERS, 35], [OLD_BOOKS, 35]])).differences).toHaveLength(2);
+  });
+
   it('refuses the same pairs the other way round, in another category, or with any other field different', () => {
     const cases: [Partial<Tender>, Partial<Tender>][] = [
       [{ category: COPIER, sector: COMPUTERS }, { category: COPIER, sector: BOOKS }],
@@ -360,6 +383,15 @@ describe('SRC-03 the check over both systems', () => {
     expect(report.differences.filter((d) => d.includes('sector'))).toEqual([
       expect.stringMatching(/^legacy free tenders since \S+: sector "قطاع جديد" is not one the program knows .*\(CNT-12\)$/),
       expect.stringMatching(/^new free tenders since \S+: sector "قطاع جديد" is not one the program knows/),
+    ]);
+  });
+
+  it("CNT-12, RV53-03: an archive sector the program knows under neither name is a difference, once for each system", async () => {
+    const odd = archive('2026-11-26', [[KNOWN, 74], ['قطاع جديد', 9]]);
+    const report = await run(fake({ legacy: { free: [t1], archive: odd }, new: { free: [t1], archive: odd } }).fetchFn);
+    expect(report.differences).toEqual([
+      expect.stringMatching(/^legacy archive 2026-11-26: sector "قطاع جديد" is not one the program knows .*\(CNT-12\)$/),
+      expect.stringMatching(/^new archive 2026-11-26: sector "قطاع جديد" is not one the program knows/),
     ]);
   });
 });

@@ -259,6 +259,7 @@ A review of the first day's posts (S12) found misspelled sector names from the s
 - 2026-12-01 [decision] ADR-048: names corrected at the source; the program knows each sector under its corrected and its former name; the contract check fails on one it does not know
 - 2026-12-01 [note] The supervisor corrected the names the same day; the live database (read-only, `tender_reader`) holds the 39 corrected names with their slugs unchanged, one more than the list given ("تكنولوجيا واتصالات")
 - 2026-12-01 [done] Tables re-keyed to the corrected names (`src/tenders/content/sectors.ts`, `src/tenders/render/sector-images.ts`, `src/tenders/site/compare.ts`); `FORMER_NAMES` and `sectorKey` (`src/tenders/content/sector-names.ts`) used by the caption wording, the image groups, the day's sector mix and the contract check, which names unknown sectors. Test: `npm test` ("CNT-12", `test/sector-names.test.ts`, `test/contract-check.test.ts`)
+- 2026-12-01 [fix] Review batch 53: tests for the ADR-011 moves under the former names and with one system corrected (RV53-01), a former and a corrected name as one sector in the day's mix (RV53-02) and an unknown archive sector (RV53-03); the limit of the loose match written beside `looseName` (RV53-04); `docs/specs/api-contract.md` says the two moves take either name (RV53-05)
 
 ## CNT-13 · A free tender's opening sentence without "طارحة"
 > status: todo | priority: P1 | layer: core | size: S | phase: 4 | depends: CNT-02
