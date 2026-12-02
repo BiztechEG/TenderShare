@@ -174,7 +174,7 @@ Assumption: the publishers send the image as they send a made one; a JPEG goes o
 - 2026-12-01 [created] The supervisor's request while redesigning the board live (S11); from the board only, PNG and JPEG up to 8 MB
 
 ## APR-09 · A desktop icon that opens the board
-> status: review | priority: P2 | layer: infra, docs | size: S | phase: 5 | depends: ENV-01
+> status: done | priority: P2 | layer: infra, docs | size: S | phase: 5 | depends: ENV-01
 
 The supervisor asked on 2026-12-01 (S13) how the admin opens the board: by typing `http://127.0.0.1:4300` in a browser. They chose an icon on the desktop made by the install, with an icon of its own.
 
@@ -190,3 +190,4 @@ The supervisor asked on 2026-12-01 (S13) how the admin opens the board: by typin
 - 2026-12-01 [done] `assets/brand/icon.ico` (the logo's gavel on a white rounded square, 16 to 256 px); `scripts/task-install.ps1` writes `TenderShare.url` on the desktop (`BOARD_PORT` from `.env`, 4300 when unset), `scripts/task-remove.ps1` removes it; README and `docs/architecture/overview.md`. Test: the icon parts of both scripts run on this machine; the icon is on the desktop now
 - 2026-12-01 [note] The supervisor confirmed the icon works on the desktop
 - 2026-12-01 [fix] Review batch 54: the install reads `BOARD_PORT` as the program does: Windows' environment first, then `.env` with quotes, `export` and a comment allowed, and warns about a value outside 1024 to 65535 instead of failing (RV54-01 to RV54-03); README says to run the install again after changing `BOARD_PORT` (RV54-04); the scripts' paths fixed here, in `CLAUDE.md` and in PM-03 (RV54-05). How to test (RV54-06): run `powershell -ExecutionPolicy Bypass -File scripts\task-install.ps1`; the TenderShare icon with the gavel is on the desktop and a double click opens the board; set `BOARD_PORT` to another port in `.env`, run the install again: the icon opens that port (and `BOARD_PORT=80` gives a warning and 4300); run `scripts\task-remove.ps1`: the icon is gone
+- 2026-12-02 [approved] the supervisor, after the squash merge of pull request #49

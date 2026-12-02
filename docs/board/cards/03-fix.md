@@ -121,7 +121,7 @@ test run adds an `ERROR The log folder could not be made in …\a-file` line to 
 - 2026-12-01 [approved] The supervisor approved it as done, after phase 4's live test on all five platforms
 
 ## FIX-07 · The board matches its approved mockup
-> status: review | priority: P2 | layer: ui | size: M | phase: 4 | depends: APR-05, APR-07
+> status: done | priority: P2 | layer: ui | size: M | phase: 4 | depends: APR-05, APR-07
 
 Found on 2026-12-01: the supervisor opened the board and said it does not match the mockup approved for APR-05 (the
 mockup in APR-05's log). Compared side by side at 1440 wide, with posts waiting and without: the header is two dark rows
@@ -153,3 +153,4 @@ they are (APR-01, APR-03, APR-04, APR-07): the page's layout only, redesigned li
 - 2026-12-01 [progress] The time and platforms panel redone (`timeInput` gives a day and a time; `/posts/:id/time` and `/times` take `day` and `time` as well as `at`), the platforms as coloured toggles, and one style for every button, select, date and text field (the board, the history page, the restore page). Test: `npx vitest run test/board.test.ts`; by eye: open "✎ غيّر الميعاد أو المنصات" on a post
 - 2026-12-01 [note] Checked by eye during the live redesign at 1440 and 1024 wide (screenshots shown to the supervisor); the supervisor said the board fits ("البورد مناسبة")
 - 2026-12-01 [fix] Review batch 52: the history page's image window shows the captions of all the post's platforms, a rejected post's too (RV52-01); tests for one platform's own day and time and for a full time coming first (RV52-05); the criteria say the 14-day cap and the rule line as written (RV52-02, RV52-03)
+- 2026-12-02 [approved] the supervisor, after the squash merge of pull request #47
