@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { captionOver } from '../src/engine/caption-limits.ts';
 import { buildCaption, buildDigestCaption, CTA_LINE, GENERIC_ENTITY, HiddenFieldsError, longDate, SUBSCRIBE_LINE, WHATSAPP_LINE } from '../src/tenders/content/caption.ts';
 import { SECTORS } from '../src/tenders/content/sectors.ts';
 import type { Tender } from '../src/tenders/site/tender.ts';
@@ -29,7 +30,7 @@ describe('CNT-02 the approved template', () => {
     expect(buildCaption(example(), 'real').feed).toBe(
       [
         '⚡ مناقصة عامة | أجهزة حاسب وبرمجيات',
-        'الهيئة القومية للأنفاق طارحة مناقصة عامة لـتوريد أجهزة كمبيوتر ومستلزماتها.',
+        'مناقصة عامة من الهيئة القومية للأنفاق لتوريد أجهزة كمبيوتر ومستلزماتها.',
         '📍 القاهرة',
         '📅 متاحة لحد: الخميس 10 ديسمبر 2026',
         '💰 التأمين: 50,000 ج.م | الكراسة: 500 ج.م',
@@ -49,7 +50,7 @@ describe('CNT-02 the approved template', () => {
   });
 
   it('drops the period the title already ends with, so the sentence has one', () => {
-    expect(buildCaption(example({ title: 'توريد أجهزة كمبيوتر .' }), 'real').feed).toContain('لـتوريد أجهزة كمبيوتر.\n');
+    expect(buildCaption(example({ title: 'توريد أجهزة كمبيوتر .' }), 'real').feed).toContain(' لتوريد أجهزة كمبيوتر.\n');
   });
 
   it('collapses the spaces of the API values, so a sector sent with two spaces still finds its wording', () => {
@@ -78,7 +79,7 @@ describe('CNT-02 a value the API does not have', () => {
   });
 
   it('says "عملية" in the opening sentence when the type is missing (ADR-018)', () => {
-    expect(buildCaption(example({ type: null }), 'real').feed).toContain('الهيئة القومية للأنفاق طارحة عملية لـتوريد');
+    expect(buildCaption(example({ type: null }), 'real').feed).toContain('\nعملية من الهيئة القومية للأنفاق لتوريد');
   });
 
   it('drops the "who is it for" line and the sector hashtag for a sector not in the map, or no sector', () => {
@@ -95,13 +96,13 @@ describe('CNT-02 a value the API does not have', () => {
     expect(feed).not.toContain('غير محدد');
     expect(feed).not.toContain('⚡');
     expect(feed).not.toContain('📍');
-    expect(feed).toContain(`${GENERIC_ENTITY} طارحة عملية لـ`);
+    expect(lines(feed)[0]).toBe(`عملية من ${GENERIC_ENTITY} لتوريد أجهزة كمبيوتر ومستلزماتها.`);
   });
 
   it('keeps the fixed lines when everything that can be missing is missing', () => {
     const bare = example({ type: null, sector: null, entity: null, city: null, deposit: null, document_price: null });
     expect(lines(buildCaption(bare, 'real').telegram)).toEqual([
-      `${GENERIC_ENTITY} طارحة عملية لـتوريد أجهزة كمبيوتر ومستلزماتها.`,
+      `عملية من ${GENERIC_ENTITY} لتوريد أجهزة كمبيوتر ومستلزماتها.`,
       '📅 متاحة لحد: الخميس 10 ديسمبر 2026',
       CTA_LINE,
       'https://tenderegypt.com/s/184233',
@@ -112,19 +113,68 @@ describe('CNT-02 a value the API does not have', () => {
 
 describe('CNT-05 the entity name follows ENTITY_NAME_MODE (ADR-005)', () => {
   it('writes the real name in "real" mode', () => {
-    expect(buildCaption(example(), 'real').feed).toContain('\nالهيئة القومية للأنفاق طارحة ');
+    expect(buildCaption(example(), 'real').feed).toContain('\nمناقصة عامة من الهيئة القومية للأنفاق ل');
   });
 
   it('writes "جهة كبيرة" in "generic" mode, and the real name appears nowhere', () => {
     const { feed, telegram } = buildCaption(example(), 'generic');
-    expect(feed).toContain(`\n${GENERIC_ENTITY} طارحة `);
+    expect(feed).toContain(`\nمناقصة عامة من ${GENERIC_ENTITY} ل`);
     expect(feed + telegram).not.toContain('الهيئة القومية للأنفاق');
   });
 
   it('writes "جهة كبيرة" when the API has no entity, whatever the mode', () => {
     for (const mode of ['real', 'generic'] as const) {
-      expect(buildCaption(example({ entity: null }), mode).feed).toContain(`\n${GENERIC_ENTITY} طارحة `);
+      expect(buildCaption(example({ entity: null }), mode).feed).toContain(`\nمناقصة عامة من ${GENERIC_ENTITY} ل`);
     }
+  });
+});
+
+describe('CNT-13 the opening sentence is "<type> من <entity> لـ<title>"', () => {
+  const opening = (over: Partial<Tender>, mode: 'real' | 'generic' = 'real') => lines(buildCaption(example(over), mode).telegram)[1];
+
+  it('CNT-13 the post the supervisor quoted: no "طارحة", and "عملية" dropped from the title', () => {
+    const quoted = { type: 'مزايدة', entity: 'مكتب الخبير المثمن أحمد عزت علي', title: 'عملية بيع خطوط إنتاج مصنع ملابس' };
+    expect(opening(quoted)).toBe('مزايدة من مكتب الخبير المثمن أحمد عزت علي لبيع خطوط إنتاج مصنع ملابس.');
+    expect(buildCaption(example(quoted), 'real').feed).not.toContain('طارح');
+  });
+
+  it('CNT-13 joins the ل to the title, with no tatweel', () => {
+    expect(opening({})).toBe('مناقصة عامة من الهيئة القومية للأنفاق لتوريد أجهزة كمبيوتر ومستلزماتها.');
+  });
+
+  it('CNT-13 drops a leading "عملية" (or "عمليه"), and only a leading one', () => {
+    expect(opening({ title: 'عملية توريد مواسير' })).toBe('مناقصة عامة من الهيئة القومية للأنفاق لتوريد مواسير.');
+    expect(opening({ title: 'عمليه  توريد مواسير' })).toBe('مناقصة عامة من الهيئة القومية للأنفاق لتوريد مواسير.');
+    expect(opening({ title: 'توريد مستلزمات عملية جراحية' })).toBe('مناقصة عامة من الهيئة القومية للأنفاق لتوريد مستلزمات عملية جراحية.');
+    expect(opening({ title: 'عمليات صيانة المباني' })).toBe('مناقصة عامة من الهيئة القومية للأنفاق لعمليات صيانة المباني.');
+  });
+
+  it('CNT-13 a title starting with "ال" takes "لل", also once "عملية" is dropped', () => {
+    expect(opening({ title: 'التوريد والتركيب لمحطة مياه' })).toBe('مناقصة عامة من الهيئة القومية للأنفاق للتوريد والتركيب لمحطة مياه.');
+    expect(opening({ title: 'عملية الصيانة الدورية للمصاعد' })).toBe('مناقصة عامة من الهيئة القومية للأنفاق للصيانة الدورية للمصاعد.');
+  });
+
+  it('CNT-13 a title that does not start with an Arabic letter keeps "لـ"', () => {
+    expect(opening({ title: '25 جهاز تكييف' })).toBe('مناقصة عامة من الهيئة القومية للأنفاق لـ25 جهاز تكييف.');
+    expect(opening({ title: 'UPS لغرفة الخوادم' })).toBe('مناقصة عامة من الهيئة القومية للأنفاق لـUPS لغرفة الخوادم.');
+  });
+
+  it('CNT-13 with no type the sentence says "عملية" (ADR-049), and the title never repeats it', () => {
+    expect(opening({ type: null, title: 'عملية بيع سيارات' })).toBe('عملية من الهيئة القومية للأنفاق لبيع سيارات.');
+  });
+
+  it('CNT-13 with the entity hidden or missing it says "جهة كبيرة" (CNT-05)', () => {
+    expect(opening({}, 'generic')).toBe(`مناقصة عامة من ${GENERIC_ENTITY} لتوريد أجهزة كمبيوتر ومستلزماتها.`);
+    expect(opening({ entity: null })).toBe(`مناقصة عامة من ${GENERIC_ENTITY} لتوريد أجهزة كمبيوتر ومستلزماتها.`);
+  });
+
+  it('CNT-13 the caption length limits still hold (FIX-01): a title that makes the Telegram caption 1024 fits, one letter more does not', () => {
+    const base = buildCaption(example({ title: 'توريد' }), 'real').telegram.length;
+    const fits = buildCaption(example({ title: `توريد ${'ب'.repeat(1024 - base - 1)}` }), 'real').telegram;
+    expect(fits.length).toBe(1024);
+    expect(captionOver('telegram', fits, true)).toBeNull();
+    const over = buildCaption(example({ title: `توريد ${'ب'.repeat(1024 - base)}` }), 'real').telegram;
+    expect(captionOver('telegram', over, true)).toMatchObject({ of: 'characters', count: 1025, limit: 1024 });
   });
 });
 

@@ -32,7 +32,7 @@ export const TEASER_OPENING = '🔥 فرصة جديدة';
 export const SUBSCRIBE_LINE = '🔒 تفاصيل المناقصة كاملة للمشتركين، اشترك وشوفها 👇';
 const HASHTAG_FIRST = '#مناقصات_مصر';
 const HASHTAG_LAST = '#مناقصات';
-/** Used in the opening sentence when the API has no type, so the sentence still reads (ADR-018). */
+/** Used in the opening sentence when the API has no type, so the sentence still reads (ADR-018, kept by ADR-049). */
 export const GENERIC_TYPE = 'عملية';
 /** A sector's wording, for either spelling of its name (CNT-12) */
 const wordingOf = (sector: string | null) => {
@@ -64,7 +64,7 @@ export function buildCaption(tender: Tender, entityNameMode: EntityNameMode): Ca
 
   const lines = [
     header && `⚡ ${header}`,
-    title && `${entity} طارحة ${type ?? GENERIC_TYPE} لـ${title}.`,
+    title && `${type ?? GENERIC_TYPE} من ${entity} ${forTitle(title)}.`,
     city && `📍 ${city}`,
     `📅 متاحة لحد: ${longDate(tender.deadline)}`,
     money && `💰 ${money}`,
@@ -101,6 +101,17 @@ function buildTeaser(tender: Tender): Caption {
     WHATSAPP_LINE,
   ].filter((line): line is string => Boolean(line));
   return withHashtags(lines, wording?.hashtag);
+}
+
+/**
+ * "ل" joined to the title, for the opening sentence (CNT-13, ADR-049): a leading "عملية" is dropped (the type already says what
+ * it is), "ال" becomes "لل" as Arabic writes it, and a title that does not start with an Arabic letter (a digit, a
+ * Latin name) keeps "لـ" so the letter stays visible.
+ */
+export function forTitle(title: string): string {
+  const rest = title.replace(/^عملي[ةه]\s+/u, '');
+  if (rest.startsWith('ال')) return `ل${rest.slice(1)}`;
+  return /^[ء-ي]/u.test(rest) ? `ل${rest}` : `لـ${rest}`;
 }
 
 /** A paid tender came with a field only subscribers see: nothing is made of it (ADR-007) */

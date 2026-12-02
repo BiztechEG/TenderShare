@@ -1,6 +1,6 @@
 # ADR-018: A caption with no tender type says "عملية"
 
-- Status: accepted
+- Status: superseded by ADR-049
 - Date: 2026-11-26
 - Cards: CNT-02
 
