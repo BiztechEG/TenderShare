@@ -1,11 +1,14 @@
+import { randomUUID } from 'node:crypto';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
+import { fitsInstagram, IMAGE_EXTENSIONS, imageFileInfo, imageInfo, type ImageInfo } from '../image.ts';
 import type { Logger } from '../logger.ts';
 import { PLATFORM_NAMES, PLATFORMS, type Platform } from '../platforms.ts';
 import { adminActions, type IdeaActions } from '../posts/actions.ts';
-import { PostRefused, type Posts } from '../posts/posts.ts';
+import { type Post, PostRefused, type Posts } from '../posts/posts.ts';
 import { historyPage, historyView } from './history.ts';
 import { board, type Flash, page, type PageOptions, restoreBody, type RestoreItem, restorePage, type RestoreView } from './page.ts';
 
@@ -28,7 +31,15 @@ export interface BoardOptions {
   searchLabel?: string;
   /** The platforms with a publisher set up (APR-07); without it every platform shows its switch */
   setUp?: readonly Platform[];
+  /** Where the admin's own images are kept (APR-08), in the program's data folder; without it the board takes none */
+  imageDir?: string;
 }
+
+/** The largest image of the admin's own the board takes (APR-08) */
+export const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
+/** An upload's whole body may pass the image's limit by its form's other fields and boundaries */
+const UPLOAD_BODY_LIMIT = MAX_IMAGE_BYTES + 64 * 1024;
+const TOO_LARGE = 'الصورة أكبر من 8 ميجا: صغّرها وجرّب تاني';
 
 const HTMX_FILE = createRequire(import.meta.url).resolve('htmx.org/dist/htmx.min.js');
 const IMAGE_TYPES: Record<string, string> = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp' };
@@ -45,7 +56,7 @@ const FAVICON =
  * site's page cannot send to it.
  */
 export function buildBoardServer(options: BoardOptions): FastifyInstance {
-  const { version, posts, actions = {}, log, restoreItems = [], searchLabel, setUp } = options;
+  const { version, posts, actions = {}, log, restoreItems = [], searchLabel, setUp, imageDir } = options;
   const app = Fastify({ logger: false });
 
   app.addHook('onRequest', async (request, reply) => {
@@ -60,6 +71,8 @@ export function buildBoardServer(options: BoardOptions): FastifyInstance {
     }
   });
   app.addContentTypeParser('application/x-www-form-urlencoded', { parseAs: 'string' }, (_request, body, done) => done(null, new URLSearchParams(body as string)));
+  // The admin's own image (APR-08) comes as a form with a file; it is read by the Web's own FormData, with no package.
+  app.addContentTypeParser('multipart/form-data', { parseAs: 'buffer', bodyLimit: UPLOAD_BODY_LIMIT }, (_request, body, done) => done(null, body));
 
   app.get('/health', async () => ({ status: 'ok', version }));
   // The tab's icon, so the browser's own request for it is not a 404 (FIX-07)
@@ -78,8 +91,15 @@ export function buildBoardServer(options: BoardOptions): FastifyInstance {
     status: actions.status?.bind(actions),
     publishedToday: posts.publishedToday,
     now: posts.now,
+    canUpload: imageDir !== undefined,
+    imageWarning: (post) => (onInstagram(post) ? instagramWarning(imageFileInfo(post.image)) : null),
   };
   const html = (reply: FastifyReply, text: string) => reply.type('text/html; charset=utf-8').header('cache-control', 'no-store').send(text);
+  // An image over the limit is refused by its size before it is read, with the reason on the board (APR-08).
+  app.setErrorHandler((error: { code?: string }, request, reply) => {
+    if (error.code === 'FST_ERR_CTP_BODY_TOO_LARGE' && request.url.endsWith('/own-image')) return html(reply, board(posts.list(), pageOptions, { ok: false, text: TOO_LARGE }));
+    throw error;
+  });
 
   app.get('/', async (_request, reply) => html(reply, page(posts.list(), pageOptions)));
   // The history page (APR-06): read only, by day, with filters and a search by item
@@ -99,12 +119,12 @@ export function buildBoardServer(options: BoardOptions): FastifyInstance {
   });
 
   /** Runs an action and answers with the board again and what came of it; a refusal is shown, not thrown */
-  const act = (name: string, run: (id: number, revision: number, form: URLSearchParams) => Promise<string> | string) =>
+  const act = (name: string, run: (id: number, revision: number, form: URLSearchParams, request: FastifyRequest) => Promise<string> | string) =>
     app.post<{ Params: { id: string } }>(`/posts/:id/${name}`, async (request: FastifyRequest<{ Params: { id: string } }>, reply) => {
       const form = request.body instanceof URLSearchParams ? request.body : new URLSearchParams();
       let flash: Flash;
       try {
-        flash = { ok: true, text: await run(Number(request.params.id), Number(form.get('revision')), form) };
+        flash = { ok: true, text: await run(Number(request.params.id), Number(form.get('revision')), form, request) };
       } catch (err) {
         if (err instanceof PostRefused) {
           flash = { ok: false, text: err.message };
@@ -153,6 +173,40 @@ export function buildBoardServer(options: BoardOptions): FastifyInstance {
   });
   act('regenerate', (id, revision) => admin.regenerate(id, revision));
   act('swap', (id, revision) => admin.swap(id, revision));
+  act('own-image', async (id, _revision, _form, request) => {
+    if (imageDir === undefined) throw new PostRefused('البورد ده مش بياخد صور من عندك');
+    return ownImage(id, await multipart(request), imageDir);
+  });
+
+  /**
+   * The admin's own image on a waiting or approved post (APR-08): a PNG or JPEG by its content, at most 8 MB, kept in
+   * `imageDir` under a name of the board's own; the post gets a new revision and waits for approval again. A file left
+   * by a change refused is removed.
+   */
+  const ownImage = async (id: number, form: FormData | null, dir: string): Promise<string> => {
+    const file = form?.get('image');
+    if (!(file instanceof Blob) || file.size === 0) throw new PostRefused('اختار صورة PNG أو JPEG الأول');
+    if (file.size > MAX_IMAGE_BYTES) throw new PostRefused(TOO_LARGE);
+    const bytes = Buffer.from(await file.arrayBuffer());
+    const info = imageInfo(bytes);
+    if (!info) throw new PostRefused('الملف ده مش صورة PNG ولا JPEG (نوعه بيتعرف من محتواه مش من اسمه)');
+    const post = posts.get(id);
+    if (!post) throw new PostRefused(`البوست ${id} مش موجود`);
+    if (!post.targets.some((t) => t.state === 'prepared' || t.state === 'approved')) {
+      throw new PostRefused(`البوست ${id} مفيهوش منصة مستنية الموافقة أو متوافق عليها: صورته مبقاش ينفع تتغيّر`);
+    }
+    mkdirSync(dir, { recursive: true });
+    const saved = path.join(dir, `post-${id}-${randomUUID().slice(0, 8)}${IMAGE_EXTENSIONS[info.type]}`);
+    writeFileSync(saved, bytes);
+    try {
+      posts.replaceContent(id, Number(form?.get('revision')), { image: saved }, 'board', 'own image', { type: info.type, width: info.width, height: info.height });
+    } catch (err) {
+      rmSync(saved, { force: true });
+      throw err;
+    }
+    const warning = onInstagram(posts.get(id)!) ? instagramWarning(info) : null;
+    return `البوست ${id}: صورتك اتحطت (${info.width}×${info.height}) ومستنية موافقتك${warning ? `. ⚠️ ${warning}` : ''}`;
+  };
 
   // The kill switch (APR-04, ADR-027): the board's own, kept over a restart; a stop set in .env stays.
   app.post('/kill-switch', async (request, reply) => {
@@ -234,6 +288,25 @@ export function buildBoardServer(options: BoardOptions): FastifyInstance {
   });
 
   return app;
+}
+
+/** The board's form with a file (APR-08), read by the Web's own FormData; null when it is not one */
+async function multipart(request: FastifyRequest): Promise<FormData | null> {
+  if (!Buffer.isBuffer(request.body)) return null;
+  try {
+    return await new Response(new Uint8Array(request.body), { headers: { 'content-type': request.headers['content-type'] ?? '' } }).formData();
+  } catch {
+    return null;
+  }
+}
+
+/** The post goes to Instagram: a target there not rejected or expired */
+const onInstagram = (post: Post) => post.targets.some((t) => t.platform === 'instagram' && t.state !== 'rejected' && t.state !== 'expired');
+
+/** Why Instagram may refuse an image of this shape (APR-08); null when it fits or its size is not known */
+function instagramWarning(info: ImageInfo | null): string | null {
+  if (!info || fitsInstagram(info)) return null;
+  return `مقاس الصورة ${info.width}×${info.height} مش مناسب لإنستجرام (لازم من 4:5 طول لحد 1.91:1 عرض)، وممكن يرفضها: غيّرها أو شيل إنستجرام من البوست`;
 }
 
 /** "127.0.0.1:4300" → "127.0.0.1"; "[::1]:4300" → "[::1]" */

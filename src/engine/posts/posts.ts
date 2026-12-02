@@ -1067,28 +1067,34 @@ export function createPosts(db: Db, options: PostsOptions) {
       newRevision({ ...post, targets: post.targets.filter((t) => !off.includes(t)) }, source, 'platforms changed', { off: off.map((t) => t.platform), on, at });
     }),
 
-    /** New content from the idea: a regenerated image or a swapped item (overview §2) */
-    replaceContent: db.transaction((postId: number, revision: number, content: NewContent, source: Source, action: 'image regenerated' | 'item swapped'): void => {
-      const post = load(postId);
-      sameRevision(post, revision);
-      notStarted(post);
-      if (content.items !== undefined) noNewWhileRestoring();
-      if (content.items !== undefined && content.items.length === 0) throw new PostRefused('البوست لازم يبقى مبني على حاجة واحدة على الأقل');
-      if (content.items) {
-        checkItems(content.items);
-        for (const t of post.targets) if (OPEN.includes(t.state)) notRecorded(content.items, t.platform);
-      }
-      const captions = content.captions ?? post.captions;
-      const image = content.image ?? post.image;
-      for (const t of post.targets) if (OPEN.includes(t.state)) checkCaption(t.platform, captions[t.platform], image);
-      db.prepare('UPDATE posts SET captions = ?, image = ? WHERE id = ?').run(JSON.stringify(captions), image, postId);
-      if (content.items) {
-        db.prepare('DELETE FROM post_items WHERE post_id = ?').run(postId);
-        const item = db.prepare('INSERT INTO post_items (post_id, item_kind, item_id) VALUES (?, ?, ?)');
-        for (const i of content.items) item.run(postId, i.kind, i.id);
-      }
-      newRevision(post, source, action, content.items ? { from: post.items, to: content.items } : undefined);
-    }),
+    /**
+     * New content: a regenerated image or a swapped item from the idea (overview §2), or the admin's own image (APR-08);
+     * `detail` is added to what its event records
+     */
+    replaceContent: db.transaction(
+      (postId: number, revision: number, content: NewContent, source: Source, action: 'image regenerated' | 'item swapped' | 'own image', detail?: Record<string, unknown>): void => {
+        const post = load(postId);
+        sameRevision(post, revision);
+        notStarted(post);
+        if (content.items !== undefined) noNewWhileRestoring();
+        if (content.items !== undefined && content.items.length === 0) throw new PostRefused('البوست لازم يبقى مبني على حاجة واحدة على الأقل');
+        if (content.items) {
+          checkItems(content.items);
+          for (const t of post.targets) if (OPEN.includes(t.state)) notRecorded(content.items, t.platform);
+        }
+        const captions = content.captions ?? post.captions;
+        const image = content.image ?? post.image;
+        for (const t of post.targets) if (OPEN.includes(t.state)) checkCaption(t.platform, captions[t.platform], image);
+        db.prepare('UPDATE posts SET captions = ?, image = ? WHERE id = ?').run(JSON.stringify(captions), image, postId);
+        if (content.items) {
+          db.prepare('DELETE FROM post_items WHERE post_id = ?').run(postId);
+          const item = db.prepare('INSERT INTO post_items (post_id, item_kind, item_id) VALUES (?, ?, ?)');
+          for (const i of content.items) item.run(postId, i.kind, i.id);
+        }
+        const recorded = { ...(content.items ? { from: post.items, to: content.items } : {}), ...detail };
+        newRevision(post, source, action, Object.keys(recorded).length > 0 ? recorded : undefined);
+      },
+    ),
   };
 }
 

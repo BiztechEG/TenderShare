@@ -27,6 +27,10 @@ export interface PageOptions {
   /** Whether the idea can give a new image, or another item */
   canRegenerate: boolean;
   canSwap: boolean;
+  /** Whether the admin can put an image of their own on a post (APR-08) */
+  canUpload?: boolean | undefined;
+  /** Why the post's image may not go out as it is, such as a shape Instagram refuses (APR-08); null when none */
+  imageWarning?: ((post: Post) => string | null) | undefined;
   /** The kill switch as it is now (APR-04); without it the board shows no switch */
   killSwitch?: (() => KillSwitch) | undefined;
   /** Each platform's switch as it is now (APR-07); without it the board shows none */
@@ -266,6 +270,12 @@ function killSwitchBanner(state: KillSwitch): string {
 
 const action = (post: Post, path: string, label: string, extra = '') =>
   `<button hx-post="/posts/${post.id}/${path}" hx-vals='{"revision": ${post.revision}}'${extra}>${esc(label)}</button>`;
+/**
+ * The admin's own image (APR-08): picking the file sends it, as a form with a file; the board takes a PNG or JPEG of
+ * at most 8 MB and the post waits for approval again
+ */
+const upload = (post: Post) =>
+  `<form class="upload" hx-post="/posts/${post.id}/own-image" hx-encoding="multipart/form-data" hx-trigger="change"><input type="hidden" name="revision" value="${post.revision}"><label title="صورة PNG أو JPEG لحد 8 ميجا">صورة من عندك<input type="file" name="image" accept="image/png,image/jpeg"></label></form>`;
 const hidden = (post: Post, platform?: Platform) =>
   `<input type="hidden" name="revision" value="${post.revision}">${platform ? `<input type="hidden" name="platform" value="${platform}">` : ''}`;
 /** How many days ahead the day list offers when the post does not end sooner (FIX-07) */
@@ -363,17 +373,18 @@ function waitingCard(post: Post, view: View): string {
   });
   const at = times.length === 1 ? `<b>${esc(when(times[0]!, view.today))}</b>` : '<b>كل منصة في ميعادها</b>';
   const { times: change, captions } = editForms(post, view);
+  const warning = view.options.imageWarning?.(post) ?? null;
 
   return `<article class="post${urgent ? ' urgent' : ''}" data-post="${post.id}">
 <div class="figure-wrap">${image(post, 'figure')}${post.image ? '<p class="hint">اضغط على الصورة تكبر</p>' : ''}</div>
 <div class="body">
 ${heading(post, view)}
-${closing}
+${closing}${warning ? `<p class="warn">⚠️ ${esc(warning)}</p>` : ''}
 <div class="when"><div class="when-line"><span class="label">الميعاد</span> ${at} <span class="chips">${chips.join('')}</span></div>${change}</div>
 ${captions}
 <div class="actions">${action(post, 'approve', '✓ موافقة', ' class="approve"')}${action(post, 'reject', 'رفض', ' class="reject" hx-confirm="ترفض البوست ده على كل المنصات اللي لسه مانشرتش؟"')}<span class="spacer"></span>${
     view.options.canRegenerate ? action(post, 'regenerate', 'صورة جديدة') : ''
-  }${view.options.canSwap ? action(post, 'swap', 'بدّل بغيره') : ''}</div>
+  }${view.options.canUpload ? upload(post) : ''}${view.options.canSwap ? action(post, 'swap', 'بدّل بغيره') : ''}</div>
 ${meta(post)}
 </div>
 </article>`;
@@ -405,12 +416,15 @@ const readCaptions = (post: Post, targets: Target[]) =>
 /** Approved, still to go out: its time, and the same edits as a waiting post, each a new revision approved again */
 function approvedItem(post: Post, targets: Target[], view: View): string {
   const times = [...new Set(targets.map((t) => t.at))].sort();
-  const line = `${stateMark('approved')} ${times.map((at) => esc(when(at, view.today))).join('، ')} · ${platformNames(targets)}`;
+  const warning = view.options.imageWarning?.(post) ?? null;
+  const line = `${stateMark('approved')} ${times.map((at) => esc(when(at, view.today))).join('، ')} · ${platformNames(targets)}${
+    warning ? ` · <span class="warn-mark" title="${esc(warning)}">⚠️ مقاس إنستجرام</span>` : ''
+  }`;
   const { times: change, captions } = editForms(post, view);
   // A new image or another item stays open until it starts publishing, approved again after (RV44-01).
   const edit = `<details class="edit"><summary>عدّل أو ارفض</summary>${change}${captions}<div class="actions">${action(post, 'reject', 'رفض', ' class="reject" hx-confirm="ترفض البوست ده على كل المنصات اللي لسه مانشرتش؟"')}${
     view.options.canRegenerate ? action(post, 'regenerate', 'صورة جديدة') : ''
-  }${view.options.canSwap ? action(post, 'swap', 'بدّل بغيره') : ''}</div>${meta(post)}</details>`;
+  }${view.options.canUpload ? upload(post) : ''}${view.options.canSwap ? action(post, 'swap', 'بدّل بغيره') : ''}</div>${warning ? `<p class="warn">⚠️ ${esc(warning)}</p>` : ''}${meta(post)}</details>`;
   return sideItem(post, view, line, edit);
 }
 
@@ -684,6 +698,13 @@ details.change > summary { font-size: 14px; }
 
 .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; padding-top: 12px; border-top: 1px solid #F0EAE0; }
 .actions .spacer { flex: 1; }
+.upload { display: inline-flex; margin: 0; }
+.upload label { position: relative; font-size: 14px; font-weight: 600; line-height: 1.2; padding: 8px 16px; border-radius: 10px; border: 1px solid #D5DBE7; background: #fff; color: #1F2A44; cursor: pointer; box-shadow: 0 1px 2px rgba(31,42,68,.06); }
+.upload label:hover { background: #F3F5FA; border-color: #B9C2D6; }
+.upload label:focus-within { outline: 2px solid #F55601; outline-offset: 2px; }
+.upload input[type=file] { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.warn { margin: 0 0 12px; padding: 8px 12px; border-radius: 8px; background: #FFF4E0; color: #B45309; font-size: 14px; }
+.warn-mark { color: #B45309; white-space: nowrap; }
 .meta { font-size: 12px; opacity: .6; margin: 8px 0 0; }
 
 .items { list-style: none; padding: 0; margin: 0; }
