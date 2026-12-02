@@ -488,5 +488,8 @@ describe('CNT-11 the links and names to follow', () => {
 
   it('CNT-11 refuses a link that is not a whole http:// or https:// address', () => {
     expect(() => loadConfig({ ...valid, FOLLOW_FACEBOOK: 'facebook.com/TenderEgypt' }, root)).toThrow('FOLLOW_FACEBOOK must be a whole http:// or https:// address, got "facebook.com/TenderEgypt"');
+    // RV56-02: URL would mend these, but the line would show them as written.
+    expect(() => loadConfig({ ...valid, FOLLOW_FACEBOOK: 'https:facebook.com/TenderEgypt' }, root)).toThrow('FOLLOW_FACEBOOK must be a whole http:// or https:// address, got "https:facebook.com/TenderEgypt"');
+    expect(() => loadConfig({ ...valid, FOLLOW_LINKEDIN: 'https://www.linkedin.com/company/tender egypt' }, root)).toThrow('FOLLOW_LINKEDIN must be a whole http:// or https:// address');
   });
 });

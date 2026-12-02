@@ -1046,4 +1046,25 @@ describe('CNT-11 the line asking to follow the other platforms, in the day posts
     expect(made().map((p) => p.tender)).toEqual([102, 103, 104]);
     expect(logged).toContain('Tender 101 was passed over: its whatsapp caption is 1025 characters, over the limit of 1024');
   });
+
+  it("RV56-03 the digest that fits Telegram's 4096 only without the line leaves a tender off its end", async () => {
+    const line = followLine('telegram', FOLLOW)!;
+    const pad = 4096 - line.length - buildDigestCaption(FIVE).length;
+    const tenders = FIVE.map((t, i) => ({ ...t, title: `${t.title}${'ا'.repeat(Math.floor(pad / 5) + (i === 4 ? pad % 5 : 0))}` }));
+    expect(buildDigestCaption(tenders).length).toBe(4096 - line.length);
+    expect(buildDigestCaption(tenders, line).length).toBe(4097);
+    const rules = {
+      ...RULES,
+      digestSize: 5,
+      follow: FOLLOW,
+      postsPerDay: { telegram: 0, facebook: 3, instagram: 3, linkedin: 0, whatsapp: 0 },
+      postTimes: { ...RULES.postTimes, telegram: [], linkedin: [], whatsapp: [] },
+    };
+    const { day, posts, logged } = setup({ tenders, rules });
+    await day.prepare();
+    const digest = posts.list().find((p) => p.kind === DIGEST_KIND)!;
+    expect(digest.items.map((i) => i.id)).toEqual(['101', '102', '103', '104']);
+    expect(digest.captions.telegram).toBe(buildDigestCaption(tenders.slice(0, 4), line));
+    expect(logged).toContain("The 09:00 digest left out 1 tender: its caption was over Telegram's limit of 4096");
+  });
 });

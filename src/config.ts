@@ -340,7 +340,9 @@ const DEFAULT_DAILY_LIMITS: Partial<Record<Platform, number>> = { instagram: 10,
 /** PUB-01: 10:00, 14:30 and 20:00; LinkedIn's and WhatsApp's one post is the day's first, at 10:00 (CNT-10, the supervisor on 2026-11-27). */
 const DEFAULT_POST_TIMES: Record<Platform, string> = { telegram: '10:00,14:30,20:00', facebook: '10:00,14:30,20:00', instagram: '10:00,14:30,20:00', linkedin: '10:00', whatsapp: '10:00' };
 
+/** A whole http or https address, written out: "https:host" is refused though URL would mend it (RV56-02). */
 function isHttpUrl(text: string): boolean {
+  if (!/^https?:\/\/\S+$/i.test(text)) return false;
   try {
     const url = new URL(text);
     return (url.protocol === 'http:' || url.protocol === 'https:') && url.hostname !== '';

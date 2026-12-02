@@ -1,0 +1,10 @@
+Batch 56: card CNT-11 (a line asking to follow the other platforms in every caption), branch CNT-11-follow-line,
+commit d509f5e, from main. Diff: tools/review/logs/batch-56.diff (git diff main...CNT-11-follow-line).
+Read the card CNT-11 in docs/board/cards/11-cnt.md and docs/adr/050-follow-line.md.
+Focus on: src/tenders/content/caption.ts (followLine; where buildCaption, the teaser, buildArchiveCaption and
+buildDigestCaption put the line), src/config.ts (FOLLOW_* parsing and validation), src/tenders/day-posts.ts and
+src/tenders/archive-post.ts (each platform gets its own line, and the caption limits check it, including the digest
+fit loop), src/main.ts. Look for a caption path that misses the line (board edit, regenerate, swap, the bot, the
+publishers), Instagram's name rule, and whether a long line can break a limit unnoticed.
+Tests: the "CNT-11" blocks in test/caption.test.ts, test/config.test.ts, test/day-posts.test.ts, test/archive-post.test.ts.
+Run no builds or tests. Do not open .env or data/.

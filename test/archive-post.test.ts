@@ -572,4 +572,24 @@ describe('CNT-11 the line asking to follow the other platforms, in the archive p
     expect(captions.telegram!.split('\n').at(-1)).toBe('تابعنا كمان على: فيسبوك https://www.facebook.com/TenderEgypt');
     expect(captions.instagram!.split('\n').at(-2)).toBe('تابعنا كمان على: تليجرام @TenderEgyptEG | فيسبوك www.facebook.com/TenderEgypt');
   });
+
+  it("RV56-03 an archive caption over a limit only with the line is not posted, and the day is not marked done", async () => {
+    const FOLLOW: Config['follow'] = {
+      telegram: { url: null, name: null },
+      facebook: { url: 'https://www.facebook.com/TenderEgypt', name: null },
+      instagram: { url: null, name: null },
+      linkedin: { url: null, name: null },
+      whatsapp: { url: null, name: null },
+    };
+    const line = followLine('telegram', FOLLOW)!;
+    const base = buildArchiveCaption(ARCHIVE).telegram.length;
+    const long: Archive = { ...ARCHIVE, sectors: [{ name: `المقاولات${'ا'.repeat(1024 - base - line.length)}`, count: 412 }, ...ARCHIVE.sectors.slice(1)] };
+    expect(buildArchiveCaption(long).telegram.length).toBe(1024 - line.length);
+    expect(buildArchiveCaption(long, line).telegram.length).toBe(1025);
+    const { archive, posts, rows, logged } = setup({ answers: [long], follow: FOLLOW, rules: { ...RULES, platforms: ['telegram', 'facebook'] } });
+    expect(await archive.check()).toEqual({ outcome: 'failed' });
+    expect(posts.list()).toEqual([]);
+    expect(rows()).toEqual([]);
+    expect(logged.join(' ')).toContain('1025');
+  });
 });

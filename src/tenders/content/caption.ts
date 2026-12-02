@@ -51,7 +51,7 @@ export function followLine(platform: Platform, follow: Follow | undefined): stri
   if (!follow) return null;
   const parts = PLATFORMS.filter((p) => p !== platform).flatMap((p) => {
     const { url, name } = follow[p];
-    const shown = platform === 'instagram' ? (name ?? url?.replace(/^https?:\/\//, '')) : url;
+    const shown = platform === 'instagram' ? (name ?? url?.replace(/^https?:\/\//i, '')) : url;
     return shown ? [`${PLATFORM_NAMES[p]} ${shown}`] : [];
   });
   return parts.length === 0 ? null : `${FOLLOW_OPENING} ${parts.join(' | ')}`;
