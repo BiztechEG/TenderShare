@@ -59,6 +59,7 @@
 | 51 | APR-07, the batch 50 fixes (working tree on branch `APR-07-platform-switches`, not committed) | agents (devflow:reviewer) | triaged: 1 accepted and fixed, 1 accepted in part, 1 rejected |
 | 52 | FIX-07 and the docs commit (branch `FIX-07-board-as-approved`, commits `7e8482a` and `cfe1dc6`) | agents (devflow:reviewer; Codex's weekly limit at 7%) | triaged: 4 accepted and fixed, 2 accepted in part |
 | 53 | CNT-12 and ADR-048 (branch `CNT-12-corrected-sector-names`, commit `0b0af59`) | agents (devflow:reviewer) | triaged: 5 accepted and fixed (1 as a written limit) |
+| 54 | APR-09 (branch `APR-09-desktop-icon`, commit `2609ef9`) | agents (devflow:reviewer) | triaged: 6 accepted and fixed |
 
 <!-- One section per batch:
 
@@ -674,3 +675,13 @@ Codex's weekly limit was at 7%, so the supervisor chose the kit's read-only revi
 | RV53-04 | accepted and fixed (as a written limit) | True: a new sector differing from a known one only by hamza, ة/ه, ى/ي or a spaced و would be taken for it. No two of the 39 sectors differ so (a test checks no loose spelling stands for two sectors), and the loose match is what lets either system's spelling through during the change. The limit is written beside `looseName`; ADR-048 stays as accepted |
 | RV53-05 | accepted and fixed | True: `docs/specs/api-contract.md` named the two moves only by the former names. A line now says they are accepted under either name, with one system corrected and the other not (CNT-12, ADR-048). ADR-011 and the SRC cards stay as written: they record the names of their time |
 
+## Batch 54: APR-09, the desktop icon
+
+| Finding | Verdict | What was done |
+|---|---|---|
+| RV54-01 | accepted and fixed | True: the install read only `BOARD_PORT=<digits>`, so a quoted value, `export` or a comment left the icon on 4300 with no word. It now reads the line as Node does (quotes, `export`, a trailing comment) and warns about a value the program would refuse (`scripts/task-install.ps1`). Tried on sample `.env` files in the scratchpad: 4400, `"4401"`, `export BOARD_PORT='4402' # mine`, spaces, none |
+| RV54-02 | accepted and fixed | True: a very long number made `[int]` throw after the task was registered. The value must be 4 or 5 digits from 1024 to 65535, as `src/config.ts` asks; anything else is a warning and the icon stays on 4300. Tried with `99999999999`, `80` and `abc` |
+| RV54-03 | accepted and fixed | True: Node's `.env` loading keeps a variable set in Windows. The install takes `$env:BOARD_PORT` first, then `.env`. Tried with both set |
+| RV54-04 | accepted and fixed | True: README now says the icon takes the port when the install runs, so after changing `BOARD_PORT` run the install again |
+| RV54-05 | accepted and fixed | True: a `\t` turned into a tab broke `scripts\task-install.ps1` and `task-remove.ps1` in the APR-09 card, in `CLAUDE.md`'s commands and in a PM-03 criterion; all fixed |
+| RV54-06 | accepted and fixed | True: the card had no steps the supervisor can repeat. A `[fix]` line on APR-09 gives them (install, the icon, another port, a refused port, remove), and a `[note]` records that the supervisor confirmed the icon works |

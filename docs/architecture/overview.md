@@ -154,7 +154,7 @@ Secrets (site API secret, Telegram bot token, Meta page token) live only in `.en
 
 ## 4. Hosting and operations
 
-- **Install:** the admin's PC, Windows 11, Node 22.18 or later. A release tag is checked out, `npm ci`, `.env` filled from `.env.example`, Playwright's Chromium installed, then `scripts\task-install.ps1` (README). The board then answers on `http://127.0.0.1:4300`.
+- **Install:** the admin's PC, Windows 11, Node 22.18 or later. A release tag is checked out, `npm ci`, `.env` filled from `.env.example`, Playwright's Chromium installed, then `scripts\task-install.ps1` (README). The board then answers on `http://127.0.0.1:4300`, and a desktop icon with the company's gavel (`assets/brand/icon.ico`) opens it (APR-09).
 - **Start and restart:** the Task Scheduler task starts it hidden at logon, restarts it after a failure, and a 5-minute repeat brings it back if it was killed (ADR-009, ENV-01). Nothing runs while the admin is logged off; PUB-07 handles posts whose time passed meanwhile.
 - **Update:** `scripts\task-remove.ps1` (it disables the task and stops the program), check out the new tag, `npm ci`, `scripts\task-install.ps1 -StartNow`. The schema steps run at start; a step never deletes data.
 - **Watching it:** the board's `/health`; alerts on Telegram for a fetch that failed after its retries, a failed publish (with a screenshot for browser publishers), an unknown result, an expired or missed post, and a failed backup. Logs in `<DATA_DIR>/logs/`.

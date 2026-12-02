@@ -1,4 +1,5 @@
-# Registers TenderShare to start hidden when the current user logs in, and start again within 5 minutes if it stops (ADR-009).
+# Registers TenderShare to start hidden when the current user logs in, and start again within 5 minutes if it stops (ADR-009),
+# and puts an icon on the desktop that opens the board (APR-09).
 # Usage: powershell -ExecutionPolicy Bypass -File scripts\task-install.ps1 [-TaskName TenderShare] [-StartNow]
 param(
     [string]$TaskName = 'TenderShare',
@@ -28,6 +29,36 @@ $principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -Ru
 Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $triggers -Settings $settings -Principal $principal `
     -Description 'TenderShare: prepares tender posts, waits for approval, publishes the approved ones.' -Force | Out-Null
 Write-Host "Registered task '$TaskName' for $user (starts at logon)."
+
+# The desktop icon opens the board in the default browser, with the company's mark as its icon (APR-09). Its port is
+# the one the program takes: BOARD_PORT from Windows' environment first, as Node's .env loading keeps it, then from
+# .env (quotes, `export` and a comment allowed), 4300 when unset; a value the program would refuse is warned about
+# (RV54-01 to RV54-03). UTF-16 keeps a folder name in any language readable to Windows.
+$port = 4300
+$portText = $env:BOARD_PORT
+$envFile = Join-Path $root '.env'
+if (-not $portText -and (Test-Path $envFile)) {
+    $line = Select-String -Path $envFile -Pattern '^\s*(export\s+)?BOARD_PORT\s*=' | Select-Object -Last 1
+    if ($line) {
+        $portText = $line.Line -replace '^\s*(export\s+)?BOARD_PORT\s*=\s*', '' -replace '\s+#.*$', ''
+        $portText = $portText.Trim().Trim('"', "'")
+    }
+}
+if ($portText) {
+    if ($portText -match '^\d{4,5}$' -and [int]$portText -ge 1024 -and [int]$portText -le 65535) {
+        $port = [int]$portText
+    } else {
+        Write-Warning "BOARD_PORT is '$portText', not a whole number from 1024 to 65535: the program will refuse it. The icon uses $port; fix BOARD_PORT and run this script again."
+    }
+}
+$shortcut = Join-Path ([Environment]::GetFolderPath('Desktop')) "$TaskName.url"
+Set-Content -Path $shortcut -Encoding Unicode -Value @(
+    '[InternetShortcut]',
+    "URL=http://127.0.0.1:$port/",
+    "IconFile=$root\assets\brand\icon.ico",
+    'IconIndex=0'
+)
+Write-Host "Put '$TaskName' on the desktop: it opens the board on http://127.0.0.1:$port/."
 
 if ($StartNow) {
     Start-ScheduledTask -TaskName $TaskName

@@ -22,6 +22,7 @@ Every requirement of TenderShare with a stable ID. Format: [conventions.md](conv
 | S10 | Conversation with the supervisor before the first real test posts: a switch per platform (ADR-046) | 2026-11-30 |
 | S11 | Conversation with the supervisor while redesigning the board live: the admin's own image, and a call to follow the other platforms in every caption | 2026-12-01 |
 | S12 | A review of the first day's real posts, brought by the supervisor, and the supervisor's answers on it | 2026-12-01 |
+| S13 | Conversation with the supervisor: how the admin opens the board, and a desktop icon for it | 2026-12-01 |
 
 ## SRC · Site data API
 
@@ -66,6 +67,7 @@ Every requirement of TenderShare with a stable ID. Format: [conventions.md](conv
 | APR-06 | A history page, apart from the board, day by day with the newest first: every post published with each platform's link, rejected or past its approval with the reason, filtered by date, platform and state, searched by tender number, and each post's record of what happened to it (who approved from where, edits, publish tries and their errors) | feature | S9 | agreed |
 | APR-07 | A switch per platform on the board: turned off, nothing is published to that platform and new posts are made without it; the switches are kept across restarts, and the kill switch still stops everything | feature | S10 | agreed |
 | APR-08 | On the board the admin replaces a post's image with one of their own (PNG or JPEG, up to 8 MB); the post waits for approval again, as after any edit, and the board warns when the image does not fit Instagram | feature | S11 | agreed |
+| APR-09 | The install puts an icon on the admin's desktop, with the company's mark, that opens the board in the browser; removing the program removes it | feature | S13 | agreed |
 
 ## PUB · Publishing
 
