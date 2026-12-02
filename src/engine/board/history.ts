@@ -296,6 +296,9 @@ function describeEvent(e: PostEvent, platforms: Platform[], today: string): { ht
     case 'image regenerated':
       html = `صورة جديدة${from}`;
       break;
+    case 'own image':
+      html = `الأدمن حط صورة من عنده${from}${typeof d.width === 'number' && typeof d.height === 'number' ? ` (${d.width}×${d.height})` : ''}`;
+      break;
     case 'item swapped':
       html = `اتبدّل${from}: ${ids(d.from)} بـ ${ids(d.to)}`;
       break;

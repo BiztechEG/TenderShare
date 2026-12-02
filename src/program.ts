@@ -1,3 +1,4 @@
+import path from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { BOARD_HOST, buildBoardServer } from './engine/board/server.ts';
 import type { RestoreItem } from './engine/board/page.ts';
@@ -123,7 +124,7 @@ export async function startProgram(options: ProgramOptions): Promise<Program> {
     throw new StartError(`Expired approvals could not be closed: ${reason(err)}`);
   }
   scheduler.add({ name: EXPIRY_JOB, pattern: '* * * * *', run: expire });
-  const board = buildBoardServer({ version, posts, log, ...(actions ? { actions } : {}), ...(options.restoreItems ? { restoreItems: options.restoreItems } : {}), ...(options.searchLabel ? { searchLabel: options.searchLabel } : {}), setUp: Object.keys(options.publishers ?? {}) as Platform[] });
+  const board = buildBoardServer({ version, posts, log, ...(actions ? { actions } : {}), ...(options.restoreItems ? { restoreItems: options.restoreItems } : {}), ...(options.searchLabel ? { searchLabel: options.searchLabel } : {}), setUp: Object.keys(options.publishers ?? {}) as Platform[], imageDir: path.join(dataDir, 'images', 'own') });
   try {
     await board.listen({ host: BOARD_HOST, port: boardPort });
   } catch (err) {

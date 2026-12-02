@@ -1,0 +1,11 @@
+Batch 57: card APR-08 (the admin's own image for a post), branch APR-08-own-image, commit d2494fa, from main.
+Diff: tools/review/logs/batch-57.diff (git diff main...APR-08-own-image). Read the card APR-08 in docs/board/cards/12-apr.md.
+Focus on: src/engine/image.ts (PNG and JPEG detection from bytes, the JPEG segment walk, EXIF orientation, fitsInstagram),
+src/engine/board/server.ts (the multipart parser and body limit, the error handler for a too-large body, ownImage: the
+order of its refusals, the saved file's name and removal on a refused change, the Instagram warning),
+src/engine/board/page.ts (the upload form and the warnings), src/engine/posts/posts.ts (replaceContent's new action and
+detail), src/engine/board/history.ts, src/program.ts. Look for: a non-image or a crafted file accepted or crashing the
+parser (out-of-range reads), a path or name from the client reaching the disk, the board's Host/Origin/htmx checks
+bypassed for the upload, a file left behind or a post changed when refused, an image a publisher cannot send (JPEG on
+each platform), and the engine importing outside src/engine/.
+Tests: test/own-image.test.ts. Run no builds or tests. Do not open .env or data/.

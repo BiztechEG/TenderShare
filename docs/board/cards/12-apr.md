@@ -156,22 +156,26 @@ Assumption: a platform can still be added to a post by hand while its switch is 
 - 2026-12-01 [approved] The supervisor approved it as done, after phase 4's live test on all five platforms
 
 ## APR-08 · The admin's own image for a post
-> status: todo | priority: P2 | layer: core, ui | size: M | phase: 4 | depends: APR-01, FIX-07
+> status: done | priority: P2 | layer: core, ui | size: M | phase: 4 | depends: APR-01, FIX-07
 
 The supervisor's request on 2026-12-01, while redesigning the board live (S11): the admin must be able to put an
 image of their own on a post, not only a new one made by the program. From the board only; not from the bot.
 
-- [ ] A "صورة من عندك" button beside "صورة جديدة" on a waiting or approved post takes a PNG or JPEG of at most 8 MB
-- [ ] The image is kept in the program's data folder with the post; the post gets a new revision and waits for approval again, as after any edit (APR-01)
-- [ ] A file that is not a PNG or JPEG by its content, or is too large, is refused with the reason
-- [ ] The board warns, without refusing, when the image's shape does not fit Instagram (between 4:5 and 1.91:1) and the post is on Instagram
-- [ ] The post's record says the admin put their own image (APR-06)
-- [ ] Tests for the upload, the refusals, the new revision and the warning
+- [x] A "صورة من عندك" button beside "صورة جديدة" on a waiting or approved post takes a PNG or JPEG of at most 8 MB
+- [x] The image is kept in the program's data folder with the post; the post gets a new revision and waits for approval again, as after any edit (APR-01)
+- [x] A file that is not a PNG or JPEG by its content, or is too large, is refused with the reason
+- [x] The board warns, without refusing, when the image's shape does not fit Instagram (between 4:5 and 1.91:1) and the post is on Instagram
+- [x] The post's record says the admin put their own image (APR-06)
+- [x] Tests for the upload, the refusals, the new revision and the warning
 
 Assumption: the publishers send the image as they send a made one; a JPEG goes out as JPEG.
 
 #### Log
 - 2026-12-01 [created] The supervisor's request while redesigning the board live (S11); from the board only, PNG and JPEG up to 8 MB
+- 2026-12-02 [start] Branch `APR-08-own-image` from main
+- 2026-12-02 [done] "صورة من عندك" on a waiting or approved post (an htmx form with a file, sent when picked); `POST /posts/:id/own-image` reads the form with the Web's own FormData (no package), takes a PNG or JPEG by its content (`src/engine/image.ts`: size from the PNG header or the JPEG frame, turned by its EXIF orientation; the whole file checked) of at most 8 MB (a larger body refused by its size with the reason), keeps it as `<DATA_DIR>/images/own/post-<id>-<random>.png|.jpg` and gives the post a new revision through `replaceContent` with the event `own image` (type and size), shown in the history; the Instagram warning (outside 4:5 to 1.91:1) on the upload's message and on the post while it goes to Instagram. Files: `src/engine/image.ts`, `src/engine/board/server.ts`, `page.ts`, `history.ts`, `src/engine/posts/posts.ts`, `src/program.ts`, overview, README. Test: `npx vitest run test/own-image.test.ts`; by hand, `npm start`, "صورة من عندك" on a post with a JPEG from the phone and a tall image on a post with Instagram
+- 2026-12-02 [fix] RV57-01 to 04: the whole file is checked before it is kept (`checkImage`: PNG chunks and CRC, image data of the size its header says; JPEG segments, frame, scan and end), a write that fails leaves no file, the board reads a JPEG whose frame comes after its first megabyte, and a test for a post that started on one platform. Test: `npx vitest run test/own-image.test.ts test/own-image-write.test.ts`
+- 2026-12-02 [approved] The supervisor approved it as done, after review batch 57 and its fixes
 
 ## APR-09 · A desktop icon that opens the board
 > status: done | priority: P2 | layer: infra, docs | size: S | phase: 5 | depends: ENV-01
