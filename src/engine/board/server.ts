@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
-import { fitsInstagram, IMAGE_EXTENSIONS, imageFileInfo, imageInfo, type ImageInfo } from '../image.ts';
+import { checkImage, fitsInstagram, IMAGE_EXTENSIONS, imageFileInfo, type ImageInfo } from '../image.ts';
 import type { Logger } from '../logger.ts';
 import { PLATFORM_NAMES, PLATFORMS, type Platform } from '../platforms.ts';
 import { adminActions, type IdeaActions } from '../posts/actions.ts';
@@ -188,7 +188,7 @@ export function buildBoardServer(options: BoardOptions): FastifyInstance {
     if (!(file instanceof Blob) || file.size === 0) throw new PostRefused('اختار صورة PNG أو JPEG الأول');
     if (file.size > MAX_IMAGE_BYTES) throw new PostRefused(TOO_LARGE);
     const bytes = Buffer.from(await file.arrayBuffer());
-    const info = imageInfo(bytes);
+    const info = checkImage(bytes);
     if (!info) throw new PostRefused('الملف ده مش صورة PNG ولا JPEG (نوعه بيتعرف من محتواه مش من اسمه)');
     const post = posts.get(id);
     if (!post) throw new PostRefused(`البوست ${id} مش موجود`);
@@ -197,8 +197,8 @@ export function buildBoardServer(options: BoardOptions): FastifyInstance {
     }
     mkdirSync(dir, { recursive: true });
     const saved = path.join(dir, `post-${id}-${randomUUID().slice(0, 8)}${IMAGE_EXTENSIONS[info.type]}`);
-    writeFileSync(saved, bytes);
     try {
+      writeFileSync(saved, bytes);
       posts.replaceContent(id, Number(form?.get('revision')), { image: saved }, 'board', 'own image', { type: info.type, width: info.width, height: info.height });
     } catch (err) {
       rmSync(saved, { force: true });

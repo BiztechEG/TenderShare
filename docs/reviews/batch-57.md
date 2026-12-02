@@ -1,0 +1,18 @@
+# مراجعة: الدفعة 57
+
+مراجعة قراءة فقط للـ diff والملفات المرتبطة؛ من غير تعديل ملفات أو تشغيل builds أو tests.
+
+| # | الخطورة | المكان | الملاحظة | الدليل | الاقتراح |
+|---|---|---|---|---|---|
+| RV57-01 | متوسطة | `src/engine/image.ts:23–26,78–85`؛ `test/own-image.test.ts:24–61` | ممكن قبول ملف مش صورة قابلة للعرض، وحفظه بدل الصورة الحالية. PNG بطول 24 bytes فيه signature و`IHDR` وأبعاد موجبة بيتقبل من غير pixel data. وفي JPEG، الـ parser بيرجع عند SOF من غير التحقق من طول الـ segment أو وجود بيانات الصورة؛ حتى segment معلن طوله `2` ممكن يتقبل لو بعده bytes كفاية للأبعاد. ده مخالف لشرط APR-08 برفض غير الصور حسب المحتوى. | `b.length >= 24` ثم `return width > 0 && height > 0`؛ وفي JPEG: `if (length < 2) return null` ثم `if (i + 9 > b.length) return null`. الـ fixtures نفسها مجرد headers: `"A PNG's first bytes"` و`parts.push(sof, Buffer.from([0xff, 0xd9]))`. | افصل استخراج الأبعاد عن التحقق من صلاحية الصورة، وتأكد من إمكانية فكّها قبل الحفظ. استخدم صور synthetic مكتملة في حالات النجاح، وأضف رفض headers فقط، وJPEG بأطوال segments غلط أو بيانات مقطوعة. |
+| RV57-02 | متوسطة | `src/engine/board/server.ts:198–205` | فشل الكتابة بعد إنشاء الملف، زي امتلاء القرص أثناء الكتابة، ممكن يسيب ملف جزئي في `images/own/` رغم فشل العملية. التنظيف بيغطي رفض `replaceContent` فقط؛ الكتابة نفسها خارج الـ `try`. | `writeFileSync(saved, bytes);` قبل `try {`؛ والحذف `rmSync(saved, { force: true });` داخل الـ `catch` اللي بعدها. | دخّل الكتابة وتغيير البوست تحت مسار cleanup واحد، مع الحفاظ على الخطأ الأصلي. أضف اختبار لفشل الكتابة بعد إنشاء جزء من الملف، ويتأكد إن البوست والـ revision ثابتين ومفيش ملف متروك. |
+| RV57-03 | متوسطة | `src/engine/image.ts:15,33–39`؛ `src/engine/board/server.ts:95,307–308` | تحذير Instagram ممكن يظهر في رسالة الرفع ويختفي بعد تحديث الصفحة. الرفع بيفحص الملف كله، لكن عرض البورد بيقرأ أول 1 MB بس. JPEG أقل من 8 MB وفيه APP segments كبيرة قبل SOF يتقبل، لكن أبعاده تبقى مجهولة للبورد، فيخفي التحذير رغم إن نسبته غير مناسبة. | `const HEAD_BYTES = 1024 * 1024;`؛ `return imageInfo(head.subarray(0, read));`؛ وعند غياب الأبعاد: `if (!info || fitsInstagram(info)) return null;`. | خزّن الأبعاد المتحققة مع الصورة، أو اقرأ الـ segments لحد SOF ضمن حد الرفع. أضف اختبار JPEG فيه SOF بعد أول 1 MB، ويتأكد من استمرار التحذير بعد GET جديد. |
+| RV57-04 | متوسطة | `test/own-image.test.ts:197–206`؛ `src/engine/board/server.ts:195–204` | ناقص اختبار upload لحالة بوست مختلط: منصة `prepared` ومنصة `publishing` أو `published` أو `unknown`. دي بتعدّي الفحص الأول وبتكتب الملف، وبعدها لازم `replaceContent` يرفض ويتحذف الملف. الاختبار الحالي بيحوّل **كل** المنصات إلى `published`، فبيخرج قبل الكتابة ومش بيغطي المسار ده، المطلوب ضمن اختبارات الرفض وسلامة البيانات. | `UPDATE post_targets SET state = 'published' WHERE post_id = ?`؛ مقابل شرط المسار `post.targets.some((t) => t.state === 'prepared' || t.state === 'approved')`. | أضف الحالات الثلاث عبر route الرفع نفسه، وتأكد من ثبات الصورة والـ revision والموافقات، وعدم إضافة event أو ترك ملف. اختبارات `replaceContent` الحالية وحدها مش بتتحقق من cleanup الخاص بالرفع. |
+
+## ما يبدو سليمًا
+
+- الرفع بيمر على Host/Origin/htmx checks قبل قراءة الـ body، ومفيش bypass ظاهر في المسار الجديد.
+- اسم الملف وامتداده بيتحددوا من السيرفر والمحتوى؛ اسم الملف المرسل من العميل مش بيوصل لمسار الحفظ.
+- `replaceContent` بيحافظ على transaction وفحص الـ revision وحالة النشر، وبيرجع الموافقات إلى `prepared`.
+- حدث `own image` بيتسجل وبيتعرَض في history؛ وحساب حدود نسبة Instagram شامل الطرفين.
+- مسارات الـ publishers بتتعامل مع `.jpg` من غير تحويله قسرًا لـ PNG، والـ imports الجديدة جوه engine ملتزمة بـ ADR-017.

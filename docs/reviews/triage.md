@@ -62,6 +62,7 @@
 | 54 | APR-09 (branch `APR-09-desktop-icon`, commit `2609ef9`) | agents (devflow:reviewer) | triaged: 6 accepted and fixed |
 | 55 | CNT-13 and ADR-049 (branch `CNT-13-opening-sentence`, commit `a72a2c6`) | Codex (default model) | triaged: 2 accepted and fixed |
 | 56 | CNT-11 and ADR-050 (branch `CNT-11-follow-line`, commit `d509f5e`) | Codex (default model) | triaged: 2 accepted and fixed, 1 rejected |
+| 57 | APR-08 (branch `APR-08-own-image`, commit `d2494fa`) | Codex (default model) | triaged: 4 accepted and fixed |
 
 <!-- One section per batch:
 
@@ -702,3 +703,12 @@ Codex's weekly limit was at 7%, so the supervisor chose the kit's read-only revi
 | RV56-01 | rejected | Editing a caption on the board is the admin's own choice before approving it (APR-01): the template's other fixed lines (the call, the WhatsApp line, the hashtags) are not kept on an edit either, and the admin approves what is published. Enforcing the line would make the engine check the tender idea's template, against ADR-017 |
 | RV56-02 | accepted and fixed | True: `new URL` mends "https:facebook.com/…", so it passed the check and would be shown as written. `isHttpUrl` (`src/config.ts`) now also needs "http://" or "https://" written out and no space, for every address setting; Instagram's fallback drops the scheme in any case. Tests for "https:host" and a space in the link |
 | RV56-03 | accepted and fixed | True: no test showed the line itself shrinking the digest or stopping the archive post. Tests: a digest that fits 4096 only without Telegram's line leaves its last tender off (`test/day-posts.test.ts`); an archive caption over Telegram's 1024 only with the line is not posted and the day is not marked done (`test/archive-post.test.ts`) |
+
+## Batch 57: APR-08, the admin's own image for a post
+
+| Finding | Verdict | What was done |
+|---|---|---|
+| RV57-01 | accepted and fixed | True: a PNG's signature and IHDR alone, or a JPEG's frame with no scan, passed as an image. `checkImage` (`src/engine/image.ts`) now checks the whole file before it is kept: a PNG's chunks each match their CRC from IHDR to IEND and its image data inflates to the size its header says (bounded, so a small file cannot unpack to a large one); a JPEG's segments each fit in the file, its frame and scan have the length their components need, and the end marker follows the scan. Decoding the pixels themselves would need a package (an ADR); the publishers' own checks stay the last word. The test fixtures are now whole images; tests for a header alone, a file cut short, a changed chunk, data of the wrong size and a JPEG frame of a wrong length. Checked on 400 real PNG and JPEG files on this machine: all taken |
+| RV57-02 | accepted and fixed | True: the write was outside the cleanup. `writeFileSync` is now inside the `try` whose `catch` removes the file and throws the error on; a test (`test/own-image-write.test.ts`) fills the disk halfway through the write and finds no file left and the post as it was |
+| RV57-03 | accepted and fixed | True: the board read only the first megabyte. `imageFileInfo` reads the whole file when a JPEG's frame is not in its first megabyte (up to 16 MB); tests for the size and for the warning still shown after a reload |
+| RV57-04 | accepted and fixed | The path was already safe (`replaceContent` refuses a post that has started and the file is removed), but no test went through it. Test: one platform approved and the other `publishing`, `published` or `unknown`; the upload is refused, the image, revision, approvals and events stay, and no file is left |
