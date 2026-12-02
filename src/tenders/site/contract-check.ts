@@ -1,6 +1,7 @@
 // `npm run contract:check` (SRC-03): asks the legacy and the new system the same questions and reports every
 // difference. Read only: it sends GET requests and writes nothing.
 import type { CheckConfig } from '../../config.ts';
+import { unknownSectors } from '../content/sector-names.ts';
 import { type FetchFn, getArchive, getTenders } from './client.ts';
 import { compareArchives, compareTenders } from './compare.ts';
 import type { ArchiveAnswer, TendersAnswer } from './contract.ts';
@@ -65,6 +66,7 @@ export async function runContractCheck(options: CheckOptions): Promise<CheckRepo
       if (!answer) continue;
       // A secret echoed in a value is hidden before anything is compared or shortened (RV15-01).
       both[system] = answered(system, what, scrub.value(answer));
+      for (const name of unknownSectors(both[system].tenders.map((t) => t.sector))) differences.push(unknown(system, what, name));
       for (const out of answer.leftOut) differences.push(`${system} ${what}: ${out.at} breaks the contract: ${out.problems.join(', ')}`);
       if (answer.tenders.length + answer.leftOut.length === CHECK_LIMIT) notes.push(`${system} ${what}: ${CHECK_LIMIT} tenders, the limit; more may exist`);
     }
@@ -84,6 +86,7 @@ export async function runContractCheck(options: CheckOptions): Promise<CheckRepo
     for (const system of SYSTEMS) {
       const answer = await ask(system, what, () => getArchive({ ...site(system), date }));
       if (answer !== undefined) both[system] = answer && answered(system, what, scrub.value(answer));
+      for (const name of unknownSectors(both[system]?.archive.sectors.map((s) => s.name) ?? [])) differences.push(unknown(system, what, name));
     }
     if (both.legacy !== undefined && both.new !== undefined) {
       const result = compareArchives(date, both.legacy?.archive ?? null, both.new?.archive ?? null);
@@ -216,6 +219,11 @@ function scrubber(secrets: string[]) {
 }
 
 /** An error as the report shows it, with its cause */
+/** A sector neither name of which the program knows: its posts would lose their sector wording and images (CNT-12) */
+function unknown(system: System, what: string, name: string): string {
+  return `${system} ${what}: sector "${name}" is not one the program knows (under its current or its corrected name), so its posts get no "who is it for" line, no sector hashtag and the general images (CNT-12)`;
+}
+
 function describe(err: unknown): string {
   const cause = err instanceof Error && err.cause instanceof Error ? ` (${err.cause.message})` : '';
   return (err instanceof Error ? err.message : String(err)) + cause;

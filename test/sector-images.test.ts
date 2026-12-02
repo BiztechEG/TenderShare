@@ -180,13 +180,13 @@ describe('CNT-04 rotating the images', () => {
 
   it('uses each image of the sector before any comes again, so none comes twice in a row', () => {
     const db = database();
-    const picks = [1, 2, 3, 4, 5, 6, 7].map((id) => pickSectorImage(db, LIB, 'التشييد و البناء', id, NOW));
+    const picks = [1, 2, 3, 4, 5, 6, 7].map((id) => pickSectorImage(db, LIB, 'التشييد والبناء', id, NOW));
     expect(picks).toEqual(['construction/1.jpg', 'construction/2.jpg', 'construction/3.jpg', 'construction/1.jpg', 'construction/2.jpg', 'construction/3.jpg', 'construction/1.jpg']);
   });
 
   it('records each use with its tender and time', () => {
     const db = database();
-    pickSectorImage(db, LIB, 'المقاولات العامة و التوريدات', 184233, NOW);
+    pickSectorImage(db, LIB, 'المقاولات العامة والتوريدات', 184233, NOW);
     expect(db.prepare('SELECT image, tender_id, used_at FROM image_usage').all()).toEqual([
       { image: 'construction/1.jpg', tender_id: 184233, used_at: NOW.toISOString() },
     ]);
@@ -194,25 +194,25 @@ describe('CNT-04 rotating the images', () => {
 
   it("keeps each main sector's turn apart, and picks an image added later first", () => {
     const db = database();
-    expect(pickSectorImage(db, LIB, 'التشييد و البناء', 1, NOW)).toBe('construction/1.jpg');
+    expect(pickSectorImage(db, LIB, 'التشييد والبناء', 1, NOW)).toBe('construction/1.jpg');
     expect(pickSectorImage(db, LIB, null, 2, NOW)).toBe('general/1.jpg');
-    expect(pickSectorImage(db, LIB, 'التشييد و البناء', 3, NOW)).toBe('construction/2.jpg');
+    expect(pickSectorImage(db, LIB, 'التشييد والبناء', 3, NOW)).toBe('construction/2.jpg');
     const more = library({ construction: ['construction/0.jpg', ...LIB.get('construction')!] });
-    expect(pickSectorImage(db, more, 'التشييد و البناء', 4, NOW)).toBe('construction/0.jpg');
-    expect(pickSectorImage(db, more, 'التشييد و البناء', 5, NOW)).toBe('construction/3.jpg');
+    expect(pickSectorImage(db, more, 'التشييد والبناء', 4, NOW)).toBe('construction/0.jpg');
+    expect(pickSectorImage(db, more, 'التشييد والبناء', 5, NOW)).toBe('construction/3.jpg');
   });
 
   it('takes the general images when the sector has none, and none when neither has', () => {
     const db = database();
-    expect(pickSectorImage(db, LIB, 'سياحة و رحلات', 1, NOW)).toBe('general/1.jpg');
+    expect(pickSectorImage(db, LIB, 'سياحة ورحلات', 1, NOW)).toBe('general/1.jpg');
     expect(pickSectorImage(db, LIB, 'قطاع لسه جديد', 2, NOW)).toBe('general/2.jpg');
-    expect(pickSectorImage(db, library({}), 'سياحة و رحلات', 3, NOW)).toBeNull();
+    expect(pickSectorImage(db, library({}), 'سياحة ورحلات', 3, NOW)).toBeNull();
     expect(db.prepare('SELECT COUNT(*) AS n FROM image_usage').get()).toEqual({ n: 2 });
   });
 
   it('with one image, uses it every time', () => {
     const db = database();
     const one = library({ medical: ['medical/1.jpg'] });
-    expect([1, 2].map((id) => pickSectorImage(db, one, 'القطاع الطبي و العلمي', id, NOW))).toEqual(['medical/1.jpg', 'medical/1.jpg']);
+    expect([1, 2].map((id) => pickSectorImage(db, one, 'القطاع الطبي والعلمي', id, NOW))).toEqual(['medical/1.jpg', 'medical/1.jpg']);
   });
 });

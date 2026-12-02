@@ -1,12 +1,14 @@
 // The comparison behind `npm run contract:check` (SRC-03): the two systems' answers to the same question, field by
 // field. Every difference fails except the two the new site's import is allowed (ADR-011), recognised from the
 // answers themselves.
+import { sectorKey } from '../content/sector-names.ts';
 import type { Archive } from './contract.ts';
 import type { Tender } from './tender.ts';
 
 export const COPIER = 'توريد وصيانة ماكينات تصوير';
-export const BOOKS = 'كتب و ادوات مكتبية';
-export const COMPUTERS = 'اجهزة حاساب و برمجيات';
+/** Sector names as the program keys them; a sector sent with its former name matches too (CNT-12) */
+export const BOOKS = 'كتب وأدوات مكتبية';
+export const COMPUTERS = 'أجهزة حاسب وبرمجيات';
 export const UNCATEGORIZED = 'غير مصنف';
 /** The last day a tender the allowances cover was added (ADR-011); later archives match exactly */
 export const LAST_AFFECTED_DAY = '2026-10-16';
@@ -67,11 +69,11 @@ export function compareTenders(access: Tender['access'], legacy: Tender[], next:
 
 /** The two tender differences ADR-011 accepts, exactly; null for anything else. */
 function importAllowance(old: Tender, now: Tender, differ: string[]): string | null {
-  if (differ.length === 1 && differ[0] === 'sector' && old.category === COPIER && now.category === COPIER && old.sector === BOOKS && now.sector === COMPUTERS) {
+  if (differ.length === 1 && differ[0] === 'sector' && old.category === COPIER && now.category === COPIER && sectorKey(old.sector) === BOOKS && sectorKey(now.sector) === COMPUTERS) {
     return `the copier category's sector, "${BOOKS}" on legacy and "${COMPUTERS}" on new (ADR-011)`;
   }
   const pair = differ.length === 2 && differ.includes('category') && differ.includes('sector');
-  if (pair && old.category === null && old.sector === null && now.category === UNCATEGORIZED && now.sector === COMPUTERS) {
+  if (pair && old.category === null && old.sector === null && now.category === UNCATEGORIZED && sectorKey(now.sector) === COMPUTERS) {
     return `no category on legacy, "${UNCATEGORIZED}" under "${COMPUTERS}" on new (ADR-011)`;
   }
   return null;
@@ -108,14 +110,14 @@ export function compareArchives(date: string, legacy: Archive | null, next: Arch
     const now = count(next.sectors, name);
     if (old !== undefined && now !== undefined) {
       if (old === now) continue;
-      if ((name === BOOKS && now < old) || (name === COMPUTERS && now > old)) moved.push(`"${name}" ${old} on legacy, ${now} on new`);
+      if ((sectorKey(name) === BOOKS && now < old) || (sectorKey(name) === COMPUTERS && now > old)) moved.push(`"${name}" ${old} on legacy, ${now} on new`);
       else differences.push(`${at}: sector "${name}" counts ${old} on legacy, ${now} on new`);
       continue;
     }
     // Listed by one system only: the other lists its five biggest, so it may have dropped out of them, never by more
     // than the other's fifth. A system that lists fewer than five lists every sector it has.
     const [where, value, other] = old !== undefined ? (['legacy', old, next.sectors] as const) : (['new', now!, legacy.sectors] as const);
-    const mayVanish = (name === BOOKS && where === 'legacy') || (name === COMPUTERS && where === 'new');
+    const mayVanish = (sectorKey(name) === BOOKS && where === 'legacy') || (sectorKey(name) === COMPUTERS && where === 'new');
     const limit = fifth(other);
     // A list of five bounds every sector missing from it by its fifth; a shorter list allows only the two moves (RV15-04).
     if (limit !== undefined ? value <= limit : mayVanish) moved.push(`"${name}" ${value} listed on ${where} only`);

@@ -15,7 +15,7 @@ const example = (over: Partial<Tender> = {}) =>
     id: 184233,
     title: 'توريد أجهزة كمبيوتر ومستلزماتها',
     type: 'مناقصة عامة',
-    sector: 'اجهزة حاساب و برمجيات',
+    sector: 'أجهزة حاسب وبرمجيات',
     entity: 'الهيئة القومية للأنفاق',
     city: 'القاهرة',
     deposit: egp(50000),
@@ -47,7 +47,7 @@ describe('CNT-03 the post shows only the API values', () => {
     expect(feedText(example(), 'real')).toEqual({
       badge: 'مناقصة عامة',
       title: 'توريد أجهزة كمبيوتر ومستلزماتها',
-      sub: 'الهيئة القومية للأنفاق · اجهزة حاساب و برمجيات',
+      sub: 'الهيئة القومية للأنفاق · أجهزة حاسب وبرمجيات',
       cards: [
         { label: 'المحافظة', value: 'القاهرة' },
         { label: 'آخر موعد · الخميس', value: '10 ديسمبر 2026' },
@@ -90,7 +90,7 @@ describe('CNT-03 the post shows only the API values', () => {
 
   it('writes the generic entity when the entity name is hidden', () => {
     const t = example();
-    expect(feedText(t, 'generic').sub).toBe(`${GENERIC_ENTITY} · اجهزة حاساب و برمجيات`);
+    expect(feedText(t, 'generic').sub).toBe(`${GENERIC_ENTITY} · أجهزة حاسب وبرمجيات`);
     expect(feedHtml(t, { entityNameMode: 'generic', image: null })).not.toContain('الهيئة القومية للأنفاق');
   });
 
@@ -234,7 +234,7 @@ describe('CNT-07 the teaser design', () => {
     expect(feedText(paidExample(), 'real')).toEqual({
       badge: 'مناقصة عامة',
       title: 'توريد أجهزة كمبيوتر ومستلزماتها',
-      sub: 'اجهزة حاساب و برمجيات',
+      sub: 'أجهزة حاسب وبرمجيات',
       cards: [
         { label: 'المحافظة', value: 'القاهرة' },
         { label: 'آخر موعد · الخميس', value: '10 ديسمبر 2026' },

@@ -58,6 +58,7 @@
 | 50 | APR-07, a fresh full review of the final state (working tree on branch `APR-07-platform-switches`, not committed) | agents (devflow:reviewer) | triaged: 2 supervisor decisions (ADR-047), 4 accepted and fixed (1 in part) |
 | 51 | APR-07, the batch 50 fixes (working tree on branch `APR-07-platform-switches`, not committed) | agents (devflow:reviewer) | triaged: 1 accepted and fixed, 1 accepted in part, 1 rejected |
 | 52 | FIX-07 and the docs commit (branch `FIX-07-board-as-approved`, commits `7e8482a` and `cfe1dc6`) | agents (devflow:reviewer; Codex's weekly limit at 7%) | triaged: 4 accepted and fixed, 2 accepted in part |
+| 53 | CNT-12 and ADR-048 (branch `CNT-12-corrected-sector-names`, commit `0b0af59`) | agents (devflow:reviewer) | triaged: 5 accepted and fixed (1 as a written limit) |
 
 <!-- One section per batch:
 
@@ -662,4 +663,14 @@ Codex's weekly limit was at 7%, so the supervisor chose the kit's read-only revi
 | RV52-04 | accepted and fixed | True that the log did not say the eye check happened. It did, during the live redesign, at 1440 and 1024 wide with screenshots shown to the supervisor, who said the board fits; a `[note]` says so |
 | RV52-05 | accepted in part | Added: a platform's own time from a day and a time, and a full time (`at`) taking precedence (`test/board.test.ts`, RV52-05), and the history page's image link and captions (RV52-01's test). Not added: a browser test of closing the window; it is the browser's own `<dialog>` (Esc) and two lines of script, checked by eye |
 | RV52-06 | accepted and fixed | The example was not wrong in its words: the entity is "مكتب الخبير المثمن أحمد عزت علي" (from the post the supervisor quoted), misspelt "على" in the card. The CNT-13 criterion now spells it "علي", names the entity and the title, and writes "لـ<title>" as the requirement does, the ل joined to the title |
+
+## Batch 53: CNT-12, the corrected sector names
+
+| Finding | Verdict | What was done |
+|---|---|---|
+| RV53-01 | accepted and fixed | True, a missing test. The two ADR-011 moves are allowed under the former names, and with one system corrected and the other not (both ways); another field different or the pair the other way round is still refused; the archive's moves hold under the former names (`test/contract-check.test.ts`, RV53-01) |
+| RV53-02 | accepted and fixed | True, a missing test: two tenders of one sector, one under its former name, count as one sector in the day's mix and do not come one after the other while another sector is left (`test/select.test.ts`, RV53-02). It fails with the old `normalize` alone |
+| RV53-03 | accepted and fixed | True, a missing test: an unknown sector in the archive answer is one difference for each system, as `archive <date>` (`test/contract-check.test.ts`, RV53-03) |
+| RV53-04 | accepted and fixed (as a written limit) | True: a new sector differing from a known one only by hamza, ة/ه, ى/ي or a spaced و would be taken for it. No two of the 39 sectors differ so (a test checks no loose spelling stands for two sectors), and the loose match is what lets either system's spelling through during the change. The limit is written beside `looseName`; ADR-048 stays as accepted |
+| RV53-05 | accepted and fixed | True: `docs/specs/api-contract.md` named the two moves only by the former names. A line now says they are accepted under either name, with one system corrected and the other not (CNT-12, ADR-048). ADR-011 and the SRC cards stay as written: they record the names of their time |
 

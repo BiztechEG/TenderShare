@@ -83,6 +83,17 @@ describe('CNT-01 order and sectors', () => {
     expect(digestIds(list)).toEqual([1, 4, 5, 2, 3]);
   });
 
+  it("CNT-12, RV53-02: a sector's former and corrected names are one sector", () => {
+    const list = [
+      tender({ id: 1, sector: 'التشييد والبناء', deposit: egp(900) }),
+      tender({ id: 2, sector: 'التشييد و البناء', deposit: egp(800) }),
+      tender({ id: 3, sector: 'كتب وأدوات مكتبية', deposit: egp(100) }),
+      tender({ id: 4, sector: 'كتب و ادوات مكتبية', deposit: egp(50) }),
+    ];
+    expect(postIds(list)).toEqual([1, 3, 2]);
+    expect(digestIds(list)).toEqual([1, 3, 2, 4]);
+  });
+
   it('never puts one sector twice in a row when another is left (RV9-01)', () => {
     const list = [
       tender({ id: 1, sector: 'أ', deposit: egp(900) }),

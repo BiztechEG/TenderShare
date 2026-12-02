@@ -27,9 +27,9 @@ afterEach(() => {
 
 describe('CNT-09 the image prompt (ADR-023)', () => {
   it("is built from the tender's title, category and sector, then the library's fixed style", () => {
-    const prompt = imagePrompt(tender({ id: 1, title: 'توريد مواسير مياه', category: 'مواسير ومحابس', sector: 'شبكات المياة و الصرف' }));
+    const prompt = imagePrompt(tender({ id: 1, title: 'توريد مواسير مياه', category: 'مواسير ومحابس', sector: 'شبكات المياه والصرف' }));
     expect(prompt).toBe(
-      `An illustrative photograph for a public tender in Egypt. What it is about is given in Arabic, for its meaning only; write none of these words in the image. Title: توريد مواسير مياه. Category: مواسير ومحابس. Sector: شبكات المياة و الصرف. Show the work, the goods or the place the tender is about. ${IMAGE_STYLE}`,
+      `An illustrative photograph for a public tender in Egypt. What it is about is given in Arabic, for its meaning only; write none of these words in the image. Title: توريد مواسير مياه. Category: مواسير ومحابس. Sector: شبكات المياه والصرف. Show the work, the goods or the place the tender is about. ${IMAGE_STYLE}`,
     );
   });
 

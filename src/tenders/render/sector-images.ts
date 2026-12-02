@@ -1,6 +1,7 @@
 import { type Dirent, readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import type { Db } from '../../engine/db/database.ts';
+import { sectorKey } from '../content/sector-names.ts';
 
 /**
  * The sector image library (CNT-04): 3 to 5 illustrative images per main sector, made once and kept in
@@ -8,18 +9,18 @@ import type { Db } from '../../engine/db/database.ts';
  * does not know, takes the `general` images. The supervisor approved the grouping on 2026-11-27.
  */
 export const IMAGE_GROUPS = {
-  construction: ['التشييد و البناء', 'المقاولات العامة و التوريدات', 'الطرق وخدمات الطرق'],
-  water: ['شبكات المياة و الصرف', 'مواسير ومحابس و طلمبات'],
-  energy: ['الكهرباء و الطاقة', 'توريدات و مقاولات كهروميكانيكا', 'تبريد وتكييف', 'مصاعد وسلالم متحركة', 'قطاع البترول ومشتقاتة'],
-  technology: ['اجهزة حاساب و برمجيات', 'تكنولوجيا و اتصالات'],
-  medical: ['القطاع الطبي و العلمي'],
-  industry: ['الصناعة و الانتاج', 'ماكينات ومستلزمات ورش ومصانع', 'مواد خام ومعادن', 'كيماويات و منتجات بلاستيكية', 'اجهزة هيدروليك ومعدات ثقيلة'],
-  transport: ['وسائل النقل و انتقال', 'نقل و شحن و تخليص جمركي', 'معدات بحرية وخدمات مواني'],
-  security: ['الامن الصناعي', 'خدمات امنية و تأمين'],
-  facilities: ['استغلال و ادارة منشئات', 'النظافة و شئون البيئة'],
-  agriculture: ['الزراعة و المسطحات الخضراء', 'الثروة الحيوانية و مستلزماتها', 'توريدات غذائية'],
-  supplies: ['توريدات عمومية', 'كتب و ادوات مكتبية', 'اثاث و التجهيزات', 'ملابس و مفروشات', 'الديكور و المنزل و المطبخ', 'اجهزة رياضية والعاب ترفيهية'],
-  services: ['مكاتب استشارية وموارد بشرية', 'خدمات مالية وبنوك', 'فنون ودعاية واعلان', 'سياحة و رحلات'],
+  construction: ['التشييد والبناء', 'المقاولات العامة والتوريدات', 'الطرق وخدمات الطرق'],
+  water: ['شبكات المياه والصرف', 'مواسير ومحابس وطلمبات'],
+  energy: ['الكهرباء والطاقة', 'توريدات ومقاولات كهروميكانيكا', 'تبريد وتكييف', 'مصاعد وسلالم متحركة', 'قطاع البترول ومشتقاته'],
+  technology: ['أجهزة حاسب وبرمجيات', 'تكنولوجيا واتصالات'],
+  medical: ['القطاع الطبي والعلمي'],
+  industry: ['الصناعة والإنتاج', 'ماكينات ومستلزمات ورش ومصانع', 'مواد خام ومعادن', 'كيماويات ومنتجات بلاستيكية', 'أجهزة هيدروليك ومعدات ثقيلة'],
+  transport: ['وسائل النقل والانتقال', 'نقل وشحن وتخليص جمركي', 'معدات بحرية وخدمات موانئ'],
+  security: ['الأمن الصناعي', 'خدمات أمنية وتأمين'],
+  facilities: ['استغلال وإدارة منشآت', 'النظافة وشئون البيئة'],
+  agriculture: ['الزراعة والمسطحات الخضراء', 'الثروة الحيوانية ومستلزماتها', 'توريدات غذائية'],
+  supplies: ['توريدات عمومية', 'كتب وأدوات مكتبية', 'الأثاث والتجهيزات', 'ملابس ومفروشات', 'الديكور والمنزل والمطبخ', 'أجهزة رياضية وألعاب ترفيهية'],
+  services: ['مكاتب استشارية وموارد بشرية', 'خدمات مالية وبنوك', 'فنون ودعاية وإعلان', 'سياحة ورحلات'],
   auctions: ['مزادات وقيد موردين'],
   general: [],
 } as const satisfies Record<string, readonly string[]>;
@@ -47,9 +48,10 @@ const WHOLE: Record<string, (b: Buffer) => boolean> = {
 };
 WHOLE['.jpeg'] = WHOLE['.jpg']!;
 
-/** The main sector whose images a tender's sector takes */
+/** The main sector whose images a tender's sector takes, for either spelling of its name (CNT-12) */
 export function groupOf(sector: string | null): ImageGroup {
-  return (sector !== null && GROUP_OF.get(sector)) || GENERAL;
+  const key = sectorKey(sector);
+  return (key !== null && GROUP_OF.get(key)) || GENERAL;
 }
 
 /** Each main sector's images, as paths relative to the library folder (`construction/1.jpg`), in name order */
