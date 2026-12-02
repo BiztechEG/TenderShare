@@ -1,5 +1,5 @@
-import type { EntityNameMode } from '../../config.ts';
-import type { Platform } from '../../engine/platforms.ts';
+import type { EntityNameMode, Follow } from '../../config.ts';
+import { PLATFORM_NAMES, PLATFORMS, type Platform } from '../../engine/platforms.ts';
 import { type Archive, PAID_HIDDEN } from '../site/contract.ts';
 import type { Money, Tender } from '../site/tender.ts';
 import { sectorKey } from './sector-names.ts';
@@ -39,6 +39,24 @@ const wordingOf = (sector: string | null) => {
   const key = sectorKey(sector);
   return key === null ? undefined : SECTORS[key];
 };
+/** The call to follow the other platforms (CNT-11) */
+export const FOLLOW_OPENING = 'تابعنا كمان على:';
+
+/**
+ * The line asking a reader on one platform to follow the others (CNT-11): each other platform's name and its link, or
+ * on Instagram, where a caption's links do not open, its account name (its link as text when no name is set). A platform
+ * with nothing to show is left out; null when none is left.
+ */
+export function followLine(platform: Platform, follow: Follow | undefined): string | null {
+  if (!follow) return null;
+  const parts = PLATFORMS.filter((p) => p !== platform).flatMap((p) => {
+    const { url, name } = follow[p];
+    const shown = platform === 'instagram' ? (name ?? url?.replace(/^https?:\/\//i, '')) : url;
+    return shown ? [`${PLATFORM_NAMES[p]} ${shown}`] : [];
+  });
+  return parts.length === 0 ? null : `${FOLLOW_OPENING} ${parts.join(' | ')}`;
+}
+
 /** Written by people for an unknown value; treated as no value. */
 const UNKNOWN = 'غير محدد';
 
@@ -48,10 +66,10 @@ const MONTHS = ['يناير', 'فبراير', 'مارس', 'أبريل', 'ماي�
 /**
  * Writes a tender's caption with the approved template (CNT-02), or a paid tender's teaser (CNT-07). A line with no
  * value is dropped, or only its part of the line; nothing is written as "غير محدد". Every number and date is the
- * API's value, only formatted.
+ * API's value, only formatted. `follow` is the platform's line asking to follow the others (CNT-11), before the hashtags.
  */
-export function buildCaption(tender: Tender, entityNameMode: EntityNameMode): Caption {
-  if (tender.access === 'paid') return buildTeaser(tender);
+export function buildCaption(tender: Tender, entityNameMode: EntityNameMode, follow: string | null = null): Caption {
+  if (tender.access === 'paid') return buildTeaser(tender, follow);
   const type = text(tender.type);
   const sector = text(tender.sector);
   const entity = (entityNameMode === 'real' ? text(tender.entity) : null) ?? GENERIC_ENTITY;
@@ -72,6 +90,7 @@ export function buildCaption(tender: Tender, entityNameMode: EntityNameMode): Ca
     CTA_LINE,
     tender.public_url,
     WHATSAPP_LINE,
+    follow,
   ].filter((line): line is string => Boolean(line));
 
   return withHashtags(lines, wording?.hashtag);
@@ -81,7 +100,7 @@ export function buildCaption(tender: Tender, entityNameMode: EntityNameMode): Ca
  * A paid tender's teaser (ADR-007, ADR-024): only the fields the site sends for it, and a call to subscribe. One that
  * came with a hidden field filled is refused, though the contract check already refuses such an answer.
  */
-function buildTeaser(tender: Tender): Caption {
+function buildTeaser(tender: Tender, follow: string | null): Caption {
   refuseHiddenFields(tender);
   const type = text(tender.type);
   const sector = text(tender.sector);
@@ -99,6 +118,7 @@ function buildTeaser(tender: Tender): Caption {
     SUBSCRIBE_LINE,
     tender.public_url,
     WHATSAPP_LINE,
+    follow,
   ].filter((line): line is string => Boolean(line));
   return withHashtags(lines, wording?.hashtag);
 }
@@ -131,8 +151,8 @@ const ARCHIVE_HASHTAG = 'أرشيف_المناقصات';
 /** Sectors the archive post names: the biggest first (CNT-08) */
 export const ARCHIVE_SECTORS = 3;
 
-/** The day's archive post caption (CNT-08, ADR-025): every number and the date from the archive endpoint. */
-export function buildArchiveCaption(archive: Archive): Caption {
+/** The day's archive post caption (CNT-08, ADR-025): every number and the date from the archive endpoint; `follow` as buildCaption's. */
+export function buildArchiveCaption(archive: Archive, follow: string | null = null): Caption {
   const sectors = archive.sectors.slice(0, ARCHIVE_SECTORS);
   const lines = [
     ARCHIVE_OPENING,
@@ -142,6 +162,7 @@ export function buildArchiveCaption(archive: Archive): Caption {
     ARCHIVE_CTA,
     archive.public_url,
     WHATSAPP_LINE,
+    ...(follow ? [follow] : []),
   ];
   return withHashtags(lines, ARCHIVE_HASHTAG);
 }
@@ -154,14 +175,14 @@ const DIGEST_NUMBERS = ['1️⃣', '2️⃣', '3️⃣', '4️⃣', '5️⃣'];
 /**
  * The 09:00 Telegram digest (PUB-01, ADR-032): a numbered line per tender (its type and sector, then its title) with its
  * link (marked as Telegram's, EXT-03), then the call and the WhatsApp line. Free tenders only; no entity, so the
- * entity mode does not apply.
+ * entity mode does not apply. `follow` (Telegram's line, CNT-11) ends it.
  */
-export function buildDigestCaption(tenders: readonly Tender[]): string {
+export function buildDigestCaption(tenders: readonly Tender[], follow: string | null = null): string {
   const items = tenders.map((t, i) => {
     const line = known([known([text(t.type), text(t.sector)], ' | '), text(t.title)?.replace(/[.،\s]+$/u, '') ?? null], ': ') ?? `مناقصة رقم ${t.id}`;
     return `${DIGEST_NUMBERS[i] ?? `${i + 1}.`} ${line}\n🔗 ${trackedUrl(t.public_url, 'telegram')}`;
   });
-  return [DIGEST_OPENING, ...items, `${DIGEST_CTA}\n${WHATSAPP_LINE}`].join('\n\n');
+  return [DIGEST_OPENING, ...items, [DIGEST_CTA, WHATSAPP_LINE, follow].filter(Boolean).join('\n')].join('\n\n');
 }
 
 /** The hashtag line ends the feed caption; Telegram's has none (CNT-02) */

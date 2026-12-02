@@ -7,7 +7,7 @@ import { PLATFORMS } from '../engine/platforms.ts';
 import type { IdeaActions } from '../engine/posts/actions.ts';
 import { type Post, PostRefused, type Posts } from '../engine/posts/posts.ts';
 import type { Job } from '../engine/schedule/scheduler.ts';
-import { amount, buildArchiveCaption, longDate } from './content/caption.ts';
+import { amount, buildArchiveCaption, followLine, longDate } from './content/caption.ts';
 import { inCairo } from './dates.ts';
 import { archiveHtml } from './render/archive.ts';
 import { createRenderer, type Renderer } from './render/feed.ts';
@@ -25,6 +25,8 @@ export interface ArchivePostOptions {
   siteApiUrl: string;
   secret: string;
   rules: Config['archive'];
+  /** The platforms' links and names for each caption's line asking to follow the others (CNT-11) */
+  follow?: Config['follow'];
   /** Called with a new post's ID, so the bot sends it for approval at once rather than within the minute */
   onPosted?: (postId: number) => void;
   renderer?: () => Promise<Renderer>;
@@ -110,7 +112,6 @@ export function createArchivePost(options: ArchivePostOptions): ArchivePost {
   }
 
   function save(day: string, time: string, archive: Archive, file: string): number | null {
-    const caption = buildArchiveCaption(archive);
     const platforms = onPlatforms();
     if (platforms.length === 0) return null;
     return db.transaction(() => {
@@ -118,7 +119,12 @@ export function createArchivePost(options: ArchivePostOptions): ArchivePost {
         {
           kind: ARCHIVE_KIND,
           endsAt: `${day}T23:59`,
-          captions: Object.fromEntries(platforms.map((p) => [p, p === 'telegram' ? caption.telegram : caption.feed])),
+          captions: Object.fromEntries(
+            platforms.map((p) => {
+              const caption = buildArchiveCaption(archive, followLine(p, options.follow));
+              return [p, p === 'telegram' ? caption.telegram : caption.feed];
+            }),
+          ),
           image: file,
           items: [{ kind: ITEM, id: day }],
           // Due at once: an archive post waits for its approval, not for a time (ADR-008).

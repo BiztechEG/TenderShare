@@ -1,6 +1,20 @@
 import { describe, expect, it } from 'vitest';
 import { captionOver } from '../src/engine/caption-limits.ts';
-import { buildCaption, buildDigestCaption, CTA_LINE, GENERIC_ENTITY, HiddenFieldsError, longDate, SUBSCRIBE_LINE, WHATSAPP_LINE } from '../src/tenders/content/caption.ts';
+import type { Follow } from '../src/config.ts';
+import { PLATFORM_NAMES } from '../src/engine/platforms.ts';
+import {
+  buildArchiveCaption,
+  buildCaption,
+  buildDigestCaption,
+  CTA_LINE,
+  FOLLOW_OPENING,
+  followLine,
+  GENERIC_ENTITY,
+  HiddenFieldsError,
+  longDate,
+  SUBSCRIBE_LINE,
+  WHATSAPP_LINE,
+} from '../src/tenders/content/caption.ts';
 import { SECTORS } from '../src/tenders/content/sectors.ts';
 import type { Tender } from '../src/tenders/site/tender.ts';
 import { tender } from './fixtures/tenders.ts';
@@ -352,5 +366,68 @@ describe('EXT-03 the platform in a tender link', () => {
     expect(trackedUrl('https://tenderegypt.com/s/184233', 'facebook')).toBe('https://tenderegypt.com/s/184233?s=facebook');
     expect(trackedUrl('https://tenderegypt.com/s/184233?ref=x', 'whatsapp')).toBe('https://tenderegypt.com/s/184233?ref=x&s=whatsapp');
     expect(trackedUrl('https://tenderegypt.com/s/184233?s=old', 'linkedin')).toBe('https://tenderegypt.com/s/184233?s=linkedin');
+  });
+});
+
+describe('CNT-11 the line asking to follow the other platforms', () => {
+  const FOLLOW: Follow = {
+    telegram: { url: 'https://t.me/TenderEgyptEG', name: '@TenderEgyptEG' },
+    facebook: { url: 'https://www.facebook.com/TenderEgypt', name: 'TenderEgypt' },
+    instagram: { url: 'https://www.instagram.com/tenderegypt', name: '@tenderegypt' },
+    linkedin: { url: 'https://www.linkedin.com/company/tenderegypt', name: null },
+    whatsapp: { url: 'https://whatsapp.com/channel/0029Va', name: 'مناقصات مصر' },
+  };
+
+  it('CNT-11 names each other platform with its link, never the platform it is posted on', () => {
+    expect(followLine('telegram', FOLLOW)).toBe(
+      `${FOLLOW_OPENING} فيسبوك https://www.facebook.com/TenderEgypt | إنستجرام https://www.instagram.com/tenderegypt | لينكدإن https://www.linkedin.com/company/tenderegypt | واتساب https://whatsapp.com/channel/0029Va`,
+    );
+    for (const platform of ['telegram', 'facebook', 'instagram', 'linkedin', 'whatsapp'] as const) {
+      expect(followLine(platform, FOLLOW), platform).not.toContain(PLATFORM_NAMES[platform]);
+      expect(followLine(platform, FOLLOW)!.split(' | ')).toHaveLength(4);
+    }
+  });
+
+  it('CNT-11 on Instagram names the accounts instead of links, and a platform with no name shows its link as text', () => {
+    expect(followLine('instagram', FOLLOW)).toBe(`${FOLLOW_OPENING} تليجرام @TenderEgyptEG | فيسبوك TenderEgypt | لينكدإن www.linkedin.com/company/tenderegypt | واتساب مناقصات مصر`);
+  });
+
+  it('CNT-11 leaves out a platform with nothing set, and gives no line when none is left', () => {
+    const some: Follow = { ...FOLLOW, facebook: { url: null, name: null }, linkedin: { url: null, name: 'tenderegypt' } };
+    expect(followLine('whatsapp', some)).toBe(`${FOLLOW_OPENING} تليجرام https://t.me/TenderEgyptEG | إنستجرام https://www.instagram.com/tenderegypt`);
+    // A name with no link shows only on Instagram.
+    expect(followLine('instagram', some)).toContain('لينكدإن tenderegypt');
+    const none = Object.fromEntries(Object.keys(FOLLOW).map((p) => [p, { url: null, name: null }])) as Follow;
+    expect(followLine('facebook', none)).toBeNull();
+    expect(followLine('facebook', { ...none, facebook: FOLLOW.facebook })).toBeNull();
+    expect(followLine('facebook', undefined)).toBeNull();
+  });
+
+  it('CNT-11 a free tender: the line comes after the WhatsApp line, before the hashtags; it ends the Telegram caption', () => {
+    const line = followLine('facebook', FOLLOW)!;
+    const { feed, telegram } = buildCaption(example(), 'real', line);
+    expect(lines(feed).slice(-3)).toEqual([WHATSAPP_LINE, line, '#مناقصات_مصر #برمجيات #مناقصات']);
+    expect(lines(telegram).slice(-2)).toEqual([WHATSAPP_LINE, line]);
+    expect(buildCaption(example(), 'real').feed).not.toContain(FOLLOW_OPENING);
+  });
+
+  it('CNT-11 a paid teaser, the archive post and the digest end with the line too', () => {
+    const line = followLine('telegram', FOLLOW)!;
+    const teaser = buildCaption(paidExample(), 'real', line);
+    expect(lines(teaser.telegram).slice(-2)).toEqual([WHATSAPP_LINE, line]);
+    const archive = buildArchiveCaption({ date: '2026-12-01', tender_count: 1237, sectors: [], public_url: 'https://tenderegypt.com/ar/archive/2026-12-01' }, line);
+    expect(lines(archive.telegram).slice(-2)).toEqual([WHATSAPP_LINE, line]);
+    expect(lines(archive.feed).at(-2)).toBe(line);
+    const digest = buildDigestCaption([example()], line);
+    expect(digest.endsWith(`${WHATSAPP_LINE}\n${line}`)).toBe(true);
+    expect(buildDigestCaption([example()])).toMatch(new RegExp(`${WHATSAPP_LINE}$`));
+  });
+
+  it('CNT-11 the line counts in the caption limits (FIX-01): a caption at the limit without it is over with it', () => {
+    const line = followLine('whatsapp', FOLLOW)!;
+    const base = buildCaption(example({ title: 'توريد' }), 'real').feed.length;
+    const title = `توريد ${'ب'.repeat(1024 - base - 1)}`;
+    expect(captionOver('whatsapp', buildCaption(example({ title }), 'real').feed, true)).toBeNull();
+    expect(captionOver('whatsapp', buildCaption(example({ title }), 'real', line).feed, true)).toMatchObject({ of: 'characters', count: 1024 + line.length + 1 });
   });
 });
