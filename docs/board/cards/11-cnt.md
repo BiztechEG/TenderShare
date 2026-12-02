@@ -226,7 +226,7 @@ Confirmed by the supervisor on 2026-11-27: LinkedIn's and WhatsApp's one post a 
 - 2026-12-01 [approved] The supervisor approved it as done, after phase 4's live test on all five platforms
 
 ## CNT-11 · A call to follow the other platforms in every caption
-> status: review | priority: P2 | layer: core | size: S | phase: 4 | depends: CNT-02, CNT-07, CNT-08
+> status: done | priority: P2 | layer: core | size: S | phase: 4 | depends: CNT-02, CNT-07, CNT-08
 
 The supervisor's request on 2026-12-01 (S11): every caption on each platform asks the reader to follow the others.
 
@@ -246,6 +246,7 @@ Assumption: the line's wording is "تابعنا كمان على:" followed by ea
 - 2026-12-02 [done] `followLine` in `src/tenders/content/caption.ts` builds each platform's line; `buildCaption` (free and paid), `buildArchiveCaption` and `buildDigestCaption` take it; `day-posts.ts` and `archive-post.ts` pass each platform's own, so the caption limits check it with the rest. Settings `FOLLOW_<PLATFORM>` and `FOLLOW_NAME_<PLATFORM>` in `src/config.ts` and `.env.example` (Telegram's filled, the others empty until the supervisor gives them). Tests: `test/caption.test.ts`, `test/config.test.ts`, `test/day-posts.test.ts`, `test/archive-post.test.ts` (CNT-11). To test: set the `FOLLOW_*` values in `.env`, restart, and read the captions of the next day's posts on the board: each platform names the others, Instagram's with the names
 - 2026-12-02 [note] The supervisor approved the line's form and place on the sample (ADR-050 accepted); the real links for Facebook, Instagram, LinkedIn and WhatsApp go in their `.env` when they are ready
 - 2026-12-02 [fix] RV56-02: an address setting must spell out http:// or https:// and hold no space (`https:host` was mended by URL and passed); RV56-03: tests for the line shrinking the digest and stopping an archive post; RV56-01 rejected (the admin's edit is theirs)
+- 2026-12-02 [approved] The supervisor approved the line on the sample and merged pull request #52; the real links for Facebook, Instagram, LinkedIn and WhatsApp still go in their `.env`
 
 ## CNT-12 · The program follows the site's corrected sector names
 > status: review | priority: P1 | layer: core | size: S | phase: 4 | depends: CNT-02, CNT-04
