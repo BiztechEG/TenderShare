@@ -12,7 +12,7 @@ import { postsDb, ready, TEST_KINDS, withCaptions } from './fixtures/posts.ts';
 
 const CHANNEL = 'Test Chanel';
 // Starts with an emoji like the real captions: WhatsApp shows each emoji of an update as an image.
-const CAPTION = '⚡ مناقصة | حاسبات\nوزارة الصحة طارحة مناقصة لتوريد أجهزة كمبيوتر.\n\n📅 متاحة لحد: 10 ديسمبر 2026\nhttps://www.tenderegypt.com/ar/tenders/501\n#مناقصات #مصر';
+const CAPTION = '⚡ مناقصة | حاسبات\nمناقصة من وزارة الصحة لتوريد أجهزة كمبيوتر.\n\n📅 متاحة لحد: 10 ديسمبر 2026\nhttps://www.tenderegypt.com/ar/tenders/501\n#مناقصات #مصر';
 
 let chromiumBrowser: Chromium;
 beforeAll(async () => {
