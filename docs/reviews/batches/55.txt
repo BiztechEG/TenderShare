@@ -1,0 +1,10 @@
+Batch 55: card CNT-13 (a free tender's opening sentence without "طارحة"), branch CNT-13-opening-sentence,
+commit a72a2c6, from main. Diff: tools/review/logs/batch-55.diff (git diff main...CNT-13-opening-sentence).
+Read the card CNT-13 in docs/board/cards/11-cnt.md and docs/adr/049-opening-sentence-type-from-entity.md
+(supersedes ADR-018).
+Focus on: src/tenders/content/caption.ts (the opening sentence in buildCaption and the new forTitle): Arabic
+correctness of "<type> من <entity> ل<title>.", dropping a leading "عملية"/"عمليه", "ال" -> "لل", the Arabic-letter
+test that decides between "ل" and "لـ", titles with leading marks or odd spacing, and whether any other place still
+writes the old sentence (render/feed.ts, the board, the bot, the digest).
+Tests: test/caption.test.ts (the "CNT-13" block and the updated CNT-02/CNT-05 expectations), test/whatsapp.test.ts.
+Run no builds or tests. Do not open .env or data/.

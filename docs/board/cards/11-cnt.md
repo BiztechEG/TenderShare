@@ -262,7 +262,7 @@ A review of the first day's posts (S12) found misspelled sector names from the s
 - 2026-12-01 [fix] Review batch 53: tests for the ADR-011 moves under the former names and with one system corrected (RV53-01), a former and a corrected name as one sector in the day's mix (RV53-02) and an unknown archive sector (RV53-03); the limit of the loose match written beside `looseName` (RV53-04); `docs/specs/api-contract.md` says the two moves take either name (RV53-05)
 
 ## CNT-13 · A free tender's opening sentence without "طارحة"
-> status: review | priority: P1 | layer: core | size: S | phase: 4 | depends: CNT-02
+> status: done | priority: P1 | layer: core | size: S | phase: 4 | depends: CNT-02
 
 A review of the first day's posts (S12): "مكتب الخبير... طارحة مزايدة لـعملية بيع..." has the wrong gender for a masculine entity and a doubled "لـعملية". The supervisor chose the form "<type> من <entity> لـ<title>".
 
@@ -270,10 +270,13 @@ A review of the first day's posts (S12): "مكتب الخبير... طارحة م
 - [x] A title starting with "عملية " loses that word; a title starting with "ال" takes "لل" ("للتوريد", not "لالتوريد")
 - [x] With no type the sentence still reads (ADR-018), and with the entity hidden it says "جهة كبيرة" (CNT-05)
 - [x] The caption's length limits still hold (FIX-01); tests for each rule (CNT-13)
-- [ ] A sample caption shown to the supervisor before the merge
+- [x] A sample caption shown to the supervisor before the merge
 
 #### Log
 - 2026-12-01 [created] From the review of the first day's posts (S12); the supervisor chose "<type> من <entity>"
 - 2026-12-02 [start] Branch `CNT-13-opening-sentence`, from `main`
 - 2026-12-02 [decision] ADR-049 (supersedes ADR-018): "<type> من <entity> ل<title>."; no type says "عملية"; a leading "عملية" dropped, "ال" takes "لل", a title not starting with an Arabic letter keeps "لـ"
 - 2026-12-02 [done] `forTitle()` and the new opening sentence "<type> من <entity> ل<title>." in `src/tenders/content/caption.ts` (no type: "عملية"; a leading "عملية"/"عمليه" dropped; "ال" takes "لل"; a title not starting with an Arabic letter keeps "لـ"); ADR-049 supersedes ADR-018; tests `test/caption.test.ts` ("CNT-13", and the CNT-02 and CNT-05 expectations in the new form), `test/whatsapp.test.ts` sample text. Test: `npm test`; live: the next day's posts on the board open with "<type> من <entity> ل…". Waits on the supervisor: the sample caption before the merge
+- 2026-12-02 [fix] Review batch 55: direction marks before the title no longer hide "عملية" or "ال" (RV55-01); any Arabic letter, "ٱ" too, takes "ل" joined (RV55-02)
+- 2026-12-02 [note] Pull request #50 was squash-merged before the batch 55 fixes were committed; they reach `main` on the branch `CNT-13-review-fixes`
+- 2026-12-02 [approved] the supervisor, by merging pull request #50 (the sample caption included)
