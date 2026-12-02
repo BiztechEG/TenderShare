@@ -462,6 +462,7 @@ describe('CNT-08 the admin actions on the archive post', () => {
     await archive.check();
     const post = posts.list()[0]!;
     expect(archive.actions.describe!(post)).toBe('أرشيف يوم الخميس 26 نوفمبر 2026 · 1,237 مناقصة');
+    expect(archive.actions.headline!(post)).toEqual({ title: 'أرشيف يوم الخميس 26 نوفمبر 2026', tags: [{ text: 'الأرشيف' }, { text: '1,237 مناقصة' }] });
     const admin = adminActions(posts, archive.actions, 'board');
     await expect(admin.swap(1, 1)).rejects.toThrow('بوست الأرشيف مينفعش يتبدّل');
     await expect(admin.regenerate(1, 1)).rejects.toThrow(PostRefused);
@@ -477,10 +478,11 @@ describe('CNT-08 the admin actions on the archive post', () => {
         return null;
       },
     };
-    const archiveActions = { describe: (p: Post) => `archive ${p.id}` };
+    const archiveActions = { describe: (p: Post) => `archive ${p.id}`, headline: (p: Post) => ({ title: `archive ${p.id}`, tags: [] }) };
     const actions = actionsByKind({ archive: archiveActions }, others);
     const post = (kind: string) => ({ id: 7, kind }) as Post;
     expect([actions.describe!(post('archive')), actions.describe!(post('free'))]).toEqual(['archive 7', 'day 7']);
+    expect([actions.headline!(post('archive')), actions.headline!(post('free'))]).toEqual([{ title: 'archive 7', tags: [] }, null]);
     expect(await actions.swap!(post('paid'))).toBeNull();
     await expect(actions.swap!(post('archive'))).rejects.toThrow('البوست ده مينفعش يتبدّل');
     await expect(actions.regenerate!(post('free'))).rejects.toThrow('مينفعش تتعمل صورة جديدة للبوست ده');

@@ -237,7 +237,7 @@ describe('APR-07 the switches on the board (ADR-046)', () => {
   it('shows a switch for each platform set up, and says which are not set up', async () => {
     const { get } = board(['telegram', 'facebook']);
     const html = platformsOf(await get());
-    expect(html).toContain('<button class="pswitch on" hx-post="/platform-switch" hx-vals=\'{"platform": "telegram", "on": "off"}\'');
+    expect(html).toContain('<button class="pswitch p-telegram on" hx-post="/platform-switch" hx-vals=\'{"platform": "telegram", "on": "off"}\'');
     expect(html).toContain('title="تليجرام شغالة: اضغط عشان تقفلها"><span class="dot"></span>تليجرام</button>');
     expect(html).toContain('hx-confirm="تقفل فيسبوك؟ مفيش حاجة هتتنشر عليها، والبوستات الجديدة هتتعمل من غيرها لحد ما تفتحها."');
     expect(html).toContain('<span class="pswitch unset" title="إنستجرام مالهاش إعدادات في .env">إنستجرام · مش متظبطة</span>');

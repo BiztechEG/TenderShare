@@ -100,9 +100,10 @@ describe('APR-01 the board page', () => {
     expect(html).toContain('<html lang="ar" dir="rtl">');
     expect(columnOf(html, 1)).toEqual(['مستني موافقتك']);
     expect(html).toContain('src="/posts/1/image?r=1"');
-    expect(html).toContain('<span class="label">الميعاد</span> <b>النهارده 10:00 ص</b> <span class="chips"><span class="chip">تليجرام</span><span class="chip">فيسبوك</span><span class="chip off">إنستجرام</span></span>');
+    expect(html).toContain('<span class="label">الميعاد</span> <b>النهارده 10:00 ص</b> <span class="chips"><span class="chip p-telegram">تليجرام</span><span class="chip p-facebook">فيسبوك</span><span class="chip p-instagram off">إنستجرام</span><span class="chip p-linkedin off" title="مالوش كابشن على لينكدإن">لينكدإن</span><span class="chip p-whatsapp off" title="مالوش كابشن على واتساب">واتساب</span></span>');
     expect(html).toContain('hx-post="/posts/1/approve"');
-    expect(html).toContain('max="2026-11-28T23:59"');
+    // The day list stops at the post's last day (FIX-07)
+    expect(html).toContain('<option value="2026-11-28">بكرة</option></select>');
     expect(html).toContain('&lt;b&gt;9&lt;/b&gt;');
     expect(html).not.toContain('<b>9</b>');
     expect(html).not.toContain('hx-post="/posts/1/regenerate"');
@@ -246,7 +247,7 @@ describe('APR-01 board review fixes', () => {
     expect(columnOf(html, id)).toEqual(['اتنشر النهارده', 'محتاج تدخلك']);
     expect(html).toContain('<pre class="caption">نص &lt;اتنشر&gt;</pre>');
     expect(html).toContain('<pre class="caption">نص فشل</pre>');
-    expect(html).toContain('(token expired)');
+    expect(html).toContain('<span class="state"><span class="mark m-bad" aria-hidden="true">✗</span> فشل: token expired</span>');
     expect(html).not.toContain('<textarea');
   });
 
@@ -302,7 +303,7 @@ describe('APR-03 on the board', () => {
     const res = await approve();
     expect(res.body).toContain('البوست 1 اتوافق عليه على فيسبوك؛ فات ميعاد الموافقة على تليجرام، فمتوافقش عليه');
     expect(columnOf(res.body, id)).toEqual(['متوافق عليه', 'محتاج تدخلك']);
-    expect(res.body).toContain('<b>تليجرام</b> النهارده 10:00 ص · <span class="state">فات ميعاد موافقته</span><details class="again"><summary>غيّر الميعاد</summary><form hx-post="/posts/1/time"');
+    expect(res.body).toContain('<b><span class="pn p-telegram">تليجرام</span></b> · النهارده 10:00 ص<span class="state"><span class="mark m-late" aria-hidden="true">✗</span> فات ميعاد موافقته</span><details class="again"><summary>غيّر الميعاد</summary><form hx-post="/posts/1/time"');
   });
 
   it('an approval wholly late is shown as refused', async () => {
@@ -374,7 +375,7 @@ describe('APR-05 the board laid out for a quick, safe decision', () => {
     const { posts, get, post } = clocked('2026-11-27T08:00');
     const id = posts.create(ready());
     const html = await get();
-    expect(html.match(/name="at"/g)).toHaveLength(3);
+    expect(html.match(/name="day"/g)).toHaveLength(3);
     expect(html.indexOf(`hx-post="/posts/${id}/times"`)).toBeLessThan(html.indexOf('ميعاد مختلف لمنصة'));
     expect(html.indexOf('ميعاد مختلف لمنصة')).toBeLessThan(html.indexOf(`hx-post="/posts/${id}/time"`));
     const res = await post(`/posts/${id}/times`, { revision: '1', at: '2026-11-27T12:00' });
@@ -384,10 +385,36 @@ describe('APR-05 the board laid out for a quick, safe decision', () => {
     expect((await post(`/posts/${id}/times`, { revision: '1', at: '2026-11-27T13:00' })).body).toContain('بقى نسخة 2 مش 1');
   });
 
+  it('FIX-07: the time is picked in Arabic, a day and a time, and the board puts them together', async () => {
+    const { posts, get, post } = clocked('2026-11-27T08:00');
+    const id = posts.create(ready({ endsAt: '2026-12-31T23:59', targets: [{ platform: 'telegram', at: '2026-11-27T10:10' }] }));
+    const html = await get();
+    const days = /<select name="day" aria-label="اليوم">(.*?)<\/select>/.exec(html)![1]!;
+    expect(days.match(/<option/g)).toHaveLength(15);
+    expect(days).toContain('<option value="2026-11-27" selected>النهارده</option><option value="2026-11-28">بكرة</option><option value="2026-11-29">الأحد 29 نوفمبر</option>');
+    const times = /<select name="time" aria-label="الساعة">(.*?)<\/select>/.exec(html)![1]!;
+    expect(times).toContain('<option value="10:00">10:00 ص</option><option value="10:10" selected>10:10 ص</option><option value="10:15">10:15 ص</option>');
+    expect(times).toContain('<option value="14:30">2:30 م</option>');
+    expect(html).not.toContain('<input type="datetime-local"');
+    const res = await post(`/posts/${id}/times`, { revision: '1', day: '2026-11-28', time: '14:30' });
+    expect(res.body).toContain('البوست 1: الميعاد اتحفظ لكل المنصات');
+    expect(posts.get(id)!.targets[0]!.at).toBe('2026-11-28T14:30');
+  });
+
+  it("FIX-07, RV52-05: one platform's own time takes a day and a time too, and a full time (at) comes before them", async () => {
+    const { posts, post } = clocked('2026-11-27T08:00');
+    const id = posts.create(ready({ endsAt: '2026-12-31T23:59' }));
+    const own = await post(`/posts/${id}/time`, { revision: '1', platform: 'facebook', day: '2026-11-29', time: '09:45' });
+    expect(own.body).toContain('ميعاد فيسبوك اتحفظ');
+    expect(posts.get(id)!.targets.map((t) => t.at)).toEqual(['2026-11-27T10:00', '2026-11-29T09:45']);
+    await post(`/posts/${id}/times`, { revision: '2', at: '2026-11-28T11:00', day: '2026-11-30', time: '20:00' });
+    expect(posts.get(id)!.targets.map((t) => t.at)).toEqual(['2026-11-28T11:00', '2026-11-28T11:00']);
+  });
+
   it('platforms at different times are each shown with theirs', async () => {
     const { posts, get } = clocked('2026-11-27T08:00');
     posts.create(ready({ targets: [{ platform: 'telegram', at: '2026-11-27T10:00' }, { platform: 'facebook', at: '2026-11-28T14:30' }] }));
-    expect(await get()).toContain('<b>كل منصة في ميعادها</b> <span class="chips"><span class="chip">تليجرام 10:00 ص</span><span class="chip">فيسبوك بكرة 2:30 م</span>');
+    expect(await get()).toContain('<b>كل منصة في ميعادها</b> <span class="chips"><span class="chip p-telegram">تليجرام 10:00 ص</span><span class="chip p-facebook">فيسبوك بكرة 2:30 م</span>');
   });
 
   it('the image opens full size, the title shows once, and the buttons sit in one row with approve first', async () => {
@@ -408,11 +435,13 @@ describe('APR-05 the board laid out for a quick, safe decision', () => {
     for (const t of posts.get(1)!.targets) publishedAt(db, t.id, '2026-11-27T06:00:00Z', 'https://t.me/c/1');
     let html = await get();
     expect(columnOf(html, 1)).toEqual(['اتنشر النهارده']);
-    expect(html).toContain('<a href="https://t.me/c/1" target="_blank" rel="noreferrer">اللينك</a>');
+    // Two platforms published: each link named by its platform (FIX-07)
+    expect(html).toContain('<div class="end"><a class="p-telegram" href="https://t.me/c/1" target="_blank" rel="noreferrer">تليجرام</a><a class="p-facebook" href="https://t.me/c/1" target="_blank" rel="noreferrer">فيسبوك</a></div>');
     at('2026-11-28T08:00');
     html = await get();
     expect(html).not.toContain('data-post="1"');
-    expect(html.match(/<p class="empty">مفيش<\/p>/g)).toHaveLength(4);
+    expect(html.match(/<p class="empty">مفيش<\/p>/g)).toHaveLength(3);
+    expect(html).toContain('<p class="empty none">✓ مفيش بوستات مستنية موافقتك دلوقتي.</p>');
   });
 });
 
@@ -469,3 +498,98 @@ describe('APR-05 review batch 44', () => {
     expect([40, 90, 190].map(duration)).toEqual(['40 دقيقة', 'ساعة و30 دقيقة', '3 ساعات و10 دقايق']);
   });
 });
+
+describe('FIX-07 the board as its approved mockup', () => {
+  const board = (actions?: BoardActions) => {
+    const db = postsDb();
+    const posts = createPosts(db, { kinds: TEST_KINDS, now: () => new Date('2026-11-27T06:00:00Z') });
+    const app = buildBoardServer({ version: 't', posts, ...(actions ? { actions } : {}) });
+    cleanup.push(() => app.close());
+    return { db, posts, get: async (url = '/') => (await app.inject({ method: 'GET', url })).body };
+  };
+
+  it("heads a waiting post with the idea's tags over its title, and the side with the title alone, the line on hover", async () => {
+    const { posts, get } = board({
+      describe: () => '🔒 مدفوعة · مناقصة 501 · مقاولات: <بناء> مدرسة',
+      headline: () => ({ title: '<بناء> مدرسة', tags: [{ text: '🔒 مدفوعة', strong: true }, { text: 'مناقصة 501' }, { text: 'مقاولات' }] }),
+    });
+    const waiting = posts.create(ready());
+    const approved = posts.create(ready({ items: [{ kind: 'tender', id: '502' }] }));
+    posts.approve(approved, 1, 'board', 'admin');
+    const html = await get();
+    expect(html).toContain('<div class="tags"><span class="tag strong">🔒 مدفوعة</span><span class="tag">مناقصة 501</span><span class="tag">مقاولات</span></div><h3>&lt;بناء&gt; مدرسة</h3>');
+    expect(html).toContain(`data-post="${approved}"><a class="thumb"`);
+    expect(html).toContain('<b class="name" title="🔒 مدفوعة · مناقصة 501 · مقاولات: &lt;بناء&gt; مدرسة">&lt;بناء&gt; مدرسة</b>');
+    expect(html).toContain(`<p class="hint">اضغط على الصورة تكبر</p>`);
+    expect(waiting).toBe(1);
+  });
+
+  it('without a headline the post keeps the one line', async () => {
+    const { posts, get } = board({ describe: () => 'مناقصة 501' });
+    posts.create(ready());
+    const html = await get();
+    expect(html).toContain('<h3>مناقصة 501</h3>');
+    expect(html).not.toContain('<div class="tags">');
+  });
+
+  it('shows all five platforms on a waiting post, those it is not on dashed', async () => {
+    const { posts, get } = board();
+    posts.create(ready({ captions: { telegram: 'ت', linkedin: 'ل' }, targets: [{ platform: 'telegram', at: '2026-11-27T10:00' }] }));
+    const chips = /<span class="chips">(.*?)<\/span><\/div>/.exec(await get())![1]!;
+    expect([...chips.matchAll(/<span class="chip p-\w+( off)?"[^>]*>([^<]+)<\/span>/g)].map((m) => `${m[2]}${m[1] ? ' off' : ''}`)).toEqual([
+      'تليجرام',
+      'فيسبوك off',
+      'إنستجرام off',
+      'لينكدإن off',
+      'واتساب off',
+    ]);
+  });
+
+  it('with nothing waiting says so in one line, with the next post', async () => {
+    const { posts, get } = board();
+    const id = posts.create(ready());
+    posts.approve(id, 1, 'board', 'admin');
+    expect(await get()).toContain('<p class="empty none">✓ مفيش بوستات مستنية موافقتك دلوقتي. البوست الجاي: <b>النهارده 10:00 ص · تليجرام وفيسبوك</b></p>');
+  });
+
+  it('puts the rule under the status bar, not in the header, and serves the tab icon', async () => {
+    const { get } = board();
+    const html = await get();
+    expect(html).toContain('<p class="rule">مفيش حاجة بتتنشر من غير موافقتك، والموافقة على كل بوست بتقفل في الميعاد المكتوب عليه.</p>');
+    expect(html).toContain('<header><h1>TenderShare</h1><nav>');
+    expect(html.slice(html.indexOf('<header>'), html.indexOf('</header>'))).not.toContain('موافقتك');
+    const app = buildBoardServer({ version: 't' });
+    cleanup.push(() => app.close());
+    const icon = await app.inject({ method: 'GET', url: '/favicon.ico' });
+    expect(icon.statusCode).toBe(200);
+    expect(icon.headers['content-type']).toContain('image/svg+xml');
+  });
+
+  it('marks each state in its colour, and names each platform in its own', async () => {
+    const { db, posts, get } = board();
+    const out = posts.create(ready());
+    const [tg, fb] = posts.get(out)!.targets;
+    publishedAt(db, tg!.id, '2026-11-27T05:00:00Z', 'https://t.me/c/1');
+    db.prepare("UPDATE post_targets SET state = 'failed', last_error = 'x' WHERE id = ?").run(fb!.id);
+    const going = posts.create(ready({ items: [{ kind: 'tender', id: '503' }] }));
+    posts.approve(going, 1, 'board', 'admin');
+    const html = await get();
+    expect(html).toContain('<span class="mark m-ok" aria-hidden="true">✓</span> 10:00 ص · <span class="pn p-telegram">تليجرام</span>');
+    expect(html).toContain('<b><span class="pn p-facebook">فيسبوك</span></b> · النهارده 10:00 ص<span class="state"><span class="mark m-bad" aria-hidden="true">✗</span> فشل: x</span>');
+    expect(html).toContain('<span class="mark m-go" aria-hidden="true">⏳</span> النهارده 10:00 ص · <span class="pn p-telegram">تليجرام</span> و<span class="pn p-facebook">فيسبوك</span>');
+    for (const p of ['telegram', 'facebook', 'instagram', 'linkedin', 'whatsapp']) expect(html).toMatch(new RegExp(`\.p-${p} \{ --pc: #[0-9A-F]{6}; \}`));
+  });
+
+  it('opens the image in the page with the post captions, escaped, for the platforms it is on', async () => {
+    const { posts, get } = board();
+    posts.create(ready({ captions: { telegram: '<b>كابشن</b>', facebook: 'فيس', instagram: 'إنستا' } }));
+    const html = await get();
+    expect(html).toContain('<a class="figure" href="/posts/1/image?r=1" target="_blank" data-viewer');
+    expect(html).toContain(
+      '<template class="viewer-captions"><div class="cap p-telegram"><h4><span class="pn p-telegram">تليجرام</span></h4><pre>&lt;b&gt;كابشن&lt;/b&gt;</pre></div><div class="cap p-facebook"><h4><span class="pn p-facebook">فيسبوك</span></h4><pre>فيس</pre></div></template>',
+    );
+    expect(html).toContain('<dialog id="viewer"');
+    expect(html).toContain("viewer.showModal()");
+  });
+});
+

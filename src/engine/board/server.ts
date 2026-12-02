@@ -33,6 +33,10 @@ export interface BoardOptions {
 const HTMX_FILE = createRequire(import.meta.url).resolve('htmx.org/dist/htmx.min.js');
 const IMAGE_TYPES: Record<string, string> = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp' };
 const LOCAL_HOSTS = new Set(['127.0.0.1', 'localhost']);
+/** A time sent as one `at`, or as the board's day and time picked apart (FIX-07) */
+const timeOf = (form: URLSearchParams) => form.get('at') ?? (form.get('day') && form.get('time') ? `${form.get('day')}T${form.get('time')}` : '');
+const FAVICON =
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="#1F2A44"/><path d="M9 17l5 5 9-11" stroke="#3DDC84" stroke-width="4" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
 /**
  * The local approval board (ADR-010, APR-01): server-rendered HTML, htmx for the actions. Only this machine reaches it:
@@ -58,10 +62,13 @@ export function buildBoardServer(options: BoardOptions): FastifyInstance {
   app.addContentTypeParser('application/x-www-form-urlencoded', { parseAs: 'string' }, (_request, body, done) => done(null, new URLSearchParams(body as string)));
 
   app.get('/health', async () => ({ status: 'ok', version }));
+  // The tab's icon, so the browser's own request for it is not a 404 (FIX-07)
+  app.get('/favicon.ico', async (_request, reply) => reply.type('image/svg+xml').header('cache-control', 'max-age=86400').send(FAVICON));
   if (!posts) return app;
 
   const pageOptions: PageOptions = {
     describe: actions.describe?.bind(actions),
+    headline: actions.headline?.bind(actions),
     canRegenerate: actions.regenerate !== undefined,
     canSwap: actions.swap !== undefined,
     killSwitch: posts.killSwitch,
@@ -123,12 +130,12 @@ export function buildBoardServer(options: BoardOptions): FastifyInstance {
   });
   act('time', (id, revision, form) => {
     const p = platform(form);
-    posts.setTime(id, revision, p, form.get('at') ?? '', 'board');
+    posts.setTime(id, revision, p, timeOf(form), 'board');
     return `البوست ${id}: ميعاد ${PLATFORM_NAMES[p]} اتحفظ`;
   });
   // One time for all the post's platforms still waiting or approved (APR-05)
   act('times', (id, revision, form) => {
-    posts.setTimes(id, revision, form.get('at') ?? '', 'board');
+    posts.setTimes(id, revision, timeOf(form), 'board');
     return `البوست ${id}: الميعاد اتحفظ لكل المنصات`;
   });
   // An unknown target the admin found on its platform (PUB-06, ADR-016)

@@ -20,6 +20,8 @@ Every requirement of TenderShare with a stable ID. Format: [conventions.md](conv
 | S8 | Supervisor's decision on LinkedIn's rules against browser automation: the browser now, the official API once granted (ADR-041) | 2026-11-29 |
 | S9 | Conversation with the supervisor: the approval board's design, after seeing it with a real post | 2026-11-30 |
 | S10 | Conversation with the supervisor before the first real test posts: a switch per platform (ADR-046) | 2026-11-30 |
+| S11 | Conversation with the supervisor while redesigning the board live: the admin's own image, and a call to follow the other platforms in every caption | 2026-12-01 |
+| S12 | A review of the first day's real posts, brought by the supervisor, and the supervisor's answers on it | 2026-12-01 |
 
 ## SRC · Site data API
 
@@ -48,6 +50,9 @@ Every requirement of TenderShare with a stable ID. Format: [conventions.md](conv
 | CNT-08 | Daily archive post: once the site's archive of the day exists, a fixed-template post (no generated image) with the date, the number of tenders, the top sectors and the archive link goes for approval on Telegram and is published once approved; no post below a minimum count (ADR-008) | feature | S3 | agreed |
 | CNT-09 | Each day's feed post gets its own illustrative image, made through OpenAI's image API from the tender's subject and the fixed style, with no text, numbers or logos; the sector library (CNT-04) is the fallback when the API fails, is not set or reaches the daily cap; the image is approved with the post (ADR-023) | feature | S7 | agreed |
 | CNT-10 | Every morning, after the day's fetch, the program prepares the day's posts: the selection (CNT-01), each post's captions (CNT-02) and image (CNT-03), handed to the engine with a target per platform at that platform's set time, so they wait on the board for approval; a day is prepared once | feature | S2 | agreed |
+| CNT-11 | Every caption, on every platform and every kind of post, ends with a line asking to follow the other platforms, with each one's public link (on Instagram, where links do not open, the account names); the links are settings | feature | S11 | agreed |
+| CNT-12 | The site's sector names are corrected in both systems by the supervisor (spelling, `و` joined to the next word); the program follows the corrected names with no gap: its sector wording, sector images and contract check know both the old and the corrected name of each sector | change | S12 | agreed |
+| CNT-13 | A free tender's opening sentence reads "<type> من <entity> لـ<title>" with no "طارح/طارحة", and a leading "عملية" is dropped from the title | change | S12 | agreed |
 
 ## APR · Approval
 
@@ -60,6 +65,7 @@ Every requirement of TenderShare with a stable ID. Format: [conventions.md](conv
 | APR-05 | The board is laid out for a quick, safe decision: the posts waiting for approval take most of the screen, a status bar shows the day, the last fetch, the next post and the kill switch, and each post shows when its approval closes, its time in one Arabic format and a larger image | feature | S9 | agreed |
 | APR-06 | A history page, apart from the board, day by day with the newest first: every post published with each platform's link, rejected or past its approval with the reason, filtered by date, platform and state, searched by tender number, and each post's record of what happened to it (who approved from where, edits, publish tries and their errors) | feature | S9 | agreed |
 | APR-07 | A switch per platform on the board: turned off, nothing is published to that platform and new posts are made without it; the switches are kept across restarts, and the kill switch still stops everything | feature | S10 | agreed |
+| APR-08 | On the board the admin replaces a post's image with one of their own (PNG or JPEG, up to 8 MB); the post waits for approval again, as after any edit, and the board warns when the image does not fit Instagram | feature | S11 | agreed |
 
 ## PUB · Publishing
 
@@ -83,3 +89,4 @@ Every requirement of TenderShare with a stable ID. Format: [conventions.md](conv
 | EXT-02 | A weekly report to the admin on Telegram: posts and clicks per platform and sector | feature | S2 | agreed |
 | EXT-03 | Click tracking: `/s/{id}` records the platform a visitor came from, in both site systems | feature | S2 | agreed |
 | EXT-04 | Educational posts from a fixed content library | feature | S2 | agreed |
+| EXT-05 | The archive post's link is a short, tracked link like the tenders' (`/s/…?s=<platform>`), in both site systems; deferred by the supervisor on 2026-12-01 | feature | S12 | agreed |

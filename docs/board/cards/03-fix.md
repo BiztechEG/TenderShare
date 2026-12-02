@@ -119,3 +119,37 @@ test run adds an `ERROR The log folder could not be made in …\a-file` line to 
 - 2026-11-30 [done] `test/program.test.ts`: the RV11-02 test runs main from a temporary root with the repository's `src` and `node_modules` linked in (`--preserve-symlinks-main`), and checks the reason in that root's `data/logs`; no program code changed. Test: `npx vitest run test/program.test.ts -t ENV-05`
 - 2026-11-30 [fix] RV47-01: the test no longer reads the repository's real log to show it is untouched (runtime data, docs/testing.md §3); the fallback is the root main runs from, which the test proves
 - 2026-12-01 [approved] The supervisor approved it as done, after phase 4's live test on all five platforms
+
+## FIX-07 · The board matches its approved mockup
+> status: review | priority: P2 | layer: ui | size: M | phase: 4 | depends: APR-05, APR-07
+
+Found on 2026-12-01: the supervisor opened the board and said it does not match the mockup approved for APR-05 (the
+mockup in APR-05's log). Compared side by side at 1440 wide, with posts waiting and without: the header is two dark rows
+with the rule note squeezed into it; a post's name is one long line ("🔒 مدفوعة · مناقصة … · القطاع: العنوان") in place
+of tags over the title; only a post's own platforms show; the side's names wrap over three lines with a line per
+platform; what needs the admin is crowded; with nothing waiting the page says only "مفيش". Behaviour and rules stay as
+they are (APR-01, APR-03, APR-04, APR-07): the page's layout only, redesigned live with the supervisor.
+
+- [x] One dark band: the name and the pages, the status, the platforms' switches and the kill switch; under it a light line with the rule (nothing goes out without approval, and each post's approval closes at the time shown on it: the closing time differs by kind, APR-03, so the line names no fixed half hour; RV52-03)
+- [x] A post shows its tags (free or paid, the item's number, its sector, its city) over its title, from the idea; the bot and the history keep the one line
+- [x] All five platforms show on a waiting post, the ones it is not on dashed
+- [x] "اضغط على الصورة تكبر" under the image
+- [x] The side: each post on one or two short lines (name cut with "…", the time and platforms), its links and actions small on the left
+- [x] What needs the admin: the platform, the state and why in red, "ابعته تاني" and "شيله" clear
+- [x] Nothing waiting: one line that says so, and when the next post goes out
+- [x] Each platform in its own colour wherever it is named (chips, the side, the switches, the history page), so the eye tells them apart (the supervisor's request, live)
+- [x] A mark before each state in its colour: ✓ out, ⏳ waiting or still to come, ✗ failed, missed or rejected (the supervisor's request, live)
+- [x] A click on a post's image opens it in a window inside the page, with the post's captions beside it; Esc, ✕ or a click outside closes it (the supervisor's request, live)
+- [x] The time and platforms panel redone: a row each; the time picked in Arabic (a day up to the post's last day, at most 14 days ahead; a time every 15 minutes, a time past the post's end on its last day refused when sent, as every time the board sends; RV52-02) in place of the browser's date field; the platforms as toggles in their colours (the supervisor's request, live)
+- [x] Every button and field on every page in one look, with hover, focus and press; approve stands out, reject and stop in red (the supervisor's request, live)
+- [x] The board's tests still pass, with tests for the tags, the five platforms, the colours, the marks, the image window and the Arabic time picker
+- [x] Checked by eye at 1440 and 1024 pixels wide, in Arabic, right to left
+
+#### Log
+- 2026-12-01 [created] The supervisor's request on seeing the live board: redesign it live where it differs from the approved mockup
+- 2026-12-01 [start] Compared with the mockup on a copy of the database with posts put back to waiting; branch `FIX-07-board-as-approved`
+- 2026-12-01 [done] The board as its mockup: the rule on a light line under the status bar (out of the header), a waiting post's tags over its title from the idea's new `headline` (tenders: free or paid, number, sector, city; archive: its day and count), all five platforms with the ones it is not on dashed, "اضغط على الصورة تكبر", the side on short lines (name cut, links at the end, a line per time), what needs the admin with its reason in red and "شيله" beside the name, one line with the next post when nothing waits, and `/favicon.ico`. Files: `src/engine/board/page.ts`, `src/engine/board/server.ts`, `src/engine/posts/actions.ts` (`Headline`), `src/tenders/day-posts.ts`, `src/tenders/archive-post.ts`, `docs/architecture/overview.md`; tests `test/board.test.ts`, `test/day-posts.test.ts`, `test/archive-post.test.ts`. Test: `npx vitest run test/board.test.ts`; by eye: restart the program and open `http://127.0.0.1:4300` at 1440 and 1024 wide
+- 2026-12-01 [progress] The supervisor's requests on the live redesign: each platform in its brand colour (`.p-<platform>`, `platformName`), a coloured mark before each state (`stateMark`, the board and the history page), and the image opening in a `<dialog>` with the post's captions (a `<template>` beside each image; the history page's images too). Their two requests on the program itself are APR-08 and CNT-11. Test: `npx vitest run test/board.test.ts test/history.test.ts test/platform-switches.test.ts`; by eye: click a post's image
+- 2026-12-01 [progress] The time and platforms panel redone (`timeInput` gives a day and a time; `/posts/:id/time` and `/times` take `day` and `time` as well as `at`), the platforms as coloured toggles, and one style for every button, select, date and text field (the board, the history page, the restore page). Test: `npx vitest run test/board.test.ts`; by eye: open "✎ غيّر الميعاد أو المنصات" on a post
+- 2026-12-01 [note] Checked by eye during the live redesign at 1440 and 1024 wide (screenshots shown to the supervisor); the supervisor said the board fits ("البورد مناسبة")
+- 2026-12-01 [fix] Review batch 52: the history page's image window shows the captions of all the post's platforms, a rejected post's too (RV52-01); tests for one platform's own day and time and for a full time coming first (RV52-05); the criteria say the 14-day cap and the rule line as written (RV52-02, RV52-03)

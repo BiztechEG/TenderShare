@@ -620,6 +620,18 @@ describe('CNT-07 paid teasers in the day posts', () => {
     expect(day.actions.describe!(free!)).toBe('مناقصة 101 · قطاع تجريبي: مناقصة تجريبية 101 · 🖼️ صورة من المكتبة: OpenAI مقفول (مفيش مفتاح أو الحد اليومي صفر)');
   });
 
+  it('FIX-07: gives the board free or paid, the number, the sector and the city as tags over the title', async () => {
+    const { day, posts } = setup({ tenders: [...FIVE, ...PAID] });
+    await day.prepare();
+    const [free, , teaser] = posts.list();
+    const note = { text: '🖼️ صورة من المكتبة: OpenAI مقفول (مفيش مفتاح أو الحد اليومي صفر)' };
+    expect(day.actions.headline!(teaser!)).toEqual({
+      title: 'مناقصة تجريبية 201',
+      tags: [{ text: '🔒 مدفوعة', strong: true }, { text: 'مناقصة 201' }, { text: 'قطاع تجريبي' }, { text: 'القاهرة' }, note],
+    });
+    expect(day.actions.headline!(free!)!.tags.slice(0, 2)).toEqual([{ text: 'مجانية' }, { text: 'مناقصة 101' }]);
+  });
+
   it('refuses a paid tender that came with a hidden field: it is passed over and logged, the next one is taken', async () => {
     const leaked = paidTender({ id: 201, entity: 'جهة مسربة' });
     const { day, kinds, logged, pages } = setup({ tenders: [...FIVE, leaked, PAID[1]!] });

@@ -1,0 +1,11 @@
+Batch 52: card FIX-07 (the approval board matches its approved APR-05 mockup), branch FIX-07-board-as-approved,
+commits 7e8482a (the code) and cfe1dc6 (board upkeep: new requirement rows and cards, read only for consistency).
+Diff: tools/review/logs/batch-52.diff (git diff main...FIX-07-board-as-approved).
+Read the card FIX-07 in docs/board/cards/03-fix.md for the criteria. Focus on:
+- src/engine/board/page.ts: the post heading and tags, the platform chips and colours, the state marks, the image
+  viewer dialog and its script, the redesigned time and platforms panel (the day and time selects), CSS.
+- src/engine/board/server.ts: timeOf (day plus time, or at), the favicon route; src/engine/board/history.ts.
+- src/engine/posts/actions.ts (Headline), src/tenders/day-posts.ts and src/tenders/archive-post.ts (headline).
+- The engine must import nothing outside src/engine (ADR-017). HTML escaping of every value from the API or a caption.
+- Tests: test/board.test.ts, test/history.test.ts, test/day-posts.test.ts, test/archive-post.test.ts.
+Skip docs/board/board.html. Run no builds or tests. Do not open .env or data/.

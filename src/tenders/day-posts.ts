@@ -387,6 +387,19 @@ export function createDayPosts(options: DayPostsOptions): DayPosts {
         const fallback = (renderedAs.get(post.image) as { fallback: Fallback | null } | undefined)?.fallback;
         return fallback ? `${line} · 🖼️ ${FALLBACK_NOTES[fallback]}` : line;
       },
+      // The same, apart for the board (FIX-07): free or paid, the number, the sector and the city over the title.
+      headline(post) {
+        const tender = tenderOf(post);
+        if (!tender) return null;
+        const fallback = (renderedAs.get(post.image) as { fallback: Fallback | null } | undefined)?.fallback;
+        const tags = [
+          post.kind === 'paid' ? { text: '🔒 مدفوعة', strong: true } : { text: 'مجانية' },
+          { text: `مناقصة ${tender.id}` },
+          ...[tender.sector, tender.city].filter((t): t is string => Boolean(t)).map((text) => ({ text })),
+          ...(fallback ? [{ text: `🖼️ ${FALLBACK_NOTES[fallback]}` }] : []),
+        ];
+        return { title: tender.title, tags };
+      },
       // A new image from the image API (CNT-09), else another image of the tender's sector than the one shown; drawn
       // from the record the post's captions came from (RV20-03). None when neither can be had.
       regenerate: (post) =>

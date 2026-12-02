@@ -224,3 +224,49 @@ Confirmed by the supervisor on 2026-11-27: LinkedIn's and WhatsApp's one post a 
 - 2026-11-27 [decision] ADR-024 (on CNT-07's branch): every third post of the day is a paid teaser, a post with no tender of its kind left takes the other kind, and swap keeps the kind
 - 2026-11-28 [decision] ADR-029: on a restored copy the day's posts wait for the restore page; the job's next run after it makes the day (ENV-06)
 - 2026-12-01 [approved] The supervisor approved it as done, after phase 4's live test on all five platforms
+
+## CNT-11 · A call to follow the other platforms in every caption
+> status: todo | priority: P2 | layer: core | size: S | phase: 4 | depends: CNT-02, CNT-07, CNT-08
+
+The supervisor's request on 2026-12-01 (S11): every caption on each platform asks the reader to follow the others.
+
+- [ ] Every caption ends with a line "تابعنا كمان على: …" naming the other platforms with their public links, not the platform it is posted on
+- [ ] On Instagram, where a caption's links do not open, the line names the accounts instead of links
+- [ ] Every kind of post: free tenders, paid teasers, the archive post and the day's digest
+- [ ] The links and account names are settings in `.env` (in `.env.example` and its test); a platform with none set is left out of the line
+- [ ] The line counts in each platform's caption limits (FIX-01)
+- [ ] Tests for each platform's line, a platform left out, and the limits
+
+Assumption: the line's wording is "تابعنا كمان على:" followed by each platform's name and link; shown to the supervisor on a sample before the merge.
+
+#### Log
+- 2026-12-01 [created] The supervisor's request while redesigning the board live (S11): a "follow us" line with links, on every kind of post
+
+## CNT-12 · The program follows the site's corrected sector names
+> status: todo | priority: P1 | layer: core | size: S | phase: 4 | depends: CNT-02, CNT-04
+
+A review of the first day's posts (S12) found misspelled sector names from the site ("اجهزة حاساب و برمجيات", "وسائل النقل و انتقال") in the image, the caption and the archive post. The supervisor corrects the names in both systems' databases; the program must keep working before, during and after that change.
+
+- [ ] Each of the 39 sectors has its corrected name next to its current one; the sector wording (CNT-02), the sector images (CNT-04) and the contract check's known sectors (ADR-011) accept either name
+- [ ] The list of corrections is given to the supervisor before they change the databases, and this card is merged first
+- [ ] A test per rule: a tender with the old name and one with the corrected name get the same "who is it for" line, hashtag and sector image (CNT-12)
+- [ ] After the supervisor's change, `npm run contract:check` shows both systems with the same names
+
+Assumption: the program shows the name the API sends; it does not rewrite names itself (the supervisor chose to fix them at the source).
+
+#### Log
+- 2026-12-01 [created] From the review of the first day's posts (S12); the supervisor chose to correct the names in the databases themselves and asked for the list of corrections
+
+## CNT-13 · A free tender's opening sentence without "طارحة"
+> status: todo | priority: P1 | layer: core | size: S | phase: 4 | depends: CNT-02
+
+A review of the first day's posts (S12): "مكتب الخبير... طارحة مزايدة لـعملية بيع..." has the wrong gender for a masculine entity and a doubled "لـعملية". The supervisor chose the form "<type> من <entity> لـ<title>".
+
+- [ ] The sentence is "<type> من <entity> لـ<title>." with the ل joined to the title, for example "مزايدة من مكتب الخبير المثمن أحمد عزت علي لبيع خطوط إنتاج ..." (the entity is "مكتب الخبير المثمن أحمد عزت علي"; its title "عملية بيع خطوط إنتاج ..." loses "عملية")
+- [ ] A title starting with "عملية " loses that word; a title starting with "ال" takes "لل" ("للتوريد", not "لالتوريد")
+- [ ] With no type the sentence still reads (ADR-018), and with the entity hidden it says "جهة كبيرة" (CNT-05)
+- [ ] The caption's length limits still hold (FIX-01); tests for each rule (CNT-13)
+- [ ] A sample caption shown to the supervisor before the merge
+
+#### Log
+- 2026-12-01 [created] From the review of the first day's posts (S12); the supervisor chose "<type> من <entity>"

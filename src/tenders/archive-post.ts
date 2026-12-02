@@ -251,6 +251,10 @@ export function createArchivePost(options: ArchivePostOptions): ArchivePost {
         const archive = archiveOf(post);
         return archive ? `أرشيف يوم ${longDate(archive.date)} · ${amount(archive.tender_count)} مناقصة` : `بوست الأرشيف ${post.id}`;
       },
+      headline(post) {
+        const archive = archiveOf(post);
+        return archive ? { title: `أرشيف يوم ${longDate(archive.date)}`, tags: [{ text: 'الأرشيف' }, { text: `${amount(archive.tender_count)} مناقصة` }] } : null;
+      },
       // The archive post is the day's numbers in a fixed design: nothing to swap it for, no other image (ADR-008).
       swap: async () => {
         throw new PostRefused('بوست الأرشيف مينفعش يتبدّل');
@@ -273,6 +277,7 @@ export function actionsByKind(byKind: Record<string, IdeaActions>, others: IdeaA
   const of = (post: Post) => byKind[post.kind] ?? others;
   return {
     describe: (post) => of(post).describe?.(post) ?? `بوست ${post.id}`,
+    headline: (post) => of(post).headline?.(post) ?? null,
     swap: async (post) => {
       const swap = of(post).swap;
       if (!swap) throw new PostRefused('البوست ده مينفعش يتبدّل');
