@@ -8,10 +8,13 @@ import type { Money, Tender } from '../site/tender.ts';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 export const FEED_TEMPLATE = path.join(ROOT, 'templates', 'feed.html');
+/** A tender's story, the feed post's design laid out tall (EXT-01, ADR-051) */
+export const STORY_TEMPLATE = path.join(ROOT, 'templates', 'story.html');
 export const FONT_FILE = path.join(ROOT, 'assets', 'fonts', 'Cairo.ttf');
 /** The company logo; until it is added, the post shows the name as a wordmark */
 export const LOGO_FILES = ['logo.svg', 'logo.png'].map((name) => path.join(ROOT, 'assets', 'brand', name));
 export const FEED_SIZE = { width: 1080, height: 1350 };
+export const STORY_SIZE = { width: 1080, height: 1920 };
 /** The number in the caption's WhatsApp line (CNT-02), written the way Egyptians dial it */
 export const WHATSAPP_NUMBER = '01211117218';
 
@@ -86,6 +89,15 @@ const LOCK_ICON =
 
 /** The template filled for one tender, ready to render */
 export function feedHtml(tender: Tender, options: FeedOptions): string {
+  return tenderHtml(FEED_TEMPLATE, tender, options);
+}
+
+/** The story template filled for one tender with the same values as its post (EXT-01), ready to render at STORY_SIZE */
+export function storyHtml(tender: Tender, options: FeedOptions): string {
+  return tenderHtml(STORY_TEMPLATE, tender, options);
+}
+
+function tenderHtml(template: string, tender: Tender, options: FeedOptions): string {
   const t = feedText(tender, options.entityNameMode);
   const slots: Record<string, string> = {
     ...brandSlots(),
@@ -96,7 +108,7 @@ export function feedHtml(tender: Tender, options: FeedOptions): string {
     lock: t.lock ? `<span class="lock">${LOCK_ICON}للمشتركين</span>` : '',
   };
   const values: Record<string, string> = { badge: t.badge, title: t.title, sub: t.sub, site: t.site, whatsapp: t.whatsapp };
-  return fillTemplate(FEED_TEMPLATE, slots, values);
+  return fillTemplate(template, slots, values);
 }
 
 /** The font and the logo every post template embeds */
@@ -123,8 +135,11 @@ export function fillTemplate(file: string, slots: Record<string, string>, values
 export class RenderError extends Error {}
 
 export interface Renderer {
-  /** The post as a 1080×1350 PNG, and how many lines its title takes; RenderError when its text cannot be shown */
-  render(html: string): Promise<{ png: Buffer; titleLines: number }>;
+  /**
+   * The post as a PNG of `size` (FEED_SIZE by default; STORY_SIZE for a story), and how many lines its title takes;
+   * RenderError when its text cannot be shown
+   */
+  render(html: string, size?: { width: number; height: number }): Promise<{ png: Buffer; titleLines: number }>;
   close(): Promise<void>;
 }
 
@@ -132,8 +147,8 @@ export interface Renderer {
 export async function createRenderer(): Promise<Renderer> {
   const browser: Browser = await chromium.launch();
   return {
-    async render(html) {
-      const page = await browser.newPage({ viewport: FEED_SIZE, deviceScaleFactor: 1 });
+    async render(html, size = FEED_SIZE) {
+      const page = await browser.newPage({ viewport: size, deviceScaleFactor: 1 });
       try {
         await page.setContent(html, { waitUntil: 'load' });
         // Strings, not functions: the page's code runs in the browser, outside this project's types.

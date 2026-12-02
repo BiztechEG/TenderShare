@@ -13,8 +13,8 @@ import { actionsByKind, ARCHIVE_PATTERN, createArchivePost } from '../src/tender
 import { ARCHIVE_CTA, ARCHIVE_OPENING, buildArchiveCaption, followLine, WHATSAPP_LINE } from '../src/tenders/content/caption.ts';
 import { TENDERS_SCHEMA } from '../src/tenders/db/steps.ts';
 import { TENDER_KINDS } from '../src/tenders/kinds.ts';
-import { archiveHtml, archiveText } from '../src/tenders/render/archive.ts';
-import { createRenderer, type Renderer, WHATSAPP_NUMBER } from '../src/tenders/render/feed.ts';
+import { archiveHtml, archiveStoryHtml, archiveText } from '../src/tenders/render/archive.ts';
+import { createRenderer, type Renderer, STORY_SIZE, WHATSAPP_NUMBER } from '../src/tenders/render/feed.ts';
 import type { Archive } from '../src/tenders/site/contract.ts';
 
 const DAY = '2026-11-26';
@@ -223,6 +223,14 @@ describe('CNT-08 the archive design', () => {
       const word = { ...ARCHIVE, sectors: [{ name: 'م'.repeat(120), count: 412 }, ...ARCHIVE.sectors.slice(1)] };
       const { png } = await renderer.render(archiveHtml(word));
       expect(png.readUInt32BE(16)).toBe(1080);
+    }, 30_000);
+
+    it('EXT-01 its story is a whole 1080×1920 PNG with the same values, a long sector name fitted (ADR-051)', async () => {
+      const html = archiveStoryHtml(ARCHIVE);
+      for (const value of ['الخميس 26 نوفمبر 2026', '1,237', 'المقاولات', '412', '203', '97', 'www.tenderegypt.test', WHATSAPP_NUMBER]) expect(html).toContain(value);
+      const long = { ...ARCHIVE, sectors: [{ name: 'توريد وتركيب وصيانة أجهزة ومعدات التكييف والتبريد المركزي للمباني الحكومية والمستشفيات', count: 412 }, ...ARCHIVE.sectors.slice(1)] };
+      const { png } = await renderer.render(archiveStoryHtml(long), STORY_SIZE);
+      expect({ width: png.readUInt32BE(16), height: png.readUInt32BE(20) }).toEqual(STORY_SIZE);
     }, 30_000);
   });
 });

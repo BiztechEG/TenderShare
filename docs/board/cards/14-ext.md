@@ -7,13 +7,20 @@ description: Requirements from docs/requirements.md, EXT module. After the first
 ---
 
 ## EXT-01 · Stories
-> status: todo | priority: P3 | layer: core, ui | size: M | phase: 6 | depends: PUB-03
+> status: in-progress | priority: P3 | layer: core, ui | size: M | phase: 6 | depends: PUB-03
 
-- [ ] A 1080×1920 version of each design
-- [ ] Stories published where the platform's API allows it
+- [ ] A 1080×1920 version of each design: free tender, paid teaser and the archive post, from `templates/story.html` with the post's values from the API only; samples approved by the supervisor before the publishing part
+- [ ] Every post with an image on Instagram or Facebook gets a story target there, one minute after its post, approved with it and under the same rules (deadline, end, kill switch, platform switch, retries, unknown, alerts) (ADR-051)
+- [ ] A new time, a change of platforms, a new image, a swap and the admin's own image carry over to the stories; the admin can take a post's stories away
+- [ ] The board, the bot and the history show a story apart from its post, with its own state and link
+- [ ] Instagram's story through a `STORIES` container, Facebook's through `photo_stories`; tests for each step and refusal (EXT-01)
+- [ ] Tried live on the real Instagram account and Facebook page, with the supervisor's go-ahead
 
 #### Log
 - 2026-11-23 [created]
+- 2026-12-02 [start] Branch `EXT-01-stories`
+- 2026-12-02 [decision] ADR-051: the supervisor chose Instagram and Facebook (the only official APIs with stories), a story for every post with an image, with the post's approval, and the post's design laid out tall; a story is its own target (`format`) one minute after its post
+- 2026-12-02 [progress] The story designs: `templates/story.html` and `templates/story-archive.html`, `storyHtml` (`src/tenders/render/feed.ts`), `archiveStoryHtml` (`src/tenders/render/archive.ts`), the renderer takes a size; samples in `data/samples/story-*.png` (`npm run feed:samples`). Tests: `test/feed.test.ts` and `test/archive-post.test.ts` ("EXT-01"). Waiting on the supervisor's approval of the samples before the engine and publishing part
 
 ## EXT-02 · Weekly report
 > status: todo | priority: P3 | layer: core | size: S | phase: 6 | depends: PUB-02

@@ -23,6 +23,7 @@ Every requirement of TenderShare with a stable ID. Format: [conventions.md](conv
 | S11 | Conversation with the supervisor while redesigning the board live: the admin's own image, and a call to follow the other platforms in every caption | 2026-12-01 |
 | S12 | A review of the first day's real posts, brought by the supervisor, and the supervisor's answers on it | 2026-12-01 |
 | S13 | Conversation with the supervisor: how the admin opens the board, and a desktop icon for it | 2026-12-01 |
+| S14 | The supervisor's message: Facebook shows the program's images with its own alt text ("May be an image of text") | 2026-12-02 |
 
 ## SRC · Site data API
 
@@ -54,6 +55,7 @@ Every requirement of TenderShare with a stable ID. Format: [conventions.md](conv
 | CNT-11 | Every caption, on every platform and every kind of post, ends with a line asking to follow the other platforms, with each one's public link (on Instagram, where links do not open, the account names); the links are settings | feature | S11 | agreed |
 | CNT-12 | The site's sector names are corrected in both systems by the supervisor (spelling, `و` joined to the next word); the program follows the corrected names with no gap: its sector wording, sector images and contract check know both the old and the corrected name of each sector | change | S12 | agreed |
 | CNT-13 | A free tender's opening sentence reads "<type> من <entity> لـ<title>" with no "طارح/طارحة", and a leading "عملية" is dropped from the title | change | S12 | agreed |
+| CNT-14 | Every image the program publishes carries its own alt text, written from the post's values from the API, wherever the platform lets it be set (Facebook, Instagram, LinkedIn, and the stories), instead of the platform's guess ("May be an image of text"); plus the search improvements the posts can take | feature | S14 | agreed |
 
 ## APR · Approval
 
