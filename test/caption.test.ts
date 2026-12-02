@@ -159,6 +159,16 @@ describe('CNT-13 the opening sentence is "<type> من <entity> لـ<title>"', ()
     expect(opening({ title: 'UPS لغرفة الخوادم' })).toBe('مناقصة عامة من الهيئة القومية للأنفاق لـUPS لغرفة الخوادم.');
   });
 
+  it('RV55-01 an invisible direction mark before the title hides neither "عملية" nor "ال"', () => {
+    expect(opening({ type: null, title: '\u200Fعملية بيع سيارات' })).toBe('عملية من الهيئة القومية للأنفاق لبيع سيارات.');
+    expect(opening({ title: '\u200E\u061Cالتوريد والتركيب' })).toBe('مناقصة عامة من الهيئة القومية للأنفاق للتوريد والتركيب.');
+  });
+
+  it('RV55-02 any Arabic letter takes "ل" joined, also one outside the basic range ("ٱ")', () => {
+    expect(opening({ title: 'ٱستبدال مواسير' })).toBe('مناقصة عامة من الهيئة القومية للأنفاق لٱستبدال مواسير.');
+    expect(opening({ title: '٢٥ جهاز تكييف' })).toBe('مناقصة عامة من الهيئة القومية للأنفاق لـ٢٥ جهاز تكييف.');
+  });
+
   it('CNT-13 with no type the sentence says "عملية" (ADR-049), and the title never repeats it', () => {
     expect(opening({ type: null, title: 'عملية بيع سيارات' })).toBe('عملية من الهيئة القومية للأنفاق لبيع سيارات.');
   });

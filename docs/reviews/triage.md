@@ -60,6 +60,7 @@
 | 52 | FIX-07 and the docs commit (branch `FIX-07-board-as-approved`, commits `7e8482a` and `cfe1dc6`) | agents (devflow:reviewer; Codex's weekly limit at 7%) | triaged: 4 accepted and fixed, 2 accepted in part |
 | 53 | CNT-12 and ADR-048 (branch `CNT-12-corrected-sector-names`, commit `0b0af59`) | agents (devflow:reviewer) | triaged: 5 accepted and fixed (1 as a written limit) |
 | 54 | APR-09 (branch `APR-09-desktop-icon`, commit `2609ef9`) | agents (devflow:reviewer) | triaged: 6 accepted and fixed |
+| 55 | CNT-13 and ADR-049 (branch `CNT-13-opening-sentence`, commit `a72a2c6`) | Codex (default model) | triaged: 2 accepted and fixed |
 
 <!-- One section per batch:
 
@@ -685,3 +686,10 @@ Codex's weekly limit was at 7%, so the supervisor chose the kit's read-only revi
 | RV54-04 | accepted and fixed | True: README now says the icon takes the port when the install runs, so after changing `BOARD_PORT` run the install again |
 | RV54-05 | accepted and fixed | True: a `\t` turned into a tab broke `scripts\task-install.ps1` and `task-remove.ps1` in the APR-09 card, in `CLAUDE.md`'s commands and in a PM-03 criterion; all fixed |
 | RV54-06 | accepted and fixed | True: the card had no steps the supervisor can repeat. A `[fix]` line on APR-09 gives them (install, the icon, another port, a refused port, remove), and a `[note]` records that the supervisor confirmed the icon works |
+
+## Batch 55: CNT-13, the opening sentence without "طارحة"
+
+| Finding | Verdict | What was done |
+|---|---|---|
+| RV55-01 | accepted and fixed | True: `text()` trims only white space, so a direction mark (RLM, LRM, ALM, embeddings, isolates, BOM) before the title hid a leading "عملية" or "ال" and could bring back "عملية … لعملية". `forTitle` drops those marks before the first word (`src/tenders/content/caption.ts`); tests for an RLM before "عملية" and LRM+ALM before "ال" |
+| RV55-02 | accepted and fixed | True: the range `ء-ي` left out Arabic letters such as "ٱ" (U+0671), which took "لـ" against ADR-049. The test is now any letter of the Arabic script (`\p{Script=Arabic}` and `\p{L}`); Arabic-Indic digits still take "لـ"; tests for "ٱستبدال" and "٢٥" |
