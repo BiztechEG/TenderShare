@@ -35,6 +35,13 @@ describe('ENV-01 settings', () => {
       linkedin: null,
       whatsapp: null,
       images: null,
+      follow: {
+        telegram: { url: null, name: null },
+        facebook: { url: null, name: null },
+        instagram: { url: null, name: null },
+        linkedin: { url: null, name: null },
+        whatsapp: { url: null, name: null },
+      },
     });
   });
 
@@ -462,5 +469,24 @@ describe('SRC-03 contract check settings', () => {
 
   it('refuses the same address for both systems', () => {
     expect(() => loadCheckConfig({ CHECK_LEGACY_URL: 'http://a.test/', CHECK_NEW_URL: 'http://a.test', SOCIAL_API_SECRET: 's' })).toThrow(/the same address/);
+  });
+});
+
+describe('CNT-11 the links and names to follow', () => {
+  it('CNT-11 is empty for every platform when not set', () => {
+    const { follow } = loadConfig(valid, root);
+    expect(Object.keys(follow)).toEqual(['telegram', 'facebook', 'instagram', 'linkedin', 'whatsapp']);
+    for (const p of Object.values(follow)) expect(p).toEqual({ url: null, name: null });
+  });
+
+  it("CNT-11 reads each platform's link and account name, trimmed", () => {
+    const config = loadConfig({ ...valid, FOLLOW_TELEGRAM: ' https://t.me/TenderEgyptEG ', FOLLOW_NAME_TELEGRAM: ' @TenderEgyptEG', FOLLOW_NAME_INSTAGRAM: '@tenderegypt' }, root);
+    expect(config.follow.telegram).toEqual({ url: 'https://t.me/TenderEgyptEG', name: '@TenderEgyptEG' });
+    expect(config.follow.instagram).toEqual({ url: null, name: '@tenderegypt' });
+    expect(config.follow.facebook).toEqual({ url: null, name: null });
+  });
+
+  it('CNT-11 refuses a link that is not a whole http:// or https:// address', () => {
+    expect(() => loadConfig({ ...valid, FOLLOW_FACEBOOK: 'facebook.com/TenderEgypt' }, root)).toThrow('FOLLOW_FACEBOOK must be a whole http:// or https:// address, got "facebook.com/TenderEgypt"');
   });
 });

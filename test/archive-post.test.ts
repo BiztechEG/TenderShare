@@ -10,7 +10,7 @@ import type { Logger } from '../src/engine/logger.ts';
 import { adminActions } from '../src/engine/posts/actions.ts';
 import { createPosts, type Post, PostRefused, type Posts, type ReadyPost } from '../src/engine/posts/posts.ts';
 import { actionsByKind, ARCHIVE_PATTERN, createArchivePost } from '../src/tenders/archive-post.ts';
-import { ARCHIVE_CTA, ARCHIVE_OPENING, buildArchiveCaption, WHATSAPP_LINE } from '../src/tenders/content/caption.ts';
+import { ARCHIVE_CTA, ARCHIVE_OPENING, buildArchiveCaption, followLine, WHATSAPP_LINE } from '../src/tenders/content/caption.ts';
 import { TENDERS_SCHEMA } from '../src/tenders/db/steps.ts';
 import { TENDER_KINDS } from '../src/tenders/kinds.ts';
 import { archiveHtml, archiveText } from '../src/tenders/render/archive.ts';
@@ -53,7 +53,7 @@ afterEach(() => {
 /** What the fake site answers: an archive, a status with no archive, a thrown network error, or a whole response */
 type Answer = Archive | number | Error | Response;
 
-function setup(options: { answers?: Answer[]; rules?: Config['archive']; at?: string; render?: Renderer['render']; wrapPosts?: (posts: Posts) => Posts } = {}) {
+function setup(options: { answers?: Answer[]; rules?: Config['archive']; follow?: Config['follow']; at?: string; render?: Renderer['render']; wrapPosts?: (posts: Posts) => Posts } = {}) {
   const dataDir = mkdtempSync(path.join(tmpdir(), 'tendershare-archive-'));
   cleanup.push(() => rmSync(dataDir, { recursive: true, force: true }));
   const db: Db = openDatabase(dataDir);
@@ -95,6 +95,7 @@ function setup(options: { answers?: Answer[]; rules?: Config['archive']; at?: st
       siteApiUrl: 'https://site.test',
       secret: SECRET,
       rules: options.rules ?? RULES,
+      ...(options.follow ? { follow: options.follow } : {}),
       renderer,
       fetchFn,
       now: () => clock,
@@ -550,5 +551,25 @@ describe('APR-07 the archive post and a platform switched off on the board (ADR-
     turn = () => {};
     posts.setPlatformSwitch('facebook', true);
     expect(await archive.check()).toEqual({ outcome: 'posted', postId: 1 });
+  });
+});
+
+describe('CNT-11 the line asking to follow the other platforms, in the archive post', () => {
+  it("CNT-11 each platform's archive caption ends with its own line, before the hashtags", async () => {
+    const FOLLOW: Config['follow'] = {
+      telegram: { url: 'https://t.me/TenderEgyptEG', name: '@TenderEgyptEG' },
+      facebook: { url: 'https://www.facebook.com/TenderEgypt', name: null },
+      instagram: { url: null, name: null },
+      linkedin: { url: null, name: null },
+      whatsapp: { url: null, name: null },
+    };
+    const { archive, posts } = setup({ follow: FOLLOW });
+    await archive.check();
+    const { captions } = posts.list()[0]!;
+    for (const platform of RULES.platforms) {
+      expect(captions[platform], platform).toBe(platform === 'telegram' ? buildArchiveCaption(ARCHIVE, followLine(platform, FOLLOW)).telegram : buildArchiveCaption(ARCHIVE, followLine(platform, FOLLOW)).feed);
+    }
+    expect(captions.telegram!.split('\n').at(-1)).toBe('تابعنا كمان على: فيسبوك https://www.facebook.com/TenderEgypt');
+    expect(captions.instagram!.split('\n').at(-2)).toBe('تابعنا كمان على: تليجرام @TenderEgyptEG | فيسبوك www.facebook.com/TenderEgypt');
   });
 });

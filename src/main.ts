@@ -86,6 +86,7 @@ try {
         siteApiUrl: config.siteApiUrl,
         secret: config.socialApiSecret,
         rules: config.archive,
+        follow: config.follow,
       });
       // The board's status bar names the last fetch (APR-05).
       return { ...actionsByKind({ [ARCHIVE_KIND]: archivePost.actions, [DIGEST_KIND]: dayPosts.digestActions }, dayPosts.actions), status: () => [lastFetchNote(db)] };

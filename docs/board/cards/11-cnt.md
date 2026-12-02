@@ -226,21 +226,25 @@ Confirmed by the supervisor on 2026-11-27: LinkedIn's and WhatsApp's one post a 
 - 2026-12-01 [approved] The supervisor approved it as done, after phase 4's live test on all five platforms
 
 ## CNT-11 · A call to follow the other platforms in every caption
-> status: todo | priority: P2 | layer: core | size: S | phase: 4 | depends: CNT-02, CNT-07, CNT-08
+> status: review | priority: P2 | layer: core | size: S | phase: 4 | depends: CNT-02, CNT-07, CNT-08
 
 The supervisor's request on 2026-12-01 (S11): every caption on each platform asks the reader to follow the others.
 
-- [ ] Every caption ends with a line "تابعنا كمان على: …" naming the other platforms with their public links, not the platform it is posted on
-- [ ] On Instagram, where a caption's links do not open, the line names the accounts instead of links
-- [ ] Every kind of post: free tenders, paid teasers, the archive post and the day's digest
-- [ ] The links and account names are settings in `.env` (in `.env.example` and its test); a platform with none set is left out of the line
-- [ ] The line counts in each platform's caption limits (FIX-01)
-- [ ] Tests for each platform's line, a platform left out, and the limits
+- [x] Every caption ends with a line "تابعنا كمان على: …" naming the other platforms with their public links, not the platform it is posted on
+- [x] On Instagram, where a caption's links do not open, the line names the accounts instead of links
+- [x] Every kind of post: free tenders, paid teasers, the archive post and the day's digest
+- [x] The links and account names are settings in `.env` (in `.env.example` and its test); a platform with none set is left out of the line
+- [x] The line counts in each platform's caption limits (FIX-01)
+- [x] Tests for each platform's line, a platform left out, and the limits
 
 Assumption: the line's wording is "تابعنا كمان على:" followed by each platform's name and link; shown to the supervisor on a sample before the merge.
 
 #### Log
 - 2026-12-01 [created] The supervisor's request while redesigning the board live (S11): a "follow us" line with links, on every kind of post
+- 2026-12-02 [start] Branch `CNT-11-follow-line`
+- 2026-12-02 [decision] ADR-050: one line "تابعنا كمان على: <platform> <link> | …" after the WhatsApp line, so before the hashtags rather than at the very end; Instagram shows the names, or the link without https:// when no name is set
+- 2026-12-02 [done] `followLine` in `src/tenders/content/caption.ts` builds each platform's line; `buildCaption` (free and paid), `buildArchiveCaption` and `buildDigestCaption` take it; `day-posts.ts` and `archive-post.ts` pass each platform's own, so the caption limits check it with the rest. Settings `FOLLOW_<PLATFORM>` and `FOLLOW_NAME_<PLATFORM>` in `src/config.ts` and `.env.example` (Telegram's filled, the others empty until the supervisor gives them). Tests: `test/caption.test.ts`, `test/config.test.ts`, `test/day-posts.test.ts`, `test/archive-post.test.ts` (CNT-11). To test: set the `FOLLOW_*` values in `.env`, restart, and read the captions of the next day's posts on the board: each platform names the others, Instagram's with the names
+- 2026-12-02 [note] The supervisor approved the line's form and place on the sample (ADR-050 accepted); the real links for Facebook, Instagram, LinkedIn and WhatsApp go in their `.env` when they are ready
 
 ## CNT-12 · The program follows the site's corrected sector names
 > status: review | priority: P1 | layer: core | size: S | phase: 4 | depends: CNT-02, CNT-04

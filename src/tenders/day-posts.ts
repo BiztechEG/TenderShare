@@ -7,7 +7,7 @@ import type { Logger } from '../engine/logger.ts';
 import { PLATFORMS, type Platform } from '../engine/platforms.ts';
 import type { IdeaActions } from '../engine/posts/actions.ts';
 import type { NewContent, Post, Posts, ReadyPost } from '../engine/posts/posts.ts';
-import { buildCaption, buildDigestCaption, HiddenFieldsError, trackedUrl } from './content/caption.ts';
+import { buildCaption, buildDigestCaption, followLine, HiddenFieldsError, trackedUrl } from './content/caption.ts';
 import { selectTenders, WINDOW_DAYS } from './content/select.ts';
 import { addDays, inCairo } from './dates.ts';
 import { APPROVAL_CLOSES_BEFORE_MINUTES } from './kinds.ts';
@@ -24,7 +24,7 @@ export interface DayPostsOptions {
   log: Logger;
   dataDir: string;
   /** `digestSize`: the 09:00 Telegram digest's tenders (PUB-01); none when left out or 0 */
-  rules: Pick<Config, 'postsPerDay' | 'postTimes' | 'paidEvery' | 'skippedTenderTypes' | 'entityNameMode'> & { digestSize?: number };
+  rules: Pick<Config, 'postsPerDay' | 'postTimes' | 'paidEvery' | 'skippedTenderTypes' | 'entityNameMode'> & { digestSize?: number; follow?: Config['follow'] };
   /** The sector image library (CNT-04); assets/sectors by default */
   libraryDir?: string;
   /** Each post's own image from the image API (CNT-09); none by default, so every post takes a library image */
@@ -118,11 +118,14 @@ export function createDayPosts(options: DayPostsOptions): DayPosts {
     );
   };
 
-  /** Each platform's caption, its link marked with the platform so the site counts where clicks come from (EXT-03) */
+  /**
+   * Each platform's caption, its link marked with the platform so the site counts where clicks come from (EXT-03), with
+   * its line asking to follow the other platforms (CNT-11)
+   */
   const captionsFor = (tender: Tender, platforms: Platform[]): Partial<Record<Platform, string>> =>
     Object.fromEntries(
       platforms.map((p) => {
-        const caption = buildCaption({ ...tender, public_url: trackedUrl(tender.public_url, p) }, rules.entityNameMode);
+        const caption = buildCaption({ ...tender, public_url: trackedUrl(tender.public_url, p) }, rules.entityNameMode, followLine(p, rules.follow));
         return [p, p === 'telegram' ? caption.telegram : caption.feed];
       }),
     );
@@ -234,7 +237,8 @@ export function createDayPosts(options: DayPostsOptions): DayPosts {
     // The digest is a Telegram text message: tenders are left off its end until it fits (FIX-01).
     let tenders = [...own, ...more];
     const all = tenders.length;
-    while (tenders.length >= DIGEST_MIN && captionOver('telegram', buildDigestCaption(tenders), false)) tenders = tenders.slice(0, -1);
+    const digestCaption = (list: readonly Tender[]) => buildDigestCaption(list, followLine('telegram', rules.follow));
+    while (tenders.length >= DIGEST_MIN && captionOver('telegram', digestCaption(tenders), false)) tenders = tenders.slice(0, -1);
     const left = all - tenders.length;
     const limit = CAPTION_LIMITS.telegram.withoutImage;
     if (left > 0 && tenders.length < DIGEST_MIN) log.warn(`No ${DIGEST_TIME} digest: ${DIGEST_MIN} tenders' caption is over Telegram's limit of ${limit}`);
@@ -243,7 +247,7 @@ export function createDayPosts(options: DayPostsOptions): DayPosts {
     return {
       kind: DIGEST_KIND,
       endsAt: null,
-      captions: { telegram: buildDigestCaption(tenders) },
+      captions: { telegram: digestCaption(tenders) },
       image: '',
       items: tenders.map((t) => ({ kind: ITEM, id: String(t.id) })),
       targets: [{ platform: 'telegram', at }],

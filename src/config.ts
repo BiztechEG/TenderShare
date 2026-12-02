@@ -5,6 +5,8 @@ import { FACEBOOK_GRAPH_VERSION } from './engine/publish/facebook.ts';
 export const TIMEZONE = 'Africa/Cairo';
 
 export type EntityNameMode = 'real' | 'generic';
+/** A platform's public link and account name, for the line asking readers to follow it (CNT-11); null when not set */
+export type Follow = Record<Platform, { url: string | null; name: string | null }>;
 
 /** OpenAI's image quality (ADR-026) */
 export const IMAGE_QUALITIES = ['low', 'medium', 'high', 'auto'] as const;
@@ -67,6 +69,11 @@ export interface Config {
    * a Cairo day may make. Null when no key is set or the cap is 0: the posts take library images (CNT-04).
    */
   images: { apiKey: string; model: string; quality: ImageQuality; perDay: number } | null;
+  /**
+   * Each platform's public link (`FOLLOW_<PLATFORM>`) and account name (`FOLLOW_NAME_<PLATFORM>`), named in every
+   * caption of the other platforms (CNT-11); Instagram's captions take the names, since their links do not open.
+   */
+  follow: Follow;
 }
 
 export class ConfigError extends Error {
@@ -244,6 +251,15 @@ export function loadConfig(env: Env, rootDir: string): Config {
   }
   const backupKeep = wholeNumber('BACKUP_KEEP', 14, 1, 365);
 
+  const follow = Object.fromEntries(
+    PLATFORMS.map((p) => {
+      const name = `FOLLOW_${p.toUpperCase()}`;
+      const url = value(name) ?? null;
+      if (url !== null && !isHttpUrl(url)) problems.push(`${name} must be a whole http:// or https:// address, got "${url}"`);
+      return [p, { url, name: value(`FOLLOW_NAME_${p.toUpperCase()}`) ?? null }];
+    }),
+  ) as Follow;
+
   if (problems.length > 0) throw new ConfigError(problems);
 
   return {
@@ -267,6 +283,7 @@ export function loadConfig(env: Env, rootDir: string): Config {
     linkedin: linkedInPage === undefined ? null : { pageId: linkedInPage },
     whatsapp: whatsAppChannel === undefined ? null : { channel: whatsAppChannel },
     images: openAiKey === undefined || imagesPerDay === 0 ? null : { apiKey: openAiKey, model: imageModel, quality: imageQuality as ImageQuality, perDay: imagesPerDay },
+    follow,
   };
 }
 

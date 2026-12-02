@@ -11,7 +11,7 @@ import { adminActions } from '../src/engine/posts/actions.ts';
 import { createPosts, PostRefused, type Posts, type ReadyPost } from '../src/engine/posts/posts.ts';
 import { actionsByKind } from '../src/tenders/archive-post.ts';
 import type { Platform } from '../src/engine/platforms.ts';
-import { buildCaption, buildDigestCaption, SUBSCRIBE_LINE, trackedUrl } from '../src/tenders/content/caption.ts';
+import { buildCaption, buildDigestCaption, followLine, SUBSCRIBE_LINE, trackedUrl } from '../src/tenders/content/caption.ts';
 import { createDayPosts, DIGEST_KIND } from '../src/tenders/day-posts.ts';
 import { TENDERS_SCHEMA } from '../src/tenders/db/steps.ts';
 import { TENDER_KINDS } from '../src/tenders/kinds.ts';
@@ -26,7 +26,7 @@ const JPG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0x10, 0x4a, 0x46, 0x49, 0x46
 const TOO_LONG = 'عنوان مايظهرش كامل';
 const DAY = '2026-11-27';
 
-const RULES: Pick<Config, 'postsPerDay' | 'postTimes' | 'paidEvery' | 'skippedTenderTypes' | 'entityNameMode'> & { digestSize?: number } = {
+const RULES: Pick<Config, 'postsPerDay' | 'postTimes' | 'paidEvery' | 'skippedTenderTypes' | 'entityNameMode'> & { digestSize?: number; follow?: Config['follow'] } = {
   postsPerDay: { telegram: 3, facebook: 3, instagram: 3, linkedin: 1, whatsapp: 1 },
   postTimes: {
     telegram: ['10:00', '14:30', '20:00'],
@@ -1008,5 +1008,42 @@ describe('APR-07 the day posts and a platform switched off on the board (ADR-046
     expect(Object.keys(posts.list()[0]!.captions).sort()).toEqual(['linkedin', 'whatsapp']);
     expect(posts.list().some((p) => p.kind === DIGEST_KIND)).toBe(false);
     expect(logged.at(-1)).toBe("Today's posts made: 1; no 09:00 digest (Telegram is switched off); switched off on the board, so left out: telegram, facebook, instagram");
+  });
+});
+
+describe('CNT-11 the line asking to follow the other platforms, in the day posts', () => {
+  const FOLLOW: Config['follow'] = {
+    telegram: { url: 'https://t.me/TenderEgyptEG', name: '@TenderEgyptEG' },
+    facebook: { url: 'https://www.facebook.com/TenderEgypt', name: 'TenderEgypt' },
+    instagram: { url: 'https://www.instagram.com/tenderegypt', name: '@tenderegypt' },
+    linkedin: { url: 'https://www.linkedin.com/company/tenderegypt', name: null },
+    whatsapp: { url: 'https://whatsapp.com/channel/0029Va', name: null },
+  };
+
+  it("CNT-11 each platform's caption, free and paid, carries that platform's own line; the digest carries Telegram's", async () => {
+    const { day, posts } = setup({ tenders: [...FIVE, ...PAID], rules: { ...RULES, digestSize: 3, follow: FOLLOW } });
+    await day.prepare();
+    const singles = posts.list().filter((p) => p.kind !== DIGEST_KIND);
+    expect(singles.map((p) => p.kind)).toContain('paid');
+    for (const post of singles) {
+      for (const [platform, caption] of Object.entries(post.captions) as [Platform, string][]) {
+        expect(caption.split('\n'), `${post.id} ${platform}`).toContain(followLine(platform, FOLLOW));
+      }
+    }
+    const digest = posts.list().find((p) => p.kind === DIGEST_KIND)!;
+    expect(digest.captions.telegram!.endsWith(`\n${followLine('telegram', FOLLOW)}`)).toBe(true);
+  });
+
+  it('CNT-11 the line counts in the limits (FIX-01): a tender whose WhatsApp caption fits only without it is passed over', async () => {
+    const line = followLine('whatsapp', FOLLOW)!;
+    const base = FIVE[0]!;
+    const size = (title: string) => buildCaption({ ...base, title, public_url: trackedUrl(base.public_url, 'whatsapp') }, 'real').feed.length;
+    const title = `${base.title} ${'ب'.repeat(1024 - size(base.title) - line.length - 1)}`;
+    expect(size(title) + line.length + 1).toBe(1025);
+    const tenders = FIVE.map((t) => (t.id === 101 ? { ...t, title } : t));
+    const { day, made, logged } = setup({ tenders, rules: { ...RULES, follow: FOLLOW } });
+    await day.prepare();
+    expect(made().map((p) => p.tender)).toEqual([102, 103, 104]);
+    expect(logged).toContain('Tender 101 was passed over: its whatsapp caption is 1025 characters, over the limit of 1024');
   });
 });
