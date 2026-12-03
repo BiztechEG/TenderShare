@@ -1,6 +1,6 @@
 import { uploadPhoto } from './facebook.ts';
-import { createGraph, type Graph, type GraphAnswer } from './graph.ts';
-import { checkCaptionFits, KillSwitchOn, NothingPublished, type Publisher } from './publisher.ts';
+import { answered, createGraph, form, goOn, step, type Graph } from './graph.ts';
+import { checkCaptionFits, NothingPublished, type Publisher } from './publisher.ts';
 
 /** The waits before each look at whether Instagram has the image ready: at once, then after 2, 5 and 10 seconds */
 export const STATUS_WAITS_MS: readonly number[] = [0, 2_000, 5_000, 10_000];
@@ -26,34 +26,32 @@ export interface InstagramPublisherOptions {
  * 2. uploads the image to the page as an unpublished photo and reads its image URL;
  * 3. makes a media container with that URL and the Instagram caption, and waits for it to be ready;
  * 4. publishes the container, then reads the post's link.
- * Nothing is public before step 4, so a failure in steps 1 to 3 is NothingPublished, whatever it was.
+ * Nothing is public before step 4, so a failure in steps 1 to 3 is NothingPublished, whatever it was. A story (EXT-01,
+ * ADR-051) takes the same steps with the post's story image and a `STORIES` container, without a caption.
  */
 export function createInstagramPublisher({ accountId, pageId, statusWaits = STATUS_WAITS_MS, ...options }: InstagramPublisherOptions): Publisher {
   const graph = createGraph(options, 'إنستجرام');
 
   return {
-    async publish({ post }, stillGo) {
+    async publish({ post, target }, stillGo) {
+      const story = target.format === 'story';
       const caption = post.captions.instagram ?? '';
-      checkCaptionFits('instagram', caption, true);
+      if (!story) checkCaptionFits('instagram', caption, true);
+      const image = story ? (post.storyImage ?? '') : post.image;
+      if (story && !image) throw new NothingPublished('البوست ده مالوش صورة ستوري');
 
-      const container = await step('ما اتنشرش على إنستجرام', async () => {
+      const container = await step(story ? 'ما اتنشرش على ستوري إنستجرام' : 'ما اتنشرش على إنستجرام', async () => {
         await checkLimit(graph, accountId);
-        const imageUrl = await photoUrl(graph, pageId, post.image);
-        const made = answered(graph, await graph.request(`${accountId}/media`, form({ image_url: imageUrl, caption })));
+        const imageUrl = await photoUrl(graph, pageId, image);
+        const fields = story ? { image_url: imageUrl, media_type: 'STORIES' } : { image_url: imageUrl, caption };
+        const made = answered(graph, await graph.request(`${accountId}/media`, form(fields)));
         const id = made.body?.id;
         if (typeof id !== 'string' || !/^\d+$/.test(id)) throw new Error(`إنستجرام عمل الـ container من غير رقم: ${made.text.slice(0, 200)}`);
         await ready(graph, id, statusWaits);
         return id;
       });
 
-      // The kill switch may have gone on while the image was got ready (RV32-01). A database error here sent nothing.
-      let go: boolean;
-      try {
-        go = stillGo ? stillGo() : true;
-      } catch (err) {
-        throw new NothingPublished(`ماقدرتش أتأكد من مفتاح الإيقاف قبل النشر: ${err instanceof Error ? err.message : String(err)}`);
-      }
-      if (!go) throw new KillSwitchOn();
+      goOn(stillGo);
 
       // The step that makes the post public: only Meta's refusal shows nothing went out (ADR-016).
       const published = await graph.request(`${accountId}/media_publish`, form({ creation_id: container }));
@@ -63,22 +61,6 @@ export function createInstagramPublisher({ accountId, pageId, statusWaits = STAT
       return permalink(graph, mediaId);
     },
   };
-}
-
-/** Runs the steps before publishing; any failure there published nothing */
-async function step<T>(label: string, run: () => Promise<T>): Promise<T> {
-  try {
-    return await run();
-  } catch (err) {
-    if (err instanceof NothingPublished) throw err;
-    throw new NothingPublished(`${label}: ${err instanceof Error ? err.message : String(err)}`);
-  }
-}
-
-/** The answer when it is a success; Meta's refusal or the failure otherwise */
-function answered(graph: Graph, answer: GraphAnswer): GraphAnswer {
-  if (!answer.ok) throw graph.refused(answer) ?? graph.failed(answer);
-  return answer;
 }
 
 /** Refuses when the account has used its posts for the last 24 hours; an answer of another shape lets Meta decide */
@@ -129,10 +111,4 @@ async function permalink(graph: Graph, mediaId: string): Promise<string> {
     // Read below.
   }
   return `https://www.instagram.com/?media=${mediaId}`;
-}
-
-function form(fields: Record<string, string>): FormData {
-  const data = new FormData();
-  for (const [key, value] of Object.entries(fields)) data.append(key, value);
-  return data;
 }

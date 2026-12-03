@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { PLATFORMS, type Platform } from './engine/platforms.ts';
+import { PLATFORMS, type Platform, STORY_PLATFORMS } from './engine/platforms.ts';
 import { FACEBOOK_GRAPH_VERSION } from './engine/publish/facebook.ts';
 
 export const TIMEZONE = 'Africa/Cairo';
@@ -167,7 +167,8 @@ export function loadConfig(env: Env, rootDir: string): Config {
     problems.push(`ARCHIVE_FROM (${archive.from}) must be earlier than ARCHIVE_UNTIL (${archive.until})`);
   }
   // Each platform's limit, every post counted (ADR-039): the day's posts, Telegram's digest and the archive must fit
-  // under it, or the approval of the last one would be refused every day.
+  // under it, or the approval of the last one would be refused every day. On Instagram and Facebook each of them has
+  // its story, counted too (ADR-052); the digest has no image, so no story.
   const dailyLimits: Partial<Record<Platform, number>> = {};
   for (const p of PLATFORMS) {
     const name = `DAILY_LIMIT_${p.toUpperCase()}`;
@@ -176,9 +177,11 @@ export function loadConfig(env: Env, rootDir: string): Config {
     const limit = wholeNumber(name, fallback ?? 0, 1, 50);
     dailyLimits[p] = limit;
     const extra = [p === 'telegram' && 'the digest', archive.platforms.includes(p) && 'the archive post'].filter((e) => e !== false);
-    const day = postsPerDay[p] + extra.length;
+    const stories = STORY_PLATFORMS.includes(p);
+    const day = (postsPerDay[p] + extra.length) * (stories ? 2 : 1);
     if (Number.isInteger(limit) && Number.isInteger(postsPerDay[p]) && day > limit) {
-      problems.push(`${name} is ${limit}, but ${p} gets ${day} posts a day (${[`POSTS_PER_DAY_${p.toUpperCase()}`, ...extra].join(', ')}): raise it, or post less there`);
+      const what = [`POSTS_PER_DAY_${p.toUpperCase()}`, ...extra].join(', ');
+      problems.push(`${name} is ${limit}, but ${p} gets ${day} posts a day (${stories ? `${what}, each with its story` : what}): raise it, or post less there`);
     }
   }
   const digestSize = wholeNumber('TELEGRAM_DIGEST_SIZE', 5, 3, 5);
@@ -333,8 +336,8 @@ const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 /** CNT-01: 3 for Facebook, Instagram and Telegram (10:00, 14:30, 20:00, PUB-01); 1 for LinkedIn and WhatsApp (PUB-04). */
 const DEFAULT_POSTS_PER_DAY: Record<Platform, number> = { telegram: 3, facebook: 3, instagram: 3, linkedin: 1, whatsapp: 1 };
 /**
- * ADR-039: LinkedIn and WhatsApp 2 (the day's post and the archive), Instagram 10 (its 3 posts and the archive, far
- * under Meta's own limit, which PUB-03 asks before each post); Telegram and Facebook none.
+ * ADR-039: LinkedIn and WhatsApp 2 (the day's post and the archive), Instagram 10 (its 3 posts and the archive with
+ * their stories, 8, ADR-052; far under Meta's own limit, which PUB-03 asks before each post); Telegram and Facebook none.
  */
 const DEFAULT_DAILY_LIMITS: Partial<Record<Platform, number>> = { instagram: 10, linkedin: 2, whatsapp: 2 };
 /** PUB-01: 10:00, 14:30 and 20:00; LinkedIn's and WhatsApp's one post is the day's first, at 10:00 (CNT-10, the supervisor on 2026-11-27). */

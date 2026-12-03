@@ -261,7 +261,18 @@ describe('PUB-04 the daily limit settings (ADR-039)', () => {
     expect(errorOf({ DAILY_LIMIT_TELEGRAM: '5' })).toBe('');
     // Without the archive there, one post fits under 1.
     expect(loadConfig({ ...valid, DAILY_LIMIT_LINKEDIN: '1', ARCHIVE_PLATFORMS: 'telegram,facebook,instagram,whatsapp' }, root).dailyLimits.linkedin).toBe(1);
-    expect(errorOf({ DAILY_LIMIT_INSTAGRAM: '4', POSTS_PER_DAY_INSTAGRAM: '3' })).toBe('');
+    expect(errorOf({ DAILY_LIMIT_INSTAGRAM: '6', POSTS_PER_DAY_INSTAGRAM: '3', ARCHIVE_PLATFORMS: 'telegram' })).toBe('');
+  });
+
+  it('EXT-01 counts each Instagram and Facebook post twice, with its story (ADR-052)', () => {
+    expect(errorOf({ DAILY_LIMIT_INSTAGRAM: '7' })).toContain(
+      'DAILY_LIMIT_INSTAGRAM is 7, but instagram gets 8 posts a day (POSTS_PER_DAY_INSTAGRAM, the archive post, each with its story): raise it, or post less there',
+    );
+    expect(errorOf({ DAILY_LIMIT_INSTAGRAM: '8' })).toBe('');
+    expect(errorOf({ DAILY_LIMIT_FACEBOOK: '6', ARCHIVE_PLATFORMS: 'telegram' })).toBe('');
+    expect(errorOf({ DAILY_LIMIT_FACEBOOK: '5', ARCHIVE_PLATFORMS: 'telegram' })).toContain('DAILY_LIMIT_FACEBOOK is 5, but facebook gets 6 posts a day');
+    // The digest has no image, so no story: Telegram's count does not double.
+    expect(errorOf({ DAILY_LIMIT_TELEGRAM: '5' })).toBe('');
   });
 });
 

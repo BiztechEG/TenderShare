@@ -348,3 +348,99 @@ describe('APR-06 review batch 45', () => {
     expect(html.match(/<a href="https:\/\/x\.test\/\?a=1&amp;b=&quot;2&quot;" target="_blank" rel="noreferrer">اللينك<\/a>/g)).toHaveLength(2);
   });
 });
+
+describe("EXT-01 a post's stories on the history page (ADR-051, ADR-052)", () => {
+  /** A post at 10:00 on Facebook and Instagram with its story image, on 2026-12-01 */
+  function withStory(id = '800') {
+    let now = new Date('2026-12-01T09:00');
+    const db = postsDb();
+    const posts = createPosts(db, { kinds: TEST_KINDS, now: () => now });
+    const make = (item: string) =>
+      posts.create(
+        ready({
+          endsAt: '2026-12-31T23:59',
+          items: [{ kind: 'tender', id: item }],
+          storyImage: 'C:/data/images/1-story.png',
+          targets: [
+            { platform: 'facebook', at: '2026-12-01T10:00' },
+            { platform: 'instagram', at: '2026-12-01T10:00' },
+          ],
+        }),
+      );
+    const post = make(id);
+    const target = (postId: number, platform: string, format: string) => posts.get(postId)!.targets.find((t) => t.platform === platform && t.format === format)!;
+    const out = (postId: number, platform: string, format: string, outcome: Parameters<Posts['settle']>[1]) => {
+      const t = target(postId, platform, format);
+      expect(posts.claim(t.id)).not.toBeNull();
+      posts.settle(t.id, outcome);
+    };
+    return { posts, post, make, out, at: (t: string) => (now = new Date(t)) };
+  }
+  const record = (html: string, id: number) => [...rowOf(html, id).matchAll(/<li class="[^"]*"><span class="at">([^<]*)<\/span>(.*?)<\/li>/g)].map((m) => `${m[1]} ${m[2]!.replace(/<[^>]+>/g, '')}`);
+
+  it('shows each story beside its post, at its post\'s time, with its own state and link', async () => {
+    const { posts, post, out, at } = withStory();
+    posts.approve(post, 1, 'board', 'board');
+    at('2026-12-01T10:00');
+    out(post, 'facebook', 'feed', { state: 'published', link: 'https://www.facebook.com/1/posts/2' });
+    out(post, 'instagram', 'feed', { state: 'published', link: 'https://www.instagram.com/p/abc/' });
+    at('2026-12-01T10:01');
+    out(post, 'facebook', 'story', { state: 'published', link: 'https://www.facebook.com/stories/1/888' });
+    out(post, 'instagram', 'story', { state: 'failed', error: 'إنستجرام رفض: <b>x</b>' });
+    const row = rowOf(await boardOf(posts)('/history?from=2026-12-01&to=2026-12-01'), post);
+    expect(row).toContain('<td class="time">10:00 ص</td>');
+    expect(row).toContain(
+      '<div class="p">ستوري <span class="pn p-facebook">فيسبوك</span> <span class="s published"><span class="mark m-ok" aria-hidden="true">✓</span> اتنشر</span> <a href="https://www.facebook.com/stories/1/888" target="_blank" rel="noreferrer">اللينك</a></div>',
+    );
+    expect(row).toContain('<div class="p">ستوري <span class="pn p-instagram">إنستجرام</span> <span class="s failed">');
+    expect(row).toContain('<span class="why">إنستجرام رفض: &lt;b&gt;x&lt;/b&gt;</span>');
+    // A story a minute after its post is at the post's time: no time of its own.
+    expect(row).not.toContain('<span class="why">10:01');
+    expect(record(row, post).slice(0, 2)).toEqual(['9:00 ص البوست اتعمل لـ فيسبوك وإنستجرام وستوري فيسبوك وإنستجرام على 800', '9:00 ص اتوافق عليه على فيسبوك وإنستجرام وستوري فيسبوك وإنستجرام من البورد']);
+  });
+
+  it('records a time moving the stories, a story given its own time, and the stories taken off with the post kept', async () => {
+    const { posts, post, out, at } = withStory();
+    at('2026-12-01T09:05');
+    posts.setTimes(post, 1, '2026-12-01T11:00', 'board');
+    posts.approve(post, 2, 'board', 'board');
+    at('2026-12-01T11:00');
+    out(post, 'facebook', 'feed', { state: 'published', link: 'https://www.facebook.com/1/posts/2' });
+    out(post, 'instagram', 'feed', { state: 'published', link: 'https://www.instagram.com/p/abc/' });
+    at('2026-12-01T11:01');
+    out(post, 'facebook', 'story', { state: 'published', link: 'https://www.facebook.com/stories/1/888' });
+    out(post, 'instagram', 'story', { state: 'failed', error: 'إنستجرام رد بخطأ 500' });
+    at('2026-12-01T11:30');
+    posts.setTime(post, 2, 'instagram', '2026-12-01T13:00', 'board', 'story');
+    expect(rowOf(await boardOf(posts)('/history?from=2026-12-01&to=2026-12-01'), post)).toContain('<td class="why decided">مستني الموافقة</td>');
+    at('2026-12-01T11:40');
+    posts.dropStories(post, 3, 'board');
+    const html = await boardOf(posts)('/history?from=2026-12-01&to=2026-12-01');
+    expect(record(html, post)).toEqual([
+      '9:00 ص البوست اتعمل لـ فيسبوك وإنستجرام وستوري فيسبوك وإنستجرام على 800',
+      '9:05 ص ميعاد فيسبوك وإنستجرام اتغيّر من النهارده 10:00 ص لـ النهارده 11:00 ص من البورد، والستوري بعده بدقيقة',
+      '9:05 ص اتوافق عليه على فيسبوك وإنستجرام وستوري فيسبوك وإنستجرام من البورد',
+      '11:00 ص اتنشر على فيسبوك اللينك',
+      '11:00 ص اتنشر على إنستجرام اللينك',
+      '11:01 ص اتنشر على ستوري فيسبوك اللينك',
+      '11:01 ص فشل على ستوري إنستجرام: إنستجرام رد بخطأ 500',
+      '11:30 ص ميعاد ستوري إنستجرام اتغيّر من النهارده 11:01 ص لـ النهارده 1:00 م من البورد واتبعت تاني للموافقة',
+      '11:40 ص اتشال ستوري إنستجرام من البورد، والبوست فضل زي ما هو',
+    ]);
+    // The story taken off is the post's own record, not a rejection of it.
+    expect(rowOf(html, post)).toContain('<td class="why decided">اتوافق عليه من البورد · 9:05 ص</td>');
+  });
+
+  it("a post given a new time after its approval closed takes its story with it, both waiting for approval again", async () => {
+    const { posts, post, at } = withStory();
+    at('2026-12-01T09:30');
+    posts.expire();
+    at('2026-12-01T09:40');
+    posts.setTime(post, 1, 'facebook', '2026-12-01T14:00', 'board');
+    const html = await boardOf(posts)('/history?from=2026-12-01&to=2026-12-01');
+    expect(record(html, post).at(-1)).toBe(
+      '9:40 ص ميعاد فيسبوك اتغيّر من النهارده 10:00 ص لـ النهارده 2:00 م من البورد واتبعت تاني للموافقة، والستوري بعده بدقيقة، والستوري اتبعت تاني للموافقة',
+    );
+    expect(rowOf(html, post)).toContain('<td class="why decided">مستني الموافقة</td>');
+  });
+});

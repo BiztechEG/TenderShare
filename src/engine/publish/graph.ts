@@ -1,4 +1,4 @@
-import { NothingPublished, notSentCode } from './publisher.ts';
+import { KillSwitchOn, NothingPublished, notSentCode, type StillGo } from './publisher.ts';
 
 /** The Graph API version used when FACEBOOK_GRAPH_VERSION is not set (ADR-034) */
 export const FACEBOOK_GRAPH_VERSION = 'v26.0';
@@ -85,6 +85,42 @@ export function createGraph({ token, version, fetch: send = fetch }: GraphOption
       return new Error(`${name} رد بخطأ ${answer.status}، ويمكن يكون اتنشر: ${answer.text.slice(0, 200)}`);
     },
   };
+}
+
+/** Runs the steps before publishing; any failure there published nothing */
+export async function step<T>(label: string, run: () => Promise<T>): Promise<T> {
+  try {
+    return await run();
+  } catch (err) {
+    if (err instanceof NothingPublished) throw err;
+    throw new NothingPublished(`${label}: ${err instanceof Error ? err.message : String(err)}`);
+  }
+}
+
+/** The answer when it is a success; Meta's refusal or the failure otherwise */
+export function answered(graph: Graph, answer: GraphAnswer): GraphAnswer {
+  if (!answer.ok) throw graph.refused(answer) ?? graph.failed(answer);
+  return answer;
+}
+
+/**
+ * Right before the step that makes the post public: the kill switch may have gone on, or the platform been switched
+ * off, while it was got ready (RV32-01). A database error here sent nothing.
+ */
+export function goOn(stillGo: StillGo | undefined): void {
+  let go: boolean;
+  try {
+    go = stillGo ? stillGo() : true;
+  } catch (err) {
+    throw new NothingPublished(`ماقدرتش أتأكد من مفتاح الإيقاف قبل النشر: ${err instanceof Error ? err.message : String(err)}`);
+  }
+  if (!go) throw new KillSwitchOn();
+}
+
+export function form(fields: Record<string, string>): FormData {
+  const data = new FormData();
+  for (const [key, value] of Object.entries(fields)) data.append(key, value);
+  return data;
 }
 
 function parse(text: string): Record<string, unknown> | null {

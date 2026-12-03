@@ -1,6 +1,6 @@
-import { PLATFORM_NAMES, PLATFORMS, type Platform } from '../platforms.ts';
-import { localTime, type Post, type PostEvent, type Posts, type Source, STATE_NAMES, type Target, type TargetState } from '../posts/posts.ts';
-import { clock, esc, fullDay, image, platformName, type RestoreItem, shell, stateMark, when } from './page.ts';
+import { type Format, PLATFORM_NAMES, PLATFORMS, type Platform } from '../platforms.ts';
+import { localTime, type Post, type PostEvent, type Posts, type Source, STATE_NAMES, storyTime, type Target, type TargetState } from '../posts/posts.ts';
+import { clock, esc, fullDay, image, type RestoreItem, shell, stateMark, targetLabel, when } from './page.ts';
 
 /** The history page's state filter (APR-06): what came of a post on a platform */
 export const HISTORY_STATES = {
@@ -168,15 +168,24 @@ const STATE_CLASS: Record<TargetState, string> = {
 const EXPIRED_NAMES: Record<string, string> = { approval: 'الموافقة فاتت', missed: 'فات ميعاده', limit: 'المنصة وصلت لحدها', ended: 'البوست خلص' };
 const FROM: Record<Source, string> = { board: 'من البورد', bot: 'من تليجرام', scheduler: '', idea: '', restore: 'من صفحة الاسترجاع' };
 const link = (url: unknown) => (typeof url === 'string' && /^https?:\/\//.test(url) ? ` <a href="${esc(url)}" target="_blank" rel="noreferrer">اللينك</a>` : '');
-const names = (platforms: readonly Platform[]) => platforms.map((p) => PLATFORM_NAMES[p]).join(' و');
+type Named = { platform: Platform; format: Format };
+const feed = (platform: Platform): Named => ({ platform, format: 'feed' });
+const story = (platform: Platform): Named => ({ platform, format: 'story' });
+/** The targets' names in a sentence, each once, the stories' after the posts' (EXT-01): "تليجرام وفيسبوك وستوري فيسبوك" */
+const names = (targets: readonly Named[]) => {
+  const of = (format: Format) => [...new Set(targets.filter((t) => t.format === format).map((t) => PLATFORM_NAMES[t.platform]))].join(' و');
+  const stories = of('story');
+  return [of('feed'), stories && `ستوري ${stories}`].filter(Boolean).join(' و');
+};
 const localOf = (iso: string) => localTime(new Date(iso));
 
 function row(post: Post, view: HistoryView): string {
   const events = view.events.get(post.id) ?? [];
   const first = firstAt(post);
-  const sameTime = post.targets.every((t) => t.at === first);
+  // A story a minute after its post is at the post's time, as the board says it (EXT-01).
+  const sameTime = post.targets.every((t) => t.at === (t.format === 'story' ? storyTime(first, post.endsAt) : first));
   const expiredWhy = (t: Target) => {
-    const last = events.filter((e) => e.action === 'expired' && e.platform === t.platform).at(-1);
+    const last = events.filter((e) => e.action === 'expired' && e.platform === t.platform && e.format === t.format).at(-1);
     return EXPIRED_NAMES[String(last?.detail?.reason)] ?? STATE_NAMES.expired;
   };
   const platforms = post.targets
@@ -184,7 +193,7 @@ function row(post: Post, view: HistoryView): string {
       const word = t.state === 'expired' ? expiredWhy(t) : t.state === 'rejected' ? HISTORY_STATES.rejected.title : STATE_NAMES[t.state];
       const own = sameTime ? '' : ` <span class="why">${esc(t.at.slice(0, 10) === first.slice(0, 10) ? clock(t.at.slice(11, 16)) : when(t.at, view.today))}</span>`;
       const why = t.lastError && t.state !== 'published' ? ` <span class="why">${esc(t.lastError)}</span>` : '';
-      return `<div class="p">${platformName(t.platform)}${own} <span class="s ${STATE_CLASS[t.state]}">${stateMark(t.state)} ${esc(word)}</span>${t.state === 'published' ? link(t.externalId) : ''}${why}</div>`;
+      return `<div class="p">${targetLabel(t)}${own} <span class="s ${STATE_CLASS[t.state]}">${stateMark(t.state)} ${esc(word)}</span>${t.state === 'published' ? link(t.externalId) : ''}${why}</div>`;
     })
     .join('');
   // A click opens the image with the post's captions, as on the board (FIX-07), a rejected platform's too (RV52-01)
@@ -197,7 +206,8 @@ function row(post: Post, view: HistoryView): string {
 /**
  * Who decided and when: waiting for approval while a target waits for it; else the approval that still holds, a
  * rejection, or approval left to close. A target sent again with a new time, or a platform added, waits for a new
- * approval, so the one before no longer holds (RV45-01).
+ * approval, so the one before no longer holds (RV45-01); a story sent again alone leaves its post's approval holding
+ * (EXT-01), as it is waiting while it waits.
  */
 function decision(post: Post, events: PostEvent[]): string {
   if (post.targets.some((t) => t.state === 'prepared')) return 'مستني الموافقة';
@@ -206,7 +216,12 @@ function decision(post: Post, events: PostEvent[]): string {
     const at = clock(localOf(e.at).slice(11, 16));
     const from = FROM[e.source] ? ` ${FROM[e.source]}` : '';
     if (e.action === 'approved') said = `اتوافق عليه${from} · ${at}`;
-    else if (e.action === 'back to prepared' || (e.action === 'time changed' && e.detail?.was) || (e.action === 'platforms changed' && Array.isArray(e.detail?.on) && e.detail.on.length > 0)) said = null;
+    else if (
+      e.action === 'back to prepared' ||
+      (e.action === 'time changed' && ((e.detail?.was && e.detail.format !== 'story') || e.detail?.storyWas)) ||
+      (e.action === 'platforms changed' && Array.isArray(e.detail?.on) && e.detail.on.length > 0)
+    )
+      said = null;
     else if (e.action === 'rejected') said = `اترفض${from} · ${at}`;
     else if (e.action === 'expired' && e.detail?.reason === 'approval' && said === null && typeof e.detail.closedAt === 'string') said = `ماحدش وافق لحد ${clock(e.detail.closedAt.slice(11, 16))}`;
   }
@@ -219,27 +234,28 @@ function decision(post: Post, events: PostEvent[]): string {
  * line, each with its time
  */
 function record(events: PostEvent[], postDay: string, today: string): string {
-  const lines: { e: PostEvent; platforms: Platform[] }[] = [];
+  const lines: { e: PostEvent; targets: Named[] }[] = [];
   for (const e of events) {
     const last = lines.at(-1);
+    const target = e.platform ? { platform: e.platform, format: e.format ?? 'feed' } : null;
     if (
       last &&
-      e.platform &&
-      last.platforms.length > 0 &&
+      target &&
+      last.targets.length > 0 &&
       last.e.action === e.action &&
       last.e.source === e.source &&
       last.e.revision === e.revision &&
       localOf(last.e.at) === localOf(e.at) &&
       JSON.stringify(last.e.detail) === JSON.stringify(e.detail)
     ) {
-      last.platforms.push(e.platform);
+      last.targets.push(target);
       continue;
     }
-    lines.push({ e, platforms: e.platform ? [e.platform] : [] });
+    lines.push({ e, targets: target ? [target] : [] });
   }
   return lines
-    .map(({ e, platforms }) => {
-      const line = describeEvent(e, platforms, today);
+    .map(({ e, targets }) => {
+      const line = describeEvent(e, targets, today);
       if (line === null) return '';
       const local = localOf(e.at);
       const at = local.slice(0, 10) === postDay ? clock(local.slice(11, 16)) : when(local, today);
@@ -252,9 +268,9 @@ const GOOD = ['approved', 'published', 'marked published', 'recorded published']
 const BAD = ['failed', 'unknown', 'expired'];
 
 /** One recorded change as the admin reads it; null for one another line already says */
-function describeEvent(e: PostEvent, platforms: Platform[], today: string): { html: string; cls: string } | null {
+function describeEvent(e: PostEvent, targets: Named[], today: string): { html: string; cls: string } | null {
   const d = e.detail ?? {};
-  const on = esc(names(platforms));
+  const on = esc(names(targets));
   const from = FROM[e.source] ? ` ${esc(FROM[e.source])}` : '';
   const time = (at: unknown) => (typeof at === 'string' ? esc(when(at, today)) : '');
   const list = (value: unknown) => (Array.isArray(value) ? value.filter((p): p is Platform => (PLATFORMS as readonly unknown[]).includes(p)) : []);
@@ -263,8 +279,8 @@ function describeEvent(e: PostEvent, platforms: Platform[], today: string): { ht
   let html: string;
   switch (e.action) {
     case 'created': {
-      const targets = Array.isArray(d.targets) ? list(d.targets.map((t: { platform?: unknown }) => t?.platform)) : [];
-      html = `البوست اتعمل${from}${targets.length > 0 ? ` لـ ${esc(names(targets))}` : ''}${d.items ? ` على ${ids(d.items)}` : ''}`;
+      const made = [...(Array.isArray(d.targets) ? list(d.targets.map((t: { platform?: unknown }) => t?.platform)) : []).map(feed), ...list(d.stories).map(story)];
+      html = `البوست اتعمل${from}${made.length > 0 ? ` لـ ${esc(names(made))}` : ''}${d.items ? ` على ${ids(d.items)}` : ''}`;
       break;
     }
     case 'approved':
@@ -277,22 +293,32 @@ function describeEvent(e: PostEvent, platforms: Platform[], today: string): { ht
       html = `الموافقة على ${on} اتشالت عشان البوست اتغيّر: يستنى موافقة تاني`;
       break;
     case 'caption edited':
-      html = `كابشن ${esc(names(list([d.platform])))} اتعدّل${from}`;
+      html = `كابشن ${esc(names(list([d.platform]).map(feed)))} اتعدّل${from}`;
       break;
     case 'time changed': {
-      const which = d.platforms ? list(d.platforms) : list([d.platform]);
+      // A post's time moves its stories a minute after it (ADR-052); a story given its own time says so.
+      const which = d.platforms ? list(d.platforms).map(feed) : list([d.platform]).map((p) => (d.format === 'story' ? story(p) : feed(p)));
+      const stories = list(d.stories).map(story);
       const old = Array.isArray(d.from) ? [...new Set(d.from)].map(time).join('، ') : time(d.from);
-      html = `ميعاد ${esc(names(which))} اتغيّر من ${old} لـ ${time(d.to)}${from}${d.was ? ' واتبعت تاني للموافقة' : ''}`;
+      const withStory = d.story || (which.length > 0 && stories.length > 0) ? '، والستوري بعده بدقيقة' : '';
+      html = `ميعاد ${esc(names(which.length > 0 ? which : stories))} اتغيّر${old ? ` من ${old}` : ''} لـ ${time(d.to)}${from}${d.was ? ' واتبعت تاني للموافقة' : ''}${withStory}${
+        d.storyWas ? '، والستوري اتبعت تاني للموافقة' : ''
+      }`;
       break;
     }
     case 'platforms changed': {
-      const off = list(d.off);
-      const added = list(d.on);
+      // A platform taken off takes its story with it; one added gets its story (ADR-052).
+      const off = list(d.off).map(feed);
+      const added = [...list(d.on).map(feed), ...list(d.stories).map(story)];
       html = `المنصات اتغيّرت${from}:${off.length > 0 ? ` اتشال ${esc(names(off))}` : ''}${off.length > 0 && added.length > 0 ? '،' : ''}${added.length > 0 ? ` اتضاف ${esc(names(added))}` : ''}`;
       break;
     }
     case 'platform taken off':
+    case 'story taken off':
       return null;
+    case 'stories taken off':
+      html = `اتشال ${esc(names(list(d.platforms).map(story)))}${from}، والبوست فضل زي ما هو`;
+      break;
     case 'image regenerated':
       html = `صورة جديدة${from}`;
       break;
@@ -340,7 +366,7 @@ function describeEvent(e: PostEvent, platforms: Platform[], today: string): { ht
       html = `اتسجل من صفحة الاسترجاع إنه ماتنشرش على ${on}`;
       break;
     default:
-      html = `${esc(e.action)}${platforms.length > 0 ? ` · ${on}` : ''}${from}`;
+      html = `${esc(e.action)}${targets.length > 0 ? ` · ${on}` : ''}${from}`;
   }
   return { html, cls: GOOD.includes(e.action) ? 'good' : BAD.includes(e.action) ? 'bad' : '' };
 }

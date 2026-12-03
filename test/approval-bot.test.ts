@@ -424,3 +424,50 @@ describe('APR-02 review batch 19', () => {
     expect(of('editMessageReplyMarkup').map(keys)).toEqual([[]]);
   });
 });
+
+describe("EXT-01 the bot shows a post's story (ADR-051, ADR-052)", () => {
+  it("lists each story's time under its post's, gives it no caption of its own, and approves it with its post", async () => {
+    const { approval, posts, of, create, press, clear } = setup({ image: true, chats: [ADMIN] });
+    const id = create({
+      storyImage: 'C:/nowhere/1-story.png',
+      targets: [
+        { platform: 'telegram', at: '2026-11-27T10:00' },
+        { platform: 'facebook', at: '2026-11-27T10:00' },
+        { platform: 'instagram', at: '2026-11-27T10:00' },
+      ],
+    });
+    await approval.offer();
+    expect(of('sendPhoto')).toHaveLength(1);
+    expect(of('sendMessage')[0]!.payload.text).toBe(
+      [
+        `بوست ${id} · نسخة 1: مستني موافقتك`,
+        'tender · tender 501',
+        'تليجرام: 2026-11-27 10:00',
+        'فيسبوك: 2026-11-27 10:00',
+        'ستوري فيسبوك: 2026-11-27 10:01',
+        'إنستجرام: 2026-11-27 10:00',
+        'ستوري إنستجرام: 2026-11-27 10:01',
+        'آخره 2026-11-28 23:59',
+        '',
+        '— تليجرام —',
+        'كابشن تليجرام',
+        '',
+        '— فيسبوك —',
+        'كابشن فيسبوك',
+        '',
+        '— إنستجرام —',
+        'كابشن إنستجرام',
+      ].join('\n'),
+    );
+    clear();
+    await press(`approve:${id}:1`);
+    expect(of('answerCallbackQuery')[0]!.payload.text).toBe(`البوست ${id} اتوافق عليه على تليجرام، فيسبوك، ستوري فيسبوك، إنستجرام، ستوري إنستجرام`);
+    expect(posts.get(id)!.targets.map((t) => `${t.platform} ${t.format} ${t.state} ${t.approvedBy}`)).toEqual([
+      'telegram feed approved bot',
+      'facebook feed approved bot',
+      'facebook story approved bot',
+      'instagram feed approved bot',
+      'instagram story approved bot',
+    ]);
+  });
+});

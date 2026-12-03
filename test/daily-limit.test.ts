@@ -161,7 +161,7 @@ describe('PUB-04 the daily limit checked again when the post\'s time comes (ADR-
     posts.finishRestore();
     setClock('2026-11-27T10:00');
 
-    expect(posts.due()).toEqual([{ postId: approved, targetId: linkedinOf(approved).id, platform: 'linkedin' }]);
+    expect(posts.due()).toEqual([{ postId: approved, targetId: linkedinOf(approved).id, platform: 'linkedin', format: 'feed' }]);
     expect(posts.claim(linkedinOf(approved).id)).toBeNull();
     expect(linkedinOf(approved)).toMatchObject({ state: 'expired', lastError: LIMIT_NOTE });
     expect(told.map((e) => [e.post.id, e.reason])).toEqual([[approved, 'limit']]);

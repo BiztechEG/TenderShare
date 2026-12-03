@@ -12,7 +12,7 @@ import { selectTenders, WINDOW_DAYS } from './content/select.ts';
 import { addDays, inCairo } from './dates.ts';
 import { APPROVAL_CLOSES_BEFORE_MINUTES } from './kinds.ts';
 import { LIBRARY_DIR } from './render/check-images.ts';
-import { createRenderer, feedHtml, RenderError, type Renderer } from './render/feed.ts';
+import { createRenderer, feedHtml, RenderError, type Renderer, STORY_SIZE, storyHtml } from './render/feed.ts';
 import { type Fallback, type GeneratedImages, NO_GENERATED_IMAGES } from './render/generated-images.ts';
 import { chooseSectorImage, readImageLibrary, recordImageUse } from './render/sector-images.ts';
 import { fetchDone } from './site/daily-fetch.ts';
@@ -81,6 +81,8 @@ type Access = Tender['access'];
 interface Rendered {
   tender: Tender;
   file: string;
+  /** Its story's image (EXT-01, ADR-051) */
+  story: string;
 }
 
 export function createDayPosts(options: DayPostsOptions): DayPosts {
@@ -144,21 +146,26 @@ export function createDayPosts(options: DayPostsOptions): DayPosts {
   };
 
   /**
-   * A new PNG of the tender's post with this picture; never overwrites one an older revision shows. Only once it is
-   * made are the library image's use and the record it was drawn from saved (RV20-05).
+   * New PNGs of the tender's post and its story with this picture (the story is the post's design laid out tall: EXT-01,
+   * ADR-051); never overwrites one an older revision shows. Only once both are made are the library image's use and the
+   * record it was drawn from saved (RV20-05).
    */
-  const render = async (browser: Renderer, tender: Tender, day: string, picture: Picture): Promise<string> => {
-    const { png } = await browser.render(feedHtml(tender, { entityNameMode: rules.entityNameMode, image: picture.file }));
+  const render = async (browser: Renderer, tender: Tender, day: string, picture: Picture): Promise<{ file: string; story: string }> => {
+    const options = { entityNameMode: rules.entityNameMode, image: picture.file };
+    const { png } = await browser.render(feedHtml(tender, options));
+    const { png: storyPng } = await browser.render(storyHtml(tender, options), STORY_SIZE);
     const dir = path.join(dataDir, 'images', day);
     mkdirSync(dir, { recursive: true });
     let file = path.join(dir, `${tender.id}.png`);
     for (let n = 2; existsSync(file); n++) file = path.join(dir, `${tender.id}-${n}.png`);
+    const story = file.replace(/\.png$/, '-story.png');
     writeFileSync(file, png);
+    writeFileSync(story, storyPng);
     db.transaction(() => {
       saveRendered.run(file, tender.id, JSON.stringify(tender), picture.library, picture.generated, picture.fallback, now().toISOString());
       if (picture.library !== null) recordImageUse(db, picture.library, tender.id, now());
     })();
-    return file;
+    return { file, story };
   };
   const libraryImage = (tender: Tender, shown: string | null = null) => chooseSectorImage(db, readImageLibrary(libraryDir).library, tender.sector, shown);
   const fromLibrary = (image: string | null, fallback: Fallback): Picture => ({ file: image && path.join(libraryDir, image), library: image, generated: null, fallback });
@@ -205,9 +212,12 @@ export function createDayPosts(options: DayPostsOptions): DayPosts {
           passed.add(tender.id);
           continue;
         }
-        // No image is asked of the API for a post that cannot show its text (ADR-026): its fit is tried first.
-        if (images.ready()) await browser.render(feedHtml(tender, { entityNameMode: rules.entityNameMode, image: null }));
-        return { tender, file: await render(browser, tender, day, await picture(tender, day)) };
+        // No image is asked of the API for a post that cannot show its text (ADR-026): its fit, and its story's, is tried first.
+        if (images.ready()) {
+          await browser.render(feedHtml(tender, { entityNameMode: rules.entityNameMode, image: null }));
+          await browser.render(storyHtml(tender, { entityNameMode: rules.entityNameMode, image: null }), STORY_SIZE);
+        }
+        return { tender, ...(await render(browser, tender, day, await picture(tender, day))) };
       } catch (err) {
         if (err instanceof RenderError) log.warn(`Tender ${tender.id} was passed over: ${err.message}`);
         else if (err instanceof HiddenFieldsError) log.error(err.message);
@@ -291,7 +301,7 @@ export function createDayPosts(options: DayPostsOptions): DayPosts {
         .filter((t) => open(t.at)),
     })).filter((slot) => slot.targets.length > 0);
 
-    const made: { tender: Tender; file: string; targets: ReadyPost['targets'] }[] = [];
+    const made: (Rendered & { targets: ReadyPost['targets'] })[] = [];
     if (slots.length > 0) {
       const passed = new Set<number>();
       // A post with no tender of its kind left takes one of the other kind (ADR-024); none are paid with teasers off.
@@ -324,6 +334,7 @@ export function createDayPosts(options: DayPostsOptions): DayPosts {
         endsAt: null,
         captions: captionsFor(m.tender, m.targets.map((t) => t.platform)),
         image: m.file,
+        storyImage: m.story,
         items: [{ kind: ITEM, id: String(m.tender.id) }],
         targets: m.targets,
       }));
@@ -428,9 +439,9 @@ export function createDayPosts(options: DayPostsOptions): DayPosts {
           try {
             const next = chosen ?? (await choose());
             if (next === null) return null;
-            const image = await render(browser, tender, day, next);
+            const { file: image, story } = await render(browser, tender, day, next);
             unshown.delete(tender.id);
-            return { image };
+            return { image, storyImage: story };
           } finally {
             await browser.close();
           }
@@ -446,7 +457,7 @@ export function createDayPosts(options: DayPostsOptions): DayPosts {
           let next: Rendered | null;
           try {
             // Only the platforms the new content goes to now are checked: one taken off is not (RV40-02).
-            const open = post.targets.filter((t) => t.state === 'prepared' || t.state === 'approved').map((t) => t.platform);
+            const open = [...new Set(post.targets.filter((t) => t.state === 'prepared' || t.state === 'approved').map((t) => t.platform))];
             next = await nextRendered(browser, day, post.kind === 'paid' ? 'paid' : 'free', open, new Set(old === null ? [] : [old]));
           } finally {
             await browser.close();
@@ -456,8 +467,9 @@ export function createDayPosts(options: DayPostsOptions): DayPosts {
           unshown.delete(next.tender.id);
           if (old !== null) markSwapped.run(old, post.id, now().toISOString());
           return {
-            captions: captionsFor(next.tender, post.targets.map((t) => t.platform)),
+            captions: captionsFor(next.tender, [...new Set(post.targets.map((t) => t.platform))]),
             image: next.file,
+            storyImage: next.story,
             items: [{ kind: ITEM, id: String(next.tender.id) }],
           };
         }),

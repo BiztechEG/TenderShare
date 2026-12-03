@@ -1,4 +1,4 @@
-import { PLATFORM_NAMES, type Platform } from '../platforms.ts';
+import { type Format, type Platform, targetName } from '../platforms.ts';
 import { type NewContent, type Post, PostRefused, type Posts, type Source } from './posts.ts';
 
 /** What the idea does when the admin asks for it on the board or the bot (overview §2); null when it has nothing to give */
@@ -37,7 +37,7 @@ export interface StatusNote {
  * Arabic, or throws PostRefused with the reason, so the two say the same thing.
  */
 export function adminActions(posts: Posts, actions: IdeaActions, source: Source) {
-  const names = (targets: { platform: Platform }[]) => targets.map((t) => PLATFORM_NAMES[t.platform]).join('، ');
+  const names = (targets: { platform: Platform; format: Format }[]) => targets.map(targetName).join('، ');
   const current = (id: number, revision: number): Post => {
     const post = posts.get(id);
     if (!post) throw new PostRefused(`البوست ${id} مش موجود`);

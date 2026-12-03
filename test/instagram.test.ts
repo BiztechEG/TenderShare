@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { type Claimed, createPosts } from '../src/engine/posts/posts.ts';
 import { CAPTION_LIMITS } from '../src/engine/caption-limits.ts';
 import { createInstagramPublisher } from '../src/engine/publish/instagram.ts';
-import { createPublishing, NothingPublished } from '../src/engine/publish/publisher.ts';
+import { createPublishing, KillSwitchOn, NothingPublished } from '../src/engine/publish/publisher.ts';
 import { postsDb, ready, TEST_KINDS, withCaptions } from './fixtures/posts.ts';
 
 /** Made up for the tests: the shape of a page token, not a real one */
@@ -18,10 +18,10 @@ const dirs: string[] = [];
 afterEach(() => {
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
-function imageFile(): string {
+function imageFile(name = '501.png'): string {
   const dir = mkdtempSync(path.join(tmpdir(), 'tendershare-instagram-'));
   dirs.push(dir);
-  const file = path.join(dir, '501.png');
+  const file = path.join(dir, name);
   writeFileSync(file, Buffer.from([0x89, 0x50, 0x4e, 0x47, 9]));
   return file;
 }
@@ -316,5 +316,53 @@ describe('PUB-03 review batch 32', () => {
     const err = await failure(publisher(answers).publish(claimed()));
     expect(err).toBeInstanceOf(NothingPublished);
     expect(err.message).toBe('إنستجرام رفض: Invalid token <token>');
+  });
+});
+
+describe('EXT-01 the Instagram story (ADR-051)', () => {
+  /** The story target of an Instagram post with its story image */
+  function story(): Claimed {
+    const posts = createPosts(postsDb(), { kinds: TEST_KINDS, now: () => new Date('2026-11-27T08:00') });
+    const id = posts.create(ready({ image: imageFile(), storyImage: imageFile('501-story.png'), targets: [{ platform: 'instagram', at: '2026-11-27T10:00' }] }));
+    const post = posts.get(id)!;
+    return { post, target: post.targets.find((t) => t.format === 'story')! };
+  }
+
+  it("takes the post's steps with its story image and a STORIES container, with no caption", async () => {
+    const { sent, fetch, steps } = meta();
+    expect(await publisher(fetch).publish(story())).toBe('https://www.instagram.com/p/ABC123/');
+    expect(steps()).toEqual(['limit', 'photo', 'images', 'container', 'status', 'publish', 'permalink']);
+    const photo = sent.find((s) => s.step === 'photo')!.init.body as FormData;
+    expect(photo.get('published')).toBe('false');
+    expect((photo.get('source') as File).name).toBe('501-story.png');
+    const container = sent.find((s) => s.step === 'container')!.init.body as FormData;
+    expect(container.get('media_type')).toBe('STORIES');
+    expect(container.get('image_url')).toBe(BIG);
+    expect(container.has('caption')).toBe(false);
+  });
+
+  it("goes out whatever its post's caption; without its image it publishes nothing and sends nothing", async () => {
+    const { sent, fetch } = meta();
+    // A caption Instagram would refuse holds back the post, not its story.
+    expect(await publisher(fetch).publish(withCaptions(story(), { instagram: 'ا'.repeat(CAPTION_LIMITS.instagram.characters + 1) }))).toBe('https://www.instagram.com/p/ABC123/');
+    sent.length = 0;
+    const target = story();
+    const none = await failure(publisher(fetch).publish({ ...target, post: { ...target.post, storyImage: null } }));
+    expect(none).toBeInstanceOf(NothingPublished);
+    expect(none.message).toBe('البوست ده مالوش صورة ستوري');
+    expect(sent).toEqual([]);
+  });
+
+  it('a failure before media_publish is NothingPublished under the story\'s name; the kill switch stops it before media_publish', async () => {
+    const failed = meta({ container: { status: 500, body: { error: { message: 'An unknown error occurred', code: 1 } } } });
+    const err = await failure(publisher(failed.fetch).publish(story()));
+    expect(err).toBeInstanceOf(NothingPublished);
+    expect(err.message).toContain('ما اتنشرش على ستوري إنستجرام: إنستجرام رد بخطأ 500');
+    expect(failed.steps()).not.toContain('publish');
+
+    const { fetch, steps } = meta();
+    const stopped = await failure(publisher(fetch).publish(story(), () => false));
+    expect(stopped).toBeInstanceOf(KillSwitchOn);
+    expect(steps()).not.toContain('publish');
   });
 });

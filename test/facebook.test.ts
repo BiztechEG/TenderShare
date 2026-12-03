@@ -4,7 +4,7 @@ import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { type Claimed, createPosts } from '../src/engine/posts/posts.ts';
 import { createFacebookPublisher, FACEBOOK_GRAPH_VERSION } from '../src/engine/publish/facebook.ts';
-import { createPublishing, NothingPublished } from '../src/engine/publish/publisher.ts';
+import { createPublishing, KillSwitchOn, NothingPublished } from '../src/engine/publish/publisher.ts';
 import { postsDb, ready, TEST_KINDS } from './fixtures/posts.ts';
 
 /** Made up for the tests: the shape of a page token, not a real one */
@@ -255,5 +255,164 @@ describe('PUB-02 review batch 31', () => {
       expect(err.message, String(status)).not.toContain('EAAG');
       expect(err.message).toContain('<token>');
     }
+  });
+});
+
+describe('EXT-01 the Facebook page story (ADR-051)', () => {
+  type Step = 'photo' | 'story' | 'stories';
+  type Answer = { status: number; body: unknown } | Error;
+  const OK: Record<Step, Answer> = {
+    photo: { status: 200, body: { id: '555' } },
+    story: { status: 200, body: { success: true, post_id: '888' } },
+    stories: {
+      status: 200,
+      body: { data: [{ post_id: '111', url: 'https://www.facebook.com/stories/x/111' }, { post_id: '888', media_id: '555', url: `https://www.facebook.com/stories/${PAGE}/888` }] },
+    },
+  };
+  function stepOf(url: string): Step {
+    if (url.endsWith(`/${PAGE}/photos`)) return 'photo';
+    if (url.endsWith(`/${PAGE}/photo_stories`)) return 'story';
+    if (url.includes(`/${PAGE}/stories?`)) return 'stories';
+    throw new Error(`unexpected request ${url}`);
+  }
+  /** A fetch that answers for Meta step by step, OK unless given, and keeps each request */
+  function stories(over: Partial<Record<Step, Answer>> = {}) {
+    const sent: { step: Step; url: string; init: RequestInit }[] = [];
+    const fake = (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = String(input);
+      const step = stepOf(url);
+      sent.push({ step, url, init: init ?? {} });
+      const answer = over[step] ?? OK[step];
+      if (answer instanceof Error) throw answer;
+      return new Response(typeof answer.body === 'string' ? answer.body : JSON.stringify(answer.body), { status: answer.status });
+    }) as typeof fetch;
+    return { sent, fetch: fake, steps: () => sent.map((s) => s.step) };
+  }
+  const publisher = (answers: typeof fetch) => createFacebookPublisher({ pageId: PAGE, token: TOKEN, version: 'v26.0', fetch: answers });
+  /** The story target of a Facebook post with its story image */
+  function story(): Claimed {
+    const posts = createPosts(postsDb(), { kinds: TEST_KINDS, now: () => new Date('2026-11-27T08:00') });
+    const id = posts.create(ready({ image: imageFile(), storyImage: imageFile('501-story.png'), targets: [{ platform: 'facebook', at: '2026-11-27T10:00' }] }));
+    const post = posts.get(id)!;
+    return { post, target: post.targets.find((t) => t.format === 'story')! };
+  }
+  const timeout = () => Object.assign(new Error('The operation was aborted due to timeout'), { name: 'TimeoutError' });
+
+  it("uploads the story image as an unpublished photo with no caption, makes it the page's story, and gives back the story's link", async () => {
+    const { sent, fetch, steps } = stories();
+    const target = story();
+    // The post's caption is not the story's: one Facebook would refuse holds back the post only.
+    const long = { ...target, post: { ...target.post, captions: { facebook: 'ا'.repeat(63_207) } } };
+    expect(await publisher(fetch).publish(long)).toBe(`https://www.facebook.com/stories/${PAGE}/888`);
+    expect(steps()).toEqual(['photo', 'story', 'stories']);
+    for (const s of sent) expect(s.url).not.toContain(TOKEN);
+    const photo = sent[0]!.init.body as FormData;
+    expect(photo.get('published')).toBe('false');
+    expect(photo.has('message')).toBe(false);
+    expect((photo.get('source') as File).name).toBe('501-story.png');
+    const made = sent[1]!.init.body as FormData;
+    expect(made.get('photo_id')).toBe('555');
+    expect(made.get('access_token')).toBe(TOKEN);
+    expect(sent[2]!.init.method).toBe('GET');
+  });
+
+  it('is out once Meta says so: when its link cannot be read, its post ID stands in', async () => {
+    for (const answer of [
+      { status: 500, body: 'oops' },
+      timeout(),
+      { status: 200, body: { data: [] } },
+      { status: 200, body: { data: [{ post_id: '888', url: 'http://not-https.example/x' }] } },
+    ]) {
+      const { fetch } = stories({ stories: answer });
+      expect(await publisher(fetch).publish(story()), JSON.stringify(answer)).toBe('https://www.facebook.com/888');
+    }
+  });
+
+  it('nothing is public before photo_stories: a failed upload, no story image or the kill switch publish nothing and never make the story', async () => {
+    for (const answer of [
+      { status: 400, body: { error: { message: `(#324) Requires upload file ${TOKEN}`, code: 324 } } },
+      { status: 503, body: 'Service Unavailable' },
+      timeout(),
+      { status: 200, body: { success: true } },
+    ]) {
+      const { fetch, steps } = stories({ photo: answer });
+      const err = await failure(publisher(fetch).publish(story()));
+      expect(err, JSON.stringify(answer)).toBeInstanceOf(NothingPublished);
+      expect(err.message).not.toContain(TOKEN);
+      expect(steps()).toEqual(['photo']);
+    }
+    const lost = await failure(publisher(stories({ photo: { status: 503, body: 'Service Unavailable' } }).fetch).publish(story()));
+    expect(lost.message).toContain('ما اتنشرش على ستوري فيسبوك: فيسبوك رد بخطأ 503');
+
+    const { fetch, steps } = stories();
+    const target = story();
+    const none = await failure(publisher(fetch).publish({ ...target, post: { ...target.post, storyImage: null } }));
+    expect(none).toBeInstanceOf(NothingPublished);
+    expect(none.message).toBe('البوست ده مالوش صورة ستوري');
+    expect(steps()).toEqual([]);
+    expect(await failure(publisher(fetch).publish(story(), () => false))).toBeInstanceOf(KillSwitchOn);
+    expect(steps()).toEqual(['photo']);
+  });
+
+  it("photo_stories: Meta's refusal is NothingPublished; a 5xx, a timeout or a success without the story's ID may have gone out", async () => {
+    const refused = stories({ story: { status: 400, body: { error: { message: '(#200) Permissions error', code: 200 } } } });
+    const err = await failure(publisher(refused.fetch).publish(story()));
+    expect(err).toBeInstanceOf(NothingPublished);
+    expect(err.message).toBe('فيسبوك رفض: (#200) Permissions error');
+    for (const answer of [
+      { status: 500, body: { error: { message: 'An unknown error occurred', code: 1 } } },
+      { status: 502, body: 'Bad Gateway' },
+      timeout(),
+      { status: 200, body: { success: true } },
+      { status: 200, body: { post_id: '888' } },
+    ]) {
+      const { fetch, steps } = stories({ story: answer });
+      const lost = await failure(publisher(fetch).publish(story()));
+      expect(lost, JSON.stringify(answer)).not.toBeInstanceOf(NothingPublished);
+      expect(lost.message).not.toContain(TOKEN);
+      expect(steps()).toEqual(['photo', 'story']);
+    }
+  });
+
+  describe('in the minute publishing', () => {
+    function approved(over: Partial<Record<Step, Answer>> = {}) {
+      let clock = new Date('2026-11-27T08:00');
+      const posts = createPosts(postsDb(), { kinds: TEST_KINDS, now: () => clock });
+      const id = posts.create(ready({ image: imageFile(), storyImage: imageFile('501-story.png'), targets: [{ platform: 'facebook', at: '2026-11-27T10:00' }] }));
+      posts.approve(id, 1, 'board', 'admin');
+      const { fetch, steps } = stories(over);
+      const alerts: string[] = [];
+      const publishing = createPublishing({ posts, publishers: { facebook: publisher(fetch) }, log: { info: () => {}, error: () => {} }, alert: (t) => alerts.push(t), retryWaits: [0, 0] });
+      const targets = () => posts.get(id)!.targets.map((t) => [t.format, t.state, t.externalId]);
+      return { publishing, steps, alerts, targets, setClock: (local: string) => (clock = new Date(local)) };
+    }
+
+    it('goes out a minute after its post, once, with its link saved', async () => {
+      const { publishing, steps, targets, setClock } = approved();
+      setClock('2026-11-27T10:00');
+      await publishing.run();
+      expect(steps()).toEqual(['photo']);
+      setClock('2026-11-27T10:01');
+      await publishing.run();
+      await publishing.run();
+      expect(steps()).toEqual(['photo', 'photo', 'story', 'stories']);
+      expect(targets()).toEqual([
+        ['feed', 'published', 'https://www.facebook.com/555'],
+        ['story', 'published', `https://www.facebook.com/stories/${PAGE}/888`],
+      ]);
+    });
+
+    it('a story lost on photo_stories is unknown, never sent again, and its alert names the story', async () => {
+      const { publishing, steps, alerts, targets, setClock } = approved({ story: { status: 502, body: 'Bad Gateway' } });
+      setClock('2026-11-27T10:01');
+      await publishing.run();
+      await publishing.run();
+      expect(steps()).toEqual(['photo', 'photo', 'story']);
+      expect(targets()).toEqual([
+        ['feed', 'published', 'https://www.facebook.com/555'],
+        ['story', 'unknown', null],
+      ]);
+      expect(alerts.filter((a) => a.includes('على ستوري فيسبوك (ميعاده 2026-11-27 10:01) مش معروف اتنشر ولا لأ'))).toHaveLength(1);
+    });
   });
 });

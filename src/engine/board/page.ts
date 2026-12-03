@@ -1,6 +1,18 @@
-import { PLATFORM_NAMES, PLATFORMS, type Platform } from '../platforms.ts';
+import { type Format, FORMATS, PLATFORM_NAMES, PLATFORMS, type Platform, targetName } from '../platforms.ts';
 import type { Headline, StatusNote } from '../posts/actions.ts';
-import { waitsForNewTime, type KillSwitch, localTime, MISSED_AFTER_MINUTES, type PlatformSwitch, type Post, STATE_NAMES, type Target, type TargetState, UNSETTLED } from '../posts/posts.ts';
+import {
+  waitsForNewTime,
+  type KillSwitch,
+  localTime,
+  MISSED_AFTER_MINUTES,
+  type PlatformSwitch,
+  type Post,
+  STATE_NAMES,
+  storyTime,
+  type Target,
+  type TargetState,
+  UNSETTLED,
+} from '../posts/posts.ts';
 
 /**
  * The board's groups by target state (APR-01, APR-05): the posts waiting for approval take the page, the rest a narrow
@@ -231,11 +243,22 @@ function platformChip(platform: Platform, state: PlatformSwitch, setUp: readonly
       );
 }
 
-const names = (targets: { platform: Platform }[]) => [...new Set(targets.map((t) => PLATFORM_NAMES[t.platform]))].join(' و');
+type Named = { platform: Platform; format: Format };
+/** The targets' platforms, each once, the stories' after the posts' (EXT-01): "فيسبوك وإنستجرام · ستوري فيسبوك وإنستجرام" */
+const grouped = (targets: Named[], one: (platform: Platform) => string) =>
+  FORMATS.map((f) => {
+    const these = [...new Set(targets.filter((t) => t.format === f).map((t) => t.platform))].map(one).join(' و');
+    return these && f === 'story' ? `ستوري ${these}` : these;
+  })
+    .filter(Boolean)
+    .join(' · ');
+const names = (targets: Named[]) => grouped(targets, (p) => PLATFORM_NAMES[p]);
 
 /** A platform's name in its own colour, so the eye tells them apart (FIX-07; the colours in STYLE) */
 export const platformName = (platform: Platform) => `<span class="pn p-${platform}">${esc(PLATFORM_NAMES[platform])}</span>`;
-const platformNames = (targets: { platform: Platform }[]) => [...new Set(targets.map((t) => t.platform))].map(platformName).join(' و');
+const platformNames = (targets: Named[]) => grouped(targets, platformName);
+/** A target's name, its platform in colour and "ستوري" before a story's (EXT-01) */
+export const targetLabel = (t: Named) => `${t.format === 'story' ? 'ستوري ' : ''}${platformName(t.platform)}`;
 
 /** A mark before a state, in its colour (FIX-07): out ✓, still to come ⏳, went wrong ✗ */
 const MARKS: Record<TargetState, [string, string]> = {
@@ -276,8 +299,11 @@ const action = (post: Post, path: string, label: string, extra = '') =>
  */
 const upload = (post: Post) =>
   `<form class="upload" hx-post="/posts/${post.id}/own-image" hx-encoding="multipart/form-data" hx-trigger="change"><input type="hidden" name="revision" value="${post.revision}"><label title="صورة PNG أو JPEG لحد 8 ميجا">صورة من عندك<input type="file" name="image" accept="image/png,image/jpeg"></label></form>`;
-const hidden = (post: Post, platform?: Platform) =>
-  `<input type="hidden" name="revision" value="${post.revision}">${platform ? `<input type="hidden" name="platform" value="${platform}">` : ''}`;
+/** The revision a form was made from, and the target it is about: its platform, and its format when a story (EXT-01) */
+const hidden = (post: Post, target?: Named) =>
+  `<input type="hidden" name="revision" value="${post.revision}">${target ? `<input type="hidden" name="platform" value="${target.platform}">` : ''}${
+    target?.format === 'story' ? '<input type="hidden" name="format" value="story">' : ''
+  }`;
 /** How many days ahead the day list offers when the post does not end sooner (FIX-07) */
 const DAYS_AHEAD = 14;
 
@@ -318,18 +344,23 @@ export const image = (post: Post, cls: string, allCaptions = false) => {
 };
 const meta = (post: Post) => `<p class="meta">بوست ${post.id} · نسخة ${post.revision}${post.endsAt ? ` · آخره ${esc(post.endsAt.replace('T', ' '))}` : ''}</p>`;
 
-/** One platform's own time; the button says what it does for a target that failed or expired */
+/** One target's own time; the button says what it does for a target that failed or expired */
 function timeForm(post: Post, t: Target, today: string, label = 'غيّر الميعاد'): string {
   // An unknown target may be out already: the admin is asked first (PUB-06, ADR-016).
-  const confirm = t.state === 'unknown' ? ` hx-confirm="اتأكدت إنه مش على ${esc(PLATFORM_NAMES[t.platform])}؟ لو كان اتنشر هيتنشر مرتين."` : '';
-  return `<form hx-post="/posts/${post.id}/time" class="inline"${confirm}>${hidden(post, t.platform)}${timeInput(post, t.at, today)}<button>${esc(label)}</button></form>`;
+  const confirm = t.state === 'unknown' ? ` hx-confirm="اتأكدت إنه مش على ${esc(targetName(t))}؟ لو كان اتنشر هيتنشر مرتين."` : '';
+  return `<form hx-post="/posts/${post.id}/time" class="inline"${confirm}>${hidden(post, t)}${timeInput(post, t.at, today)}<button>${esc(label)}</button></form>`;
 }
 
-/** The edits of a post still open: one time for all its platforms, a platform's own time, its platforms and captions */
+/**
+ * The edits of a post still open: one time for all its platforms, a platform's own time, its platforms and captions.
+ * A story follows its post a minute later (ADR-052), so the times here are the posts'; a story left on its own, its
+ * post out already, is given its own time.
+ */
 function editForms(post: Post, view: View): { times: string; captions: string } {
   const open = post.targets.filter((t) => t.state === 'prepared' || t.state === 'approved');
-  const first = open.map((t) => t.at).sort()[0] ?? post.targets[0]?.at ?? '';
-  const own = open.map((t) => `<li>${platformName(t.platform)}${timeForm(post, t, view.today)}</li>`).join('');
+  const feeds = open.filter((t) => t.format === 'feed');
+  const first = feeds.map((t) => t.at).sort()[0] ?? post.targets[0]?.at ?? '';
+  const own = (feeds.length > 0 ? feeds : open).map((t) => `<li>${targetLabel(t)}${timeForm(post, t, view.today)}</li>`).join('');
   // The platforms as toggles in their colours (FIX-07); one the post has no caption for cannot be added here.
   const platforms = `<form hx-post="/posts/${post.id}/platforms" class="toggles">${hidden(post)}${PLATFORMS.map((p) => {
     const on = post.targets.some((t) => t.platform === p && live(t));
@@ -337,18 +368,44 @@ function editForms(post: Post, view: View): { times: string; captions: string } 
     return `<label class="ptoggle p-${p}"${none}><input type="checkbox" name="platform" value="${p}"${on ? ' checked' : ''}${post.captions[p] ? '' : ' disabled'}><span>${esc(PLATFORM_NAMES[p])}</span></label>`;
   }).join('')}<button>احفظ المنصات</button></form>`;
   const times = `<details class="change"><summary>✎ غيّر الميعاد أو المنصات</summary><div class="panel">
-<div class="row"><span class="rl">الميعاد</span><form hx-post="/posts/${post.id}/times" class="inline">${hidden(post)}${timeInput(post, first, view.today)}<button>${open.length > 1 ? 'غيّر لكل المنصات' : 'غيّر الميعاد'}</button></form></div>
+${
+    feeds.length > 0
+      ? `<div class="row"><span class="rl">الميعاد</span><form hx-post="/posts/${post.id}/times" class="inline">${hidden(post)}${timeInput(post, first, view.today)}<button>${feeds.length > 1 ? 'غيّر لكل المنصات' : 'غيّر الميعاد'}</button></form></div>`
+      : `<div class="row"><span class="rl">الميعاد</span><ul class="own">${own}</ul></div>`
+  }
 <div class="row"><span class="rl">المنصات</span>${platforms}</div>
-${open.length > 1 ? `<details class="own-times"><summary>ميعاد مختلف لمنصة</summary><ul class="own">${own}</ul></details>` : ''}
+${feeds.length > 1 ? `<details class="own-times"><summary>ميعاد مختلف لمنصة</summary><ul class="own">${own}</ul></details>` : ''}
 </div></details>`;
-  const editable = post.targets.filter(live);
+  // A story has no caption.
+  const editable = post.targets.filter((t) => live(t) && t.format === 'feed');
   const captions = `<details><summary>الكابشن (${esc(names(editable))})</summary>${editable
     .map(
       (t) =>
-        `<form hx-post="/posts/${post.id}/caption">${hidden(post, t.platform)}<label>${esc(PLATFORM_NAMES[t.platform])}<textarea name="caption" rows="8" dir="rtl">${esc(post.captions[t.platform] ?? '')}</textarea></label><button>احفظ الكابشن</button></form>`,
+        `<form hx-post="/posts/${post.id}/caption">${hidden(post, t)}<label>${esc(PLATFORM_NAMES[t.platform])}<textarea name="caption" rows="8" dir="rtl">${esc(post.captions[t.platform] ?? '')}</textarea></label><button>احفظ الكابشن</button></form>`,
     )
     .join('')}</details>`;
   return { times, captions };
+}
+
+/**
+ * The post's stories (EXT-01, ADR-052): their platforms and time, their image a click away, and taking them off while
+ * one has not started. Empty when the post has none.
+ */
+function storyLine(post: Post, view: View): string {
+  const stories = post.targets.filter((t) => t.format === 'story' && live(t));
+  if (stories.length === 0 || post.storyImage === null) return '';
+  const feedAt = (t: Target) => post.targets.find((f) => f.platform === t.platform && f.format === 'feed')?.at;
+  const after = stories.every((t) => {
+    const at = feedAt(t);
+    return at !== undefined && storyTime(at, post.endsAt) === t.at;
+  });
+  const at = after ? 'بعد البوست بدقيقة' : stories.map((t) => `${PLATFORM_NAMES[t.platform]} ${when(t.at, view.today)}`).join('، ');
+  const open = stories.some((t) => t.state === 'prepared' || t.state === 'approved');
+  const drop = open
+    ? action(post, 'drop-stories', 'شيل الستوري', ' class="small" hx-confirm="تشيل الستوري من البوست ده؟ البوست نفسه هيفضل زي ما هو."')
+    : '';
+  // No template follows the link: the viewer shows the story alone, with no captions (VIEWER).
+  return `<div class="story-line"><span class="label">الستوري</span> ${[...new Set(stories.map((t) => t.platform))].map(platformName).join(' و')} · ${esc(at)} <a href="/posts/${post.id}/story-image?r=${post.revision}" target="_blank" data-viewer title="كبّر صورة الستوري">شوف الستوري</a>${drop}</div>`;
 }
 
 /** A post waiting for approval: large, with its closing time, its time and platforms, and the buttons (APR-05) */
@@ -362,7 +419,10 @@ function waitingCard(post: Post, view: View): string {
       : // data-closes lets the page count down by itself while it stays open (RV44-04, SCRIPT)
         `<p class="closes${urgent ? ' urgent' : ''}" data-closes="${new Date(closes).getTime()}"><span class="icon">${urgent ? '⏳' : '🕓'}</span> الموافقة بتقفل <b>${esc(when(closes, view.today))}</b> · <span class="left">${left === 0 ? 'قفلت' : `فاضل ${esc(duration(left!))}`}</span></p>`;
 
-  const shown = post.targets.filter(live);
+  // The posts' times; the stories' are on their own line (EXT-01), unless a story is all that is left.
+  const onBoard = post.targets.filter(live);
+  const feeds = onBoard.filter((t) => t.format === 'feed');
+  const shown = feeds.length > 0 ? feeds : onBoard;
   const times = [...new Set(shown.map((t) => t.at))];
   // All five, those the post is not on dashed; one with no caption cannot be added here (FIX-07).
   const chips = PLATFORMS.map((p) => {
@@ -380,7 +440,7 @@ function waitingCard(post: Post, view: View): string {
 <div class="body">
 ${heading(post, view)}
 ${closing}${warning ? `<p class="warn">⚠️ ${esc(warning)}</p>` : ''}
-<div class="when"><div class="when-line"><span class="label">الميعاد</span> ${at} <span class="chips">${chips.join('')}</span></div>${change}</div>
+<div class="when"><div class="when-line"><span class="label">الميعاد</span> ${at} <span class="chips">${chips.join('')}</span></div>${storyLine(post, view)}${change}</div>
 ${captions}
 <div class="actions">${action(post, 'approve', '✓ موافقة', ' class="approve"')}${action(post, 'reject', 'رفض', ' class="reject" hx-confirm="ترفض البوست ده على كل المنصات اللي لسه مانشرتش؟"')}<span class="spacer"></span>${
     view.options.canRegenerate ? action(post, 'regenerate', 'صورة جديدة') : ''
@@ -409,20 +469,26 @@ function sideItem(post: Post, view: View, line: string, more: string, end = '', 
   }${more ? `<div class="more-row">${more}</div>` : ''}</li>`;
 }
 
-/** Captions of targets that can no longer be edited, read only (RV16-02) */
-const readCaptions = (post: Post, targets: Target[]) =>
-  `<details><summary>الكابشن</summary>${targets.map((t) => `<p class="caption-name">${esc(PLATFORM_NAMES[t.platform])}</p><pre class="caption">${esc(post.captions[t.platform] ?? '')}</pre>`).join('')}</details>`;
+/** Captions of targets that can no longer be edited, read only (RV16-02); a story has none (EXT-01) */
+const readCaptions = (post: Post, targets: Target[]) => {
+  const feeds = targets.filter((t) => t.format === 'feed');
+  return feeds.length === 0
+    ? ''
+    : `<details><summary>الكابشن</summary>${feeds.map((t) => `<p class="caption-name">${esc(PLATFORM_NAMES[t.platform])}</p><pre class="caption">${esc(post.captions[t.platform] ?? '')}</pre>`).join('')}</details>`;
+};
 
 /** Approved, still to go out: its time, and the same edits as a waiting post, each a new revision approved again */
 function approvedItem(post: Post, targets: Target[], view: View): string {
-  const times = [...new Set(targets.map((t) => t.at))].sort();
+  // The posts' times; a story's a minute later is on its own line (EXT-01).
+  const feeds = targets.filter((t) => t.format === 'feed');
+  const times = [...new Set((feeds.length > 0 ? feeds : targets).map((t) => t.at))].sort();
   const warning = view.options.imageWarning?.(post) ?? null;
   const line = `${stateMark('approved')} ${times.map((at) => esc(when(at, view.today))).join('، ')} · ${platformNames(targets)}${
     warning ? ` · <span class="warn-mark" title="${esc(warning)}">⚠️ مقاس إنستجرام</span>` : ''
   }`;
   const { times: change, captions } = editForms(post, view);
   // A new image or another item stays open until it starts publishing, approved again after (RV44-01).
-  const edit = `<details class="edit"><summary>عدّل أو ارفض</summary>${change}${captions}<div class="actions">${action(post, 'reject', 'رفض', ' class="reject" hx-confirm="ترفض البوست ده على كل المنصات اللي لسه مانشرتش؟"')}${
+  const edit = `<details class="edit"><summary>عدّل أو ارفض</summary>${change}${storyLine(post, view)}${captions}<div class="actions">${action(post, 'reject', 'رفض', ' class="reject" hx-confirm="ترفض البوست ده على كل المنصات اللي لسه مانشرتش؟"')}${
     view.options.canRegenerate ? action(post, 'regenerate', 'صورة جديدة') : ''
   }${view.options.canUpload ? upload(post) : ''}${view.options.canSwap ? action(post, 'swap', 'بدّل بغيره') : ''}</div>${warning ? `<p class="warn">⚠️ ${esc(warning)}</p>` : ''}${meta(post)}</details>`;
   return sideItem(post, view, line, edit);
@@ -439,14 +505,14 @@ function publishedItem(post: Post, targets: Target[], view: View): string {
       const going = these.filter((t) => t.state !== 'published');
       return [
         done.length > 0 ? `${stateMark('published')} ${esc(clock(at.slice(11, 16)))} · ${platformNames(done)}` : '',
-        ...going.map((t) => `${stateMark(t.state)} ${esc(clock(at.slice(11, 16)))} · ${platformName(t.platform)} · ${esc(STATE_NAMES[t.state])}`),
+        ...going.map((t) => `${stateMark(t.state)} ${esc(clock(at.slice(11, 16)))} · ${targetLabel(t)} · ${esc(STATE_NAMES[t.state])}`),
       ]
         .filter(Boolean)
         .join('<br>');
     })
     .join('<br>');
   const links = targets.filter((t) => t.state === 'published' && t.externalId && /^https?:\/\//.test(t.externalId));
-  const end = links.map((t) => `<a class="p-${t.platform}" href="${esc(t.externalId!)}" target="_blank" rel="noreferrer">${links.length === 1 ? 'اللينك' : esc(PLATFORM_NAMES[t.platform])}</a>`).join('');
+  const end = links.map((t) => `<a class="p-${t.platform}" href="${esc(t.externalId!)}" target="_blank" rel="noreferrer">${links.length === 1 ? 'اللينك' : esc(targetName(t))}</a>`).join('');
   return sideItem(post, view, line, readCaptions(post, targets), end);
 }
 
@@ -461,16 +527,22 @@ function attentionItem(post: Post, targets: Target[], view: View): string {
     const again = t.state === 'failed' || t.state === 'unknown';
     const found =
       t.state === 'unknown'
-        ? `<form hx-post="/posts/${post.id}/published" class="inline">${hidden(post, t.platform)}<input type="url" name="link" placeholder="لينك البوست على ${esc(PLATFORM_NAMES[t.platform])}" required><button>لقيته: اتنشر</button></form>`
+        ? `<form hx-post="/posts/${post.id}/published" class="inline">${hidden(post, t)}<input type="url" name="link" placeholder="${esc(t.format === 'story' ? `لينك ${targetName(t)}` : `لينك البوست على ${targetName(t)}`)}" required><button>لقيته: اتنشر</button></form>`
         : '';
     const why = t.lastError ? `: ${esc(t.lastError)}` : '';
     const label = again ? 'ابعته تاني' : 'غيّر الميعاد';
-    return `<li><b>${platformName(t.platform)}</b> · ${esc(when(t.at, view.today))}<span class="state">${stateMark(t.state)} ${esc(STATE_NAMES[t.state])}${why}</span>${found}<details class="again"><summary>${label}</summary>${timeForm(post, t, view.today, again ? 'ابعته تاني في الميعاد ده' : 'غيّر الميعاد')}</details></li>`;
+    return `<li><b>${targetLabel(t)}</b> · ${esc(when(t.at, view.today))}<span class="state">${stateMark(t.state)} ${esc(STATE_NAMES[t.state])}${why}</span>${found}<details class="again"><summary>${label}</summary>${timeForm(post, t, view.today, again ? 'ابعته تاني في الميعاد ده' : 'غيّر الميعاد')}</details></li>`;
   });
-  const remove = targets.some((t) => waitsForNewTime(t) || t.state === 'failed' || t.state === 'unknown')
+  const stuck = (t: Target) => waitsForNewTime(t) || t.state === 'failed' || t.state === 'unknown';
+  const remove = targets.some(stuck)
     ? action(post, 'reject', 'شيله', ' class="reject small" hx-confirm="تشيل البوست ده من البورد؟ مش هيتنشر على أي منصة لسه مانشرتش."')
     : '';
-  return sideItem(post, view, '', `<ul class="targets">${lines.join('')}</ul>${readCaptions(post, targets)}`, remove, ' bad');
+  // A story that went wrong can go alone, the post kept (EXT-01, ADR-052), while a post of it is still on the board.
+  const dropStories =
+    post.storyImage !== null && targets.some((t) => t.format === 'story' && stuck(t)) && targets.some((t) => t.format === 'feed')
+      ? action(post, 'drop-stories', 'شيل الستوري', ' class="small" hx-confirm="تشيل الستوري من البوست ده؟ البوست نفسه هيفضل زي ما هو."')
+      : '';
+  return sideItem(post, view, '', `<ul class="targets">${lines.join('')}</ul>${readCaptions(post, targets)}`, `${remove}${dropStories}`, ' bad');
 }
 
 /** The restore page's notice of the copy the program runs from (ADR-028) */
@@ -518,9 +590,9 @@ export function restoreBody(view: RestoreView, flash?: Flash): string {
       .map((t) => {
         const notOut =
           t.state === 'publishing' && t.externalId === null
-            ? `<button hx-post="/restore/targets/${t.id}/not-published" hx-confirm="البوست ده مش على ${esc(PLATFORM_NAMES[t.platform])}؟ هيرجع متوافق عليه، وترفضه أو تديله ميعاد جديد من البورد.">ماتنشرش</button>`
+            ? `<button hx-post="/restore/targets/${t.id}/not-published" hx-confirm="البوست ده مش على ${esc(targetName(t))}؟ هيرجع متوافق عليه، وترفضه أو تديله ميعاد جديد من البورد.">ماتنشرش</button>`
             : '';
-        return `<li><b>${esc(PLATFORM_NAMES[t.platform])}</b> ${esc(t.at.replace('T', ' '))} · ${esc(STATE_NAMES[t.state])} · ${esc(name(post))}
+        return `<li><b>${esc(targetName(t))}</b> ${esc(t.at.replace('T', ' '))} · ${esc(STATE_NAMES[t.state])} · ${esc(name(post))}
 <form hx-post="/restore/targets/${t.id}/published" class="inline"><input type="url" name="link" placeholder="لينك البوست على المنصة" required><button>اتنشر</button></form>${notOut}</li>`;
       }),
   );
@@ -549,7 +621,7 @@ ${kindField}
 
   const recorded = `<section><h2>اللي اتسجل</h2>${
     view.recorded.length > 0
-      ? `<ul>${view.recorded.map((post) => post.targets.map((t) => `<li><b>${esc(PLATFORM_NAMES[t.platform])}</b> ${esc(t.at.replace('T', ' '))} · ${esc(name(post))} · <a href="${esc(t.externalId ?? '')}" rel="noreferrer">اللينك</a></li>`).join('')).join('')}</ul>`
+      ? `<ul>${view.recorded.map((post) => post.targets.map((t) => `<li><b>${esc(targetName(t))}</b> ${esc(t.at.replace('T', ' '))} · ${esc(name(post))} · <a href="${esc(t.externalId ?? '')}" rel="noreferrer">اللينك</a></li>`).join('')).join('')}</ul>`
       : '<p class="empty">لسه مفيش</p>'
   }</section>`;
 
@@ -673,6 +745,9 @@ details[open] > summary::before { content: "▼"; }
 .chips { display: inline-flex; flex-wrap: wrap; gap: 6px; }
 .chip { padding: 2px 10px; border-radius: 8px; font-size: 14px; background: color-mix(in srgb, var(--pc) 12%, #fff); border: 1px solid color-mix(in srgb, var(--pc) 45%, #fff); color: color-mix(in srgb, var(--pc) 75%, #1F2A44); font-weight: 600; }
 .chip.off { background: transparent; border: 1px dashed #C9D1E3; color: #1F2A44; font-weight: normal; opacity: .5; }
+/* The post's stories (EXT-01): under its time, their image a click away */
+.story-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; font-size: 14px; }
+.story-line .label { opacity: .7; }
 /* The time and platforms panel (FIX-07): a row each, the label on the side */
 details.change > summary { font-size: 14px; }
 .panel { margin-top: 10px; padding: 12px 14px; background: #FAF7F1; border: 1px solid #EFE7DA; border-radius: 10px; display: grid; gap: 12px; }

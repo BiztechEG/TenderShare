@@ -80,5 +80,35 @@ export const ENGINE_SCHEMA: SchemaOwner = {
       );
       CREATE INDEX bot_messages_open ON bot_messages (closed_at);`,
     },
+    {
+      step: 4,
+      name: 'stories: post_targets.format and posts.story_image',
+      // A story is a target of its own (EXT-01, ADR-051): one target per post, platform and format. The table is made
+      // again to change its UNIQUE rule; its rows keep their IDs, which events point at. story_image is empty for a
+      // post with no story.
+      foreignKeysOff: true,
+      sql: `CREATE TABLE post_targets_new (
+        id INTEGER PRIMARY KEY,
+        post_id INTEGER NOT NULL REFERENCES posts (id),
+        platform TEXT NOT NULL,
+        format TEXT NOT NULL DEFAULT 'feed' CHECK (format IN ('feed', 'story')),
+        planned_at TEXT NOT NULL,
+        state TEXT NOT NULL CHECK (state IN ('prepared', 'approved', 'rejected', 'expired', 'publishing', 'published', 'failed', 'unknown')),
+        approved_revision INTEGER,
+        approved_by TEXT,
+        approved_at TEXT,
+        external_id TEXT,
+        attempts INTEGER NOT NULL DEFAULT 0,
+        last_error TEXT,
+        screenshot TEXT,
+        UNIQUE (post_id, platform, format)
+      );
+      INSERT INTO post_targets_new (id, post_id, platform, planned_at, state, approved_revision, approved_by, approved_at, external_id, attempts, last_error, screenshot)
+        SELECT id, post_id, platform, planned_at, state, approved_revision, approved_by, approved_at, external_id, attempts, last_error, screenshot FROM post_targets;
+      DROP TABLE post_targets;
+      ALTER TABLE post_targets_new RENAME TO post_targets;
+      CREATE INDEX post_targets_state ON post_targets (state, planned_at);
+      ALTER TABLE posts ADD COLUMN story_image TEXT;`,
+    },
   ],
 };

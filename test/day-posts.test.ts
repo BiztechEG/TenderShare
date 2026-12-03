@@ -15,7 +15,7 @@ import { buildCaption, buildDigestCaption, followLine, SUBSCRIBE_LINE, trackedUr
 import { createDayPosts, DIGEST_KIND } from '../src/tenders/day-posts.ts';
 import { TENDERS_SCHEMA } from '../src/tenders/db/steps.ts';
 import { TENDER_KINDS } from '../src/tenders/kinds.ts';
-import { RenderError, type Renderer } from '../src/tenders/render/feed.ts';
+import { feedHtml, RenderError, type Renderer, STORY_SIZE, storyHtml } from '../src/tenders/render/feed.ts';
 import { createGeneratedImages, type GeneratedImages, type ImageApi, ImageApiError, imagePrompt } from '../src/tenders/render/generated-images.ts';
 import type { Tender } from '../src/tenders/site/tender.ts';
 import { paidTender, tender } from './fixtures/tenders.ts';
@@ -112,6 +112,8 @@ function setup(options: SetupOptions = {}) {
   const posts = createPosts(db, { kinds: TENDER_KINDS, now: () => clock });
   const browsers = { opened: 0, closed: 0 };
   const pages: string[] = [];
+  /** Each render's size, in order: 'feed' or 'story' (EXT-01) */
+  const sizes: string[] = [];
   const renderer = async (): Promise<Renderer> => {
     browsers.opened++;
     const render: Renderer['render'] =
@@ -121,10 +123,11 @@ function setup(options: SetupOptions = {}) {
         return { png: Buffer.from(`png ${browsers.opened}`), titleLines: 2 };
       });
     return {
-      render: async (html) => {
+      render: async (html, size) => {
         pages.push(html);
+        sizes.push(size === STORY_SIZE ? 'story' : size === undefined ? 'feed' : `${size.width}x${size.height}`);
         options.onRender?.(html);
-        return render(html);
+        return render(html, size);
       },
       close: async () => {
         browsers.closed++;
@@ -138,7 +141,11 @@ function setup(options: SetupOptions = {}) {
   const make = (on: Db, given: Posts) =>
     createDayPosts({ db: on, posts: given, log, dataDir, rules: options.rules ?? RULES, libraryDir, renderer, now: () => clock, ...(generated ? { images: generated } : {}) });
   const day = make(db, options.wrapPosts ? options.wrapPosts(posts) : posts);
-  const made = () => posts.list().map((p) => ({ tender: Number(p.items[0]!.id), targets: p.targets.map((t) => `${t.platform} ${t.at.slice(11)}`) }));
+  /** Each post's tender and its feed targets; the stories are tested on their own (EXT-01) */
+  const made = () =>
+    posts.list().map((p) => ({ tender: Number(p.items[0]!.id), targets: p.targets.filter((t) => t.format === 'feed').map((t) => `${t.platform} ${t.at.slice(11)}`) }));
+  /** Each post's story targets */
+  const stories = () => posts.list().map((p) => p.targets.filter((t) => t.format === 'story').map((t) => `${t.platform} ${t.at.slice(11)} ${t.state}`));
   /** Each post's tender and kind, in order */
   const kinds = () => posts.list().map((p) => `${p.items[0]!.id} ${p.kind}`);
   return {
@@ -149,8 +156,11 @@ function setup(options: SetupOptions = {}) {
     browsers,
     logged,
     made,
+    stories,
     kinds,
     pages,
+    sizes,
+    libraryDir,
     admin: adminActions(posts, day.actions, 'board'),
     /** The program started again: a new connection to the same database, and nothing kept in memory */
     restart: () => {
@@ -555,9 +565,12 @@ describe('CNT-07 paid teasers in the day posts', () => {
       expect(caption).not.toContain('جهة');
       expect(caption).not.toContain('💰');
     }
-    expect(pages[2]).toContain('للمشتركين');
-    expect(pages[2]).toContain('مناقصة تجريبية 201');
-    expect(pages[2]).not.toContain('جهة');
+    // Each post renders its image, then its story (EXT-01): the teaser's are the 5th and 6th pages.
+    for (const page of pages.slice(4, 6)) {
+      expect(page).toContain('للمشتركين');
+      expect(page).toContain('مناقصة تجريبية 201');
+      expect(page).not.toContain('جهة');
+    }
   });
 
   it("takes paid tenders in the site's order with CNT-01's rules: in the window, deadline far enough, never posted, sectors mixed", async () => {
@@ -757,9 +770,10 @@ describe('CNT-09 generated images in the day posts', () => {
     const { api, prompts } = fakeApi();
     let renders = 0;
     let crash = true;
-    // Each post is rendered twice (its fit, then with its image): the 4th render is the second post with its image.
+    // Each post is rendered 4 times (its fit and its story's, then both with its image): the 7th render is the second
+    // post with its image.
     const render: Renderer['render'] = async () => {
-      if (++renders === 4 && crash) throw new Error('The browser crashed');
+      if (++renders === 7 && crash) throw new Error('The browser crashed');
       return { png: Buffer.from(`png ${renders}`), titleLines: 2 };
     };
     const { day, posts, db, dataDir } = setup({ generated: generatedBy(api), render });
@@ -804,6 +818,87 @@ describe('CNT-09 generated images in the day posts', () => {
     expect(prompts).toHaveLength(3);
     expect(shown(db).at(-1)).toMatchObject({ tender_id: 101, library_image: 'general/1.jpg', generated_image: null, fallback: 'cap' });
     expect(day.actions.describe!(posts.get(first.id)!)).toContain('🖼️ صورة من المكتبة: صور النهارده من OpenAI خلصت');
+  });
+});
+
+describe('EXT-01 stories with the day posts (ADR-051, ADR-052)', () => {
+  it("renders each post's story beside its image, with the same values laid out tall; Facebook and Instagram take it a minute after the post", async () => {
+    const { day, posts, db, dataDir, pages, sizes, stories, libraryDir } = setup();
+    expect(await day.prepare()).toBe(3);
+    expect(sizes).toEqual(['feed', 'story', 'feed', 'story', 'feed', 'story']);
+    const first = posts.list()[0]!;
+    const { library_image } = db.prepare('SELECT library_image FROM rendered_images WHERE file = ?').get(first.image) as { library_image: string };
+    const options = { entityNameMode: 'real' as const, image: path.join(libraryDir, library_image) };
+    expect(pages.slice(0, 2)).toEqual([feedHtml(FIVE[0]!, options), storyHtml(FIVE[0]!, options)]);
+    expect(posts.list().map((p) => p.storyImage)).toEqual([101, 102, 103].map((id) => path.join(dataDir, 'images', DAY, `${id}-story.png`)));
+    expect(readFileSync(first.storyImage!, 'utf8')).toBe('png 1');
+    expect(stories()).toEqual([
+      ['facebook 10:01 prepared', 'instagram 10:01 prepared'],
+      ['facebook 14:31 prepared', 'instagram 14:31 prepared'],
+      ['facebook 20:01 prepared', 'instagram 20:01 prepared'],
+    ]);
+    // Only the post's own image is recorded: the story is drawn from it.
+    expect(db.prepare('SELECT COUNT(*) AS n FROM rendered_images').get()).toEqual({ n: 3 });
+  });
+
+  it('the 09:00 digest has no image, so no story', async () => {
+    const { day, posts } = setup({ rules: { ...RULES, digestSize: 5 } });
+    await day.prepare();
+    const digest = posts.list().find((p) => p.kind === DIGEST_KIND)!;
+    expect(digest.storyImage).toBeNull();
+    expect(digest.targets.map((t) => `${t.platform} ${t.format}`)).toEqual(['telegram feed']);
+  });
+
+  it('a post going to neither Facebook nor Instagram keeps its story image but takes no story', async () => {
+    const rules = {
+      ...RULES,
+      postsPerDay: { telegram: 3, facebook: 0, instagram: 0, linkedin: 1, whatsapp: 1 },
+      postTimes: { ...RULES.postTimes, facebook: [], instagram: [] },
+    };
+    const { day, posts, stories } = setup({ rules });
+    await day.prepare();
+    expect(stories()).toEqual([[], [], []]);
+    expect(posts.list()[0]!.storyImage).not.toBeNull();
+  });
+
+  it('passes over a tender whose story cannot show its text, like its post, and writes none of its images', async () => {
+    const render: Renderer['render'] = async (html, size) => {
+      if (size === STORY_SIZE && html.includes('مناقصة تجريبية 101')) throw new RenderError('The story cannot show its text: the title is too long');
+      return { png: Buffer.from('png'), titleLines: 2 };
+    };
+    const { day, made, logged, dataDir } = setup({ render });
+    expect(await day.prepare()).toBe(3);
+    expect(made().map((m) => m.tender)).toEqual([102, 103, 104]);
+    expect(logged).toContain('Tender 101 was passed over: The story cannot show its text: the title is too long');
+    expect(existsSync(path.join(dataDir, 'images', DAY, '101.png'))).toBe(false);
+    expect(existsSync(path.join(dataDir, 'images', DAY, '101-story.png'))).toBe(false);
+  });
+
+  it("spends no generated image on a tender whose story cannot show its text: the story's fit is tried first", async () => {
+    const { api, prompts } = fakeApi();
+    const render: Renderer['render'] = async (html, size) => {
+      if (size === STORY_SIZE && html.includes('مناقصة تجريبية 101')) throw new RenderError('The story cannot show its text');
+      return { png: Buffer.from('png'), titleLines: 2 };
+    };
+    const { day, made } = setup({ render, generated: (db, dataDir, log, now) => createGeneratedImages({ db, dataDir, log, api, perDay: 10, now }) });
+    await day.prepare();
+    expect(made().map((m) => m.tender)).toEqual([102, 103, 104]);
+    expect(prompts).toEqual([102, 103, 104].map((id) => imagePrompt(FIVE.find((t) => t.id === id)!)));
+  });
+
+  it('"new image" and a swap give the post a new story image beside the new image; the old files stay', async () => {
+    const { day, posts, admin, dataDir } = setup({ images: ['1.jpg', '2.jpg', '3.jpg', '4.jpg'] });
+    await day.prepare();
+    const [first, second] = posts.list();
+    await admin.regenerate(first!.id, 1);
+    const renewed = posts.get(first!.id)!;
+    expect(renewed.storyImage).toBe(path.join(dataDir, 'images', DAY, '101-2-story.png'));
+    expect(renewed.image).toBe(path.join(dataDir, 'images', DAY, '101-2.png'));
+    expect(existsSync(first!.storyImage!) && existsSync(renewed.storyImage!)).toBe(true);
+    await admin.swap(second!.id, 1);
+    expect(posts.get(second!.id)!.storyImage).toBe(path.join(dataDir, 'images', DAY, '104-story.png'));
+    // The stories keep their times.
+    expect(posts.get(second!.id)!.targets.filter((t) => t.format === 'story').map((t) => t.at.slice(11))).toEqual(['14:31', '14:31']);
   });
 });
 
@@ -981,7 +1076,8 @@ describe('APR-07 the day posts and a platform switched off on the board (ADR-046
     expect(await day.prepare()).toBe(1);
     expect(made()).toEqual([{ tender: 101, targets: ['linkedin 10:00', 'whatsapp 10:00'] }]);
     expect(kinds()).toEqual(['101 free']);
-    expect(pages).toHaveLength(1);
+    // The post and its story.
+    expect(pages).toHaveLength(2);
   });
 
   it('the paid teaser keeps its place with LinkedIn and WhatsApp switched off (RV48-04)', async () => {

@@ -272,9 +272,17 @@ describe('CNT-08 asking for the archive', () => {
       captions: { telegram: caption.telegram, facebook: caption.feed, whatsapp: caption.feed },
       items: [{ kind: 'archive_day', id: DAY }],
     });
-    expect(post!.targets.map((t) => `${t.platform} ${t.at} ${t.state}`)).toEqual([`telegram ${DAY}T10:17 prepared`, `facebook ${DAY}T10:17 prepared`, `whatsapp ${DAY}T10:17 prepared`]);
+    // Facebook takes its story a minute after the post (EXT-01, ADR-051).
+    expect(post!.targets.map((t) => `${t.platform} ${t.format} ${t.at} ${t.state}`)).toEqual([
+      `telegram feed ${DAY}T10:17 prepared`,
+      `facebook feed ${DAY}T10:17 prepared`,
+      `facebook story ${DAY}T10:18 prepared`,
+      `whatsapp feed ${DAY}T10:17 prepared`,
+    ]);
     expect(post!.image).toBe(path.join(dataDir, 'images', DAY, 'archive.png'));
     expect(readFileSync(post!.image, 'utf8')).toBe('archive png');
+    expect(post!.storyImage).toBe(path.join(dataDir, 'images', DAY, 'archive-story.png'));
+    expect(readFileSync(post!.storyImage!, 'utf8')).toBe('archive png');
     // The bot is asked to send it for approval at once (APR-02).
     expect(offered).toEqual([1]);
   });
@@ -282,7 +290,7 @@ describe('CNT-08 asking for the archive', () => {
   it('takes every number in the post and its design from the endpoint (ADR-003)', async () => {
     const { archive, posts, pages } = setup();
     await archive.check();
-    expect(pages).toEqual([archiveHtml(ARCHIVE)]);
+    expect(pages).toEqual([archiveHtml(ARCHIVE), archiveStoryHtml(ARCHIVE)]);
     expect(posts.list()[0]!.captions.telegram).toBe(buildArchiveCaption(ARCHIVE).telegram);
   });
 
@@ -291,14 +299,15 @@ describe('CNT-08 asking for the archive', () => {
     await approved.archive.check();
     approved.at('11:05');
     approved.posts.approve(1, 1, 'board', 'board');
-    expect(approved.posts.due().map((d) => d.platform)).toEqual(RULES.platforms);
+    // Its stories are due at once too, like the post (ADR-008, ADR-052).
+    expect(approved.posts.due().map((d) => `${d.platform} ${d.format}`)).toEqual([...RULES.platforms.map((p) => `${p} feed`), 'facebook story', 'instagram story']);
 
     const late = setup({ at: '11:00' });
     await late.archive.check();
     late.at('23:58');
     expect(late.posts.expire()).toEqual([]);
     late.at('23:59');
-    expect(late.posts.expire()).toHaveLength(RULES.platforms.length);
+    expect(late.posts.expire()).toHaveLength(RULES.platforms.length + 2);
     expect(() => late.posts.approve(1, 1, 'board', 'board')).toThrow(PostRefused);
     expect(late.posts.list()[0]!.targets.every((t) => t.state === 'expired')).toBe(true);
   });
@@ -456,12 +465,32 @@ describe('CNT-08 when the archive does not come', () => {
     expect(posts.list()).toEqual([]);
     expect(rows()).toEqual([]);
     const image = path.join(dataDir, 'images', DAY, 'archive.png');
+    const story = path.join(dataDir, 'images', DAY, 'archive-story.png');
     expect(existsSync(image)).toBe(false);
+    expect(existsSync(story)).toBe(false);
     refuse = false;
     at('08:30');
     expect(await archive.check()).toEqual({ outcome: 'posted', postId: 1 });
-    // The retry takes the first name: no file is left from the refused try.
+    // The retry takes the first names: no file is left from the refused try.
     expect(posts.list()[0]!.image).toBe(image);
+    expect(posts.list()[0]!.storyImage).toBe(story);
+  });
+
+  it('EXT-01 makes no post, and keeps no image, when its story cannot be made; the next check tries again', async () => {
+    let fail = true;
+    const { archive, at, posts, dataDir } = setup({
+      render: async (html) => {
+        if (fail && html === archiveStoryHtml(ARCHIVE)) throw new Error('the browser closed');
+        return { png: Buffer.from('archive png'), titleLines: 1 };
+      },
+    });
+    expect(await archive.check()).toEqual({ outcome: 'failed' });
+    expect(posts.list()).toEqual([]);
+    expect(existsSync(path.join(dataDir, 'images', DAY, 'archive.png'))).toBe(false);
+    fail = false;
+    at('08:30');
+    expect(await archive.check()).toEqual({ outcome: 'posted', postId: 1 });
+    expect(posts.list()[0]!.storyImage).toBe(path.join(dataDir, 'images', DAY, 'archive-story.png'));
   });
 });
 
@@ -504,7 +533,7 @@ describe('APR-07 the archive post and a platform switched off on the board (ADR-
     const { archive, posts } = setup({ at: '10:17' });
     posts.setPlatformSwitch('linkedin', false);
     expect(await archive.check()).toEqual({ outcome: 'posted', postId: 1 });
-    expect(posts.get(1)!.targets.map((t) => t.platform)).toEqual(['telegram', 'facebook', 'instagram', 'whatsapp']);
+    expect(posts.get(1)!.targets.map((t) => `${t.platform} ${t.format}`)).toEqual(['telegram feed', 'facebook feed', 'facebook story', 'instagram feed', 'instagram story', 'whatsapp feed']);
     expect(Object.keys(posts.get(1)!.captions)).not.toContain('linkedin');
   });
 
@@ -520,7 +549,7 @@ describe('APR-07 the archive post and a platform switched off on the board (ADR-
     expect(logged).toEqual(['No archive post yet: every archive platform is switched off on the board; a check of the window makes it once one is on']);
     posts.setPlatformSwitch('facebook', true);
     expect(await archive.check()).toEqual({ outcome: 'posted', postId: 1 });
-    expect(posts.get(1)!.targets.map((t) => t.platform)).toEqual(['facebook']);
+    expect(posts.get(1)!.targets.map((t) => `${t.platform} ${t.format}`)).toEqual(['facebook feed', 'facebook story']);
   });
 
   it('every archive platform still switched off when the window has passed: the day is decided missing with that reason, and nobody is alerted (RV51-01)', async () => {

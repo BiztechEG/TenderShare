@@ -1,5 +1,5 @@
 import { captionProblem } from '../caption-limits.ts';
-import { PLATFORM_NAMES, type Platform } from '../platforms.ts';
+import { type Platform, targetName } from '../platforms.ts';
 import type { Claimed, Outcome, Posts } from '../posts/posts.ts';
 
 /** One platform's publisher (overview §2): publishes a target its run claimed and gives back its link there */
@@ -140,7 +140,8 @@ export function createPublishing({ posts, publishers, log, alert, retryWaits = R
   /** Sends one claimed target, with its retries, and saves the answer */
   const send = async (claimed: Claimed, publisher: Publisher): Promise<void> => {
     const { post, target } = claimed;
-    const where = `البوست ${post.id} على ${PLATFORM_NAMES[target.platform]} (ميعاده ${target.at.replace('T', ' ')})`;
+    const where = `البوست ${post.id} على ${targetName(target)} (ميعاده ${target.at.replace('T', ' ')})`;
+    const on = target.format === 'story' ? `${target.platform} story` : target.platform;
     const retries = publisher.browser ? [] : retryWaits;
     for (let attempt = 1; ; attempt++) {
       let link: string;
@@ -148,14 +149,14 @@ export function createPublishing({ posts, publishers, log, alert, retryWaits = R
         link = await publisher.publish(claimed, () => posts.beforeRetry(target.id));
       } catch (err) {
         if (err instanceof KillSwitchOn) {
-          log.info(`Post ${post.id} on ${target.platform}: the kill switch went on, or its platform was switched off, before it was published; it is approved again`);
+          log.info(`Post ${post.id} on ${on}: the kill switch went on, or its platform was switched off, before it was published; it is approved again`);
           return;
         }
         const why = err instanceof Error ? err.message : String(err);
         const nothing = err instanceof NothingPublished;
         const next = retries[attempt - 1];
         if (nothing && next !== undefined) {
-          log.error(`Post ${post.id} on ${target.platform} was not published (attempt ${attempt}), trying again in ${Math.round(next / 1000)} s: ${why}`);
+          log.error(`Post ${post.id} on ${on} was not published (attempt ${attempt}), trying again in ${Math.round(next / 1000)} s: ${why}`);
           // A database error here would leave the target `publishing`: it is saved failed instead, nothing having
           // gone out (RV30-05).
           let decision: 'go' | 'dropped' | 'late' | 'gone' | 'stopped';
@@ -167,23 +168,23 @@ export function createPublishing({ posts, publishers, log, alert, retryWaits = R
             }
           } catch (dbErr) {
             const dbWhy = dbErr instanceof Error ? dbErr.message : String(dbErr);
-            log.error(`Post ${post.id} on ${target.platform}: its retry could not be recorded: ${dbWhy}`);
+            log.error(`Post ${post.id} on ${on}: its retry could not be recorded: ${dbWhy}`);
             if (save(target.id, { state: 'failed', error: why }, where)) tell(`${where} ماتنشرش: ${why}. المحاولة التالية ماتعملتش (${dbWhy}): اديله ميعاد جديد من البورد لو عايزه يتبعت تاني`);
             return;
           }
           if (decision === 'stopped') {
-            log.info(`Post ${post.id} on ${target.platform}: its retry was cut off by the stop; it waits to go out again`);
+            log.info(`Post ${post.id} on ${on}: its retry was cut off by the stop; it waits to go out again`);
             return;
           }
           // The kill switch on, or the target no longer ours: nothing more is sent (ADR-027).
           if (decision === 'dropped' || decision === 'gone') {
-            log.info(`Post ${post.id} on ${target.platform}: its retry was dropped (${decision === 'dropped' ? 'the kill switch is on, or its platform is switched off' : 'it is no longer being published'})`);
+            log.info(`Post ${post.id} on ${on}: its retry was dropped (${decision === 'dropped' ? 'the kill switch is on, or its platform is switched off' : 'it is no longer being published'})`);
             return;
           }
           if (decision === 'late') {
             // Not sent past the post's end or the missed hour (PUB-07, RV30-02): it failed with its last reason.
             if (!save(target.id, { state: 'failed', error: why }, where)) return;
-            log.error(`Post ${post.id} on ${target.platform} was not published, and its time ran out before a retry: ${why}`);
+            log.error(`Post ${post.id} on ${on} was not published, and its time ran out before a retry: ${why}`);
             tell(`${where} ماتنشرش${attempt > 1 ? ` بعد ${attempt} محاولات` : ''}، ووقته خلص قبل المحاولة التالية: ${why}. اديله ميعاد جديد من البورد لو عايزه يتبعت تاني`);
             return;
           }
@@ -191,18 +192,18 @@ export function createPublishing({ posts, publishers, log, alert, retryWaits = R
         }
         const screenshot = err instanceof NothingPublished || err instanceof MayHavePublished ? err.screenshot : undefined;
         if (!save(target.id, { state: nothing ? 'failed' : 'unknown', error: why, ...(screenshot ? { screenshot } : {}) }, where)) return;
-        log.error(`Post ${post.id} on ${target.platform} ${nothing ? 'was not published' : 'may or may not have been published'} (attempt ${attempt}): ${why}`);
+        log.error(`Post ${post.id} on ${on} ${nothing ? 'was not published' : 'may or may not have been published'} (attempt ${attempt}): ${why}`);
         const tries = attempt > 1 ? ` بعد ${attempt} محاولات` : '';
         const picture = screenshot ? pictureOf({ state: 'failed', error: why, screenshot }) : '';
         tell(
           (nothing
             ? `${where} ماتنشرش${tries}: ${why}. اديله ميعاد جديد من البورد لو عايزه يتبعت تاني`
-            : `${where} مش معروف اتنشر ولا لأ (${why}): بص على ${PLATFORM_NAMES[target.platform]}، ولو لقيته سجّل لينكه في البورد. مش هيتبعت تاني لوحده`) + picture,
+            : `${where} مش معروف اتنشر ولا لأ (${why}): بص على ${targetName(target)}، ولو لقيته سجّل لينكه في البورد. مش هيتبعت تاني لوحده`) + picture,
         );
         return;
       }
       if (!save(target.id, { state: 'published', link }, where)) return;
-      log.info(`Post ${post.id} published on ${target.platform}${attempt > 1 ? ` (attempt ${attempt})` : ''}: ${link}`);
+      log.info(`Post ${post.id} published on ${on}${attempt > 1 ? ` (attempt ${attempt})` : ''}: ${link}`);
       return;
     }
   };
