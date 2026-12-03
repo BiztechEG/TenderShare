@@ -149,8 +149,10 @@ export function createLinkedInPublisher({ browser, pageId, screenshotDir, pause 
  * keeps it. Gives back why it could not, after leaving the alt text's panel if it opened, or null when it was set.
  */
 async function addAltText(page: Page, altText: string, timeout: number): Promise<string | null> {
+  let opened = false;
   try {
     await page.getByRole('button', { name: LINKEDIN_UI.altText }).first().click({ timeout });
+    opened = true;
     const field = page.getByRole('textbox', { name: LINKEDIN_UI.altField }).first();
     await field.fill(altText, { timeout });
     await page.getByRole('button', { name: LINKEDIN_UI.altSave }).first().click({ timeout });
@@ -158,9 +160,9 @@ async function addAltText(page: Page, altText: string, timeout: number): Promise
     return null;
   } catch (err) {
     const why = err instanceof Error ? (err.message.split('\n')[0] ?? err.message) : String(err);
-    // Leaves the alt text's panel, if it stays open, so Next can be reached.
-    const field = page.getByRole('textbox', { name: LINKEDIN_UI.altField }).first();
-    if (await field.isVisible().catch(() => false)) await page.getByRole('button', { name: LINKEDIN_UI.altCancel }).first().click({ timeout }).catch(() => undefined);
+    // Leaves the panel once its button was clicked, whatever its field is named, so Next can be reached (RV59-01).
+    const cancel = page.getByRole('button', { name: LINKEDIN_UI.altCancel }).first();
+    if (opened && (await cancel.isVisible().catch(() => false))) await cancel.click({ timeout }).catch(() => undefined);
     return why;
   }
 }

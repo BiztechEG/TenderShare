@@ -63,6 +63,7 @@
 | 55 | CNT-13 and ADR-049 (branch `CNT-13-opening-sentence`, commit `a72a2c6`) | Codex (default model) | triaged: 2 accepted and fixed |
 | 56 | CNT-11 and ADR-050 (branch `CNT-11-follow-line`, commit `d509f5e`) | Codex (default model) | triaged: 2 accepted and fixed, 1 rejected |
 | 57 | APR-08 (branch `APR-08-own-image`, commit `d2494fa`) | Codex (default model) | triaged: 4 accepted and fixed |
+| 59 | FIX-09, CNT-14 and ADR-053 (branches `FIX-09-image-less-line` and `CNT-14-alt-text`, commits `96601f3` and `27354bd`) | Codex (default model) | triaged: 2 accepted and fixed |
 
 <!-- One section per batch:
 
@@ -712,3 +713,10 @@ Codex's weekly limit was at 7%, so the supervisor chose the kit's read-only revi
 | RV57-02 | accepted and fixed | True: the write was outside the cleanup. `writeFileSync` is now inside the `try` whose `catch` removes the file and throws the error on; a test (`test/own-image-write.test.ts`) fills the disk halfway through the write and finds no file left and the post as it was |
 | RV57-03 | accepted and fixed | True: the board read only the first megabyte. `imageFileInfo` reads the whole file when a JPEG's frame is not in its first megabyte (up to 16 MB); tests for the size and for the warning still shown after a reload |
 | RV57-04 | accepted and fixed | The path was already safe (`replaceContent` refuses a post that has started and the file is removed), but no test went through it. Test: one platform approved and the other `publishing`, `published` or `unknown`; the upload is refused, the image, revision, approvals and events stay, and no file is left |
+
+## Batch 59: FIX-09 and CNT-14, the image-less line and each post's alt text
+
+| Finding | Verdict | What was done |
+|---|---|---|
+| RV59-01 | accepted and fixed | True: the panel was left only when its field was visible, so a panel that opened with a field of another name stayed over Next and the whole post failed, against ADR-053. `addAltText` (`src/engine/publish/linkedin.ts`) now notes that the alt text's button was clicked and then presses Cancel (or Back) whatever the field is named; when Cancel cannot be pressed either, Next fails as before and the post is `NothingPublished` with its screenshot. Test: a panel whose field is "Describe this image" (`test/linkedin.test.ts`, failed before the fix): the post goes out and the error is logged. LinkedIn's names for the button, the field and Cancel are still guesses until the live check |
+| RV59-02 | accepted and fixed | True: the 400 limit cut the finished text, which could take off "مناقصات مصر" or part of the date. `buildAltText` (`src/tenders/content/caption.ts`) now shortens its parts in turn with "…", the title, the entity (back to the generic name when too little is left), the sector, the city, then the type, and never the deadline, the paid line or the site's name; `buildArchiveAltText` leaves its last sectors out until it fits, never the day or the count. Tests (`test/caption.test.ts`, both failed before the fix): a long entity, a long sector and city, every part long, a paid teaser, archive sectors too long for three or for one |

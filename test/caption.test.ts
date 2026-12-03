@@ -478,6 +478,24 @@ describe('CNT-14 the alt text of a post (ADR-053)', () => {
     expect(fits).not.toContain('…');
   });
 
+  it(`CNT-14 RV59-02 a long entity, sector or city is shortened too, never the deadline or the site's name`, () => {
+    const long = (word: string) => Array.from({ length: 60 }, () => word).join(' ');
+    const end = '. متاحة لحد الخميس 10 ديسمبر 2026. مناقصات مصر';
+    const cases = [
+      example({ entity: long('الهيئة') }),
+      example({ sector: long('قطاع'), city: long('مدينة') }),
+      example({ title: long('توريد'), entity: long('هيئة'), sector: long('أجهزة'), city: long('القاهرة'), type: long('مناقصة') }),
+    ];
+    for (const tender of cases) {
+      const alt = buildAltText(tender, 'real');
+      expect(alt.length).toBeLessThanOrEqual(ALT_TEXT_MAX);
+      expect(alt.endsWith(end)).toBe(true);
+    }
+    const paid = buildAltText(paidExample({ sector: long('قطاع'), city: long('مدينة') }), 'real');
+    expect(paid.length).toBeLessThanOrEqual(ALT_TEXT_MAX);
+    expect(paid.endsWith('. متاحة لحد الخميس 10 ديسمبر 2026. تفاصيلها للمشتركين. مناقصات مصر')).toBe(true);
+  });
+
   it('CNT-14 every number in it is the API value', () => {
     const t = example({ title: 'توريد 25 جهاز تكييف', entity: 'مستشفى 57357', city: 'مدينة ٦ أكتوبر', deadline: '2027-01-03' });
     expect(buildAltText(t, 'real').match(/[0-9٠-٩]+/g)).toEqual(['57357', '25', '٦', '3', '2027']);
@@ -499,6 +517,21 @@ describe('CNT-14 the alt text of a post (ADR-053)', () => {
       'أرشيف مناقصات الثلاثاء 1 ديسمبر 2026: 1,237 مناقصة. أكتر القطاعات: مقاولات (310)، أجهزة طبية (120)، أجهزة حاسب وبرمجيات (95). مناقصات مصر',
     );
     expect(buildArchiveAltText({ ...archive, sectors: [] })).toBe('أرشيف مناقصات الثلاثاء 1 ديسمبر 2026: 1,237 مناقصة. مناقصات مصر');
+  });
+
+  it(`CNT-14 RV59-02 the archive post with long sector names leaves its last sectors out, never the end`, () => {
+    const name = (n: number) => `قطاع ${n} ${'ك'.repeat(140)}`;
+    const archive = {
+      date: '2026-12-01',
+      tender_count: 1237,
+      sectors: [1, 2, 3].map((n) => ({ name: name(n), count: n })),
+      public_url: 'https://tenderegypt.com/ar/archive/2026-12-01',
+    };
+    const alt = buildArchiveAltText(archive);
+    expect(alt.length).toBeLessThanOrEqual(ALT_TEXT_MAX);
+    expect(alt).toBe(`أرشيف مناقصات الثلاثاء 1 ديسمبر 2026: 1,237 مناقصة. أكتر القطاعات: ${name(1)} (1)، ${name(2)} (2). مناقصات مصر`);
+    const huge = buildArchiveAltText({ ...archive, sectors: [{ name: 'ك'.repeat(500), count: 1 }] });
+    expect(huge).toBe('أرشيف مناقصات الثلاثاء 1 ديسمبر 2026: 1,237 مناقصة. مناقصات مصر');
   });
 });
 

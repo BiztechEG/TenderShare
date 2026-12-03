@@ -206,40 +206,71 @@ export const ALT_TEXT_PAID = 'تفاصيلها للمشتركين';
 /**
  * A tender's alt text (CNT-14, ADR-053): what it is, from whom (free only, as its caption), where and until when, from
  * the API's values only. It describes the post, not the drawing, so it stays true for any image. A part with no value
- * is dropped; a title that makes it longer than ALT_TEXT_MAX is shortened with "…".
+ * is dropped. Longer than ALT_TEXT_MAX, its parts are shortened with "…" in turn, title, entity, sector, city, then
+ * type, until it fits; the deadline, the paid line and the site's name are never cut (RV59-02).
  */
 export function buildAltText(tender: Tender, entityNameMode: EntityNameMode): string {
   const paid = tender.access === 'paid';
   if (paid) refuseHiddenFields(tender);
-  const type = text(tender.type) ?? GENERIC_TYPE;
-  const sector = text(tender.sector);
-  const city = text(tender.city);
-  const title = text(tender.title)?.replace(/[.،\s]+$/u, '') ?? null;
-  const entity = paid ? null : ((entityNameMode === 'real' ? text(tender.entity) : null) ?? GENERIC_ENTITY);
-  // A sector named "قطاع …" on the site keeps its own word, never "قطاع قطاع".
-  const where = known([sector && (sector.startsWith('قطاع') ? sector : `قطاع ${sector}`), city && `في ${city}`], '، ');
-  const write = (shown: string | null) =>
-    [known([type, entity && `من ${entity}`, shown && forTitle(shown)], ' '), where, `متاحة لحد ${longDate(tender.deadline)}`, paid ? ALT_TEXT_PAID : null, ALT_TEXT_END]
+  const shown = {
+    type: text(tender.type) ?? GENERIC_TYPE,
+    entity: paid ? null : ((entityNameMode === 'real' ? text(tender.entity) : null) ?? GENERIC_ENTITY),
+    title: text(tender.title)?.replace(/[.،\s]+$/u, '') ?? null,
+    sector: text(tender.sector),
+    city: text(tender.city),
+  };
+  const write = () => {
+    const { type, entity, title, sector, city } = shown;
+    // A sector named "قطاع …" on the site keeps its own word, never "قطاع قطاع".
+    const where = known([sector && (sector.startsWith('قطاع') ? sector : `قطاع ${sector}`), city && `في ${city}`], '، ');
+    return [known([type, entity && `من ${entity}`, title && forTitle(title)], ' '), where, `متاحة لحد ${longDate(tender.deadline)}`, paid ? ALT_TEXT_PAID : null, ALT_TEXT_END]
       .filter((part): part is string => Boolean(part))
       .join('. ');
-  const whole = write(title);
-  if (whole.length <= ALT_TEXT_MAX || title === null) return whole.slice(0, ALT_TEXT_MAX);
-  const room = Math.max(0, title.length - (whole.length - ALT_TEXT_MAX) - 1);
-  const shortened = write(`${title.slice(0, room).trimEnd()}…`);
-  return shortened.slice(0, ALT_TEXT_MAX);
+  };
+  let alt = write();
+  const steps: ((over: number) => void)[] = [
+    (over) => (shown.title = shown.title && shorten(shown.title, over)),
+    (over) => (shown.entity = shown.entity && (shorten(shown.entity, over) ?? GENERIC_ENTITY)),
+    (over) => (shown.sector = shown.sector && shorten(shown.sector, over)),
+    (over) => (shown.city = shown.city && shorten(shown.city, over)),
+    (over) => (shown.type = shorten(shown.type, over) ?? GENERIC_TYPE),
+  ];
+  for (const step of steps) {
+    if (alt.length <= ALT_TEXT_MAX) break;
+    step(alt.length - ALT_TEXT_MAX);
+    alt = write();
+  }
+  return alt;
 }
 
-/** The archive post's alt text (CNT-14, ADR-053): its day, count and biggest sectors, from the archive endpoint */
+/**
+ * The archive post's alt text (CNT-14, ADR-053): its day, count and biggest sectors, from the archive endpoint. Longer
+ * than ALT_TEXT_MAX, its last sectors are left out, never the day, the count or the site's name (RV59-02).
+ */
 export function buildArchiveAltText(archive: Archive): string {
   const sectors = archive.sectors.slice(0, ARCHIVE_SECTORS).map((s) => `${s.name} (${amount(s.count)})`);
-  return [
-    `أرشيف مناقصات ${longDate(archive.date)}: ${amount(archive.tender_count)} مناقصة`,
-    sectors.length > 0 ? `أكتر القطاعات: ${sectors.join('، ')}` : null,
-    ALT_TEXT_END,
-  ]
-    .filter((part): part is string => Boolean(part))
-    .join('. ')
-    .slice(0, ALT_TEXT_MAX);
+  const write = (named: string[]) =>
+    [`أرشيف مناقصات ${longDate(archive.date)}: ${amount(archive.tender_count)} مناقصة`, named.length > 0 ? `أكتر القطاعات: ${named.join('، ')}` : null, ALT_TEXT_END]
+      .filter((part): part is string => Boolean(part))
+      .join('. ');
+  let alt = write(sectors);
+  while (alt.length > ALT_TEXT_MAX && sectors.length > 0) {
+    sectors.pop();
+    alt = write(sectors);
+  }
+  return alt;
+}
+
+/**
+ * A value made `over` characters shorter, with "…", cut between words when it can; null when too little would be left
+ * to say anything (RV59-02).
+ */
+function shorten(value: string, over: number, least = 12): string | null {
+  const room = value.length - over - 1;
+  if (room < least) return null;
+  const cut = value.slice(0, room);
+  const space = cut.lastIndexOf(' ');
+  return `${(space >= least ? cut.slice(0, space) : cut).trimEnd()}…`;
 }
 
 /** YYYY-MM-DD as "الخميس 10 ديسمبر 2026", Western digits. */

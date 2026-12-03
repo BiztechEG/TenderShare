@@ -46,8 +46,8 @@ interface Site {
   postCovered?: boolean;
   /** The page lists an older post's link above everything */
   oldPostLink?: boolean;
-  /** The image editor's alt text (CNT-14): none, or a panel whose Save does nothing */
-  altText?: 'none' | 'stuck';
+  /** The image editor's alt text (CNT-14): none, a panel whose Save does nothing, or one whose field has another name (RV59-01) */
+  altText?: 'none' | 'stuck' | 'unknown-field';
 }
 
 /**
@@ -100,7 +100,8 @@ document.getElementById('start').onclick = () => {
       if (document.getElementById('alt')) document.getElementById('alt').onclick = () => {
         const p = document.createElement('div'); p.id = 'altPanel';
         p.style.cssText = 'position:fixed;inset:0;z-index:5;background:#fff';
-        p.innerHTML = '<label>Alternative text<textarea id="altField"></textarea></label><button id="altSave">Save</button><button id="altCancel">Cancel</button>';
+        const label = ${JSON.stringify(site.altText ?? '')} === 'unknown-field' ? 'Describe this image' : 'Alternative text';
+        p.innerHTML = '<label>' + label + '<textarea id="altField"></textarea></label><button id="altSave">Save</button><button id="altCancel">Cancel</button>';
         document.body.append(p);
         document.getElementById('altSave').onclick = () => {
           if (${JSON.stringify(site.altText ?? '')} === 'stuck') return;
@@ -349,7 +350,7 @@ describe('CNT-14 the LinkedIn image alt text (ADR-053)', { timeout: 30_000 }, ()
     expect(site.posted[0]!.alt).toBe('');
   });
 
-  it.each(['none', 'stuck'] as const)('CNT-14 publishes without it, and logs why, when the alt text cannot be set (%s)', async (altText) => {
+  it.each(['none', 'stuck', 'unknown-field'] as const)('CNT-14 publishes without it, and logs why, when the alt text cannot be set (%s)', async (altText) => {
     const site = fakeLinkedIn({ altText });
     const errors: string[] = [];
     expect(await publisher(site.browser, tempDir(), errors).publisher.publish(claimed({ altText: ALT }), () => true)).toBe(
