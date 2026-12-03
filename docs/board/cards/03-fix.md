@@ -173,7 +173,7 @@ can do the same.
 - 2026-12-02 [created] Found while running the full suite for EXT-01: ENV-05 failed on the settings check, not the database
 
 ## FIX-09 · A post without an image breaks its line on the board
-> status: review | priority: P2 | layer: ui | size: S | phase: 4 | depends: FIX-07
+> status: done | priority: P2 | layer: ui | size: S | phase: 4 | depends: FIX-07
 
 The supervisor's screenshot on 2026-12-03: on the board's side lists (approved, published, attention) the Telegram
 post with no image (PUB-01's 09:00 "مناقصات النهارده" message) shows "📋 ..." as its name and its time and platform
@@ -191,3 +191,4 @@ the history page keep their image's cell and are not hit.
 - 2026-12-03 [created] The supervisor's screenshot: the Telegram-only post's line on the approved list is broken; cause found in `sideItem`
 - 2026-12-03 [start] On `EXT-01-stories`'s working tree, EXT-01 not committed yet (it touches the same `page.ts`); the branch `FIX-09-image-less-line` is made from EXT-01's commit when the supervisor says commit, FIX-09's part kept apart as a patch
 - 2026-12-03 [done] `sideItem` in `src/engine/board/page.ts` puts a plain "نص" square (`.thumb.none`, 44px) in the image's place when a post has no image, so its name and line keep their columns on the approved, published and attention lists (one function draws all three). Test: `npx vitest run test/board.test.ts -t FIX-09` (an approved and a published Telegram-only post: the mark, no image link). Looked at in Chromium with an image-less post under one with an image. By hand: `npm start`, the day's Telegram message on the board's side
+- 2026-12-03 [approved] the supervisor, by merging pull request #57 (into `EXT-01-stories`, stacked); it reaches main with CNT-14's branch

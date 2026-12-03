@@ -7,7 +7,7 @@ description: Requirements from docs/requirements.md, EXT module. After the first
 ---
 
 ## EXT-01 · Stories
-> status: review | priority: P3 | layer: core, ui | size: M | phase: 6 | depends: PUB-03
+> status: done | priority: P3 | layer: core, ui | size: M | phase: 6 | depends: PUB-03
 
 - [x] A 1080×1920 version of each design: free tender, paid teaser and the archive post, from `templates/story.html` with the post's values from the API only; samples approved by the supervisor before the publishing part
 - [x] Every post with an image on Instagram or Facebook gets a story target there, one minute after its post, approved with it and under the same rules (deadline, end, kill switch, platform switch, retries, unknown, alerts) (ADR-051)
@@ -30,6 +30,7 @@ description: Requirements from docs/requirements.md, EXT module. After the first
 - 2026-12-03 [fix] RV58-03: "شيل الستوري" shows beside a failed story while any of the post's posts has not gone out, wherever it is on the board
 - 2026-12-03 [note] RV58-04 waits on the supervisor: the bot sends no "published" message with a link for any post, so the criterion on the bot showing a story's state and link is not met as written
 - 2026-12-03 [decision] ADR-054: the supervisor chose to keep the bot as it is: no "published" message or link for any post; a story is named apart in its approval message and alerts, its link is on the board and the history page; the criterion corrected
+- 2026-12-03 [approved] the supervisor, by merging pull request #56 (squash); the batch 58 fixes and ADR-054 go to main with CNT-14's branch
 
 ## EXT-02 · Weekly report
 > status: todo | priority: P3 | layer: core | size: S | phase: 6 | depends: PUB-02
