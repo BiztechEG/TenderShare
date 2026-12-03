@@ -6,7 +6,7 @@ import { createBackup } from './engine/db/backup.ts';
 import { type Db, openDatabase, runSchemaSteps, type SchemaOwner } from './engine/db/database.ts';
 import { ENGINE_SCHEMA } from './engine/db/steps.ts';
 import type { Logger } from './engine/logger.ts';
-import { PLATFORM_NAMES, type Platform } from './engine/platforms.ts';
+import { PLATFORM_NAMES, type Platform, targetName } from './engine/platforms.ts';
 import type { IdeaActions } from './engine/posts/actions.ts';
 import { createPosts, type Expired, type Interrupted, type KindRule, type Posts } from './engine/posts/posts.ts';
 import { createPublishing, type Publisher } from './engine/publish/publisher.ts';
@@ -146,9 +146,9 @@ export async function startProgram(options: ProgramOptions): Promise<Program> {
     throw new StartError(`The posts left publishing at the last stop could not be settled: ${reason(err)}`);
   }
   for (const found of interrupted) {
-    if (found.link !== null) log.info(`Post ${found.post.id} on ${found.target.platform} was being published at the last stop and had its link: published, ${found.link}`);
+    if (found.link !== null) log.info(`Post ${found.post.id} on ${found.target.platform}${found.target.format === 'story' ? ' story' : ''} was being published at the last stop and had its link: published, ${found.link}`);
     else {
-      log.warn(`Post ${found.post.id} on ${found.target.platform} was being published at the last stop: unknown, never sent again by itself`);
+      log.warn(`Post ${found.post.id} on ${found.target.platform}${found.target.format === 'story' ? ' story' : ''} was being published at the last stop: unknown, never sent again by itself`);
       alert(interruptedText(found));
     }
   }
@@ -227,13 +227,13 @@ export const BOT_JOB = 'telegram-offer';
 
 /** The admin's alert for a target found `publishing` at start, with no link saved (PUB-06) */
 export function interruptedText({ post, target }: Interrupted): string {
-  const where = `البوست ${post.id} على ${PLATFORM_NAMES[target.platform]} (ميعاده ${target.at.replace('T', ' ')})`;
-  return `${where} كان بيتنشر لما البرنامج وقف، ومش معروف اتنشر ولا لأ: بص على ${PLATFORM_NAMES[target.platform]}. لو لقيته سجّل لينكه في البورد، ولو مش موجود اديله ميعاد جديد. مش هيتبعت تاني لوحده`;
+  const where = `البوست ${post.id} على ${targetName(target)} (ميعاده ${target.at.replace('T', ' ')})`;
+  return `${where} كان بيتنشر لما البرنامج وقف، ومش معروف اتنشر ولا لأ: بص على ${targetName(target)}. لو لقيته سجّل لينكه في البورد، ولو مش موجود اديله ميعاد جديد. مش هيتبعت تاني لوحده`;
 }
 
 /** The admin's alert for a target that will not go out */
 export function expiredText({ post, target, closedAt, reason }: Expired): string {
-  const where = `البوست ${post.id} على ${PLATFORM_NAMES[target.platform]} (ميعاده ${target.at.replace('T', ' ')})`;
+  const where = `البوست ${post.id} على ${targetName(target)} (ميعاده ${target.at.replace('T', ' ')})`;
   if (reason === 'limit')
     return `${where} ماتنشرش: ${PLATFORM_NAMES[target.platform]} وصل لحده في اليوم ده (DAILY_LIMIT_${target.platform.toUpperCase()}). اديله ميعاد في يوم تاني من البورد ووافق عليه تاني، أو شيله`;
   if (reason === 'missed')

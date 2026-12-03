@@ -12,6 +12,11 @@ export interface SchemaStep {
   step: number;
   name: string;
   sql: string;
+  /**
+   * A step that rebuilds a table other tables point at (SQLite changes a column's rule only by making the table again):
+   * foreign keys are off while it runs, as SQLite requires, and every reference is checked before it is recorded.
+   */
+  foreignKeysOff?: boolean;
 }
 
 /** The engine's steps, then the idea's: each owner numbers its own from 1. */
@@ -69,13 +74,22 @@ export function runSchemaSteps(db: Db, owners: readonly SchemaOwner[]): string[]
   for (const { owner, steps } of owners) {
     for (const s of steps) {
       if (applied.some((row) => row.owner === owner && row.step === s.step)) continue;
+      // Foreign keys can only be turned off outside a transaction; they are put back as they were whatever happens.
+      const keysBefore = s.foreignKeysOff ? db.pragma('foreign_keys', { simple: true }) : null;
       try {
+        if (s.foreignKeysOff) db.pragma('foreign_keys = OFF');
         db.transaction(() => {
           db.exec(s.sql);
+          if (s.foreignKeysOff) {
+            const broken = db.pragma('foreign_key_check') as unknown[];
+            if (broken.length > 0) throw new Error(`it would leave ${broken.length} broken reference${broken.length === 1 ? '' : 's'}`);
+          }
           record.run(owner, s.step, s.name, new Date().toISOString());
         })();
       } catch (err) {
         throw new SchemaError(`${owner} step ${s.step} "${s.name}" failed: ${(err as Error).message}`);
+      } finally {
+        if (keysBefore !== null) db.pragma(`foreign_keys = ${keysBefore ? 'ON' : 'OFF'}`);
       }
       ran.push(`${owner} ${s.step} ${s.name}`);
     }

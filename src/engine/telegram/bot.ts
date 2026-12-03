@@ -3,7 +3,7 @@ import path from 'node:path';
 import { Bot, type BotConfig, type Context, GrammyError, InlineKeyboard, InputFile } from 'grammy';
 import type { Db } from '../db/database.ts';
 import type { Logger } from '../logger.ts';
-import { PLATFORM_NAMES } from '../platforms.ts';
+import { PLATFORM_NAMES, targetName } from '../platforms.ts';
 import { adminActions, type IdeaActions } from '../posts/actions.ts';
 import { type Post, PostRefused, type Posts } from '../posts/posts.ts';
 
@@ -61,16 +61,16 @@ export function createApprovalBot(options: ApprovalBotOptions) {
   };
   const confirmReject = (post: Post) => new InlineKeyboard().text('أيوه، ارفضه', data('reject', post)).text('رجوع', data('back', post));
 
-  /** The post as the admin approves it: what it is, each waiting platform's time, and its captions */
+  /** The post as the admin approves it: what it is, each waiting platform's time and its story's (EXT-01), and its captions */
   function postText(post: Post, imageMissing: boolean): string {
     const waiting = post.targets.filter((t) => t.state === 'prepared');
     const head = [`بوست ${post.id} · نسخة ${post.revision}: مستني موافقتك`, describe(post)];
-    for (const t of waiting) head.push(`${PLATFORM_NAMES[t.platform]}: ${t.at.replace('T', ' ')}`);
+    for (const t of waiting) head.push(`${targetName(t)}: ${t.at.replace('T', ' ')}`);
     if (post.endsAt) head.push(`آخره ${post.endsAt.replace('T', ' ')}`);
     if (imageMissing) head.push('(صورة البوست مش موجودة على الجهاز: بص عليه في البورد)');
-    // Platforms with the same caption are shown once.
+    // Platforms with the same caption are shown once; a story has none.
     const captions = new Map<string, string[]>();
-    for (const t of waiting) {
+    for (const t of waiting.filter((w) => w.format === 'feed')) {
       const caption = post.captions[t.platform] ?? '';
       captions.set(caption, [...(captions.get(caption) ?? []), PLATFORM_NAMES[t.platform]]);
     }

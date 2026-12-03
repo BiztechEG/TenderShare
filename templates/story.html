@@ -1,0 +1,113 @@
+<!doctype html>
+<!--
+  A tender's story, 1080×1920 (EXT-01, ADR-051): the feed post's design laid out tall, the same values. Filled by
+  src/tenders/render/feed.ts (storyHtml). A slot in two braces is text (escaped), in three braces markup the code builds.
+  Every number and date comes from the API. The top 250 and the bottom 270 pixels hold no text: Instagram and Facebook
+  draw their own bars there. A story has no link, so the site's address and the WhatsApp number are written.
+-->
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<style>
+  @font-face { font-family: 'Cairo'; src: url(data:font/ttf;base64,{{{font}}}) format('truetype'); font-weight: 200 1000; }
+  :root { --orange: #F55601; --navy: #1F2A44; --beige: #F6EFE4; --card: #FFFFFF; --muted: #5B6478; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 1080px; height: 1920px; }
+  body { font-family: 'Cairo', sans-serif; background: var(--beige); color: var(--navy); display: flex; flex-direction: column; overflow: hidden; }
+  main { flex: 1; display: flex; flex-direction: column; padding: 250px 64px 40px; min-height: 0; }
+
+  .top { display: flex; align-items: center; justify-content: space-between; gap: 32px; height: 96px; }
+  .logo { flex-shrink: 0; }
+  .logo img { height: 96px; width: auto; display: block; }
+  .wordmark { font-size: 50px; font-weight: 900; line-height: 1; }
+  .wordmark span { color: var(--orange); }
+  .badge { background: var(--orange); color: #fff; font-size: 34px; font-weight: 800; line-height: 1; padding: 16px 34px 20px; border-radius: 999px; white-space: nowrap; overflow: hidden; min-width: 0; }
+
+  .title { margin-top: 40px; font-size: 72px; font-weight: 900; line-height: 1.32; overflow-wrap: anywhere; }
+  .sub { margin-top: 12px; font-size: 36px; font-weight: 600; color: var(--muted); line-height: 1.4; white-space: nowrap; overflow: hidden; }
+
+  .photo { position: relative; flex: 1; min-height: 0; margin-top: 36px; border-radius: 40px; overflow: hidden; background: linear-gradient(135deg, #2B3A5C 0%, var(--navy) 55%, #14203A 100%); }
+  .photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .photo .placeholder { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: rgba(255,255,255,0.22); font-size: 130px; font-weight: 900; }
+  .photo .lock { position: absolute; top: 28px; right: 28px; display: flex; align-items: center; gap: 12px; background: var(--navy); color: #fff; font-size: 42px; font-weight: 900; line-height: 1; padding: 18px 34px 22px; border-radius: 999px; box-shadow: 0 6px 18px rgba(0,0,0,0.25); }
+  .photo .lock .icon { width: 44px; height: 44px; color: var(--orange); }
+  .photo .label { position: absolute; left: 26px; bottom: 24px; background: rgba(31,42,68,0.72); color: #fff; font-size: 24px; font-weight: 600; padding: 6px 18px 9px; border-radius: 999px; }
+
+  /* The cards one under another: the tall page has the room, and each value reads on its own line. */
+  .cards { display: flex; flex-direction: column; gap: 18px; margin-top: 36px; }
+  .card { display: flex; align-items: baseline; justify-content: space-between; gap: 28px; background: var(--card); border-radius: 28px; padding: 20px 34px 24px; border-right: 10px solid var(--orange); box-shadow: 0 6px 18px rgba(31,42,68,0.08); }
+  .card .k { font-size: 30px; font-weight: 700; color: var(--orange); line-height: 1.4; white-space: nowrap; flex-shrink: 0; }
+  .card .v { font-size: 40px; font-weight: 800; line-height: 1.35; white-space: nowrap; min-width: 0; text-align: left; }
+  .card.locked { border-right-color: var(--navy); }
+  .card .v .icon { width: 36px; height: 36px; color: var(--orange); vertical-align: -4px; margin-left: 10px; }
+  .card .v.wrap { white-space: normal; overflow-wrap: anywhere; }
+
+  .cta { margin-top: 30px; font-size: 38px; font-weight: 800; text-align: center; line-height: 1.4; }
+  .cta span { color: var(--orange); }
+
+  footer { height: 400px; background: var(--navy); color: #fff; display: flex; flex-direction: column; align-items: center; gap: 6px; padding-top: 34px; font-weight: 700; }
+  footer .site { font-size: 46px; font-weight: 900; }
+  footer .wa { direction: ltr; font-size: 40px; }
+  footer .wa span { color: var(--orange); }
+</style>
+</head>
+<body>
+<main>
+  <div class="top">
+    <div class="logo">{{{logo}}}</div>
+    <div class="badge">{{badge}}</div>
+  </div>
+  <h1 class="title">{{title}}</h1>
+  <p class="sub">{{sub}}</p>
+  <div class="photo">{{{photo}}}{{{lock}}}<span class="label">صورة توضيحية</span></div>
+  <div class="cards">{{{cards}}}</div>
+  <p class="cta">التفاصيل كاملة على <span>موقعنا</span></p>
+</main>
+<footer>
+  <div class="site">{{site}}</div>
+  <div class="wa"><span>WhatsApp</span> {{whatsapp}}</div>
+</footer>
+<script>
+  // Fits the story's text after the font has loaded, as the feed post does: text is never cut inside a word, so a
+  // number or a date is shown whole or not at all. The title may take three lines here. Returns { titleLines, problems }.
+  window.fitPost = () => {
+    const problems = [];
+    const px = (el) => parseFloat(getComputedStyle(el).fontSize);
+    const lines = (el) => Math.round(el.clientHeight / parseFloat(getComputedStyle(el).lineHeight));
+    const wide = (el) => el.scrollWidth > el.clientWidth + 1;
+    const shrink = (el, from, to, tooBig) => {
+      for (let size = from; tooBig() && size > to; size -= 1) el.style.fontSize = `${size - 1}px`;
+    };
+    const dropWords = (el, name, tooBig) => {
+      const words = el.textContent.trim().split(' ');
+      while (tooBig() && words.length > 1) {
+        words.pop();
+        el.textContent = `${words.join(' ')} …`;
+      }
+      if (tooBig()) problems.push(`the ${name} does not fit`);
+    };
+
+    const title = document.querySelector('.title');
+    const titleTooBig = () => lines(title) > 3;
+    shrink(title, px(title), 48, titleTooBig);
+    dropWords(title, 'title', titleTooBig);
+
+    const badge = document.querySelector('.badge');
+    shrink(badge, px(badge), 24, () => wide(badge));
+    dropWords(badge, 'type', () => wide(badge));
+    const sub = document.querySelector('.sub');
+    shrink(sub, px(sub), 26, () => wide(sub));
+    dropWords(sub, 'sub-line', () => wide(sub));
+
+    for (const value of document.querySelectorAll('.card .v')) {
+      shrink(value, px(value), 26, () => wide(value));
+      if (wide(value)) value.classList.add('wrap');
+      if (wide(value)) problems.push(`the card value "${value.textContent}" does not fit`);
+    }
+    const main = document.querySelector('main');
+    if (main.scrollHeight > main.clientHeight + 1) problems.push('the story is taller than its page');
+    return { titleLines: lines(title), problems };
+  };
+</script>
+</body>
+</html>

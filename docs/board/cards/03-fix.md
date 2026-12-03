@@ -154,3 +154,20 @@ they are (APR-01, APR-03, APR-04, APR-07): the page's layout only, redesigned li
 - 2026-12-01 [note] Checked by eye during the live redesign at 1440 and 1024 wide (screenshots shown to the supervisor); the supervisor said the board fits ("البورد مناسبة")
 - 2026-12-01 [fix] Review batch 52: the history page's image window shows the captions of all the post's platforms, a rejected post's too (RV52-01); tests for one platform's own day and time and for a full time coming first (RV52-05); the criteria say the 14-day cap and the rule line as written (RV52-02, RV52-03)
 - 2026-12-02 [approved] the supervisor, after the squash merge of pull request #47
+
+## FIX-08 · A program test reads the repository's .env
+> status: todo | priority: P3 | layer: core | size: S | phase: 6 | depends: ENV-05
+
+Found while doing EXT-01 (2026-12-02). `test/program.test.ts` ("a database that cannot be opened", ENV-05) runs
+`src/main.ts` from the repository's root, so main reads the repository's own `.env` for every setting the test does not
+set. With EXT-01 a daily limit counts stories (ADR-052): the supervisor's `.env` (`DAILY_LIMIT_FACEBOOK=4`) fails the
+settings check first, and the test fails on that, not on the database it checks. Any setting in a developer's `.env`
+can do the same.
+
+- [ ] The test runs main from a temporary root with no `.env` (`linkedRoot()`, as FIX-06's test does), so only the
+  settings it gives are read
+- [ ] It still checks the exit, the reason on stderr and the line in `DATA_DIR`'s log
+- [ ] The full suite passes with any `.env` in the repository (checked with a low daily limit there)
+
+#### Log
+- 2026-12-02 [created] Found while running the full suite for EXT-01: ENV-05 failed on the settings check, not the database

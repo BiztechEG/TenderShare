@@ -11,3 +11,15 @@ export const PLATFORM_NAMES: Record<Platform, string> = {
   linkedin: 'لينكدإن',
   whatsapp: 'واتساب',
 };
+
+/** The platforms whose official API takes a story (EXT-01, ADR-051): a post there gets a story target too */
+export const STORY_PLATFORMS: readonly Platform[] = ['facebook', 'instagram'];
+
+/** What a target publishes on its platform (ADR-051): the post itself, or its story */
+export const FORMATS = ['feed', 'story'] as const;
+export type Format = (typeof FORMATS)[number];
+
+/** A target's name as the admin reads it: the platform's, or "ستوري" and the platform's for a story */
+export function targetName(target: { platform: Platform; format: Format }): string {
+  return target.format === 'story' ? `ستوري ${PLATFORM_NAMES[target.platform]}` : PLATFORM_NAMES[target.platform];
+}

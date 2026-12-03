@@ -9,8 +9,8 @@ import { type Post, PostRefused, type Posts } from '../engine/posts/posts.ts';
 import type { Job } from '../engine/schedule/scheduler.ts';
 import { amount, buildArchiveCaption, followLine, longDate } from './content/caption.ts';
 import { inCairo } from './dates.ts';
-import { archiveHtml } from './render/archive.ts';
-import { createRenderer, type Renderer } from './render/feed.ts';
+import { archiveHtml, archiveStoryHtml } from './render/archive.ts';
+import { createRenderer, type Renderer, STORY_SIZE } from './render/feed.ts';
 import { type FetchFn, getArchive, SiteError } from './site/client.ts';
 import { type Archive, ContractError } from './site/contract.ts';
 import { REQUEST_TIMEOUT_MS } from './site/daily-fetch.ts';
@@ -89,8 +89,11 @@ export function createArchivePost(options: ArchivePostOptions): ArchivePost {
   async function post(day: string, time: string, archive: Archive): Promise<number | null> {
     const browser = await renderer();
     let png: Buffer;
+    let storyPng: Buffer;
     try {
       ({ png } = await browser.render(archiveHtml(archive)));
+      // Its story: the same design laid out tall (EXT-01, ADR-051).
+      ({ png: storyPng } = await browser.render(archiveStoryHtml(archive), STORY_SIZE));
     } finally {
       await browser.close();
     }
@@ -98,20 +101,26 @@ export function createArchivePost(options: ArchivePostOptions): ArchivePost {
     mkdirSync(dir, { recursive: true });
     let file = path.join(dir, 'archive.png');
     for (let n = 2; existsSync(file); n++) file = path.join(dir, `archive-${n}.png`);
-    writeFileSync(file, png);
+    const story = file.replace(/\.png$/, '-story.png');
+    const drop = () => {
+      rmSync(file, { force: true });
+      rmSync(story, { force: true });
+    };
     // The post and the mark that the day is done, or neither; an image no post shows is not kept (RV22-04).
     let id: number | null;
     try {
-      id = save(day, time, archive, file);
+      writeFileSync(file, png);
+      writeFileSync(story, storyPng);
+      id = save(day, time, archive, file, story);
     } catch (err) {
-      rmSync(file, { force: true });
+      drop();
       throw err;
     }
-    if (id === null) rmSync(file, { force: true });
+    if (id === null) drop();
     return id;
   }
 
-  function save(day: string, time: string, archive: Archive, file: string): number | null {
+  function save(day: string, time: string, archive: Archive, file: string, story: string): number | null {
     const platforms = onPlatforms();
     if (platforms.length === 0) return null;
     return db.transaction(() => {
@@ -126,6 +135,7 @@ export function createArchivePost(options: ArchivePostOptions): ArchivePost {
             }),
           ),
           image: file,
+          storyImage: story,
           items: [{ kind: ITEM, id: day }],
           // Due at once: an archive post waits for its approval, not for a time (ADR-008).
           targets: platforms.map((platform) => ({ platform, at: `${day}T${time}` })),

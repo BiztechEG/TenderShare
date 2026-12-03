@@ -593,3 +593,155 @@ describe('FIX-07 the board as its approved mockup', () => {
   });
 });
 
+describe("EXT-01 a post's story on the board (ADR-051, ADR-052)", () => {
+  const STORY_PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a]);
+  /** A post at 10:00 on Telegram, Facebook and Instagram with its story image, on a board whose clock can be set */
+  function storyBoard() {
+    let now = new Date('2026-11-27T08:00');
+    const db = postsDb();
+    const posts = createPosts(db, { kinds: TEST_KINDS, now: () => now });
+    const dir = mkdtempSync(path.join(tmpdir(), 'tendershare-story-'));
+    cleanup.push(() => rmSync(dir, { recursive: true, force: true }));
+    const image = path.join(dir, '1.png');
+    const storyImage = path.join(dir, '1-story.png');
+    writeFileSync(image, Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+    writeFileSync(storyImage, STORY_PNG);
+    const app = buildBoardServer({ version: 't', posts });
+    cleanup.push(() => app.close());
+    const id = posts.create(ready({ image, storyImage, targets: (['telegram', 'facebook', 'instagram'] as const).map((platform) => ({ platform, at: '2026-11-27T10:00' })) }));
+    const get = async (url = '/') => (await app.inject({ method: 'GET', url })).body;
+    const act = (name: string, form: Record<string, string>) =>
+      app.inject({ method: 'POST', url: `/posts/${id}/${name}`, headers: { 'content-type': 'application/x-www-form-urlencoded', 'hx-request': 'true' }, payload: new URLSearchParams(form).toString() });
+    /** A target's state as its publisher would leave it */
+    const setState = (platform: string, format: string, state: string, error: string | null = null) =>
+      db.prepare('UPDATE post_targets SET state = ?, last_error = ? WHERE post_id = ? AND platform = ? AND format = ?').run(state, error, id, platform, format);
+    const rows = () => posts.get(id)!.targets.map((t) => `${t.platform} ${t.format} ${t.at.slice(11)} ${t.state}`);
+    return { db, posts, app, id, get, act, setState, rows, at: (t: string) => (now = new Date(t)) };
+  }
+  const section = (html: string, group: string) => html.split(`<section class="group ${group}">`)[1]!.split('</section>')[0]!;
+  const DROP = (revision: number) =>
+    `<button hx-post="/posts/1/drop-stories" hx-vals='{"revision": ${revision}}' class="small" hx-confirm="تشيل الستوري من البوست ده؟ البوست نفسه هيفضل زي ما هو.">شيل الستوري</button>`;
+  const STORY_LINE = (revision: number) =>
+    `<div class="story-line"><span class="label">الستوري</span> <span class="pn p-facebook">فيسبوك</span> و<span class="pn p-instagram">إنستجرام</span> · بعد البوست بدقيقة <a href="/posts/1/story-image?r=${revision}" target="_blank" data-viewer title="كبّر صورة الستوري">شوف الستوري</a>${DROP(revision)}</div>`;
+
+  it("a waiting post shows its posts' time, and its story on a line of its own a minute after, its image a click away", async () => {
+    const { get } = storyBoard();
+    const html = await get();
+    expect(html).toContain('<span class="label">الميعاد</span> <b>النهارده 10:00 ص</b> <span class="chips">');
+    expect(html).toContain(STORY_LINE(1));
+    // A story has no caption, and follows its post's time: no form of the waiting post is about a story.
+    expect(html).toContain('<summary>الكابشن (تليجرام وفيسبوك وإنستجرام)</summary>');
+    expect(html.match(/<form hx-post="\/posts\/1\/caption">/g)).toHaveLength(3);
+    expect(html).not.toContain('name="format"');
+  });
+
+  it("serves the story's image, and 404 for a post with none", async () => {
+    const { app, posts, id } = storyBoard();
+    const res = await app.inject({ method: 'GET', url: `/posts/${id}/story-image?r=1` });
+    expect(res.statusCode).toBe(200);
+    expect(res.headers['content-type']).toBe('image/png');
+    expect(res.rawPayload).toEqual(STORY_PNG);
+    const plain = posts.create(ready({ items: [{ kind: 'tender', id: '502' }] }));
+    expect((await app.inject({ method: 'GET', url: `/posts/${plain}/story-image` })).statusCode).toBe(404);
+    expect((await app.inject({ method: 'GET', url: '/posts/999/story-image' })).statusCode).toBe(404);
+  });
+
+  it('is approved with its post and says so; the approved post keeps its story line in its edits', async () => {
+    const { act, id } = storyBoard();
+    const res = await act('approve', { revision: '1' });
+    expect(res.body).toContain('البوست 1 اتوافق عليه على تليجرام، فيسبوك، ستوري فيسبوك، إنستجرام، ستوري إنستجرام');
+    expect(columnOf(res.body, id)).toEqual(['متوافق عليه']);
+    const approved = section(res.body, 'approved');
+    expect(approved).toContain(
+      '<span class="mark m-go" aria-hidden="true">⏳</span> النهارده 10:00 ص · <span class="pn p-telegram">تليجرام</span> و<span class="pn p-facebook">فيسبوك</span> و<span class="pn p-instagram">إنستجرام</span> · ستوري <span class="pn p-facebook">فيسبوك</span> و<span class="pn p-instagram">إنستجرام</span>',
+    );
+    expect(approved).toContain(STORY_LINE(1));
+  });
+
+  it('"شيل الستوري" takes the stories off and keeps the post; its story image goes with them', async () => {
+    const { act, app, id, rows } = storyBoard();
+    const res = await act('drop-stories', { revision: '1' });
+    expect(res.body).toContain('البوست 1: الستوري اتشال');
+    expect(res.body).not.toContain('class="story-line"');
+    expect(rows()).toEqual([
+      'telegram feed 10:00 prepared',
+      'facebook feed 10:00 prepared',
+      'facebook story 10:01 rejected',
+      'instagram feed 10:00 prepared',
+      'instagram story 10:01 rejected',
+    ]);
+    expect((await app.inject({ method: 'GET', url: `/posts/${id}/story-image` })).statusCode).toBe(404);
+    const again = await act('drop-stories', { revision: '2' });
+    expect(again.body).toContain('class="flash err"');
+    expect(again.body).toContain('البوست 1 مفيهوش ستوري');
+  });
+
+  it('a story that failed after its post went out is given its own time, the form saying it is the story', async () => {
+    const { posts, id, get, act, setState, rows, at } = storyBoard();
+    posts.approve(id, 1, 'board', 'admin');
+    at('2026-11-27T10:05');
+    for (const p of ['telegram', 'facebook', 'instagram']) setState(p, 'feed', 'published');
+    setState('instagram', 'story', 'published');
+    setState('facebook', 'story', 'failed', 'فيسبوك رفض: (#200) Permissions error');
+    const attention = section(await get(), 'attention');
+    expect(attention).toContain(
+      '<li><b>ستوري <span class="pn p-facebook">فيسبوك</span></b> · النهارده 10:01 ص<span class="state"><span class="mark m-bad" aria-hidden="true">✗</span> فشل: فيسبوك رفض: (#200) Permissions error</span>',
+    );
+    expect(attention).toContain('<form hx-post="/posts/1/time" class="inline"><input type="hidden" name="revision" value="1"><input type="hidden" name="platform" value="facebook"><input type="hidden" name="format" value="story">');
+    // Its post is out: the story alone is taken off with "شيله", the other button for a story beside its post.
+    expect(attention).not.toContain('drop-stories');
+    // A story has no caption to read.
+    expect(attention).not.toContain('<summary>الكابشن</summary>');
+
+    expect((await act('time', { revision: '1', platform: 'facebook', format: 'reel', day: '2026-11-27', time: '12:00' })).body).toContain('&quot;reel&quot; مش نوع نشر');
+    const res = await act('time', { revision: '1', platform: 'facebook', format: 'story', day: '2026-11-27', time: '12:00' });
+    expect(res.body).toContain('البوست 1: ميعاد ستوري فيسبوك اتحفظ');
+    expect(rows()).toEqual([
+      'telegram feed 10:00 published',
+      'facebook feed 10:00 published',
+      'facebook story 12:00 prepared',
+      'instagram feed 10:00 published',
+      'instagram story 10:01 published',
+    ]);
+  });
+
+  it('a story beside its post in "محتاج تدخلك" can be taken off alone', async () => {
+    const { posts, id, get, setState, at } = storyBoard();
+    posts.approve(id, 1, 'board', 'admin');
+    at('2026-11-27T10:05');
+    setState('facebook', 'feed', 'failed', 'x');
+    setState('facebook', 'story', 'failed', 'x');
+    expect(section(await get(), 'attention')).toContain(DROP(1));
+  });
+
+  it('an unknown story: the admin is asked before it goes again, and can record its link', async () => {
+    const { posts, id, get, act, setState, at } = storyBoard();
+    posts.approve(id, 1, 'board', 'admin');
+    at('2026-11-27T10:05');
+    setState('facebook', 'feed', 'published');
+    setState('facebook', 'story', 'unknown', 'فيسبوك رد بخطأ 502');
+    const attention = section(await get(), 'attention');
+    expect(attention).toContain(
+      '<form hx-post="/posts/1/published" class="inline"><input type="hidden" name="revision" value="1"><input type="hidden" name="platform" value="facebook"><input type="hidden" name="format" value="story"><input type="url" name="link" placeholder="لينك ستوري فيسبوك" required><button>لقيته: اتنشر</button></form>',
+    );
+    expect(attention).toContain('hx-confirm="اتأكدت إنه مش على ستوري فيسبوك؟ لو كان اتنشر هيتنشر مرتين."');
+    const link = 'https://www.facebook.com/stories/1/888';
+    expect((await act('published', { revision: '1', platform: 'facebook', format: 'story', link })).body).toContain('البوست 1: اتسجل إنه اتنشر على ستوري فيسبوك، ومش هيتبعت تاني');
+    expect(posts.get(id)!.targets.map((t) => [t.platform, t.format, t.state, t.externalId])).toContainEqual(['facebook', 'story', 'published', link]);
+  });
+
+  it('once out, its story is on a line of its own at its minute, with its link', async () => {
+    const { db, posts, id, get, at } = storyBoard();
+    posts.approve(id, 1, 'board', 'admin');
+    at('2026-11-27T10:05');
+    for (const t of posts.get(id)!.targets) publishedAt(db, t.id, '2026-11-27T08:01:00Z', `https://example.test/${t.platform}/${t.format}`);
+    const published = section(await get(), 'published');
+    expect(published).toContain(
+      '<span class="mark m-ok" aria-hidden="true">✓</span> 10:00 ص · <span class="pn p-telegram">تليجرام</span> و<span class="pn p-facebook">فيسبوك</span> و<span class="pn p-instagram">إنستجرام</span><br><span class="mark m-ok" aria-hidden="true">✓</span> 10:01 ص · ستوري <span class="pn p-facebook">فيسبوك</span> و<span class="pn p-instagram">إنستجرام</span>',
+    );
+    expect(published).toContain('<a class="p-facebook" href="https://example.test/facebook/story" target="_blank" rel="noreferrer">ستوري فيسبوك</a>');
+    // The captions read again are the posts', a story having none.
+    expect(published.match(/<p class="caption-name">/g)).toHaveLength(3);
+  });
+});
+

@@ -6,7 +6,7 @@ import path from 'node:path';
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import { checkImage, fitsInstagram, IMAGE_EXTENSIONS, imageFileInfo, type ImageInfo } from '../image.ts';
 import type { Logger } from '../logger.ts';
-import { PLATFORM_NAMES, PLATFORMS, type Platform } from '../platforms.ts';
+import { type Format, FORMATS, PLATFORM_NAMES, PLATFORMS, type Platform, targetName } from '../platforms.ts';
 import { adminActions, type IdeaActions } from '../posts/actions.ts';
 import { type Post, PostRefused, type Posts } from '../posts/posts.ts';
 import { historyPage, historyView } from './history.ts';
@@ -107,16 +107,18 @@ export function buildBoardServer(options: BoardOptions): FastifyInstance {
     html(reply, historyPage(historyView(posts, (request.query ?? {}) as Record<string, unknown>, { describe: pageOptions.describe, items: restoreItems, searchLabel, now: posts.now() }))),
   );
   app.get('/static/htmx.js', async (_request, reply) => reply.type('text/javascript; charset=utf-8').send(await readFile(HTMX_FILE)));
-  app.get<{ Params: { id: string } }>('/posts/:id/image', async (request, reply) => {
-    const post = posts.get(Number(request.params.id));
-    const type = post ? IMAGE_TYPES[path.extname(post.image).toLowerCase()] : undefined;
-    if (!post || !type) return reply.code(404).send();
+  /** A post's image, or its story's (EXT-01); a post or file not there is a 404 */
+  const sendImage = async (reply: FastifyReply, file: string | null | undefined) => {
+    const type = file ? IMAGE_TYPES[path.extname(file).toLowerCase()] : undefined;
+    if (!file || !type) return reply.code(404).send();
     try {
-      return reply.type(type).header('cache-control', 'no-store').send(await readFile(post.image));
+      return reply.type(type).header('cache-control', 'no-store').send(await readFile(file));
     } catch {
       return reply.code(404).send();
     }
-  });
+  };
+  app.get<{ Params: { id: string } }>('/posts/:id/image', async (request, reply) => sendImage(reply, posts.get(Number(request.params.id))?.image));
+  app.get<{ Params: { id: string } }>('/posts/:id/story-image', async (request, reply) => sendImage(reply, posts.get(Number(request.params.id))?.storyImage));
 
   /** Runs an action and answers with the board again and what came of it; a refusal is shown, not thrown */
   const act = (name: string, run: (id: number, revision: number, form: URLSearchParams, request: FastifyRequest) => Promise<string> | string) =>
@@ -140,6 +142,12 @@ export function buildBoardServer(options: BoardOptions): FastifyInstance {
     if (!(PLATFORMS as readonly string[]).includes(value)) throw new PostRefused(`"${value}" مش منصة`);
     return value as Platform;
   };
+  /** What the form is about on its platform (EXT-01): the post itself unless it says its story */
+  const format = (form: URLSearchParams): Format => {
+    const value = form.get('format') ?? 'feed';
+    if (!(FORMATS as readonly string[]).includes(value)) throw new PostRefused(`"${value}" مش نوع نشر`);
+    return value as Format;
+  };
   const admin = adminActions(posts, actions, 'board');
   act('approve', (id, revision) => admin.approve(id, revision));
   act('reject', (id, revision) => admin.reject(id, revision));
@@ -149,9 +157,9 @@ export function buildBoardServer(options: BoardOptions): FastifyInstance {
     return `البوست ${id}: كابشن ${PLATFORM_NAMES[p]} اتحفظ`;
   });
   act('time', (id, revision, form) => {
-    const p = platform(form);
-    posts.setTime(id, revision, p, timeOf(form), 'board');
-    return `البوست ${id}: ميعاد ${PLATFORM_NAMES[p]} اتحفظ`;
+    const target = { platform: platform(form), format: format(form) };
+    posts.setTime(id, revision, target.platform, timeOf(form), 'board', target.format);
+    return `البوست ${id}: ميعاد ${targetName(target)} اتحفظ`;
   });
   // One time for all the post's platforms still waiting or approved (APR-05)
   act('times', (id, revision, form) => {
@@ -160,9 +168,14 @@ export function buildBoardServer(options: BoardOptions): FastifyInstance {
   });
   // An unknown target the admin found on its platform (PUB-06, ADR-016)
   act('published', (id, revision, form) => {
-    const p = platform(form);
-    posts.markPublished(id, revision, p, form.get('link') ?? '', 'board');
-    return `البوست ${id}: اتسجل إنه اتنشر على ${PLATFORM_NAMES[p]}، ومش هيتبعت تاني`;
+    const target = { platform: platform(form), format: format(form) };
+    posts.markPublished(id, revision, target.platform, form.get('link') ?? '', 'board', target.format);
+    return `البوست ${id}: اتسجل إنه اتنشر على ${targetName(target)}، ومش هيتبعت تاني`;
+  });
+  // The post's stories taken off, the post kept (EXT-01, ADR-052)
+  act('drop-stories', (id, revision) => {
+    posts.dropStories(id, revision, 'board');
+    return `البوست ${id}: الستوري اتشال`;
   });
   act('platforms', (id, revision, form) => {
     const chosen = form.getAll('platform');

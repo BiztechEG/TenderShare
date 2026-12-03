@@ -287,3 +287,22 @@ A review of the first day's posts (S12): "مكتب الخبير... طارحة م
 - 2026-12-02 [fix] Review batch 55: direction marks before the title no longer hide "عملية" or "ال" (RV55-01); any Arabic letter, "ٱ" too, takes "ل" joined (RV55-02)
 - 2026-12-02 [note] Pull request #50 was squash-merged before the batch 55 fixes were committed; they reach `main` on the branch `CNT-13-review-fixes`
 - 2026-12-02 [approved] the supervisor, by merging pull request #50 (the sample caption included)
+
+## CNT-14 · Alt text on every published image, and the posts' search wording
+> status: todo | priority: P2 | layer: core | size: M | phase: 4 | depends: CNT-02, PUB-02, PUB-03, PUB-04
+
+The supervisor's message on 2026-12-02 (S14): Facebook shows the program's images with its own guessed alt text, "May be an image of text". Every place that takes an alt text gets one, and the posts get whatever helps them be found.
+
+- [ ] Each post's alt text is written from its values from the API only (ADR-003): for a free tender its type, entity (or "جهة كبيرة", CNT-05), title, sector, city and deadline; for a paid teaser only its public fields; for the archive post its day, count and top sectors; ending with "مناقصات مصر"
+- [ ] It is kept with the post, shown on the board, and goes with every image the platform lets it set: Facebook's photo (`alt_text_custom`), Instagram's post (`alt_text`), LinkedIn's image (its "Alternative text" field in the browser publisher), and the stories where the API takes it (EXT-01)
+- [ ] It is made again with a new image, a swap or the admin's own image (APR-08); within each platform's alt text limit
+- [ ] Telegram and WhatsApp take no alt text: left as they are, said in the card's done line
+- [ ] Search wording: the caption's first line names what the tender is and where (sector and city) before anything else, and the hashtags take the city as well as the sector (assumption below)
+- [ ] Tests per platform: the alt text sent, its limit, and a post without one still published (CNT-14)
+- [ ] Tried live on Facebook: the published image shows the program's alt text
+
+Assumption: "any SEO improvement" means the posts' own wording on the platforms (alt text, the first line, hashtags), not the site's pages; the site's link previews (title and image of `/s/{id}`) are site work and would be a card of their own. To confirm with the supervisor before the work starts.
+Assumption: Instagram's `alt_text` and Facebook's `alt_text_custom` are checked against Meta's current docs when the card starts; a field the API no longer takes is left out and said on the card.
+
+#### Log
+- 2026-12-02 [created] From the supervisor's message (S14)

@@ -158,7 +158,7 @@ describe('ENV-05 schema steps', () => {
 
   it("the engine's first step makes settings_state", () => {
     const d = db();
-    expect(runSchemaSteps(d, [ENGINE_SCHEMA])).toEqual(['engine 1 settings_state', 'engine 2 posts, post_items, post_targets and events', 'engine 3 bot_messages']);
+    expect(runSchemaSteps(d, [ENGINE_SCHEMA])).toEqual(['engine 1 settings_state', 'engine 2 posts, post_items, post_targets and events', 'engine 3 bot_messages', 'engine 4 stories: post_targets.format and posts.story_image']);
     const columns = (d.prepare('PRAGMA table_info(settings_state)').all() as { name: string }[]).map((c) => c.name);
     expect(columns).toEqual(['key', 'value', 'changed_at']);
   });
@@ -173,7 +173,7 @@ describe('APR-01 schema step 2 on an existing database', () => {
     before.close();
 
     const d = db(dir);
-    expect(runSchemaSteps(d, [ENGINE_SCHEMA])).toEqual(['engine 2 posts, post_items, post_targets and events', 'engine 3 bot_messages']);
+    expect(runSchemaSteps(d, [ENGINE_SCHEMA])).toEqual(['engine 2 posts, post_items, post_targets and events', 'engine 3 bot_messages', 'engine 4 stories: post_targets.format and posts.story_image']);
     expect(runSchemaSteps(d, [ENGINE_SCHEMA])).toEqual([]);
     expect(d.prepare('SELECT key, value FROM settings_state').all()).toEqual([{ key: 'kill_switch', value: 'off' }]);
     expect(tables(d)).toEqual(['bot_messages', 'events', 'post_items', 'post_targets', 'posts', 'schema_steps', 'settings_state']);
@@ -189,10 +189,82 @@ describe('APR-02 schema step 3 on an existing database', () => {
     before.close();
 
     const d = db(dir);
-    expect(runSchemaSteps(d, [ENGINE_SCHEMA])).toEqual(['engine 3 bot_messages']);
+    expect(runSchemaSteps(d, [ENGINE_SCHEMA])).toEqual(['engine 3 bot_messages', 'engine 4 stories: post_targets.format and posts.story_image']);
     expect(runSchemaSteps(d, [ENGINE_SCHEMA])).toEqual([]);
     expect(d.prepare('SELECT kind FROM posts').all()).toEqual([{ kind: 'tender' }]);
     const columns = (d.prepare('PRAGMA table_info(bot_messages)').all() as { name: string }[]).map((c) => c.name);
     expect(columns).toEqual(['id', 'post_id', 'revision', 'chat_id', 'message_id', 'sent_at', 'closed_at']);
+  });
+});
+
+describe('EXT-01 schema step 4 on an existing database (ADR-051)', () => {
+  it('a database made with engine steps 1 to 3 gets step 4 once: its targets keep their IDs and all they had, and are posts', () => {
+    const dir = tempDir();
+    const before = db(dir);
+    runSchemaSteps(before, [{ ...ENGINE_SCHEMA, steps: ENGINE_SCHEMA.steps.slice(0, 3) }]);
+    before.prepare("INSERT INTO posts (id, kind, revision, captions, image, created_at) VALUES (7, 'tender', 2, '{}', 'x.png', '2026-11-27T05:00:00Z')").run();
+    before
+      .prepare(
+        `INSERT INTO post_targets (id, post_id, platform, planned_at, state, approved_revision, approved_by, approved_at, external_id, attempts, last_error, screenshot)
+         VALUES (31, 7, 'facebook', '2026-11-27T10:00', 'published', 2, 'admin', '2026-11-27T07:00:00Z', 'https://www.facebook.com/1', 2, NULL, 'shot.png')`,
+      )
+      .run();
+    before.prepare("INSERT INTO post_targets (id, post_id, platform, planned_at, state) VALUES (32, 7, 'telegram', '2026-11-27T10:00', 'prepared')").run();
+    before.prepare("INSERT INTO events (at, post_id, target_id, revision, source, action) VALUES ('2026-11-27T08:00:01Z', 7, 31, 2, 'scheduler', 'published')").run();
+    before.close();
+
+    const d = db(dir);
+    expect(runSchemaSteps(d, [ENGINE_SCHEMA])).toEqual(['engine 4 stories: post_targets.format and posts.story_image']);
+    expect(runSchemaSteps(d, [ENGINE_SCHEMA])).toEqual([]);
+    expect(d.prepare('SELECT * FROM post_targets ORDER BY id').all()).toEqual([
+      {
+        id: 31,
+        post_id: 7,
+        platform: 'facebook',
+        format: 'feed',
+        planned_at: '2026-11-27T10:00',
+        state: 'published',
+        approved_revision: 2,
+        approved_by: 'admin',
+        approved_at: '2026-11-27T07:00:00Z',
+        external_id: 'https://www.facebook.com/1',
+        attempts: 2,
+        last_error: null,
+        screenshot: 'shot.png',
+      },
+      expect.objectContaining({ id: 32, platform: 'telegram', format: 'feed', state: 'prepared' }),
+    ]);
+    expect(d.prepare('SELECT story_image FROM posts').all()).toEqual([{ story_image: null }]);
+    expect(d.prepare('SELECT target_id FROM events').all()).toEqual([{ target_id: 31 }]);
+    expect(d.pragma('foreign_keys', { simple: true })).toBe(1);
+    expect(d.pragma('foreign_key_check')).toEqual([]);
+    expect(d.prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'post_targets' AND name = 'post_targets_state'").all()).toHaveLength(1);
+
+    // A story is a target beside its post on the same platform; never two of one, and nothing else.
+    const target = d.prepare("INSERT INTO post_targets (post_id, platform, format, planned_at, state) VALUES (7, ?, ?, '2026-11-27T10:01', 'prepared')");
+    target.run('facebook', 'story');
+    expect(() => target.run('facebook', 'story')).toThrow(/UNIQUE/);
+    expect(() => target.run('telegram', 'reel')).toThrow(/CHECK/);
+  });
+
+  it('a step that makes again a table others point at runs with foreign keys off, and is undone if it would break a reference', () => {
+    const d = db();
+    runSchemaSteps(d, [engine]);
+    d.prepare('INSERT INTO a (id) VALUES (1)').run();
+    d.prepare('INSERT INTO b (id, a_id) VALUES (1, 1)').run();
+    const remake = (sql: string): SchemaOwner => ({ owner: 'engine', steps: [...engine.steps, { step: 3, name: 'a again', foreignKeysOff: true, sql }] });
+
+    expect(() => runSchemaSteps(d, [remake('CREATE TABLE a_new (id INTEGER PRIMARY KEY); DROP TABLE a; ALTER TABLE a_new RENAME TO a;')])).toThrow(
+      'engine step 3 "a again" failed: it would leave 1 broken reference',
+    );
+    expect(d.prepare('SELECT id FROM a').all()).toEqual([{ id: 1 }]);
+    expect(recorded(d)).toHaveLength(2);
+    expect(d.pragma('foreign_keys', { simple: true })).toBe(1);
+
+    expect(runSchemaSteps(d, [remake('CREATE TABLE a_new (id INTEGER PRIMARY KEY); INSERT INTO a_new SELECT id FROM a; DROP TABLE a; ALTER TABLE a_new RENAME TO a;')])).toEqual([
+      'engine 3 a again',
+    ]);
+    expect(d.prepare('SELECT a_id FROM b').all()).toEqual([{ a_id: 1 }]);
+    expect(d.pragma('foreign_keys', { simple: true })).toBe(1);
   });
 });

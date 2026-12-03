@@ -1,7 +1,7 @@
 import { BACKUP_COPY_KEY } from '../db/backup.ts';
 import { captionProblem } from '../caption-limits.ts';
 import type { Db } from '../db/database.ts';
-import { PLATFORM_NAMES, PLATFORMS, type Platform } from '../platforms.ts';
+import { FORMATS, type Format, PLATFORM_NAMES, PLATFORMS, type Platform, STORY_PLATFORMS, targetName } from '../platforms.ts';
 
 /** A post's state on one platform (overview §3) */
 export const TARGET_STATES = ['prepared', 'approved', 'rejected', 'expired', 'publishing', 'published', 'failed', 'unknown'] as const;
@@ -36,6 +36,11 @@ export interface ReadyPost {
   captions: Partial<Record<Platform, string>>;
   /** The image file's full path */
   image: string;
+  /**
+   * The story's image file (EXT-01, ADR-051); with it the post gets a story on each of its platforms that takes one
+   * (STORY_PLATFORMS), a minute after the post there
+   */
+  storyImage?: string | null;
   items: Item[];
   targets: { platform: Platform; at: string }[];
 }
@@ -43,6 +48,8 @@ export interface ReadyPost {
 export interface Target {
   id: number;
   platform: Platform;
+  /** The post itself, or its story (ADR-051) */
+  format: Format;
   at: string;
   state: TargetState;
   approvedRevision: number | null;
@@ -59,8 +66,10 @@ export interface Post {
   revision: number;
   captions: Partial<Record<Platform, string>>;
   image: string;
+  /** The story's image (ADR-051); null for a post with no story, or whose stories the admin took away */
+  storyImage: string | null;
   items: Item[];
-  /** In the order of PLATFORMS */
+  /** In the order of PLATFORMS, a platform's post before its story */
   targets: Target[];
   createdAt: string;
 }
@@ -82,6 +91,8 @@ export interface PostEvent {
   at: string;
   /** The platform of its target; null for the whole post */
   platform: Platform | null;
+  /** Its target's format (ADR-051); null for the whole post */
+  format: Format | null;
   revision: number;
   source: Source;
   action: string;
@@ -92,6 +103,8 @@ export interface PostEvent {
 export interface NewContent {
   captions?: Partial<Record<Platform, string>>;
   image?: string;
+  /** The story's new image (ADR-051); left out, a post with a story takes the new image for it too */
+  storyImage?: string;
   items?: Item[];
 }
 
@@ -121,6 +134,8 @@ const UNSETTLED_SQL = UNSETTLED.map((s) => `'${s}'`).join(', ');
 const PUBLISHED_SQL = "'published', 'marked published'";
 /** A post's first time: the history page puts it on that day (APR-06) */
 const FIRST_AT_SQL = '(SELECT MIN(f.planned_at) FROM post_targets f WHERE f.post_id = p.id)';
+/** A story goes out this long after its post on the same platform (ADR-051) */
+export const STORY_AFTER_MINUTES = 1;
 
 interface PostRow {
   id: number;
@@ -129,12 +144,14 @@ interface PostRow {
   revision: number;
   captions: string;
   image: string;
+  story_image: string | null;
   created_at: string;
 }
 interface TargetRow {
   id: number;
   post_id: number;
   platform: Platform;
+  format: Format;
   planned_at: string;
   state: TargetState;
   approved_revision: number | null;
@@ -327,10 +344,13 @@ export function createPosts(db: Db, options: PostsOptions) {
         .prepare(`SELECT COUNT(*) AS n FROM post_targets WHERE platform = ? AND substr(planned_at, 1, 10) = ? AND id != ? AND state IN (${states.map(() => '?').join(', ')})`)
         .get(platform, at.slice(0, 10), except, ...states) as { n: number }
     ).n;
-  /** The platform's daily limit, when it has one and this target would pass it (PUB-04, ADR-039) */
-  const overLimit = (platform: Platform, at: string, states: readonly TargetState[], except: number): number | null => {
+  /**
+   * The platform's daily limit, when it has one and this target would pass it (PUB-04, ADR-039); `also` counts the
+   * targets before it in the same approval, a post's story with its post (ADR-052)
+   */
+  const overLimit = (platform: Platform, at: string, states: readonly TargetState[], except: number, also = 0): number | null => {
     const limit = Object.hasOwn(dailyLimits, platform) ? dailyLimits[platform] : undefined;
-    return limit !== undefined && dayCount(platform, at, states, except) >= limit ? limit : null;
+    return limit !== undefined && dayCount(platform, at, states, except) + also >= limit ? limit : null;
   };
   const checkLink = (link: string): string => {
     const text = link.trim();
@@ -352,8 +372,19 @@ export function createPosts(db: Db, options: PostsOptions) {
     const items = db.prepare('SELECT item_kind AS kind, item_id AS id FROM post_items WHERE post_id = ? ORDER BY rowid').all(row.id) as Item[];
     const targets = (db.prepare('SELECT * FROM post_targets WHERE post_id = ?').all(row.id) as TargetRow[])
       .map(toTarget)
-      .sort((a, b) => PLATFORMS.indexOf(a.platform) - PLATFORMS.indexOf(b.platform));
-    return { id: row.id, kind: row.kind, endsAt: row.ends_at, revision: row.revision, captions: JSON.parse(row.captions), image: row.image, items, targets, createdAt: row.created_at };
+      .sort((a, b) => PLATFORMS.indexOf(a.platform) - PLATFORMS.indexOf(b.platform) || FORMATS.indexOf(a.format) - FORMATS.indexOf(b.format));
+    return {
+      id: row.id,
+      kind: row.kind,
+      endsAt: row.ends_at,
+      revision: row.revision,
+      captions: JSON.parse(row.captions),
+      image: row.image,
+      storyImage: row.story_image,
+      items,
+      targets,
+      createdAt: row.created_at,
+    };
   };
 
   function get(id: number): Post | null {
@@ -374,7 +405,7 @@ export function createPosts(db: Db, options: PostsOptions) {
   const notStarted = (post: Post) => {
     const started = post.targets.filter((t) => STARTED.includes(t.state));
     if (started.length > 0) {
-      throw new PostRefused(`البوست ${post.id} بدأ يتنشر على ${started.map((t) => PLATFORM_NAMES[t.platform]).join('، ')}: محتواه مبقاش ينفع يتغيّر`);
+      throw new PostRefused(`البوست ${post.id} بدأ يتنشر على ${started.map(targetName).join('، ')}: محتواه مبقاش ينفع يتغيّر`);
     }
   };
   const ruleOf = (kind: string): KindRule => {
@@ -385,21 +416,23 @@ export function createPosts(db: Db, options: PostsOptions) {
   /**
    * The moment approval of a target closes: for a kind that waits, `closesBefore` minutes before the target's time
    * or the post's end, whichever is first; for one that does not, the post's end. Null: it never closes. Moments,
-   * not local text, so the hour Cairo repeats when its clock goes back is counted right (RV18-01).
+   * not local text, so the hour Cairo repeats when its clock goes back is counted right (RV18-01). A story's is counted
+   * from its post's time, a minute before its own, so the two close together (ADR-052).
    */
-  const deadline = (post: Pick<Post, 'kind' | 'endsAt'>, at: string): number | null => {
+  const deadline = (post: Pick<Post, 'kind' | 'endsAt'>, at: string, format: Format = 'feed'): number | null => {
     const rule = ruleOf(post.kind);
     const end = post.endsAt === null ? null : instant(post.endsAt);
     if (!rule.waitsForTime) return end;
-    const closes = instant(at) - rule.closesBefore * 60_000;
+    const closes = instant(at) - (rule.closesBefore + (format === 'story' ? STORY_AFTER_MINUTES : 0)) * 60_000;
     return end !== null && end < closes ? end : closes;
   };
-  const closesAt = (post: Pick<Post, 'kind' | 'endsAt'>, at: string) => localTime(new Date(deadline(post, at)!));
+  const closesAt = (post: Pick<Post, 'kind' | 'endsAt'>, at: string, format: Format = 'feed') => localTime(new Date(deadline(post, at, format)!));
   /** Closed once the clock reaches the deadline */
-  const closed = (post: Pick<Post, 'kind' | 'endsAt'>, at: string) => {
-    const closes = deadline(post, at);
+  const closed = (post: Pick<Post, 'kind' | 'endsAt'>, at: string, format: Format = 'feed') => {
+    const closes = deadline(post, at, format);
     return closes !== null && now().getTime() >= closes;
   };
+  const storyAt = (post: Pick<Post, 'endsAt'>, at: string): string => storyTime(at, post.endsAt);
   const ended = (post: Pick<Post, 'endsAt'>) => post.endsAt !== null && now().getTime() >= instant(post.endsAt);
   /**
    * Missed (PUB-07, ADR-027): a target of a kind that waits for its time, more than an hour past it. It is not published
@@ -408,10 +441,15 @@ export function createPosts(db: Db, options: PostsOptions) {
   const missed = (post: Pick<Post, 'kind'>, at: string) => ruleOf(post.kind).waitsForTime && now().getTime() > instant(at) + MISSED_AFTER_MINUTES * 60_000;
   const missedAt = (at: string) => localTime(new Date(instant(at) + MISSED_AFTER_MINUTES * 60_000));
   /** A time a target can be given: real, not past the post's end, and its approval not closed already */
-  const checkTime = (post: Pick<Post, 'kind' | 'endsAt'>, at: string) => {
+  const checkTime = (post: Pick<Post, 'kind' | 'endsAt'>, at: string, format: Format = 'feed') => {
     if (!isLocalTime(at)) throw new PostRefused(`"${at}" مش ميعاد صحيح`);
     if (post.endsAt !== null && instant(at) > instant(post.endsAt)) throw new PostRefused(`الميعاد ${at.replace('T', ' ')} بعد آخر البوست (${post.endsAt.replace('T', ' ')})`);
-    if (closed(post, at)) throw new PostRefused(`ميعاد الموافقة على الميعاد ${at.replace('T', ' ')} فات (كان ${closesAt(post, at).replace('T', ' ')})`);
+    if (closed(post, at, format)) throw new PostRefused(`ميعاد الموافقة على الميعاد ${at.replace('T', ' ')} فات (كان ${closesAt(post, at, format).replace('T', ' ')})`);
+  };
+  /** A story being added or brought back needs the post's story image (ADR-051) */
+  const storyImageOf = (post: Pick<Post, 'id' | 'storyImage'>): string => {
+    if (post.storyImage === null) throw new PostRefused(`البوست ${post.id} مالوش صورة ستوري`);
+    return post.storyImage;
   };
   const expireTarget = (post: Post, target: Target, source: Source, closedAt: string, reason: Expired['reason']) => {
     db.prepare("UPDATE post_targets SET state = 'expired', approved_revision = NULL, approved_by = NULL, approved_at = NULL, last_error = ? WHERE id = ?").run(
@@ -468,15 +506,25 @@ export function createPosts(db: Db, options: PostsOptions) {
       checkCaption(t.platform, ready.captions[t.platform], ready.image);
       checkTime({ kind: ready.kind, endsAt }, t.at);
     }
+    // A story on each platform that takes one, when the idea made its image (ADR-051)
+    const storyImage = ready.storyImage ? ready.storyImage : null;
+    const stories = storyImage === null ? [] : ready.targets.filter((t) => STORY_PLATFORMS.includes(t.platform));
     const id = Number(
-      db.prepare('INSERT INTO posts (kind, ends_at, revision, captions, image, created_at) VALUES (?, ?, 1, ?, ?, ?)').run(ready.kind, endsAt, JSON.stringify(ready.captions), ready.image, stamp())
-        .lastInsertRowid,
+      db
+        .prepare('INSERT INTO posts (kind, ends_at, revision, captions, image, story_image, created_at) VALUES (?, ?, 1, ?, ?, ?, ?)')
+        .run(ready.kind, endsAt, JSON.stringify(ready.captions), ready.image, storyImage, stamp()).lastInsertRowid,
     );
     const item = db.prepare('INSERT INTO post_items (post_id, item_kind, item_id) VALUES (?, ?, ?)');
     for (const i of ready.items) item.run(id, i.kind, i.id);
-    const target = db.prepare("INSERT INTO post_targets (post_id, platform, planned_at, state) VALUES (?, ?, ?, 'prepared')");
-    for (const t of ready.targets) target.run(id, t.platform, t.at);
-    event(id, null, 1, source, 'created', { kind: ready.kind, items: ready.items, targets: ready.targets });
+    const target = db.prepare("INSERT INTO post_targets (post_id, platform, format, planned_at, state) VALUES (?, ?, ?, ?, 'prepared')");
+    for (const t of ready.targets) target.run(id, t.platform, 'feed', t.at);
+    for (const t of stories) target.run(id, t.platform, 'story', storyAt({ endsAt }, t.at));
+    event(id, null, 1, source, 'created', {
+      kind: ready.kind,
+      items: ready.items,
+      targets: ready.targets,
+      ...(stories.length > 0 ? { stories: stories.map((t) => t.platform) } : {}),
+    });
     return id;
   });
 
@@ -486,24 +534,33 @@ export function createPosts(db: Db, options: PostsOptions) {
     const waiting = post.targets.filter((t) => t.state === 'prepared');
     if (waiting.length === 0) throw new PostRefused(`البوست ${postId} مفيهوش حاجة مستنية موافقة`);
     for (const t of waiting) notRecorded(post.items, t.platform);
-    // A caption saved before FIX-01, or given while its target was not open, is checked again here (RV40-01).
-    for (const t of waiting) checkCaption(t.platform, post.captions[t.platform], post.image);
-    // The whole approval is refused, as for a platform recorded on the restore page: the admin takes the platform off
-    // or moves it to another day, and approves again (ADR-039).
+    // A caption saved before FIX-01, or given while its target was not open, is checked again here (RV40-01). A story
+    // has no caption, but needs its image (ADR-051).
     for (const t of waiting) {
-      if (closed(post, t.at)) continue;
-      const limit = overLimit(t.platform, t.at, COUNTED, t.id);
+      if (t.format === 'story') storyImageOf(post);
+      else checkCaption(t.platform, post.captions[t.platform], post.image);
+    }
+    // The whole approval is refused, as for a platform recorded on the restore page: the admin takes the platform off
+    // or moves it to another day, and approves again (ADR-039). A story counts as one more, with its post (ADR-052).
+    const inApproval = new Map<string, number>();
+    for (const t of waiting) {
+      if (closed(post, t.at, t.format)) continue;
+      const day = `${t.platform} ${t.at.slice(0, 10)}`;
+      const before = inApproval.get(day) ?? 0;
+      const limit = overLimit(t.platform, t.at, COUNTED, t.id, before);
       if (limit !== null) {
+        const what = STORY_PLATFORMS.includes(t.platform) ? 'بوست وستوري' : 'بوست';
         throw new PostRefused(
-          `${PLATFORM_NAMES[t.platform]} عليه ${limit} بوست يوم ${t.at.slice(0, 10)}، وده حده في اليوم: شيل ${PLATFORM_NAMES[t.platform]} من البوست ده أو اديله ميعاد في يوم تاني`,
+          `${PLATFORM_NAMES[t.platform]} عليه ${limit} ${what} يوم ${t.at.slice(0, 10)}، وده حده في اليوم: شيل ${PLATFORM_NAMES[t.platform]} من البوست ده أو اديله ميعاد في يوم تاني`,
         );
       }
+      inApproval.set(day, before + 1);
     }
     const approval: Approval = { approved: [], expired: [] };
     const expired: Expired[] = [];
     for (const t of waiting) {
-      if (closed(post, t.at)) {
-        const closedAt = closesAt(post, t.at);
+      if (closed(post, t.at, t.format)) {
+        const closedAt = closesAt(post, t.at, t.format);
         expireTarget(post, t, source, closedAt, 'approval');
         approval.expired.push(t);
         expired.push({ post, target: t, closedAt, reason: 'approval' });
@@ -526,9 +583,9 @@ export function createPosts(db: Db, options: PostsOptions) {
       const post = load(post_id);
       for (const t of post.targets) {
         const reason: Expired['reason'] | null =
-          t.state === 'prepared' ? (closed(post, t.at) ? 'approval' : null) : t.state === 'approved' ? (ended(post) ? 'ended' : missed(post, t.at) ? 'missed' : null) : null;
+          t.state === 'prepared' ? (closed(post, t.at, t.format) ? 'approval' : null) : t.state === 'approved' ? (ended(post) ? 'ended' : missed(post, t.at) ? 'missed' : null) : null;
         if (reason === null) continue;
-        const closedAt = reason === 'approval' ? closesAt(post, t.at) : reason === 'ended' ? post.endsAt! : missedAt(t.at);
+        const closedAt = reason === 'approval' ? closesAt(post, t.at, t.format) : reason === 'ended' ? post.endsAt! : missedAt(t.at);
         expireTarget(post, t, source, closedAt, reason);
         done.push({ post, target: t, closedAt, reason });
       }
@@ -602,7 +659,7 @@ export function createPosts(db: Db, options: PostsOptions) {
      * approval, local time; null when none waits, or a kind that never closes waits.
      */
     approvalClosesAt(post: Post): string | null {
-      const deadlines = post.targets.filter((t) => t.state === 'prepared').map((t) => deadline(post, t.at));
+      const deadlines = post.targets.filter((t) => t.state === 'prepared').map((t) => deadline(post, t.at, t.format));
       if (deadlines.length === 0 || deadlines.includes(null)) return null;
       return localTime(new Date(Math.min(...(deadlines as number[]))));
     },
@@ -658,12 +715,29 @@ export function createPosts(db: Db, options: PostsOptions) {
       if (postIds.length === 0) return byPost;
       const rows = db
         .prepare(
-          `SELECT e.post_id, e.at, t.platform, e.revision, e.source, e.action, e.detail FROM events e LEFT JOIN post_targets t ON t.id = e.target_id
+          `SELECT e.post_id, e.at, t.platform, t.format, e.revision, e.source, e.action, e.detail FROM events e LEFT JOIN post_targets t ON t.id = e.target_id
            WHERE e.post_id IN (${postIds.map(() => '?').join(', ')}) ORDER BY e.id`,
         )
-        .all(...postIds) as { post_id: number; at: string; platform: Platform | null; revision: number; source: Source; action: string; detail: string | null }[];
+        .all(...postIds) as {
+        post_id: number;
+        at: string;
+        platform: Platform | null;
+        format: Format | null;
+        revision: number;
+        source: Source;
+        action: string;
+        detail: string | null;
+      }[];
       for (const r of rows) {
-        byPost.get(r.post_id)!.push({ at: r.at, platform: r.platform, revision: r.revision, source: r.source, action: r.action, detail: r.detail === null ? null : JSON.parse(r.detail) });
+        byPost.get(r.post_id)!.push({
+          at: r.at,
+          platform: r.platform,
+          format: r.format,
+          revision: r.revision,
+          source: r.source,
+          action: r.action,
+          detail: r.detail === null ? null : JSON.parse(r.detail),
+        });
       }
       return byPost;
     },
@@ -701,21 +775,21 @@ export function createPosts(db: Db, options: PostsOptions) {
      * time come and not missed (PUB-07); never past the post's end; none while the kill switch is on (APR-04), and none
      * on a platform switched off (APR-07).
      */
-    due(): { postId: number; targetId: number; platform: Platform }[] {
+    due(): { postId: number; targetId: number; platform: Platform; format: Format }[] {
       if (killSwitch().on) return [];
       const rows = db
         .prepare(
-          `SELECT t.id, t.post_id, t.platform, t.planned_at, p.kind, p.ends_at FROM post_targets t JOIN posts p ON p.id = t.post_id
+          `SELECT t.id, t.post_id, t.platform, t.format, t.planned_at, p.kind, p.ends_at FROM post_targets t JOIN posts p ON p.id = t.post_id
            WHERE t.state = 'approved' AND t.approved_revision = p.revision AND t.external_id IS NULL ORDER BY t.planned_at, t.id`,
         )
-        .all() as { id: number; post_id: number; platform: Platform; planned_at: string; kind: string; ends_at: string | null }[];
+        .all() as { id: number; post_id: number; platform: Platform; format: Format; planned_at: string; kind: string; ends_at: string | null }[];
       return rows
         .filter((r) => {
           const post = { kind: r.kind, endsAt: r.ends_at };
           if (!platformSwitch(r.platform).on || ended(post) || missed(post, r.planned_at)) return false;
           return !ruleOf(r.kind).waitsForTime || instant(r.planned_at) <= now().getTime();
         })
-        .map((r) => ({ postId: r.post_id, targetId: r.id, platform: r.platform }));
+        .map((r) => ({ postId: r.post_id, targetId: r.id, platform: r.platform, format: r.format }));
     },
 
     /**
@@ -804,11 +878,11 @@ export function createPosts(db: Db, options: PostsOptions) {
      * The admin found an unknown target on its platform (PUB-06, ADR-016): it is published with that link and never
      * sent again.
      */
-    markPublished: db.transaction((postId: number, revision: number, platform: Platform, link: string, source: Source): void => {
+    markPublished: db.transaction((postId: number, revision: number, platform: Platform, link: string, source: Source, format: Format = 'feed'): void => {
       const post = load(postId);
       sameRevision(post, revision);
-      const target = post.targets.find((t) => t.platform === platform && t.state === 'unknown');
-      if (!target) throw new PostRefused(`البوست ${postId} مالوش ${PLATFORM_NAMES[platform]} مش معروف اتنشر ولا لأ`);
+      const target = post.targets.find((t) => t.platform === platform && t.format === format && t.state === 'unknown');
+      if (!target) throw new PostRefused(`البوست ${postId} مالوش ${targetName({ platform, format })} مش معروف اتنشر ولا لأ`);
       const url = checkLink(link);
       db.prepare("UPDATE post_targets SET state = 'published', external_id = ?, last_error = NULL WHERE id = ?").run(url, target.id);
       event(postId, target.id, revision, source, 'marked published', { link: url });
@@ -988,7 +1062,7 @@ export function createPosts(db: Db, options: PostsOptions) {
       notStarted(post);
       const caption = text.replace(/\r\n/g, '\n').trim();
       if (caption === '') throw new PostRefused('الكابشن مينفعش يبقى فاضي');
-      if (!post.targets.some((t) => t.platform === platform)) throw new PostRefused(`البوست ${postId} مش رايح ${PLATFORM_NAMES[platform]}`);
+      if (!post.targets.some((t) => t.platform === platform && t.format === 'feed')) throw new PostRefused(`البوست ${postId} مش رايح ${PLATFORM_NAMES[platform]}`);
       checkCaption(platform, caption, post.image);
       if (post.captions[platform] === caption) return;
       db.prepare('UPDATE posts SET captions = ? WHERE id = ?').run(JSON.stringify({ ...post.captions, [platform]: caption }), postId);
@@ -998,28 +1072,48 @@ export function createPosts(db: Db, options: PostsOptions) {
     /**
      * A platform's time, changed; only a target not published or publishing yet. An expired, failed or unknown target
      * given a time whose approval is still open is sent again: it waits for approval again (ADR-016, ADR-030); never
-     * past the post's end (APR-03), so an archive post only until the end of its day (ADR-008).
+     * past the post's end (APR-03), so an archive post only until the end of its day (ADR-008). A post's new time moves
+     * its story on that platform too, a minute after it, and sends it again when it expired or failed (ADR-052); a
+     * story given its own time moves alone.
      */
-    setTime: db.transaction((postId: number, revision: number, platform: Platform, at: string, source: Source): void => {
+    setTime: db.transaction((postId: number, revision: number, platform: Platform, at: string, source: Source, format: Format = 'feed'): void => {
       const post = load(postId);
       sameRevision(post, revision);
-      const target = post.targets.find((t) => t.platform === platform);
+      const target = post.targets.find((t) => t.platform === platform && t.format === format);
       if (!target || !(OPEN.includes(target.state) || AGAIN.includes(target.state))) {
-        throw new PostRefused(`البوست ${postId} مالوش ${PLATFORM_NAMES[platform]} ينفع ميعاده يتغيّر`);
+        throw new PostRefused(`البوست ${postId} مالوش ${targetName({ platform, format })} ينفع ميعاده يتغيّر`);
       }
-      checkTime(post, at);
+      checkTime(post, at, format);
       const again = AGAIN.includes(target.state);
-      // Sent again, it waits for approval: its caption must fit (RV40-01).
-      if (again) checkCaption(platform, post.captions[platform], post.image);
-      if (target.at === at && !again) return;
-      if (again) db.prepare("UPDATE post_targets SET planned_at = ?, last_error = NULL, state = 'prepared' WHERE id = ?").run(at, target.id);
-      else db.prepare('UPDATE post_targets SET planned_at = ? WHERE id = ?').run(at, target.id);
-      newRevision(post, source, 'time changed', { platform, from: target.at, to: at, ...(again ? { was: target.state } : {}) });
+      // Sent again, it waits for approval: its caption must fit (RV40-01), or a story its image.
+      if (again && format === 'story') storyImageOf(post);
+      else if (again) checkCaption(platform, post.captions[platform], post.image);
+      // An unknown story may have gone out: only the admin sends it again, by its own time.
+      const story =
+        format === 'feed' ? post.targets.find((t) => t.platform === platform && t.format === 'story' && (OPEN.includes(t.state) || t.state === 'expired' || t.state === 'failed')) : undefined;
+      const storyTo = story ? storyAt(post, at) : null;
+      const storyAgain = story !== undefined && AGAIN.includes(story.state);
+      if (target.at === at && !again && (!story || (story.at === storyTo && !storyAgain))) return;
+      const move = (t: Target, to: string) =>
+        AGAIN.includes(t.state)
+          ? db.prepare("UPDATE post_targets SET planned_at = ?, last_error = NULL, state = 'prepared' WHERE id = ?").run(to, t.id)
+          : db.prepare('UPDATE post_targets SET planned_at = ? WHERE id = ?').run(to, t.id);
+      move(target, at);
+      if (story) move(story, storyTo!);
+      newRevision(post, source, 'time changed', {
+        platform,
+        ...(format === 'story' ? { format } : {}),
+        from: target.at,
+        to: at,
+        ...(again ? { was: target.state } : {}),
+        ...(story ? { story: true, ...(storyAgain ? { storyWas: story.state } : {}) } : {}),
+      });
     }),
 
     /**
      * One time for every platform of the post still waiting or approved (APR-05): one new revision, as `setTime` makes
-     * for one platform. Targets that failed, expired or went out keep theirs; they are given a time one by one.
+     * for one platform; its stories a minute after it (ADR-052). Targets that failed, expired or went out keep theirs;
+     * they are given a time one by one.
      */
     setTimes: db.transaction((postId: number, revision: number, at: string, source: Source): void => {
       const post = load(postId);
@@ -1027,15 +1121,25 @@ export function createPosts(db: Db, options: PostsOptions) {
       const open = post.targets.filter((t) => OPEN.includes(t.state));
       if (open.length === 0) throw new PostRefused(`البوست ${postId} مالوش منصة ينفع ميعادها يتغيّر`);
       checkTime(post, at);
-      const moved = open.filter((t) => t.at !== at);
+      const to = (t: Target) => (t.format === 'story' ? storyAt(post, at) : at);
+      const moved = open.filter((t) => t.at !== to(t));
       if (moved.length === 0) return;
-      for (const t of moved) db.prepare('UPDATE post_targets SET planned_at = ? WHERE id = ?').run(at, t.id);
-      newRevision(post, source, 'time changed', { platforms: moved.map((t) => t.platform), from: moved.map((t) => t.at), to: at });
+      for (const t of moved) db.prepare('UPDATE post_targets SET planned_at = ? WHERE id = ?').run(to(t), t.id);
+      const feeds = moved.filter((t) => t.format === 'feed');
+      const stories = moved.filter((t) => t.format === 'story');
+      newRevision(post, source, 'time changed', {
+        platforms: feeds.map((t) => t.platform),
+        ...(stories.length > 0 ? { stories: stories.map((t) => t.platform) } : {}),
+        from: feeds.map((t) => t.at),
+        to: at,
+      });
     }),
 
     /**
      * The platforms the post goes to. A platform taken off is rejected; one added takes the earliest time of the open
-     * platforms that stay (or of the post) and must have a caption. Platforms already published or publishing cannot be taken off.
+     * platforms that stay (or of the post) and must have a caption. Platforms already published or publishing cannot be
+     * taken off. A platform taken off takes its story with it; one added that takes stories gets its story too, while
+     * the post has a story image (ADR-052).
      */
     setPlatforms: db.transaction((postId: number, revision: number, platforms: Platform[], source: Source): void => {
       const post = load(postId);
@@ -1045,26 +1149,56 @@ export function createPosts(db: Db, options: PostsOptions) {
       if (wanted.size === 0) throw new PostRefused('اختار منصة واحدة على الأقل، أو ارفض البوست');
       const live = (t: Target) => t.state !== 'rejected' && t.state !== 'expired';
       const off = post.targets.filter((t) => live(t) && !wanted.has(t.platform));
-      const on = [...wanted].filter((p) => !post.targets.some((t) => t.platform === p && live(t)));
+      const on = [...wanted].filter((p) => !post.targets.some((t) => t.platform === p && t.format === 'feed' && live(t)));
       if (off.length === 0 && on.length === 0) return;
-      for (const t of off) if (!OPEN.includes(t.state)) throw new PostRefused(`${PLATFORM_NAMES[t.platform]} حالته "${STATE_NAMES[t.state]}": مينفعش تتشال`);
-      const times = post.targets.filter((t) => OPEN.includes(t.state) && !off.includes(t)).map((t) => t.at).sort();
-      const at = times[0] ?? post.targets.map((t) => t.at).sort()[0]!;
+      for (const t of off) if (!OPEN.includes(t.state)) throw new PostRefused(`${targetName(t)} حالته "${STATE_NAMES[t.state]}": مينفعش تتشال`);
+      const feeds = post.targets.filter((t) => t.format === 'feed');
+      const times = feeds.filter((t) => OPEN.includes(t.state) && !off.includes(t)).map((t) => t.at).sort();
+      const at = times[0] ?? feeds.map((t) => t.at).sort()[0]!;
       for (const p of on) checkCaption(p, post.captions[p], post.image);
       if (on.length > 0) checkTime(post, at);
+      // A story already live (one that may have gone out) is left as it is.
+      const storiesOn =
+        post.storyImage === null ? [] : on.filter((p) => STORY_PLATFORMS.includes(p) && !post.targets.some((t) => t.platform === p && t.format === 'story' && live(t)));
 
       for (const t of off) {
         db.prepare("UPDATE post_targets SET state = 'rejected', approved_revision = NULL, approved_by = NULL, approved_at = NULL WHERE id = ?").run(t.id);
         event(postId, t.id, post.revision + 1, source, 'platform taken off');
       }
-      for (const p of on) {
-        const old = post.targets.find((t) => t.platform === p);
+      const add = (p: Platform, format: Format, time: string) => {
+        const old = post.targets.find((t) => t.platform === p && t.format === format);
         // Put back with a new time, it starts clean: no note from when it was missed (RV28-03).
-        if (old) db.prepare("UPDATE post_targets SET state = 'prepared', planned_at = ?, approved_revision = NULL, approved_by = NULL, approved_at = NULL, last_error = NULL WHERE id = ?").run(at, old.id);
-        else db.prepare("INSERT INTO post_targets (post_id, platform, planned_at, state) VALUES (?, ?, ?, 'prepared')").run(postId, p, at);
-      }
+        if (old) db.prepare("UPDATE post_targets SET state = 'prepared', planned_at = ?, approved_revision = NULL, approved_by = NULL, approved_at = NULL, last_error = NULL WHERE id = ?").run(time, old.id);
+        else db.prepare("INSERT INTO post_targets (post_id, platform, format, planned_at, state) VALUES (?, ?, ?, ?, 'prepared')").run(postId, p, format, time);
+      };
+      for (const p of on) add(p, 'feed', at);
+      for (const p of storiesOn) add(p, 'story', storyAt(post, at));
       // The targets just taken off are no longer approved, so newRevision only resets the others.
-      newRevision({ ...post, targets: post.targets.filter((t) => !off.includes(t)) }, source, 'platforms changed', { off: off.map((t) => t.platform), on, at });
+      newRevision({ ...post, targets: post.targets.filter((t) => !off.includes(t)) }, source, 'platforms changed', {
+        off: [...new Set(off.map((t) => t.platform))],
+        on,
+        at,
+        ...(storiesOn.length > 0 ? { stories: storiesOn } : {}),
+      });
+    }),
+
+    /**
+     * Takes the post's stories away (ADR-052): those still waiting, approved, missed, failed or unknown are rejected, and
+     * the post keeps no story image, so a platform added later gets no story. A change like any other: a new revision,
+     * approved again. A story publishing or published stays as it is.
+     */
+    dropStories: db.transaction((postId: number, revision: number, source: Source): void => {
+      const post = load(postId);
+      sameRevision(post, revision);
+      if (post.storyImage === null) throw new PostRefused(`البوست ${postId} مفيهوش ستوري`);
+      const drop = post.targets.filter((t) => t.format === 'story' && (OPEN.includes(t.state) || waitsForNewTime(t) || t.state === 'failed' || t.state === 'unknown'));
+      if (drop.length === 0) throw new PostRefused(`البوست ${postId} مفيهوش ستوري لسه ينفع يتشال`);
+      for (const t of drop) {
+        db.prepare("UPDATE post_targets SET state = 'rejected', approved_revision = NULL, approved_by = NULL, approved_at = NULL, last_error = NULL WHERE id = ?").run(t.id);
+        event(postId, t.id, post.revision + 1, source, 'story taken off', OPEN.includes(t.state) ? undefined : { was: t.state });
+      }
+      db.prepare('UPDATE posts SET story_image = NULL WHERE id = ?').run(postId);
+      newRevision({ ...post, targets: post.targets.filter((t) => !drop.includes(t)) }, source, 'stories taken off', { platforms: drop.map((t) => t.platform) });
     }),
 
     /**
@@ -1084,8 +1218,11 @@ export function createPosts(db: Db, options: PostsOptions) {
         }
         const captions = content.captions ?? post.captions;
         const image = content.image ?? post.image;
-        for (const t of post.targets) if (OPEN.includes(t.state)) checkCaption(t.platform, captions[t.platform], image);
-        db.prepare('UPDATE posts SET captions = ?, image = ? WHERE id = ?').run(JSON.stringify(captions), image, postId);
+        // A post with a story takes its new story image, or the new image itself (the admin's own: ADR-051); one whose
+        // stories were taken away gets none back.
+        const storyImage = post.storyImage === null ? null : (content.storyImage ?? content.image ?? post.storyImage);
+        for (const t of post.targets) if (OPEN.includes(t.state) && t.format === 'feed') checkCaption(t.platform, captions[t.platform], image);
+        db.prepare('UPDATE posts SET captions = ?, image = ?, story_image = ? WHERE id = ?').run(JSON.stringify(captions), image, storyImage, postId);
         if (content.items) {
           db.prepare('DELETE FROM post_items WHERE post_id = ?').run(postId);
           const item = db.prepare('INSERT INTO post_items (post_id, item_kind, item_id) VALUES (?, ?, ?)');
@@ -1121,8 +1258,13 @@ function instant(at: string): number {
   return new Date(at).getTime();
 }
 
+/** A story's time: a minute after its post's on the same platform, never past the post's end (ADR-051) */
+export function storyTime(at: string, endsAt: string | null): string {
+  const later = instant(at) + STORY_AFTER_MINUTES * 60_000;
+  return localTime(new Date(endsAt !== null && instant(endsAt) < later ? instant(endsAt) : later));
+}
+
 /** A moment as local "YYYY-MM-DDTHH:MM" (the program runs in Cairo time, `main` sets TZ) */
-/** A moment as local "YYYY-MM-DDTHH:MM" */
 export function localTime(date: Date): string {
   const p = (n: number) => String(n).padStart(2, '0');
   return `${date.getFullYear()}-${p(date.getMonth() + 1)}-${p(date.getDate())}T${p(date.getHours())}:${p(date.getMinutes())}`;
@@ -1136,6 +1278,7 @@ function toTarget(row: TargetRow): Target {
   return {
     id: row.id,
     platform: row.platform,
+    format: row.format,
     at: row.planned_at,
     state: row.state,
     approvedRevision: row.approved_revision,

@@ -4,7 +4,7 @@ import path from 'node:path';
 import { type Browser, chromium } from 'playwright';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { GENERIC_ENTITY, HiddenFieldsError } from '../src/tenders/content/caption.ts';
-import { createRenderer, feedHtml, feedText, LOCKED_CARD, RenderError, type Renderer, WHATSAPP_NUMBER } from '../src/tenders/render/feed.ts';
+import { createRenderer, feedHtml, feedText, LOCKED_CARD, RenderError, type Renderer, STORY_SIZE, storyHtml, WHATSAPP_NUMBER } from '../src/tenders/render/feed.ts';
 import type { Tender } from '../src/tenders/site/tender.ts';
 import { tender } from './fixtures/tenders.ts';
 
@@ -271,4 +271,50 @@ describe('CNT-07 the teaser design', () => {
       await renderer.close();
     }
   }, 60_000);
+});
+
+describe('EXT-01 the story design (ADR-051)', () => {
+  it('shows the same API values as the post, the site and the WhatsApp number, and no number of its own', () => {
+    const shown = shownText(storyHtml(example(), plain));
+    for (const value of ['مناقصة عامة', 'توريد أجهزة كمبيوتر ومستلزماتها', 'الهيئة القومية للأنفاق', 'القاهرة', '10 ديسمبر 2026', 'tenderegypt.com', WHATSAPP_NUMBER]) {
+      expect(shown).toContain(value);
+    }
+    const numbers = (html: string) => shownText(html).match(/\d[\d,.]*\d|\d/g);
+    expect(numbers(storyHtml(example(), plain))).toEqual(numbers(feedHtml(example(), plain)));
+  });
+
+  it('the teaser story shows the lock and the locked card, and no entity or amount', () => {
+    const html = storyHtml(paidExample(), { entityNameMode: 'generic', image: null });
+    const shown = shownText(html);
+    expect(shown).not.toContain(GENERIC_ENTITY);
+    expect(shown.match(/\d[\d,.]*\d|\d/g)).toEqual(['10', '2026', WHATSAPP_NUMBER]);
+    expect(html).toContain('<span class="lock">');
+    expect(html).toContain('<div class="card locked">');
+    expect(() => storyHtml(paidExample({ deposit: egp(50000) }), plain)).toThrow(HiddenFieldsError);
+  });
+
+  describe('rendered', () => {
+    let renderer: Renderer;
+    beforeAll(async () => {
+      renderer = await createRenderer();
+    }, 60_000);
+    afterAll(async () => {
+      await renderer?.close();
+    });
+
+    it('renders a 1080×1920 PNG, a long title kept to three lines', async () => {
+      const { png, titleLines } = await renderer.render(storyHtml(example({ title: LONG_TITLE }), plain), STORY_SIZE);
+      expect(size(png)).toEqual(STORY_SIZE);
+      expect(titleLines).toBeLessThanOrEqual(3);
+    });
+
+    it('renders the teaser whole, with a long city', async () => {
+      const { png } = await renderer.render(storyHtml(paidExample({ city: 'مدينة السادس من أكتوبر الجديدة' }), plain), STORY_SIZE);
+      expect(size(png)).toEqual(STORY_SIZE);
+    });
+
+    it('refuses a story whose text cannot be shown whole', async () => {
+      await expect(renderer.render(storyHtml(example({ title: 'ك'.repeat(400) }), plain), STORY_SIZE)).rejects.toThrow(RenderError);
+    });
+  });
 });
