@@ -464,7 +464,9 @@ function heading(post: Post, view: View): string {
  */
 function sideItem(post: Post, view: View, line: string, more: string, end = '', cls = ''): string {
   const title = view.head(post)?.title ?? view.name(post);
-  return `<li class="item${cls}" data-post="${post.id}">${image(post, 'thumb')}<div class="text"><b class="name" title="${esc(view.name(post))}">${esc(title)}</b><span class="line">${line}</span></div>${
+  // A post without an image (the day's Telegram message) keeps the image's place, or its text falls in it (FIX-09).
+  const thumb = post.image ? image(post, 'thumb') : '<span class="thumb none" title="بوست من غير صورة">نص</span>';
+  return `<li class="item${cls}" data-post="${post.id}">${thumb}<div class="text"><b class="name" title="${esc(view.name(post))}">${esc(title)}</b><span class="line">${line}</span></div>${
     end ? `<div class="end">${end}</div>` : ''
   }${more ? `<div class="more-row">${more}</div>` : ''}</li>`;
 }
@@ -787,6 +789,7 @@ details.change > summary { font-size: 14px; }
 .item { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; column-gap: 10px; align-items: center; padding: 9px 0; border-top: 1px solid #F0EAE0; }
 .item:first-child { border-top: 0; }
 .item .thumb img { width: 44px; height: 44px; object-fit: cover; border-radius: 6px; display: block; }
+.item .thumb.none { width: 44px; height: 44px; border-radius: 6px; display: flex; align-items: center; justify-content: center; background: #F3EEE6; color: #8A93A6; font-size: 12px; }
 .item .text { min-width: 0; font-size: 14px; }
 .item .name { display: block; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .item .line { display: block; color: #5A6478; font-size: 12.5px; }

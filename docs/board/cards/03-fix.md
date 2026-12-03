@@ -171,3 +171,23 @@ can do the same.
 
 #### Log
 - 2026-12-02 [created] Found while running the full suite for EXT-01: ENV-05 failed on the settings check, not the database
+
+## FIX-09 · A post without an image breaks its line on the board
+> status: review | priority: P2 | layer: ui | size: S | phase: 4 | depends: FIX-07
+
+The supervisor's screenshot on 2026-12-03: on the board's side lists (approved, published, attention) the Telegram
+post with no image (PUB-01's 09:00 "مناقصات النهارده" message) shows "📋 ..." as its name and its time and platform
+cut into one word per line. Cause: a side line is a grid of `44px | text | end` (`.item` in `src/engine/board/page.ts`),
+and `image()` returns nothing for a post without an image, so the text falls into the 44px column. The waiting card and
+the history page keep their image's cell and are not hit.
+
+- [x] A side line of a post without an image keeps the 44px place, with a plain mark instead of the image (not a link
+  to an image that does not exist), so its name and line show as on any other post
+- [x] Checked on every side list: approved, published and the attention list
+- [x] A test (name starts "FIX-09"): a post without an image renders a placeholder in its side line, and no image link
+- [x] Looked at in the browser with a post without an image beside one with an image
+
+#### Log
+- 2026-12-03 [created] The supervisor's screenshot: the Telegram-only post's line on the approved list is broken; cause found in `sideItem`
+- 2026-12-03 [start] On `EXT-01-stories`'s working tree, EXT-01 not committed yet (it touches the same `page.ts`); the branch `FIX-09-image-less-line` is made from EXT-01's commit when the supervisor says commit, FIX-09's part kept apart as a patch
+- 2026-12-03 [done] `sideItem` in `src/engine/board/page.ts` puts a plain "نص" square (`.thumb.none`, 44px) in the image's place when a post has no image, so its name and line keep their columns on the approved, published and attention lists (one function draws all three). Test: `npx vitest run test/board.test.ts -t FIX-09` (an approved and a published Telegram-only post: the mark, no image link). Looked at in Chromium with an image-less post under one with an image. By hand: `npm start`, the day's Telegram message on the board's side

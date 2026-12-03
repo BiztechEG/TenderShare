@@ -745,3 +745,23 @@ describe("EXT-01 a post's story on the board (ADR-051, ADR-052)", () => {
   });
 });
 
+
+describe('FIX-09 a post without an image on the side lists', () => {
+  it('keeps the image place with a plain mark, not a link to an image, approved and published alike', async () => {
+    const db = postsDb();
+    const posts = createPosts(db, { kinds: TEST_KINDS, now: () => new Date('2026-11-27T06:00:00Z') });
+    const app = buildBoardServer({ version: 't', posts });
+    cleanup.push(() => app.close());
+    // The day's Telegram message has no image (PUB-01).
+    const telegramOnly = { image: '', captions: { telegram: 'مناقصات النهارده' }, targets: [{ platform: 'telegram' as const, at: '2026-11-27T10:00' }] };
+    const approved = posts.create(ready(telegramOnly));
+    posts.approve(approved, 1, 'board', 'admin');
+    const published = posts.create(ready(telegramOnly));
+    publishedAt(db, posts.get(published)!.targets[0]!.id, '2026-11-27T05:00:00Z', 'https://t.me/c/1');
+    const html = (await app.inject({ method: 'GET', url: '/' })).body;
+    for (const id of [approved, published]) {
+      expect(html).toContain(`data-post="${id}"><span class="thumb none" title="بوست من غير صورة">نص</span><div class="text">`);
+      expect(html).not.toContain(`/posts/${id}/image`);
+    }
+  });
+});
