@@ -24,6 +24,7 @@ Every requirement of TenderShare with a stable ID. Format: [conventions.md](conv
 | S12 | A review of the first day's real posts, brought by the supervisor, and the supervisor's answers on it | 2026-12-01 |
 | S13 | Conversation with the supervisor: how the admin opens the board, and a desktop icon for it | 2026-12-01 |
 | S14 | The supervisor's message: Facebook shows the program's images with its own alt text ("May be an image of text") | 2026-12-02 |
+| S15 | The supervisor's message: a post whose time passed is given a new time platform by platform; it should be one choice for all platforms at once | 2026-12-03 |
 
 ## SRC · Site data API
 
@@ -70,6 +71,7 @@ Every requirement of TenderShare with a stable ID. Format: [conventions.md](conv
 | APR-07 | A switch per platform on the board: turned off, nothing is published to that platform and new posts are made without it; the switches are kept across restarts, and the kill switch still stops everything | feature | S10 | agreed |
 | APR-08 | On the board the admin replaces a post's image with one of their own (PNG or JPEG, up to 8 MB); the post waits for approval again, as after any edit, and the board warns when the image does not fit Instagram | feature | S11 | agreed |
 | APR-09 | The install puts an icon on the admin's desktop, with the company's mark, that opens the board in the browser; removing the program removes it | feature | S13 | agreed |
+| APR-10 | A post whose time passed on several platforms (missed, approval passed, or failed) is given one new time for all of them at once on the board, and waits for approval again; one platform can still be given its own time | feature | S15 | agreed |
 
 ## PUB · Publishing
 

@@ -195,3 +195,24 @@ The supervisor asked on 2026-12-01 (S13) how the admin opens the board: by typin
 - 2026-12-01 [note] The supervisor confirmed the icon works on the desktop
 - 2026-12-01 [fix] Review batch 54: the install reads `BOARD_PORT` as the program does: Windows' environment first, then `.env` with quotes, `export` and a comment allowed, and warns about a value outside 1024 to 65535 instead of failing (RV54-01 to RV54-03); README says to run the install again after changing `BOARD_PORT` (RV54-04); the scripts' paths fixed here, in `CLAUDE.md` and in PM-03 (RV54-05). How to test (RV54-06): run `powershell -ExecutionPolicy Bypass -File scripts\task-install.ps1`; the TenderShare icon with the gavel is on the desktop and a double click opens the board; set `BOARD_PORT` to another port in `.env`, run the install again: the icon opens that port (and `BOARD_PORT=80` gives a warning and 4300); run `scripts\task-remove.ps1`: the icon is gone
 - 2026-12-02 [approved] the supervisor, after the squash merge of pull request #49
+
+## APR-10 · One new time for every platform whose time passed
+> status: todo | priority: P2 | layer: core, ui | size: S | phase: 4 | depends: APR-01
+
+The supervisor's message on 2026-12-03 (S15): when a post's time passes, the board asks for a new time on each
+platform separately (`attentionItem` in `src/engine/board/page.ts` has one "غيّر الميعاد" form per target); it should
+be one choice for all of them at once. A waiting or approved post already has "غيّر لكل المنصات" (`setTimes`, APR-05).
+
+- [ ] A post on the board's attention list with two platforms or more waiting for a new time shows one "غيّر الميعاد لكل المنصات" form above the per-platform lines
+- [ ] It gives all of them the same time in one new revision; each goes back to waiting for approval (ADR-016), and its story a minute after it (ADR-052)
+- [ ] Each platform's own "غيّر الميعاد" stays, for a platform that needs another time
+- [ ] The time is checked as today (approval still open, not past the post's end, APR-03); a refusal names the reason and changes nothing
+- [ ] The post's record shows one time change for all the platforms (APR-06)
+- [ ] Tests (names start "APR-10"): several missed targets moved at once, a mix with a published one left as it is, an unknown one left out, a refused time
+
+Assumption: "time passed" covers missed (PUB-07), approval passed (APR-03) and failed (PUB-06) targets; an unknown one
+(may already be out, ADR-016) is left out and keeps its own form.
+Assumption: the board only; the Telegram bot does not offer new times today and keeps not doing so.
+
+#### Log
+- 2026-12-03 [created] The supervisor's message (S15): rescheduling a passed post is one choice for all platforms
