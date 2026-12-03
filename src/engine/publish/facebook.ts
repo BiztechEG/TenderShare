@@ -22,17 +22,17 @@ export interface FacebookPublisherOptions {
  * The Facebook page's publisher (PUB-02, ADR-015, ADR-034): at the post's time its image goes to `/{page-id}/photos`
  * as a published photo with its Facebook caption; nothing is scheduled inside Facebook. Gives back the post's link.
  * A story (EXT-01, ADR-051) goes in two steps: its story image to the page as an unpublished photo, then that photo
- * to `/{page-id}/photo_stories`, the step that makes it public.
+ * to `/{page-id}/photo_stories`, the step that makes it public. Both photos carry the post's alt text (CNT-14, ADR-053).
  */
 export function createFacebookPublisher({ pageId, ...options }: FacebookPublisherOptions): Publisher {
   const graph = createGraph(options, 'فيسبوك');
 
   return {
     async publish({ post, target }, stillGo) {
-      if (target.format === 'story') return publishStory(graph, pageId, post.storyImage, stillGo);
+      if (target.format === 'story') return publishStory(graph, pageId, post.storyImage, post.altText, stillGo);
       const caption = post.captions.facebook ?? '';
       checkCaptionFits('facebook', caption, true);
-      const answer = await uploadPhoto(graph, pageId, post.image, { message: caption, published: true });
+      const answer = await uploadPhoto(graph, pageId, post.image, { message: caption, published: true, altText: post.altText });
       if (answer.ok) {
         const id = answer.body?.post_id ?? answer.body?.id;
         if (typeof id === 'string' && /^[\d_]+$/.test(id)) return `https://www.facebook.com/${id}`;
@@ -44,10 +44,10 @@ export function createFacebookPublisher({ pageId, ...options }: FacebookPublishe
 }
 
 /** The page's story: nothing is public before `photo_stories`, so a failure before it is NothingPublished */
-async function publishStory(graph: Graph, pageId: string, image: string | null, stillGo: StillGo | undefined): Promise<string> {
+async function publishStory(graph: Graph, pageId: string, image: string | null, altText: string | null, stillGo: StillGo | undefined): Promise<string> {
   if (!image) throw new NothingPublished('البوست ده مالوش صورة ستوري');
   const photoId = await step('ما اتنشرش على ستوري فيسبوك', async () => {
-    const photo = answered(graph, await uploadPhoto(graph, pageId, image, { published: false }));
+    const photo = answered(graph, await uploadPhoto(graph, pageId, image, { published: false, altText }));
     const id = photo.body?.id;
     if (typeof id !== 'string' || !/^\d+$/.test(id)) throw new Error(`فيسبوك رفع الصورة من غير رقم: ${photo.text.slice(0, 200)}`);
     return id;
@@ -80,9 +80,15 @@ async function storyLink(graph: Graph, pageId: string, postId: string): Promise<
 
 /**
  * Uploads the image file to the page's photos as one multipart request (`source`), published with its caption
- * (PUB-02) or unpublished for Instagram (PUB-03, ADR-006). Throws NothingPublished for no image or one that cannot be read.
+ * (PUB-02) or unpublished for Instagram (PUB-03, ADR-006), with its alt text when it has one (`alt_text_custom`, CNT-14).
+ * Throws NothingPublished for no image or one that cannot be read.
  */
-export async function uploadPhoto(graph: Graph, pageId: string, image: string, fields: { message?: string; published: boolean }): Promise<GraphAnswer> {
+export async function uploadPhoto(
+  graph: Graph,
+  pageId: string,
+  image: string,
+  fields: { message?: string; published: boolean; altText?: string | null },
+): Promise<GraphAnswer> {
   if (!image) throw new NothingPublished('فيسبوك محتاج صورة، والبوست ده من غير صورة');
   let bytes: Buffer;
   try {
@@ -94,5 +100,6 @@ export async function uploadPhoto(graph: Graph, pageId: string, image: string, f
   data.append('source', new Blob([new Uint8Array(bytes)], { type: IMAGE_TYPES[path.extname(image).toLowerCase()] ?? 'application/octet-stream' }), path.basename(image));
   if (fields.message !== undefined) data.append('message', fields.message);
   data.append('published', String(fields.published));
+  if (fields.altText) data.append('alt_text_custom', fields.altText);
   return graph.request(`${pageId}/photos`, data);
 }

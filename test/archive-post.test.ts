@@ -10,7 +10,7 @@ import type { Logger } from '../src/engine/logger.ts';
 import { adminActions } from '../src/engine/posts/actions.ts';
 import { createPosts, type Post, PostRefused, type Posts, type ReadyPost } from '../src/engine/posts/posts.ts';
 import { actionsByKind, ARCHIVE_PATTERN, createArchivePost } from '../src/tenders/archive-post.ts';
-import { ARCHIVE_CTA, ARCHIVE_OPENING, buildArchiveCaption, followLine, WHATSAPP_LINE } from '../src/tenders/content/caption.ts';
+import { ARCHIVE_CTA, ARCHIVE_OPENING, buildArchiveAltText, buildArchiveCaption, followLine, WHATSAPP_LINE } from '../src/tenders/content/caption.ts';
 import { TENDERS_SCHEMA } from '../src/tenders/db/steps.ts';
 import { TENDER_KINDS } from '../src/tenders/kinds.ts';
 import { archiveHtml, archiveStoryHtml, archiveText } from '../src/tenders/render/archive.ts';
@@ -628,5 +628,13 @@ describe('CNT-11 the line asking to follow the other platforms, in the archive p
     expect(posts.list()).toEqual([]);
     expect(rows()).toEqual([]);
     expect(logged.join(' ')).toContain('1025');
+  });
+});
+
+describe('CNT-14 the alt text of the archive post (ADR-053)', () => {
+  it('is made from the archive the endpoint gave', async () => {
+    const { archive, posts } = setup();
+    await archive.check();
+    expect(posts.list()[0]!.altText).toBe(buildArchiveAltText(ARCHIVE));
   });
 });

@@ -366,3 +366,28 @@ describe('EXT-01 the Instagram story (ADR-051)', () => {
     expect(steps()).not.toContain('publish');
   });
 });
+
+describe('CNT-14 the alt text on Instagram (ADR-053)', () => {
+  const ALT = 'مناقصة عامة من الهيئة القومية للأنفاق لتوريد أجهزة كمبيوتر. مناقصات مصر';
+
+  it("CNT-14 a post's container carries its alt text; a post without one has none", async () => {
+    const withAlt = meta();
+    await publisher(withAlt.fetch).publish(claimed({ altText: ALT }));
+    expect((withAlt.sent.find((s) => s.step === 'container')!.init.body as FormData).get('alt_text')).toBe(ALT);
+
+    const without = meta();
+    expect(await publisher(without.fetch).publish(claimed())).toBe('https://www.instagram.com/p/ABC123/');
+    expect((without.sent.find((s) => s.step === 'container')!.init.body as FormData).has('alt_text')).toBe(false);
+  });
+
+  it("CNT-14 a story's container takes none: Instagram does not take it there", async () => {
+    const { sent, fetch } = meta();
+    const posts = createPosts(postsDb(), { kinds: TEST_KINDS, now: () => new Date('2026-11-27T08:00') });
+    const id = posts.create(ready({ image: imageFile(), storyImage: imageFile('501-story.png'), altText: ALT, targets: [{ platform: 'instagram', at: '2026-11-27T10:00' }] }));
+    const post = posts.get(id)!;
+    await publisher(fetch).publish({ post, target: post.targets.find((t) => t.format === 'story')! });
+    const container = sent.find((s) => s.step === 'container')!.init.body as FormData;
+    expect(container.get('media_type')).toBe('STORIES');
+    expect(container.has('alt_text')).toBe(false);
+  });
+});

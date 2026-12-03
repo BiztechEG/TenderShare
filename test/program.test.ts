@@ -85,6 +85,7 @@ describe('ENV-05 the program starts on a ready database', () => {
       { step: 2, name: 'posts, post_items, post_targets and events' },
       { step: 3, name: 'bot_messages' },
       { step: 4, name: 'stories: post_targets.format and posts.story_image' },
+      { step: 5, name: 'posts.alt_text' },
     ]);
     expect(await answers(port)).toBe(true);
 

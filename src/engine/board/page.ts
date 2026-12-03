@@ -383,9 +383,13 @@ ${feeds.length > 1 ? `<details class="own-times"><summary>ميعاد مختلف 
       (t) =>
         `<form hx-post="/posts/${post.id}/caption">${hidden(post, t)}<label>${esc(PLATFORM_NAMES[t.platform])}<textarea name="caption" rows="8" dir="rtl">${esc(post.captions[t.platform] ?? '')}</textarea></label><button>احفظ الكابشن</button></form>`,
     )
-    .join('')}</details>`;
+    .join('')}${altLine(post)}</details>`;
   return { times, captions };
 }
+
+/** The image's alt text (CNT-14, ADR-053), read only: the idea writes it from the post's item; empty when it has none */
+const altLine = (post: Post) =>
+  post.altText ? `<p class="caption-name">وصف الصورة (alt text)</p><p class="alt" dir="rtl">${esc(post.altText)}</p>` : '';
 
 /**
  * The post's stories (EXT-01, ADR-052): their platforms and time, their image a click away, and taking them off while
@@ -476,7 +480,7 @@ const readCaptions = (post: Post, targets: Target[]) => {
   const feeds = targets.filter((t) => t.format === 'feed');
   return feeds.length === 0
     ? ''
-    : `<details><summary>الكابشن</summary>${feeds.map((t) => `<p class="caption-name">${esc(PLATFORM_NAMES[t.platform])}</p><pre class="caption">${esc(post.captions[t.platform] ?? '')}</pre>`).join('')}</details>`;
+    : `<details><summary>الكابشن</summary>${feeds.map((t) => `<p class="caption-name">${esc(PLATFORM_NAMES[t.platform])}</p><pre class="caption">${esc(post.captions[t.platform] ?? '')}</pre>`).join('')}${altLine(post)}</details>`;
 };
 
 /** Approved, still to go out: its time, and the same edits as a waiting post, each a new revision approved again */
@@ -789,6 +793,7 @@ details.change > summary { font-size: 14px; }
 .item { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; column-gap: 10px; align-items: center; padding: 9px 0; border-top: 1px solid #F0EAE0; }
 .item:first-child { border-top: 0; }
 .item .thumb img { width: 44px; height: 44px; object-fit: cover; border-radius: 6px; display: block; }
+.alt { margin: 4px 0 8px; padding: 8px 10px; border-radius: 6px; background: #F7F4EF; color: #4A5468; font-size: 13px; line-height: 1.6; }
 .item .thumb.none { width: 44px; height: 44px; border-radius: 6px; display: flex; align-items: center; justify-content: center; background: #F3EEE6; color: #8A93A6; font-size: 12px; }
 .item .text { min-width: 0; font-size: 14px; }
 .item .name { display: block; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

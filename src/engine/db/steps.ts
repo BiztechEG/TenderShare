@@ -110,5 +110,11 @@ export const ENGINE_SCHEMA: SchemaOwner = {
       CREATE INDEX post_targets_state ON post_targets (state, planned_at);
       ALTER TABLE posts ADD COLUMN story_image TEXT;`,
     },
+    {
+      step: 5,
+      name: 'posts.alt_text',
+      // A post's alt text (CNT-14, ADR-053); empty for one made before it, which publishes as before.
+      sql: 'ALTER TABLE posts ADD COLUMN alt_text TEXT;',
+    },
   ],
 };

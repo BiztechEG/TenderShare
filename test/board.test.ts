@@ -765,3 +765,21 @@ describe('FIX-09 a post without an image on the side lists', () => {
     }
   });
 });
+
+describe('CNT-14 the alt text on the board (ADR-053)', () => {
+  it('shows the alt text, escaped, under the captions of a waiting and a published post, and nothing for a post without it', async () => {
+    const db = postsDb();
+    const posts = createPosts(db, { kinds: TEST_KINDS, now: () => new Date('2026-11-27T06:00:00Z') });
+    const app = buildBoardServer({ version: 't', posts });
+    cleanup.push(() => app.close());
+    const waiting = posts.create(ready({ altText: 'مناقصة توريد <أجهزة> & شبكات' }));
+    const published = posts.create(ready({ altText: 'أرشيف مناقصات اليوم', captions: { telegram: 'أرشيف' }, targets: [{ platform: 'telegram', at: '2026-11-27T10:00' }] }));
+    publishedAt(db, posts.get(published)!.targets[0]!.id, '2026-11-27T05:00:00Z', 'https://t.me/c/1');
+    posts.create(ready());
+    const html = (await app.inject({ method: 'GET', url: '/' })).body;
+    expect(html).toContain('<p class="caption-name">وصف الصورة (alt text)</p><p class="alt" dir="rtl">مناقصة توريد &lt;أجهزة&gt; &amp; شبكات</p>');
+    expect(html).toContain('<p class="alt" dir="rtl">أرشيف مناقصات اليوم</p>');
+    expect(html.match(/<p class="alt"/g)).toHaveLength(2);
+    expect(posts.get(waiting)!.altText).toBe('مناقصة توريد <أجهزة> & شبكات');
+  });
+});

@@ -41,6 +41,8 @@ export interface ReadyPost {
    * (STORY_PLATFORMS), a minute after the post there
    */
   storyImage?: string | null;
+  /** The image's alt text (CNT-14, ADR-053), sent where the platform takes one */
+  altText?: string | null;
   items: Item[];
   targets: { platform: Platform; at: string }[];
 }
@@ -68,6 +70,8 @@ export interface Post {
   image: string;
   /** The story's image (ADR-051); null for a post with no story, or whose stories the admin took away */
   storyImage: string | null;
+  /** The image's alt text (ADR-053); null for a post made without one */
+  altText: string | null;
   items: Item[];
   /** In the order of PLATFORMS, a platform's post before its story */
   targets: Target[];
@@ -105,6 +109,8 @@ export interface NewContent {
   image?: string;
   /** The story's new image (ADR-051); left out, a post with a story takes the new image for it too */
   storyImage?: string;
+  /** The new item's alt text (ADR-053); left out, the post keeps its own (a new image describes the same post) */
+  altText?: string;
   items?: Item[];
 }
 
@@ -145,6 +151,7 @@ interface PostRow {
   captions: string;
   image: string;
   story_image: string | null;
+  alt_text: string | null;
   created_at: string;
 }
 interface TargetRow {
@@ -381,6 +388,7 @@ export function createPosts(db: Db, options: PostsOptions) {
       captions: JSON.parse(row.captions),
       image: row.image,
       storyImage: row.story_image,
+      altText: row.alt_text,
       items,
       targets,
       createdAt: row.created_at,
@@ -511,8 +519,8 @@ export function createPosts(db: Db, options: PostsOptions) {
     const stories = storyImage === null ? [] : ready.targets.filter((t) => STORY_PLATFORMS.includes(t.platform));
     const id = Number(
       db
-        .prepare('INSERT INTO posts (kind, ends_at, revision, captions, image, story_image, created_at) VALUES (?, ?, 1, ?, ?, ?, ?)')
-        .run(ready.kind, endsAt, JSON.stringify(ready.captions), ready.image, storyImage, stamp()).lastInsertRowid,
+        .prepare('INSERT INTO posts (kind, ends_at, revision, captions, image, story_image, alt_text, created_at) VALUES (?, ?, 1, ?, ?, ?, ?, ?)')
+        .run(ready.kind, endsAt, JSON.stringify(ready.captions), ready.image, storyImage, altTextOf(ready.altText), stamp()).lastInsertRowid,
     );
     const item = db.prepare('INSERT INTO post_items (post_id, item_kind, item_id) VALUES (?, ?, ?)');
     for (const i of ready.items) item.run(id, i.kind, i.id);
@@ -1221,8 +1229,9 @@ export function createPosts(db: Db, options: PostsOptions) {
         // A post with a story takes its new story image, or the new image itself (the admin's own: ADR-051); one whose
         // stories were taken away gets none back.
         const storyImage = post.storyImage === null ? null : (content.storyImage ?? content.image ?? post.storyImage);
+        const altText = content.altText === undefined ? post.altText : altTextOf(content.altText);
         for (const t of post.targets) if (OPEN.includes(t.state) && t.format === 'feed') checkCaption(t.platform, captions[t.platform], image);
-        db.prepare('UPDATE posts SET captions = ?, image = ?, story_image = ? WHERE id = ?').run(JSON.stringify(captions), image, storyImage, postId);
+        db.prepare('UPDATE posts SET captions = ?, image = ?, story_image = ?, alt_text = ? WHERE id = ?').run(JSON.stringify(captions), image, storyImage, altText, postId);
         if (content.items) {
           db.prepare('DELETE FROM post_items WHERE post_id = ?').run(postId);
           const item = db.prepare('INSERT INTO post_items (post_id, item_kind, item_id) VALUES (?, ?, ?)');
@@ -1233,6 +1242,12 @@ export function createPosts(db: Db, options: PostsOptions) {
       },
     ),
   };
+}
+
+/** An alt text as kept: trimmed, and none when empty (ADR-053) */
+function altTextOf(value: string | null | undefined): string | null {
+  const clean = value?.trim() ?? '';
+  return clean === '' ? null : clean;
 }
 
 /** A platform's caption is there and within the platform's limits (FIX-01): no post is offered for approval with one over them */

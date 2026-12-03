@@ -46,6 +46,8 @@ interface Site {
   postCovered?: boolean;
   /** The page lists an older post's link above everything */
   oldPostLink?: boolean;
+  /** The image editor's alt text (CNT-14): none, or a panel whose Save does nothing */
+  altText?: 'none' | 'stuck';
 }
 
 /**
@@ -54,7 +56,7 @@ interface Site {
  * is enabled once the image is in. What Post sent is recorded.
  */
 function fakeLinkedIn(site: Site = {}) {
-  const posted: { text: string; file: string }[] = [];
+  const posted: { text: string; file: string; alt: string }[] = [];
   let opens = 0;
   let uncovered = false;
   const adminHtml = () => `<!doctype html><html lang="${site.lang ?? 'en'}"><body>
@@ -64,6 +66,7 @@ ${posted.map((p, i) => `<div data-urn="urn:li:activity:74000000000000000${i}">${
 <div data-urn="urn:li:activity:7300000000000000000">بوست قديم</div>
 <script>
 let file = '';
+let alt = '';
 document.getElementById('start').onclick = () => {
   const c = document.createElement('div');
   c.setAttribute('role', 'dialog'); c.setAttribute('aria-label', 'Create post modal'); c.id = 'composer';
@@ -91,8 +94,20 @@ document.getElementById('start').onclick = () => {
     input.onchange = () => {
       file = input.files[0].name;
       const e = document.createElement('div'); e.setAttribute('role', 'dialog'); e.id = 'imageEditor';
-      e.innerHTML = '<span>Editor</span><button id="next">Next</button>';
+      e.innerHTML = '<span>Editor</span>' + (${JSON.stringify(site.altText ?? '')} === 'none' ? '' : '<button id="alt">Alternative text</button>') + '<button id="next">Next</button>';
       document.body.append(e);
+      // A guess at LinkedIn's alt text panel (CNT-14): its field covers Next until it is saved or left.
+      if (document.getElementById('alt')) document.getElementById('alt').onclick = () => {
+        const p = document.createElement('div'); p.id = 'altPanel';
+        p.style.cssText = 'position:fixed;inset:0;z-index:5;background:#fff';
+        p.innerHTML = '<label>Alternative text<textarea id="altField"></textarea></label><button id="altSave">Save</button><button id="altCancel">Cancel</button>';
+        document.body.append(p);
+        document.getElementById('altSave').onclick = () => {
+          if (${JSON.stringify(site.altText ?? '')} === 'stuck') return;
+          alt = document.getElementById('altField').value; p.remove();
+        };
+        document.getElementById('altCancel').onclick = () => p.remove();
+      };
       document.getElementById('next').onclick = () => {
         e.remove();
         const img = document.createElement('img'); img.alt = 'Image preview'; img.src = 'data:image/gif;base64,R0lGODlhAQABAAAAACw=';
@@ -103,7 +118,7 @@ document.getElementById('start').onclick = () => {
     input.click();
   };
   document.getElementById('post').onclick = async () => {
-    await fetch('/__posted', { method: 'POST', body: JSON.stringify({ text: document.getElementById('editor').innerText, file }) });
+    await fetch('/__posted', { method: 'POST', body: JSON.stringify({ text: document.getElementById('editor').innerText, file, alt }) });
     if (${site.postFails ? 'true' : 'false'}) { c.append('Something went wrong'); return; }
     c.remove();
     if (!${site.noNotice ? 'true' : 'false'}) {
@@ -155,16 +170,17 @@ function claimed(over: Parameters<typeof ready>[0] = {}): Claimed {
   return { post, target: post.targets[0]! };
 }
 
-function publisher(browser: ReturnType<typeof fakeLinkedIn>['browser'], screenshotDir = tempDir()) {
+function publisher(browser: ReturnType<typeof fakeLinkedIn>['browser'], screenshotDir = tempDir(), errors: string[] = []) {
   let pauses = 0;
   const made = createLinkedInPublisher({
+    log: { error: (text) => errors.push(text) },
     browser,
     pageId: PAGE,
     screenshotDir,
     pause: async () => {
       pauses++;
     },
-    waits: { step: 5_000, posted: 1_500, link: 1_500 },
+    waits: { step: 5_000, posted: 1_500, link: 1_500, alt: 1_000 },
     now: () => new Date('2026-11-27T10:00:30'),
   });
   return { publisher: made, pauses: () => pauses, screenshotDir };
@@ -312,5 +328,37 @@ describe('PUB-04 the program browser', () => {
     expect(err).toBeInstanceOf(NothingPublished);
     expect(err.message).toContain('ProcessSingleton');
     expect(await browser.use(async () => 'second')).toBe('second');
+  });
+});
+
+describe('CNT-14 the LinkedIn image alt text (ADR-053)', { timeout: 30_000 }, () => {
+  const ALT = 'مناقصة عامة من الهيئة القومية للأنفاق لتوريد أجهزة كمبيوتر. مناقصات مصر';
+
+  it('CNT-14 gives the image the post alt text in the image editor before Next', async () => {
+    const site = fakeLinkedIn();
+    const errors: string[] = [];
+    await publisher(site.browser, tempDir(), errors).publisher.publish(claimed({ altText: ALT }), () => true);
+    expect(site.posted).toHaveLength(1);
+    expect(site.posted[0]!.alt).toBe(ALT);
+    expect(errors).toEqual([]);
+  });
+
+  it('CNT-14 a post without an alt text never opens the alt text panel', async () => {
+    const site = fakeLinkedIn();
+    await publisher(site.browser).publisher.publish(claimed(), () => true);
+    expect(site.posted[0]!.alt).toBe('');
+  });
+
+  it.each(['none', 'stuck'] as const)('CNT-14 publishes without it, and logs why, when the alt text cannot be set (%s)', async (altText) => {
+    const site = fakeLinkedIn({ altText });
+    const errors: string[] = [];
+    expect(await publisher(site.browser, tempDir(), errors).publisher.publish(claimed({ altText: ALT }), () => true)).toBe(
+      'https://www.linkedin.com/feed/update/urn:li:share:7400000000000000001/',
+    );
+    expect(site.posted).toHaveLength(1);
+    expect(site.posted[0]!.alt).toBe('');
+    expect(squeeze(site.posted[0]!.text)).toBe(squeeze(CAPTION));
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toMatch(/^Post \d+ on LinkedIn: its image went without its alt text/);
   });
 });

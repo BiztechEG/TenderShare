@@ -416,3 +416,35 @@ describe('EXT-01 the Facebook page story (ADR-051)', () => {
     });
   });
 });
+
+describe('CNT-14 the alt text on Facebook (ADR-053)', () => {
+  const ALT = 'مناقصة عامة من الهيئة القومية للأنفاق لتوريد أجهزة كمبيوتر. مناقصات مصر';
+  const publisher = (answers: typeof fetch) => createFacebookPublisher({ pageId: PAGE, token: TOKEN, version: 'v26.0', fetch: answers });
+
+  it("CNT-14 sends the post's alt text with its photo, and none for a post without one", async () => {
+    const withAlt = meta();
+    await publisher(withAlt.fetch).publish(claimed({ altText: ALT }));
+    expect((withAlt.sent[0]!.init.body as FormData).get('alt_text_custom')).toBe(ALT);
+
+    const without = meta();
+    expect(await publisher(without.fetch).publish(claimed())).toBe(`https://www.facebook.com/${PAGE}_777`);
+    expect((without.sent[0]!.init.body as FormData).has('alt_text_custom')).toBe(false);
+  });
+
+  it("CNT-14 sends it with the story's photo too", async () => {
+    const sent: FormData[] = [];
+    const answers = (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = String(input);
+      if (init?.body instanceof FormData) sent.push(init.body);
+      if (url.endsWith('/photos')) return new Response(JSON.stringify({ id: '555' }));
+      if (url.endsWith('/photo_stories')) return new Response(JSON.stringify({ success: true, post_id: '888' }));
+      return new Response(JSON.stringify({ data: [] }));
+    }) as typeof fetch;
+    const posts = createPosts(postsDb(), { kinds: TEST_KINDS, now: () => new Date('2026-11-27T08:00') });
+    const id = posts.create(ready({ image: imageFile(), storyImage: imageFile('501-story.png'), altText: ALT, targets: [{ platform: 'facebook', at: '2026-11-27T10:00' }] }));
+    const post = posts.get(id)!;
+    await publisher(answers).publish({ post, target: post.targets.find((t) => t.format === 'story')! });
+    expect(sent[0]!.get('published')).toBe('false');
+    expect(sent[0]!.get('alt_text_custom')).toBe(ALT);
+  });
+});

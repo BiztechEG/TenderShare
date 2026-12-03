@@ -77,13 +77,13 @@ export function buildCaption(tender: Tender, entityNameMode: EntityNameMode, fol
   const city = text(tender.city);
   const wording = wordingOf(sector);
 
-  const header = known([type, sector], ' | ');
+  // The first line names where too, so a search for a city finds it (CNT-14, ADR-053); the city's own line went.
+  const header = known([type, sector, city], ' | ');
   const money = known([price('التأمين', tender.deposit), price('الكراسة', tender.document_price)], ' | ');
 
   const lines = [
     header && `⚡ ${header}`,
     title && `${type ?? GENERIC_TYPE} من ${entity} ${forTitle(title)}.`,
-    city && `📍 ${city}`,
     `📅 متاحة لحد: ${longDate(tender.deadline)}`,
     money && `💰 ${money}`,
     wording?.audience,
@@ -93,7 +93,7 @@ export function buildCaption(tender: Tender, entityNameMode: EntityNameMode, fol
     follow,
   ].filter((line): line is string => Boolean(line));
 
-  return withHashtags(lines, wording?.hashtag);
+  return withHashtags(lines, wording?.hashtag, city);
 }
 
 /**
@@ -107,12 +107,11 @@ function buildTeaser(tender: Tender, follow: string | null): Caption {
   const title = text(tender.title)?.replace(/[.،\s]+$/u, '');
   const city = text(tender.city);
   const wording = wordingOf(sector);
-  const header = known([type, sector], ' | ');
+  const header = known([type, sector, city], ' | ');
 
   const lines = [
     header && `⚡ ${header}`,
     title && `${TEASER_OPENING}: ${title}.`,
-    city && `📍 ${city}`,
     `📅 متاحة لحد: ${longDate(tender.deadline)}`,
     wording?.audience,
     SUBSCRIBE_LINE,
@@ -120,7 +119,7 @@ function buildTeaser(tender: Tender, follow: string | null): Caption {
     WHATSAPP_LINE,
     follow,
   ].filter((line): line is string => Boolean(line));
-  return withHashtags(lines, wording?.hashtag);
+  return withHashtags(lines, wording?.hashtag, city);
 }
 
 /**
@@ -185,10 +184,62 @@ export function buildDigestCaption(tenders: readonly Tender[], follow: string | 
   return [DIGEST_OPENING, ...items, [DIGEST_CTA, WHATSAPP_LINE, follow].filter(Boolean).join('\n')].join('\n\n');
 }
 
-/** The hashtag line ends the feed caption; Telegram's has none (CNT-02) */
-function withHashtags(lines: string[], hashtag: string | undefined): Caption {
-  const hashtags = [HASHTAG_FIRST, hashtag && `#${hashtag}`, HASHTAG_LAST].filter(Boolean).join(' ');
+/** The hashtag line ends the feed caption; Telegram's has none (CNT-02). A tender's city has its own after the sector (CNT-14). */
+function withHashtags(lines: string[], hashtag: string | undefined, city: string | null = null): Caption {
+  const hashtags = [HASHTAG_FIRST, hashtag && `#${hashtag}`, city && cityHashtag(city), HASHTAG_LAST].filter(Boolean).join(' ');
   return { feed: [...lines, hashtags].join('\n'), telegram: lines.join('\n') };
+}
+
+/** "#مناقصات_<city>", anything not a letter or a digit as "_" (CNT-14, ADR-053); null when nothing is left */
+export function cityHashtag(city: string): string | null {
+  const word = city.replace(/[^\p{L}\p{N}]+/gu, '_').replace(/^_+|_+$/g, '');
+  return word === '' ? null : `#مناقصات_${word}`;
+}
+
+/** The longest alt text (ADR-053): well within what Facebook and Instagram take */
+export const ALT_TEXT_MAX = 400;
+/** Every alt text ends with the site's name (ADR-053) */
+export const ALT_TEXT_END = 'مناقصات مصر';
+/** A paid teaser's alt text says where its details are (ADR-007, ADR-053) */
+export const ALT_TEXT_PAID = 'تفاصيلها للمشتركين';
+
+/**
+ * A tender's alt text (CNT-14, ADR-053): what it is, from whom (free only, as its caption), where and until when, from
+ * the API's values only. It describes the post, not the drawing, so it stays true for any image. A part with no value
+ * is dropped; a title that makes it longer than ALT_TEXT_MAX is shortened with "…".
+ */
+export function buildAltText(tender: Tender, entityNameMode: EntityNameMode): string {
+  const paid = tender.access === 'paid';
+  if (paid) refuseHiddenFields(tender);
+  const type = text(tender.type) ?? GENERIC_TYPE;
+  const sector = text(tender.sector);
+  const city = text(tender.city);
+  const title = text(tender.title)?.replace(/[.،\s]+$/u, '') ?? null;
+  const entity = paid ? null : ((entityNameMode === 'real' ? text(tender.entity) : null) ?? GENERIC_ENTITY);
+  // A sector named "قطاع …" on the site keeps its own word, never "قطاع قطاع".
+  const where = known([sector && (sector.startsWith('قطاع') ? sector : `قطاع ${sector}`), city && `في ${city}`], '، ');
+  const write = (shown: string | null) =>
+    [known([type, entity && `من ${entity}`, shown && forTitle(shown)], ' '), where, `متاحة لحد ${longDate(tender.deadline)}`, paid ? ALT_TEXT_PAID : null, ALT_TEXT_END]
+      .filter((part): part is string => Boolean(part))
+      .join('. ');
+  const whole = write(title);
+  if (whole.length <= ALT_TEXT_MAX || title === null) return whole.slice(0, ALT_TEXT_MAX);
+  const room = Math.max(0, title.length - (whole.length - ALT_TEXT_MAX) - 1);
+  const shortened = write(`${title.slice(0, room).trimEnd()}…`);
+  return shortened.slice(0, ALT_TEXT_MAX);
+}
+
+/** The archive post's alt text (CNT-14, ADR-053): its day, count and biggest sectors, from the archive endpoint */
+export function buildArchiveAltText(archive: Archive): string {
+  const sectors = archive.sectors.slice(0, ARCHIVE_SECTORS).map((s) => `${s.name} (${amount(s.count)})`);
+  return [
+    `أرشيف مناقصات ${longDate(archive.date)}: ${amount(archive.tender_count)} مناقصة`,
+    sectors.length > 0 ? `أكتر القطاعات: ${sectors.join('، ')}` : null,
+    ALT_TEXT_END,
+  ]
+    .filter((part): part is string => Boolean(part))
+    .join('. ')
+    .slice(0, ALT_TEXT_MAX);
 }
 
 /** YYYY-MM-DD as "الخميس 10 ديسمبر 2026", Western digits. */
