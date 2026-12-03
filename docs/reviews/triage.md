@@ -63,6 +63,7 @@
 | 55 | CNT-13 and ADR-049 (branch `CNT-13-opening-sentence`, commit `a72a2c6`) | Codex (default model) | triaged: 2 accepted and fixed |
 | 56 | CNT-11 and ADR-050 (branch `CNT-11-follow-line`, commit `d509f5e`) | Codex (default model) | triaged: 2 accepted and fixed, 1 rejected |
 | 57 | APR-08 (branch `APR-08-own-image`, commit `d2494fa`) | Codex (default model) | triaged: 4 accepted and fixed |
+| 58 | EXT-01, ADR-051 and ADR-052 (branch `EXT-01-stories`, commits `de14742` and `f073568`) | Codex (default model) | triaged: 3 accepted and fixed, 1 supervisor decision (ADR-054) |
 | 59 | FIX-09, CNT-14 and ADR-053 (branches `FIX-09-image-less-line` and `CNT-14-alt-text`, commits `96601f3` and `27354bd`) | Codex (default model) | triaged: 2 accepted and fixed |
 
 <!-- One section per batch:
@@ -713,6 +714,15 @@ Codex's weekly limit was at 7%, so the supervisor chose the kit's read-only revi
 | RV57-02 | accepted and fixed | True: the write was outside the cleanup. `writeFileSync` is now inside the `try` whose `catch` removes the file and throws the error on; a test (`test/own-image-write.test.ts`) fills the disk halfway through the write and finds no file left and the post as it was |
 | RV57-03 | accepted and fixed | True: the board read only the first megabyte. `imageFileInfo` reads the whole file when a JPEG's frame is not in its first megabyte (up to 16 MB); tests for the size and for the warning still shown after a reload |
 | RV57-04 | accepted and fixed | The path was already safe (`replaceContent` refuses a post that has started and the file is removed), but no test went through it. Test: one platform approved and the other `publishing`, `published` or `unknown`; the upload is refused, the image, revision, approvals and events stay, and no file is left |
+
+## Batch 58: EXT-01, stories in the engine, publishers, board, bot and history
+
+| Finding | Verdict | What was done |
+|---|---|---|
+| RV58-01 | accepted and fixed | True: a story that expired with its post could be given its own time and approved alone, against ADR-052 ("a late approval never approves the story without its post"). `setTime` (`src/engine/posts/posts.ts`) now refuses to send a story again alone while its post on that platform expired or failed: the post is given its time first and takes the story with it. An unknown story beside a post given its time is still sent again alone, as ADR-052 says. The board shows no time form for such a story, only "بتتبعت مع البوست لما تديله ميعاد". Tests in `test/stories.test.ts` (expired and failed) and `test/board.test.ts` |
+| RV58-02 | accepted and fixed | True: the check right before the step that makes a post public asked only the kill switch and the platform's switch, so an upload that ran past the post's end or its missed hour still went out. `beforeRetry` now answers `late` then; the publishers throw `TooLate` (a NothingPublished) before `photo_stories`, Instagram's `media_publish` and the browser publishers' last click, and the target fails with no retry and an alert. This covers posts as well as stories. Tests in `test/facebook.test.ts`: the missed hour and the post's end each passing during the story's upload |
+| RV58-03 | accepted and fixed | True: "شيل الستوري" showed only when a post of the same platform was in "محتاج تدخلك" with the story, so a failed story beside a Telegram post still waiting for its time had only "شيله", which rejects Telegram too. The button now shows while the post has any post not yet out or rejected, wherever it is on the board. Test: Facebook and Instagram published, Facebook's story failed, Telegram approved for later: the button shows, and taking the story off leaves Telegram waiting for approval again (ADR-052) |
+| RV58-04 | supervisor decision | True that the bot shows a story's name and time only while it waits for approval, and its failure or unknown answer in the alerts, but no "published" message with its link; the bot sends that for no post at all, only the board and the history page show links. Either the bot sends each target's link when it goes out (a new message for every post and story), or the card's criterion and ADR-051's "in the bot" are corrected by a new ADR. The supervisor chose to keep the bot as it is (2026-12-03): ADR-054 supersedes ADR-051's "in the bot" part and the criterion is corrected |
 
 ## Batch 59: FIX-09 and CNT-14, the image-less line and each post's alt text
 

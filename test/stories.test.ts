@@ -178,6 +178,24 @@ describe('EXT-01 a change to the post takes its story with it (ADR-052)', () => 
     expect(rows(posts, unknown)).toEqual(['facebook feed 12:00 prepared', 'facebook story 12:05 prepared']);
   });
 
+  it('RV58-01 a story is not sent again alone while its post there expired or failed too: the post\'s time takes it', () => {
+    const { posts, setState, setClock } = setup();
+    const id = posts.create(withStory({ targets: on('facebook') }));
+    setClock('2026-11-27T09:30');
+    posts.expire();
+    expect(rows(posts, id)).toEqual(['facebook feed 10:00 expired', 'facebook story 10:01 expired']);
+    const refusal = 'ستوري فيسبوك بتتبعت مع البوست: اديه ميعاد على فيسبوك الأول، والستوري هتتحرك معاه';
+    expect(() => posts.setTime(id, 1, 'facebook', '2026-11-27T12:00', 'board', 'story')).toThrow(refusal);
+    expect(rows(posts, id)).toEqual(['facebook feed 10:00 expired', 'facebook story 10:01 expired']);
+    posts.setTime(id, 1, 'facebook', '2026-11-27T12:00', 'board');
+    expect(rows(posts, id)).toEqual(['facebook feed 12:00 prepared', 'facebook story 12:01 prepared']);
+
+    const failed = posts.create(withStory({ items: [{ kind: 'tender', id: '502' }], targets: [{ platform: 'facebook', at: '2026-11-27T11:00' }] }));
+    setState(failed, 'facebook', 'feed', 'failed');
+    setState(failed, 'facebook', 'story', 'failed');
+    expect(() => posts.setTime(failed, 1, 'facebook', '2026-11-27T12:00', 'board', 'story')).toThrow(refusal);
+  });
+
   it('one time for the whole post puts each story a minute after it', () => {
     const { posts, events } = setup();
     const id = posts.create(withStory());

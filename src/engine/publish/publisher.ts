@@ -16,10 +16,11 @@ export interface Publisher {
 /**
  * Asked by a publisher that works in steps right before the step that makes the post public (PUB-03, PUB-04, PUB-05,
  * ADR-027, RV32-01): false when the kill switch went on meanwhile, or the platform was switched off (APR-07); the
- * target is then back to `approved` and the publisher throws KillSwitchOn, sending nothing more. The engine always
- * gives it.
+ * target is then back to `approved` and the publisher throws KillSwitchOn, sending nothing more. `late` when the post
+ * ended, or the target passed its missed hour, while it was got ready (PUB-07, RV58-02): the publisher throws TooLate,
+ * and it fails with no retry. The engine always gives it.
  */
-export type StillGo = () => boolean;
+export type StillGo = () => boolean | 'late';
 
 /** Thrown by a publisher whose StillGo said no: nothing was published and the target is approved again */
 export class KillSwitchOn extends Error {
@@ -44,6 +45,14 @@ export class NothingPublished extends Error {
     super(message);
     this.name = 'NothingPublished';
     this.screenshot = screenshot;
+  }
+}
+
+/** Thrown by a publisher whose StillGo said `late`: nothing was published, and it is not sent late (PUB-07, RV58-02) */
+export class TooLate extends NothingPublished {
+  constructor(screenshot?: string) {
+    super('ما اتنشرش: وقته خلص وهو بيتجهز (آخر البوست، أو عدّت ساعة على ميعاده)', screenshot);
+    this.name = 'TooLate';
   }
 }
 
@@ -154,7 +163,8 @@ export function createPublishing({ posts, publishers, log, alert, retryWaits = R
         }
         const why = err instanceof Error ? err.message : String(err);
         const nothing = err instanceof NothingPublished;
-        const next = retries[attempt - 1];
+        // Too late now is too late for a retry too (RV58-02).
+        const next = err instanceof TooLate ? undefined : retries[attempt - 1];
         if (nothing && next !== undefined) {
           log.error(`Post ${post.id} on ${on} was not published (attempt ${attempt}), trying again in ${Math.round(next / 1000)} s: ${why}`);
           // A database error here would leave the target `publishing`: it is saved failed instead, nothing having

@@ -818,13 +818,20 @@ export function createPosts(db: Db, options: PostsOptions) {
      * the step that publishes (PUB-04, PUB-05): true, go on; false, the kill switch is on or the target's platform was
      * switched off (APR-07), and nothing is to be sent. The target goes back to `approved` only while nothing was
      * published, that is it has no platform ID yet; one with an ID stays `publishing` for PUB-06 to settle, so it is
-     * never sent twice (APR-04).
+     * never sent twice (APR-04). `late`: the post ended, or the target is more than an hour past its time, while it
+     * was got ready (PUB-07, RV58-02); it is left `publishing` for the publisher's failure to settle.
      */
-    beforeRetry: db.transaction((targetId: number): boolean => {
+    beforeRetry: db.transaction((targetId: number): boolean | 'late' => {
       const why = stopped(targetId);
-      if (why === null) return true;
-      dropRetry(targetId, why);
-      return false;
+      if (why !== null) {
+        dropRetry(targetId, why);
+        return false;
+      }
+      const row = publishingRow(targetId);
+      if (!row) return true;
+      const post = load(row.post_id);
+      const target = post.targets.find((t) => t.id === targetId)!;
+      return ended(post) || missed(post, target.at) ? 'late' : true;
     }),
 
     /**
@@ -1082,7 +1089,8 @@ export function createPosts(db: Db, options: PostsOptions) {
      * given a time whose approval is still open is sent again: it waits for approval again (ADR-016, ADR-030); never
      * past the post's end (APR-03), so an archive post only until the end of its day (ADR-008). A post's new time moves
      * its story on that platform too, a minute after it, and sends it again when it expired or failed (ADR-052); a
-     * story given its own time moves alone.
+     * story given its own time moves alone. A story is not sent again alone while its post there expired or failed
+     * too: that post is given its time first, and takes the story with it (RV58-01).
      */
     setTime: db.transaction((postId: number, revision: number, platform: Platform, at: string, source: Source, format: Format = 'feed'): void => {
       const post = load(postId);
@@ -1093,6 +1101,9 @@ export function createPosts(db: Db, options: PostsOptions) {
       }
       checkTime(post, at, format);
       const again = AGAIN.includes(target.state);
+      if (again && format === 'story' && post.targets.some((t) => t.platform === platform && t.format === 'feed' && (t.state === 'expired' || t.state === 'failed'))) {
+        throw new PostRefused(`${targetName(target)} بتتبعت مع البوست: اديه ميعاد على ${PLATFORM_NAMES[platform]} الأول، والستوري هتتحرك معاه`);
+      }
       // Sent again, it waits for approval: its caption must fit (RV40-01), or a story its image.
       if (again && format === 'story') storyImageOf(post);
       else if (again) checkCaption(platform, post.captions[platform], post.image);

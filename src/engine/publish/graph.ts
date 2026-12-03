@@ -1,4 +1,4 @@
-import { KillSwitchOn, NothingPublished, notSentCode, type StillGo } from './publisher.ts';
+import { KillSwitchOn, NothingPublished, notSentCode, type StillGo, TooLate } from './publisher.ts';
 
 /** The Graph API version used when FACEBOOK_GRAPH_VERSION is not set (ADR-034) */
 export const FACEBOOK_GRAPH_VERSION = 'v26.0';
@@ -105,15 +105,16 @@ export function answered(graph: Graph, answer: GraphAnswer): GraphAnswer {
 
 /**
  * Right before the step that makes the post public: the kill switch may have gone on, or the platform been switched
- * off, while it was got ready (RV32-01). A database error here sent nothing.
+ * off, while it was got ready (RV32-01), or the post's time run out (RV58-02). A database error here sent nothing.
  */
 export function goOn(stillGo: StillGo | undefined): void {
-  let go: boolean;
+  let go: boolean | 'late';
   try {
     go = stillGo ? stillGo() : true;
   } catch (err) {
     throw new NothingPublished(`ماقدرتش أتأكد من مفتاح الإيقاف قبل النشر: ${err instanceof Error ? err.message : String(err)}`);
   }
+  if (go === 'late') throw new TooLate();
   if (!go) throw new KillSwitchOn();
 }
 

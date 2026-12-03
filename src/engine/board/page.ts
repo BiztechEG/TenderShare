@@ -537,15 +537,24 @@ function attentionItem(post: Post, targets: Target[], view: View): string {
         : '';
     const why = t.lastError ? `: ${esc(t.lastError)}` : '';
     const label = again ? 'ابعته تاني' : 'غيّر الميعاد';
-    return `<li><b>${targetLabel(t)}</b> · ${esc(when(t.at, view.today))}<span class="state">${stateMark(t.state)} ${esc(STATE_NAMES[t.state])}${why}</span>${found}<details class="again"><summary>${label}</summary>${timeForm(post, t, view.today, again ? 'ابعته تاني في الميعاد ده' : 'غيّر الميعاد')}</details></li>`;
+    // A story whose post there expired or failed too goes again with that post's new time, never alone (RV58-01).
+    const withPost =
+      t.format === 'story' && t.state !== 'unknown' && post.targets.some((f) => f.platform === t.platform && f.format === 'feed' && (f.state === 'expired' || f.state === 'failed'));
+    const next = withPost
+      ? '<span class="hint">بتتبعت مع البوست لما تديله ميعاد</span>'
+      : `<details class="again"><summary>${label}</summary>${timeForm(post, t, view.today, again ? 'ابعته تاني في الميعاد ده' : 'غيّر الميعاد')}</details>`;
+    return `<li><b>${targetLabel(t)}</b> · ${esc(when(t.at, view.today))}<span class="state">${stateMark(t.state)} ${esc(STATE_NAMES[t.state])}${why}</span>${found}${next}</li>`;
   });
   const stuck = (t: Target) => waitsForNewTime(t) || t.state === 'failed' || t.state === 'unknown';
   const remove = targets.some(stuck)
     ? action(post, 'reject', 'شيله', ' class="reject small" hx-confirm="تشيل البوست ده من البورد؟ مش هيتنشر على أي منصة لسه مانشرتش."')
     : '';
-  // A story that went wrong can go alone, the post kept (EXT-01, ADR-052), while a post of it is still on the board.
+  // A story that went wrong can go alone, the post kept (EXT-01, ADR-052), while a post of it has not gone out yet on
+  // some platform, here or in another part of the board (RV58-03).
   const dropStories =
-    post.storyImage !== null && targets.some((t) => t.format === 'story' && stuck(t)) && targets.some((t) => t.format === 'feed')
+    post.storyImage !== null &&
+    targets.some((t) => t.format === 'story' && stuck(t)) &&
+    post.targets.some((t) => t.format === 'feed' && t.state !== 'published' && t.state !== 'rejected')
       ? action(post, 'drop-stories', 'شيل الستوري', ' class="small" hx-confirm="تشيل الستوري من البوست ده؟ البوست نفسه هيفضل زي ما هو."')
       : '';
   return sideItem(post, view, '', `<ul class="targets">${lines.join('')}</ul>${readCaptions(post, targets)}`, `${remove}${dropStories}`, ' bad');
@@ -808,6 +817,7 @@ details.change > summary { font-size: 14px; }
 .targets { list-style: none; padding: 0; margin: 0; }
 .targets li { margin: 2px 0; }
 .targets .state { display: block; color: #B3261E; }
+.targets .hint { display: block; font-size: 12px; color: #5A6478; }
 .state { color: #B3261E; }
 .caption-name { font-weight: bold; margin: 6px 0 2px; }
 .caption { white-space: pre-wrap; font: inherit; margin: 0; background: #F6EFE4; padding: 8px; border-radius: 6px; }

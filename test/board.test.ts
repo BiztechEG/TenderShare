@@ -714,6 +714,41 @@ describe("EXT-01 a post's story on the board (ADR-051, ADR-052)", () => {
     expect(section(await get(), 'attention')).toContain(DROP(1));
   });
 
+  it('RV58-01 a story whose post there failed too has no time of its own: it goes again with the post', async () => {
+    const { posts, id, get, act, setState, rows, at } = storyBoard();
+    posts.approve(id, 1, 'board', 'admin');
+    at('2026-11-27T10:05');
+    setState('facebook', 'feed', 'failed', 'x');
+    setState('facebook', 'story', 'failed', 'x');
+    const attention = section(await get(), 'attention');
+    expect(attention).toContain('<span class="hint">بتتبعت مع البوست لما تديله ميعاد</span>');
+    expect(attention).not.toContain('name="format" value="story"');
+    const res = await act('time', { revision: '1', platform: 'facebook', format: 'story', day: '2026-11-27', time: '12:00' });
+    expect(res.body).toContain('ستوري فيسبوك بتتبعت مع البوست');
+    await act('time', { revision: '1', platform: 'facebook', day: '2026-11-27', time: '12:00' });
+    expect(rows().slice(1, 3)).toEqual(['facebook feed 12:00 prepared', 'facebook story 12:01 prepared']);
+  });
+
+  it('RV58-03 a failed story is taken off alone while another platform\'s post still waits for its time', async () => {
+    const { posts, id, get, act, setState, rows, at } = storyBoard();
+    posts.setTime(id, 1, 'telegram', '2026-11-27T12:00', 'board');
+    posts.approve(id, 2, 'board', 'admin');
+    at('2026-11-27T10:05');
+    for (const p of ['facebook', 'instagram']) setState(p, 'feed', 'published');
+    setState('instagram', 'story', 'published');
+    setState('facebook', 'story', 'failed', 'x');
+    expect(section(await get(), 'attention')).toContain(DROP(2));
+    await act('drop-stories', { revision: '2' });
+    // Telegram is not rejected: the change asks for its approval again (ADR-052).
+    expect(rows()).toEqual([
+      'telegram feed 12:00 prepared',
+      'facebook feed 10:00 published',
+      'facebook story 10:01 rejected',
+      'instagram feed 10:00 published',
+      'instagram story 10:01 published',
+    ]);
+  });
+
   it('an unknown story: the admin is asked before it goes again, and can record its link', async () => {
     const { posts, id, get, act, setState, at } = storyBoard();
     posts.approve(id, 1, 'board', 'admin');

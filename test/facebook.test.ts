@@ -4,7 +4,7 @@ import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { type Claimed, createPosts } from '../src/engine/posts/posts.ts';
 import { createFacebookPublisher, FACEBOOK_GRAPH_VERSION } from '../src/engine/publish/facebook.ts';
-import { createPublishing, KillSwitchOn, NothingPublished } from '../src/engine/publish/publisher.ts';
+import { createPublishing, KillSwitchOn, NothingPublished, TooLate } from '../src/engine/publish/publisher.ts';
 import { postsDb, ready, TEST_KINDS } from './fixtures/posts.ts';
 
 /** Made up for the tests: the shape of a page token, not a real one */
@@ -352,6 +352,11 @@ describe('EXT-01 the Facebook page story (ADR-051)', () => {
     expect(steps()).toEqual([]);
     expect(await failure(publisher(fetch).publish(story(), () => false))).toBeInstanceOf(KillSwitchOn);
     expect(steps()).toEqual(['photo']);
+    // RV58-02: its time ran out while the image went up.
+    const late = await failure(publisher(fetch).publish(story(), () => 'late'));
+    expect(late).toBeInstanceOf(TooLate);
+    expect(late).toBeInstanceOf(NothingPublished);
+    expect(steps()).toEqual(['photo', 'photo']);
   });
 
   it("photo_stories: Meta's refusal is NothingPublished; a 5xx, a timeout or a success without the story's ID may have gone out", async () => {
@@ -375,17 +380,54 @@ describe('EXT-01 the Facebook page story (ADR-051)', () => {
   });
 
   describe('in the minute publishing', () => {
-    function approved(over: Partial<Record<Step, Answer>> = {}) {
+    /** `during` runs as each request is sent, as the clock goes on while Meta answers */
+    function approved(over: Partial<Record<Step, Answer>> = {}, during?: (step: Step, setClock: (local: string) => void) => void, endsAt?: string) {
       let clock = new Date('2026-11-27T08:00');
+      const setClock = (local: string) => (clock = new Date(local));
       const posts = createPosts(postsDb(), { kinds: TEST_KINDS, now: () => clock });
-      const id = posts.create(ready({ image: imageFile(), storyImage: imageFile('501-story.png'), targets: [{ platform: 'facebook', at: '2026-11-27T10:00' }] }));
+      const id = posts.create(ready({ image: imageFile(), storyImage: imageFile('501-story.png'), targets: [{ platform: 'facebook', at: '2026-11-27T10:00' }], ...(endsAt ? { endsAt } : {}) }));
       posts.approve(id, 1, 'board', 'admin');
-      const { fetch, steps } = stories(over);
+      const answers = stories(over);
+      const steps = answers.steps;
+      const fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+        during?.(stepOf(String(input)), setClock);
+        return answers.fetch(input, init);
+      }) as typeof globalThis.fetch;
       const alerts: string[] = [];
       const publishing = createPublishing({ posts, publishers: { facebook: publisher(fetch) }, log: { info: () => {}, error: () => {} }, alert: (t) => alerts.push(t), retryWaits: [0, 0] });
       const targets = () => posts.get(id)!.targets.map((t) => [t.format, t.state, t.externalId]);
-      return { publishing, steps, alerts, targets, setClock: (local: string) => (clock = new Date(local)) };
+      return { publishing, steps, alerts, targets, setClock };
     }
+
+    it("RV58-02 is not made public once its missed hour or its post's end passed while its image went up; failed, with no retry", async () => {
+      // Claimed at 11:01, an hour after its time: the upload ends at 11:02.
+      const missed = approved({}, (step, setClock) => step === 'photo' && setClock('2026-11-27T11:02'));
+      missed.setClock('2026-11-27T11:01');
+      await missed.publishing.run();
+      await missed.publishing.run();
+      expect(missed.steps()).toEqual(['photo']);
+      // Its post, missed, was never claimed.
+      expect(missed.targets()).toEqual([
+        ['feed', 'approved', null],
+        ['story', 'failed', null],
+      ]);
+      expect(missed.alerts.filter((a) => a.includes('على ستوري فيسبوك (ميعاده 2026-11-27 10:01) ماتنشرش: ما اتنشرش: وقته خلص وهو بيتجهز'))).toHaveLength(1);
+
+      // Its post goes out at 10:00; the story's upload, from 10:01, ends past the post's end.
+      let storyTurn = false;
+      const ended = approved({}, (step, setClock) => storyTurn && step === 'photo' && setClock('2026-11-27T10:03'), '2026-11-27T10:02');
+      ended.setClock('2026-11-27T10:00');
+      await ended.publishing.run();
+      storyTurn = true;
+      ended.setClock('2026-11-27T10:01');
+      await ended.publishing.run();
+      await ended.publishing.run();
+      expect(ended.steps()).toEqual(['photo', 'photo']);
+      expect(ended.targets()).toEqual([
+        ['feed', 'published', 'https://www.facebook.com/555'],
+        ['story', 'failed', null],
+      ]);
+    });
 
     it('goes out a minute after its post, once, with its link saved', async () => {
       const { publishing, steps, targets, setClock } = approved();
