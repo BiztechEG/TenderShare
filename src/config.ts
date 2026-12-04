@@ -174,7 +174,9 @@ export function loadConfig(env: Env, rootDir: string): Config {
   }
   const educationText = value('EDUCATION_PLATFORMS') ?? 'telegram,facebook,instagram';
   const educationPlatforms = educationText.toLowerCase() === 'none' ? [] : educationText.split(',').map((p) => p.trim().toLowerCase()).filter((p) => p !== '');
-  for (const p of educationPlatforms) if (!(PLATFORMS as readonly string[]).includes(p)) problems.push(`EDUCATION_PLATFORMS must name platforms from ${PLATFORMS.join(', ')}, or be "none", got "${p}"`);
+  // Only these three: LinkedIn's and WhatsApp's daily limits stay as ADR-039 set them (ADR-057, RV64-04).
+  for (const p of educationPlatforms) if (!(EDUCATION_PLATFORMS as readonly string[]).includes(p)) problems.push(`EDUCATION_PLATFORMS must name platforms from ${EDUCATION_PLATFORMS.join(', ')} (ADR-057), or be "none", got "${p}"`);
+  if (educationText.toLowerCase() !== 'none' && educationPlatforms.length === 0) problems.push(`EDUCATION_PLATFORMS must name at least one platform, or be "none", got "${educationText}"`);
   const weekdayText = (value('EDUCATION_DAY') ?? 'tuesday').toLowerCase();
   const weekday = WEEKDAYS.indexOf(weekdayText);
   if (weekday === -1) problems.push(`EDUCATION_DAY must be a weekday in English (${WEEKDAYS.join(', ')}), got "${weekdayText}"`);
@@ -360,6 +362,8 @@ export function loadCheckConfig(env: Env): CheckConfig {
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 /** EDUCATION_DAY's names, in JavaScript's order (0 is Sunday) */
 const WEEKDAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
+/** The platforms the weekly educational post may go to (ADR-057) */
+const EDUCATION_PLATFORMS: readonly Platform[] = ['telegram', 'facebook', 'instagram'];
 /** Where an educational post sends its readers when EDUCATION_URL is not set: the site's home (ADR-057) */
 const DEFAULT_EDUCATION_URL = 'https://tenderegypt.com';
 

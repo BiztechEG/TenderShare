@@ -285,8 +285,6 @@ describe('PUB-04 the daily limit settings (ADR-039)', () => {
     );
     expect(errorOf({ DAILY_LIMIT_FACEBOOK: '8' })).toContain('DAILY_LIMIT_FACEBOOK is 8, but facebook gets 10 posts a day');
     expect(errorOf({ DAILY_LIMIT_FACEBOOK: '8', EDUCATION_PLATFORMS: 'telegram,instagram' })).toBe('');
-    // Not on LinkedIn by default: its limit of 2 stays (ADR-039).
-    expect(errorOf({ EDUCATION_PLATFORMS: 'linkedin' })).toContain('DAILY_LIMIT_LINKEDIN is 2, but linkedin gets 3 posts a day');
     expect(errorOf({ DAILY_LIMIT_TELEGRAM: '5' })).toContain('telegram gets 6 posts a day (POSTS_PER_DAY_TELEGRAM, the digest, the archive post, the weekly educational post)');
   });
 });
@@ -440,6 +438,7 @@ describe('EXT-04 the educational post settings (ADR-057)', () => {
   it('EXT-04 refuses an unknown platform or day, a time before 08:00, a link that is not http and a cost out of range', () => {
     for (const [env, problem] of [
       [{ EDUCATION_PLATFORMS: 'telegram,twitter' }, /EDUCATION_PLATFORMS .*twitter/],
+      [{ EDUCATION_PLATFORMS: ',,,' }, /EDUCATION_PLATFORMS must name at least one platform, or be "none", got ",,,"/],
       [{ EDUCATION_DAY: 'tues' }, /EDUCATION_DAY .*tues/],
       [{ EDUCATION_TIME: '7:30' }, /EDUCATION_TIME must be a time like 08:00/],
       [{ EDUCATION_TIME: '07:59' }, /EDUCATION_TIME must be 08:00 or later/],
@@ -449,6 +448,20 @@ describe('EXT-04 the educational post settings (ADR-057)', () => {
     ] as const) {
       expect(() => loadConfig({ ...valid, ...env }, root), JSON.stringify(env)).toThrow(problem);
     }
+  });
+});
+
+describe('EXT-04 review batch 64', () => {
+  it('EXT-04 RV64-04: the educational post goes only to Telegram, Facebook and Instagram, whatever the limits', () => {
+    for (const p of ['linkedin', 'whatsapp']) {
+      expect(() => loadConfig({ ...valid, EDUCATION_PLATFORMS: `telegram,${p}`, DAILY_LIMIT_LINKEDIN: '9', DAILY_LIMIT_WHATSAPP: '9' }, root)).toThrow(
+        `EDUCATION_PLATFORMS must name platforms from telegram, facebook, instagram (ADR-057), or be "none", got "${p}"`,
+      );
+    }
+  });
+
+  it('EXT-04 RV64-05: a list with no platform in it is refused, not read as "none"', () => {
+    for (const text of [',,,', ' , ']) expect(() => loadConfig({ ...valid, EDUCATION_PLATFORMS: text }, root)).toThrow(/EDUCATION_PLATFORMS must name at least one platform/);
   });
 });
 

@@ -68,6 +68,7 @@
 | 60 | APR-10 (branch `APR-10-one-new-time`, commit `aa07474`) | Codex (default model) | triaged: 2 accepted and fixed (FIX-10 for the same gaps in older code) |
 | 61 | FIX-08 and FIX-10 (branches `FIX-08-test-env` and `FIX-10-own-time-approval`, commits `0d4775b` and `6b4877a`) | Codex (default model) | triaged: no findings |
 | 62 | FIX-11 (branch `FIX-11-whatsapp-reload`, commit `50cb6a8`) | Codex (default model) | triaged: 1 accepted and fixed |
+| 64 | EXT-04 (branch `EXT-04-educational-posts`, PR #65) | Codex (default model) | triaged: 5 accepted and fixed |
 
 <!-- One section per batch:
 
@@ -754,3 +755,13 @@ No findings. The reviewer confirmed that FIX-08's `runMain` reads neither the re
 | Finding | Verdict | What was done |
 |---|---|---|
 | RV62-01 | accepted and fixed | True: `createBrowser` wrote the opening time before the `try` whose `finally` closes the browser, so a log line that could not be written (the program's logger uses `appendFileSync`, a full disk throws) left the browser open with its profile held, and the error was not `NothingPublished`, so the target would go `unknown` though nothing had started. The line is now written inside that `try`, and its failure is ignored: it changes nothing in the post (`src/engine/publish/browser.ts`). Test (`test/whatsapp.test.ts`, "RV62-01", failed before the fix): with a logger that throws, the work still runs and the browser is closed once. The WhatsApp publisher's own log lines are inside its `try` before Send, so a failure there is already `NothingPublished` with a screenshot |
+
+## Batch 64: EXT-04, the weekly educational post
+
+| Finding | Verdict | What was done |
+|---|---|---|
+| RV64-01 | accepted and fixed | True: the restore page had no item for a lesson (ADR-029 asks one for each new item kind), so an educational post published after a backup copy could not be recorded, and the week's post or the next lesson came from the copy. `RESTORE_ITEMS` has "بوست تعليمي", read by `lessonId` (the lesson's place in the library, Arabic digits too, or its ID); a recorded lesson post counts as its week's, and the next lesson follows the latest of the made and the recorded ones. Tests in `test/restore.test.ts` and `test/lesson-post.test.ts` (RV64-01); they failed before the fix |
+| RV64-02 | accepted and fixed | True: `lesson_weeks` was checked by day, so a week whose post went out on Tuesday got a second one on Thursday after `EDUCATION_DAY` changed, against ADR-057's "a week gets one post at most". The check is now by the Cairo week, Sunday to Saturday as the weekly report's, recorded posts counted. Test: the job made again with another weekday on the same database (RV64-02) |
+| RV64-03 | accepted and fixed | True: a weekday the program was stopped all day had no row, so the week was never recorded missed, as ADR-057 says. Each check, unless the program runs from a copy, records missed every weekday before today since the latest row with no row or recorded post in its week; nothing before the first row. Tests: the next day, and three weeks after a longer stop (RV64-03) |
+| RV64-04 | accepted and fixed | True: ADR-057 names Telegram, Facebook and Instagram only, so LinkedIn's and WhatsApp's limits stay as ADR-039 set them, but the setting took any platform whose limit fit. `EDUCATION_PLATFORMS` now refuses any other platform, whatever the limits; the old test that read LinkedIn's limit with it is replaced. Test in `test/config.test.ts` (RV64-04) |
+| RV64-05 | accepted and fixed | True: `EDUCATION_PLATFORMS=,,,` read as an empty list, so the posts stopped silently as with `none`. A value that names no platform and is not `none` is now a settings problem. Test (RV64-05) |

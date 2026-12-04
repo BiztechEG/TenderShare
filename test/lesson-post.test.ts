@@ -13,7 +13,7 @@ import { ALT_TEXT_END, WHATSAPP_LINE } from '../src/tenders/content/caption.ts';
 import { buildLessonAltText, buildLessonCaption, DAILY_COST_SLOT, filledLesson, type Lesson, LESSON_CTAS, LESSONS, lessonCaptions, nextLesson, usableLessons } from '../src/tenders/content/lessons.ts';
 import { TENDERS_SCHEMA } from '../src/tenders/db/steps.ts';
 import { TENDER_KINDS } from '../src/tenders/kinds.ts';
-import { createLessonPost, LESSON_PATTERN } from '../src/tenders/lesson-post.ts';
+import { createLessonPost, type LessonPostOptions, LESSON_PATTERN } from '../src/tenders/lesson-post.ts';
 import { createRenderer, type Renderer, STORY_SIZE, WHATSAPP_NUMBER } from '../src/tenders/render/feed.ts';
 import { lessonHtml, lessonStoryHtml } from '../src/tenders/render/lesson.ts';
 
@@ -70,11 +70,15 @@ function setup(options: { rules?: Partial<Config['education']>; at?: string; fai
     renderer,
     now: () => clock,
   });
+  const made = (rules: Partial<Config['education']>, more: Partial<LessonPostOptions> = {}) =>
+    createLessonPost({ db, posts, log, alert: (m) => alerts.push(m), dataDir, rules: { ...RULES, ...rules }, renderer, now: () => clock, ...more });
   return {
     db,
     dataDir,
     posts,
     lessons,
+    /** Another job on the same database, as after a restart with other settings */
+    made,
     pages,
     logged,
     alerts,
@@ -249,7 +253,7 @@ describe('EXT-04 the weekly educational post (ADR-057)', () => {
     const { lessons, at, rows, logged } = setup({ at: `${DAY}T11:30` });
     expect(await lessons.check()).toEqual({ outcome: 'missed' });
     expect(rows()).toEqual([{ day: DAY, outcome: 'missed', lesson: null, post_id: null, reason: expect.stringContaining('when its approval closed') }]);
-    expect(logged.at(-1)).toMatch(/^No educational post this week: it was not made by 11:30/);
+    expect(logged.at(-1)).toMatch(/^No educational post for 2026-12-08: it was not made by 11:30/);
     expect(await lessons.check()).toEqual({ outcome: 'done' });
     at(`${NEXT_WEEK}T08:00`);
     expect(await lessons.check()).toMatchObject({ outcome: 'posted', lesson: LESSONS[0]!.id });
@@ -292,6 +296,70 @@ describe('EXT-04 the weekly educational post (ADR-057)', () => {
     const [a, b] = await Promise.all([lessons.check(), lessons.check()]);
     expect(a).toEqual(b);
     expect(posts.list()).toHaveLength(1);
+  });
+
+  it('EXT-04 RV64-01: a lesson post recorded on the restore page is the week\'s, and the next week follows its lesson', async () => {
+    const { db, lessons, posts, at, rows } = setup({ at: `${DAY}T12:30` });
+    db.prepare('INSERT INTO settings_state (key, value, changed_at) VALUES (?, ?, ?)').run(BACKUP_COPY_KEY, '2026-12-08T05:00:00.000Z', 'a');
+    expect(await lessons.check()).toEqual({ outcome: 'restoring' });
+    posts.recordRestored({ platform: 'telegram', at: `${DAY}T12:00`, link: 'https://t.me/c/lesson', items: [{ kind: 'lesson', id: LESSONS[3]!.id }] });
+    posts.finishRestore();
+    expect(await lessons.check()).toEqual({ outcome: 'done' });
+    expect(rows()).toEqual([]);
+    at(`${NEXT_WEEK}T07:00`);
+    expect(await lessons.check()).toMatchObject({ outcome: 'posted', lesson: LESSONS[4]!.id });
+  });
+
+  it('EXT-04 RV64-01: the next lesson follows the latest of a made post and a recorded one', async () => {
+    const { db, lessons, posts, at } = setup();
+    await lessons.check();
+    db.prepare('INSERT INTO settings_state (key, value, changed_at) VALUES (?, ?, ?)').run(BACKUP_COPY_KEY, '2026-12-15T05:00:00.000Z', 'a');
+    at(`${NEXT_WEEK}T13:00`);
+    posts.recordRestored({ platform: 'facebook', at: `${NEXT_WEEK}T12:00`, link: 'https://facebook.com/p/lesson', items: [{ kind: 'lesson', id: LESSONS[5]!.id }] });
+    posts.finishRestore();
+    expect(await lessons.check()).toEqual({ outcome: 'done' });
+    at('2026-12-22T07:00');
+    expect(await lessons.check()).toMatchObject({ outcome: 'posted', lesson: LESSONS[6]!.id });
+  });
+
+  it('EXT-04 RV64-02: a week keeps one post when EDUCATION_DAY changes after it went out', async () => {
+    const { lessons, made, posts, at } = setup();
+    expect(await lessons.check()).toMatchObject({ outcome: 'posted' });
+    // Thursday of the same week (Sunday to Saturday), the job made again with the new weekday
+    at('2026-12-10T07:00');
+    expect(await made({ weekday: 4 }).check()).toEqual({ outcome: 'done' });
+    expect(posts.list()).toHaveLength(1);
+    at('2026-12-17T07:00');
+    expect(await made({ weekday: 4 }).check()).toMatchObject({ outcome: 'posted', lesson: LESSONS[1]!.id });
+  });
+
+  it('EXT-04 RV64-03: a weekday the program was stopped all day is recorded missed at the next check', async () => {
+    const { lessons, at, rows } = setup();
+    await lessons.check();
+    at('2026-12-16T10:00');
+    expect(await lessons.check()).toEqual({ outcome: 'outside' });
+    expect(rows()).toEqual([
+      { day: DAY, outcome: 'posted', lesson: LESSONS[0]!.id, post_id: 1, reason: null },
+      { day: NEXT_WEEK, outcome: 'missed', lesson: null, post_id: null, reason: expect.stringContaining('no check ran on its weekday') },
+    ]);
+    at('2026-12-22T07:00');
+    expect(await lessons.check()).toMatchObject({ outcome: 'posted', lesson: LESSONS[1]!.id });
+  });
+
+  it('EXT-04 RV64-03: records each missed week after a longer stop, and nothing before the first post', async () => {
+    const { lessons, at, rows } = setup({ at: '2026-12-02T10:00' });
+    expect(await lessons.check()).toEqual({ outcome: 'outside' });
+    expect(rows()).toEqual([]);
+    at(`${DAY}T07:00`);
+    await lessons.check();
+    at('2026-12-30T09:00');
+    expect(await lessons.check()).toEqual({ outcome: 'outside' });
+    expect((rows() as { day: string; outcome: string }[]).map((r) => [r.day, r.outcome])).toEqual([
+      [DAY, 'posted'],
+      [NEXT_WEEK, 'missed'],
+      ['2026-12-22', 'missed'],
+      ['2026-12-29', 'missed'],
+    ]);
   });
 
   it('EXT-04: names the post on the board and in the bot, and refuses a new design', async () => {

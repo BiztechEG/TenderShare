@@ -8,7 +8,8 @@ import { DB_FILE, openDatabase } from '../src/engine/db/database.ts';
 import { adminActions, type IdeaActions } from '../src/engine/posts/actions.ts';
 import { createPosts, type NewContent } from '../src/engine/posts/posts.ts';
 import { selectTenders } from '../src/tenders/content/select.ts';
-import { archiveDay, RESTORE_ITEMS, tenderId } from '../src/tenders/restore-items.ts';
+import { LESSONS } from '../src/tenders/content/lessons.ts';
+import { archiveDay, lessonId, RESTORE_ITEMS, tenderId } from '../src/tenders/restore-items.ts';
 import { postsDb, ready, TEST_KINDS } from './fixtures/posts.ts';
 import { tender } from './fixtures/tenders.ts';
 
@@ -185,6 +186,14 @@ describe('ENV-06 review batch 26', () => {
     expect(archiveDay('٢٠٢٦-١١-٢٧')).toBe('2026-11-27');
     for (const bad of ['2026-02-30', '2026-13-45', '27-11-2026', 'today']) expect(archiveDay(bad)).toBeNull();
   });
+
+  it('EXT-04 RV64-01: reads a lesson by its place in the library, Arabic digits too, or by its ID', () => {
+    expect(lessonId('1')).toBe(LESSONS[0]!.id);
+    expect(lessonId(' ٣ ')).toBe(LESSONS[2]!.id);
+    expect(lessonId(String(LESSONS.length))).toBe(LESSONS.at(-1)!.id);
+    expect(lessonId(' Full-Details ')).toBe('full-details');
+    for (const bad of ['0', '01', String(LESSONS.length + 1), 'full', 'lesson', '']) expect(lessonId(bad)).toBeNull();
+  });
 });
 
 describe('ENV-06 review batch 27', () => {
@@ -279,7 +288,8 @@ describe('ENV-06 the restore page on the board', () => {
     expect(page).toContain('بوستات النسخة اللي كانت مستنية النشر');
     expect(page).toContain(`hx-post="/restore/targets/${target('telegram').id}/published"`);
     expect(page).toContain('<option value="archive_day">أرشيف يوم</option>');
-    expect(page).toContain('أرقام المناقصات، أو يوم الأرشيف (زي 2026-11-28) (افصل بينهم بفاصلة)');
+    expect(page).toContain('<option value="lesson">بوست تعليمي</option>');
+    expect(page).toContain(`أرقام المناقصات، أو يوم الأرشيف (زي 2026-11-28)، أو رقم الدرس في المكتبة (من 1 لـ ${LESSONS.length}) أو اسمه زي full-details (افصل بينهم بفاصلة)`);
     expect((await post(`/restore/targets/${target('telegram').id}/published`, 'link=https%3A%2F%2Ft.me%2Fc%2F1')).body).toContain('اتسجل إنه اتنشر');
     const recorded = await post('/restore/record', 'kind=tender&platform=facebook&at=2026-11-27T11%3A30&link=https%3A%2F%2Ffacebook.com%2Fp%2F2&items=901%D8%8C+%D9%A9%D9%A0%D9%A2');
     expect(recorded.body).toContain('اتسجل (بوست 2)');

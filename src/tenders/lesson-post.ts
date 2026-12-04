@@ -9,7 +9,7 @@ import { type NewContent, type Post, PostRefused, type Posts } from '../engine/p
 import type { Job } from '../engine/schedule/scheduler.ts';
 import { followLine, longDate } from './content/caption.ts';
 import { buildLessonAltText, filledLesson, type Lesson, LESSON_BADGES, LESSONS, lessonCaptions, nextLesson } from './content/lessons.ts';
-import { inCairo } from './dates.ts';
+import { addDays, inCairo } from './dates.ts';
 import { APPROVAL_CLOSES_BEFORE_MINUTES } from './kinds.ts';
 import { lessonHtml, lessonStoryHtml } from './render/lesson.ts';
 import { createRenderer, type Renderer, STORY_SIZE } from './render/feed.ts';
@@ -56,14 +56,15 @@ export const LESSON_FROM = '07:00';
 /**
  * The weekly educational post (EXT-04, ADR-057): on EDUCATION_DAY, from 07:00, the next lesson of the fixed library
  * becomes one post on the educational platforms not switched off on the board, due at EDUCATION_TIME and closing for
- * approval 30 minutes before it, as the day's posts do. A week gets one at most: a weekday whose approval has closed
- * with none made is recorded as missed, and the next week takes the same lesson.
+ * approval 30 minutes before it, as the day's posts do. A week (Sunday to Saturday) gets one at most: a weekday whose
+ * approval has closed with none made is recorded as missed, and the next week takes the same lesson.
  */
 export function createLessonPost(options: LessonPostOptions): LessonPost {
   const { db, posts, log, alert, dataDir, rules, onPosted, renderer = createRenderer, library = LESSONS, now = () => new Date() } = options;
-  const decided = db.prepare('SELECT 1 FROM lesson_weeks WHERE day = ?');
+  const inWeek = db.prepare('SELECT 1 FROM lesson_weeks WHERE day >= ? AND day < ? LIMIT 1');
+  const latestDay = db.prepare('SELECT MAX(day) AS day FROM lesson_weeks');
   const write = db.prepare('INSERT INTO lesson_weeks (day, outcome, lesson, post_id, reason, at) VALUES (@day, @outcome, @lesson, @post_id, @reason, @at)');
-  const lastPosted = db.prepare("SELECT lesson, post_id FROM lesson_weeks WHERE outcome = 'posted' ORDER BY day DESC LIMIT 1");
+  const lastPosted = db.prepare("SELECT day, lesson, post_id FROM lesson_weeks WHERE outcome = 'posted' ORDER BY day DESC LIMIT 1");
   const two = (n: number) => String(n).padStart(2, '0');
   const minutes = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3));
   const closesAt = (() => {
@@ -73,12 +74,32 @@ export function createLessonPost(options: LessonPostOptions): LessonPost {
   let alertedDay = '';
   let offDay = '';
 
-  /** The lesson the last educational post shows now, a swap counted (null before the first) */
+  const weekdayOf = (day: string) => new Date(`${day}T00:00:00Z`).getUTCDay();
+
+  /** Educational posts recorded on the restore page (ENV-06): each one's lesson and time */
+  const recordedLessons = () =>
+    posts.restoredPosts().flatMap((post) => {
+      const lesson = post.items.find((i) => i.kind === LESSON_ITEM)?.id;
+      const at = post.targets[0]?.at;
+      return lesson && at ? [{ lesson, at }] : [];
+    });
+
+  /**
+   * The week of the day (Sunday to Saturday, as the weekly report's) already has its educational post or its missed
+   * record, whatever EDUCATION_DAY said then (RV64-02), a post recorded on the restore page counted (RV64-01).
+   */
+  const weekDecided = (day: string): boolean => {
+    const from = addDays(day, -weekdayOf(day));
+    const until = addDays(from, 7);
+    return inWeek.get(from, until) !== undefined || recordedLessons().some((r) => r.at.slice(0, 10) >= from && r.at.slice(0, 10) < until);
+  };
+
+  /** The lesson the latest educational post shows now, a swap counted, a recorded one too (RV64-01); null before the first */
   const lastLesson = (): string | null => {
-    const row = lastPosted.get() as { lesson: string; post_id: number | null } | undefined;
-    if (!row) return null;
-    const post = row.post_id === null ? null : posts.get(row.post_id);
-    return post?.items.find((i) => i.kind === LESSON_ITEM)?.id ?? row.lesson;
+    const row = lastPosted.get() as { day: string; lesson: string; post_id: number | null } | undefined;
+    const post = row?.post_id == null ? null : posts.get(row.post_id);
+    const made = row ? [{ lesson: post?.items.find((i) => i.kind === LESSON_ITEM)?.id ?? row.lesson, at: post?.targets[0]?.at ?? `${row.day}T${rules.time}` }] : [];
+    return [...made, ...recordedLessons()].sort((a, b) => a.at.localeCompare(b.at)).at(-1)?.lesson ?? null;
   };
 
   const onPlatforms = (): Platform[] => {
@@ -122,17 +143,34 @@ export function createLessonPost(options: LessonPostOptions): LessonPost {
 
   const missed = (day: string, why: string): LessonCheck => {
     write.run({ day, outcome: 'missed', lesson: null, post_id: null, reason: why, at: now().toISOString() });
-    log.warn(`No educational post this week: ${why}`);
+    log.warn(`No educational post for ${day}: ${why}`);
     return { outcome: 'missed' };
+  };
+
+  /**
+   * Each weekday before today since the latest record that no check reached (RV64-03): recorded missed, so the
+   * week's line says why. Nothing before the first record, as nothing was due then.
+   */
+  const settleMissed = (today: string) => {
+    const latest = (latestDay.get() as { day: string | null }).day;
+    if (latest === null) return;
+    let day = addDays(latest, 1);
+    while (weekdayOf(day) !== rules.weekday) day = addDays(day, 1);
+    for (; day < today; day = addDays(day, 7)) {
+      if (!weekDecided(day)) missed(day, 'no check ran on its weekday before its approval closed: the program was stopped, restoring a copy, or educational posts were off');
+    }
   };
 
   async function checkOnce(): Promise<LessonCheck> {
     if (rules.platforms.length === 0) return { outcome: 'none' };
     const { day, hour, minute } = inCairo(now());
     const time = `${two(hour)}:${two(minute)}`;
-    if (new Date(`${day}T00:00:00Z`).getUTCDay() !== rules.weekday || time < LESSON_FROM) return { outcome: 'outside' };
-    if (decided.get(day)) return { outcome: 'done' };
-    if (posts.killSwitch().restored !== null) return { outcome: 'restoring' };
+    // A copy may lack the posts made after it: weeks are settled once the restore page is done.
+    const restoring = posts.killSwitch().restored !== null;
+    if (!restoring) settleMissed(day);
+    if (weekdayOf(day) !== rules.weekday || time < LESSON_FROM) return { outcome: 'outside' };
+    if (weekDecided(day)) return { outcome: 'done' };
+    if (restoring) return { outcome: 'restoring' };
     // Its approval has closed: the program was off this morning, or every platform stayed switched off.
     if (time >= closesAt) {
       const why = onPlatforms().length === 0 ? `every educational platform was switched off on the board until ${closesAt}` : `it was not made by ${closesAt}, when its approval closed: the program was stopped, or its checks failed`;
