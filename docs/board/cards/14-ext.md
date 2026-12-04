@@ -33,12 +33,18 @@ description: Requirements from docs/requirements.md, EXT module. After the first
 - 2026-12-03 [approved] the supervisor, by merging pull request #56 (squash); the batch 58 fixes and ADR-054 go to main with CNT-14's branch
 
 ## EXT-02 · Weekly report
-> status: todo | priority: P3 | layer: core | size: S | phase: 6 | depends: PUB-02
+> status: review | priority: P3 | layer: core | size: S | phase: 6 | depends: PUB-02
 
-- [ ] Every Sunday at 10:00 the admin gets on Telegram: posts per platform and sector, and clicks once EXT-03 exists
+- [x] Every Sunday at 10:00 the admin gets on Telegram: last week's published posts per platform and per sector
+- [x] Clicks: moved to EXT-06 by the supervisor (2026-12-04); until then the report says clicks are not counted yet
+- [ ] Seen live: the first report in the admin's chats on Sunday 2026-12-06 at 10:00, once the program runs this version
 
 #### Log
 - 2026-11-23 [created]
+- 2026-12-04 [start] Branch `EXT-02-weekly-report`
+- 2026-12-04 [note] The clicks live in the sites' `social_clicks` and no API answers them, while TenderShare may not read a site's database (ADR-003). The supervisor chose the posts now and the clicks as a card of their own: EXT-06
+- 2026-12-04 [decision] ADR-056: Sunday 10:00 (or the next hourly check that week; once a week, the first start's week skipped), the seven days before by publish time, per platform (post and story apart, feeds by kind) and per sector (tender posts, each once); clicks not counted yet
+- 2026-12-04 [done] `src/tenders/weekly-report.ts`: an hourly job (and a check at start) sends, from Sunday 10:00, the seven days before (Sunday to Saturday, Cairo) to the admin's chats: per platform the targets published in the week (by their published event; feed posts by kind, stories apart), per sector the free and paid posts that went out, each once (sector from `tenders.record`, current name), and a line that clicks are not counted yet; each week once (`weekly_reports`, tenders schema step 8), the first start's week skipped, one that reached no chat sent again within the hour. The engine gives `posts.publishedBetween`; the bot and the program give `tell` (a plain message, no ⚠️; the log with the bot off). Files: `src/tenders/weekly-report.ts` (new), `src/tenders/db/steps.ts`, `src/engine/posts/posts.ts`, `src/engine/telegram/bot.ts`, `src/program.ts`, `src/main.ts`, ADR-056, overview; tests `test/weekly-report.test.ts` (new), `approval-bot`, `daily-fetch` ("EXT-02"). Test: `npm test`; live: the first report on Sunday 2026-12-06 at 10:00
 
 ## EXT-03 · Click tracking in both sites
 > status: done | priority: P1 | layer: core | size: M | phase: 4 | depends: SRC-02
@@ -88,3 +94,16 @@ A review of the first day's posts (S12): the archive post's link is the site's l
 
 #### Log
 - 2026-12-01 [created] From the review of the first day's posts (S12); deferred by the supervisor
+
+## EXT-06 · Clicks through the API, in both sites
+> status: todo | priority: P3 | layer: core | size: M | phase: 6 | depends: EXT-02, EXT-03
+
+A change in both sites, the old one first (ADR-003). Split out of EXT-02 by the supervisor on 2026-12-04 (S16).
+
+- [ ] Both site systems answer `GET /api/social/clicks` the same way: the clicks recorded in `social_clicks` over a date range, counted per platform and per sector, free and paid apart, preview bots apart; `docs/specs/api-contract.md` updated and `npm run contract:check` covers it
+- [ ] The weekly report (EXT-02) shows last week's clicks per platform and per sector from it
+- [ ] Assumption: the new system counts the website's clicks only once FIX-04 (FE-40) ships; the report says which system answered
+
+#### Log
+- 2026-12-04 [created] From EXT-02 (S16)
+- 2026-12-04 [decision] ADR-056: clicks only through `GET /api/social/clicks` in both sites, never from `social_clicks`

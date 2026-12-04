@@ -21,6 +21,7 @@ import { LIBRARY_DIR } from './tenders/render/check-images.ts';
 import { createGeneratedImages, openAiImages } from './tenders/render/generated-images.ts';
 import { libraryWarning } from './tenders/render/sector-images.ts';
 import { createDailyFetch, FETCH_JOB, lastFetchNote } from './tenders/site/daily-fetch.ts';
+import { createWeeklyReport } from './tenders/weekly-report.ts';
 
 // Every time in the program is Cairo time; set before any Date is made.
 process.env.TZ = TIMEZONE;
@@ -181,6 +182,10 @@ if (dailyFetch.dueAtStart()) {
 const archive = archivePost!;
 program.scheduler.add(archive.job);
 void archive.check().catch((err: unknown) => log.error(`Today's archive could not be checked: ${err instanceof Error ? err.message : String(err)}`));
+// Last week's report to the admin's chats (EXT-02, ADR-056): Sunday at 10:00, and now if one is due and not sent.
+const weeklyReport = createWeeklyReport({ db: program.db, posts: program.posts, log, tell: program.tell });
+program.scheduler.add(weeklyReport.job);
+void weeklyReport.check().catch((err: unknown) => log.error(`The weekly report could not be checked: ${err instanceof Error ? err.message : String(err)}`));
 
 const imageWarning = libraryWarning(LIBRARY_DIR);
 if (imageWarning) log.warn(imageWarning);

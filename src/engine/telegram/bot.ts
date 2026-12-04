@@ -234,20 +234,34 @@ export function createApprovalBot(options: ApprovalBotOptions) {
       });
   }
 
+  /** Sends a text to every admin chat, cut to Telegram's limit; how many chats got it */
+  async function sendText(message: string, what: string): Promise<number> {
+    let reached = 0;
+    for (const chat of chats) {
+      try {
+        await bot.api.sendMessage(chat, message.length > TEXT_LIMIT ? message.slice(0, TEXT_LIMIT) : message);
+        reached++;
+      } catch (err) {
+        log.error(`Telegram: ${what} could not be sent to chat ${chat}: ${problem(err)}`);
+      }
+    }
+    return reached;
+  }
+
   return {
     bot,
     start,
     offer,
     /** Sends the admin an alert in every chat; a chat it cannot reach is logged (overview §1) */
     async alert(text: string): Promise<void> {
-      const message = `⚠️ ${text}`;
-      for (const chat of chats) {
-        try {
-          await bot.api.sendMessage(chat, message.length > TEXT_LIMIT ? message.slice(0, TEXT_LIMIT) : message);
-        } catch (err) {
-          log.error(`Telegram: an alert could not be sent to chat ${chat}: ${problem(err)}`);
-        }
-      }
+      await sendText(`⚠️ ${text}`, 'an alert');
+    },
+    /**
+     * Sends the admin a plain message in every chat, such as the weekly report (EXT-02); a chat it cannot reach is
+     * logged. True when a chat got it or there is none to send to, false when every chat failed.
+     */
+    async tell(text: string): Promise<boolean> {
+      return chats.size === 0 || (await sendText(text, 'a message')) > 0;
     },
     /**
      * Stops taking presses and waits for the presses being handled and a sync still going; after it nothing more is

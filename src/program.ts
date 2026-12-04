@@ -53,6 +53,11 @@ export interface Program {
   bot: ApprovalBot | null;
   /** Tells the admin something went wrong, as the program does; the idea's jobs use it too */
   alert: (text: string) => void;
+  /**
+   * Sends the admin a plain message, such as the weekly report (EXT-02): to the bot's chats, or to the log when the
+   * bot is off; false when no chat got it, so it can be sent again
+   */
+  tell: (text: string) => Promise<boolean>;
   /** Stops the jobs and waits for a run still going, then stops the bot, closes the board and the database */
   stop(): Promise<void>;
 }
@@ -205,6 +210,11 @@ export async function startProgram(options: ProgramOptions): Promise<Program> {
     board,
     bot,
     alert,
+    async tell(text) {
+      if (bot) return bot.tell(text);
+      log.info(`For the admin (the Telegram bot is off): ${text}`);
+      return true;
+    },
     async stop() {
       // Both stop at once: a slow job must not let a waiting retry run out and send after the stop (RV30-03). Retries
       // waiting are cut off (their targets approved again) and the sends going are waited for (PUB-06).

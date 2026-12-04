@@ -316,6 +316,19 @@ describe('APR-02 when Telegram fails', () => {
     ]);
     expect(logs).toEqual(["error Telegram: an alert could not be sent to chat 222: Call to 'sendMessage' failed! (403: Bad Request: chat not found)"]);
   });
+
+  it('EXT-02: a plain message goes to every admin chat with no alert mark; it is taken while any chat got it', async () => {
+    const { approval, of, logs, refused } = setup();
+    refused.set('sendMessage 222', 'Bad Request: chat not found');
+    expect(await approval.tell('📊 تقرير الأسبوع')).toBe(true);
+    expect(of('sendMessage').map((c) => [c.payload.chat_id, c.payload.text])).toEqual([
+      ['111', '📊 تقرير الأسبوع'],
+      ['222', '📊 تقرير الأسبوع'],
+    ]);
+    expect(logs).toEqual(["error Telegram: a message could not be sent to chat 222: Call to 'sendMessage' failed! (403: Bad Request: chat not found)"]);
+    refused.set('sendMessage 111', 'Bad Request: chat not found');
+    expect(await approval.tell('📊 تقرير الأسبوع')).toBe(false);
+  });
 });
 
 describe('APR-02 review batch 19', () => {
