@@ -115,5 +115,16 @@ export const TENDERS_SCHEMA: SchemaOwner = {
       ALTER TABLE rendered_images ADD COLUMN generated_image TEXT;
       ALTER TABLE rendered_images ADD COLUMN fallback TEXT CHECK (fallback IN ('off', 'cap', 'failed'));`,
     },
+    {
+      step: 8,
+      name: 'weekly_reports',
+      // Each week's report (EXT-02, ADR-056), by its Sunday (YYYY-MM-DD, Cairo), so a week is sent once; the week
+      // the program first starts in is `skipped`, as it has no week of posts behind it to report.
+      sql: `CREATE TABLE weekly_reports (
+        week TEXT PRIMARY KEY,
+        outcome TEXT NOT NULL CHECK (outcome IN ('sent', 'skipped')),
+        at TEXT NOT NULL
+      );`,
+    },
   ],
 };

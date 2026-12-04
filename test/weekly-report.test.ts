@@ -1,0 +1,197 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { type Db, openDatabase, runSchemaSteps } from '../src/engine/db/database.ts';
+import { ENGINE_SCHEMA } from '../src/engine/db/steps.ts';
+import type { Logger } from '../src/engine/logger.ts';
+import type { Platform } from '../src/engine/platforms.ts';
+import { createPosts, type Posts } from '../src/engine/posts/posts.ts';
+import { TENDERS_SCHEMA } from '../src/tenders/db/steps.ts';
+import { TENDER_KINDS } from '../src/tenders/kinds.ts';
+import { buildReport, CLICKS_LINE, cairoMidnight, createWeeklyReport, reportWeek, WEEKLY_REPORT_PATTERN } from '../src/tenders/weekly-report.ts';
+
+// main sets Cairo; the posts' local times assume it, as in the program.
+let savedTz: string | undefined;
+beforeAll(() => {
+  savedTz = process.env.TZ;
+  process.env.TZ = 'Africa/Cairo';
+});
+afterAll(() => {
+  if (savedTz === undefined) delete process.env.TZ;
+  else process.env.TZ = savedTz;
+});
+
+const cleanup: (() => void)[] = [];
+afterEach(() => {
+  for (const undo of cleanup.splice(0).reverse()) undo();
+});
+
+/** A database with both schemas, posts on a clock the test moves, and the tenders' records with their sectors */
+function setup(start: string) {
+  const dir = mkdtempSync(path.join(tmpdir(), 'tendershare-weekly-'));
+  cleanup.push(() => rmSync(dir, { recursive: true, force: true }));
+  const db: Db = openDatabase(dir);
+  cleanup.push(() => db.close());
+  runSchemaSteps(db, [ENGINE_SCHEMA, TENDERS_SCHEMA]);
+  let clock = new Date(start);
+  const at = (t: string) => (clock = new Date(t));
+  const posts = createPosts(db, { kinds: TENDER_KINDS, now: () => clock });
+  const logs: string[] = [];
+  const log: Logger = { info: (m) => logs.push(`info ${m}`), warn: (m) => logs.push(`warn ${m}`), error: (m) => logs.push(`error ${m}`) };
+  const told: string[] = [];
+  let reached = true;
+  const report = createWeeklyReport({
+    db,
+    posts,
+    log,
+    tell: async (text) => {
+      told.push(text);
+      return reached;
+    },
+    now: () => clock,
+  });
+  const tender = (id: number, sector: string | null) =>
+    db
+      .prepare('INSERT INTO tenders (id, access, published_on, deadline, record, first_fetched_at, last_fetched_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+      .run(id, 'free', '2026-11-29', '2026-12-20', JSON.stringify({ id, sector }), '2026-11-29T07:00:00Z', '2026-11-29T07:00:00Z');
+  return { db, posts, at, report, told, logs, tender, unreachable: () => (reached = false), reachable: () => (reached = true) };
+}
+
+/** Makes a post, approves it before its time and sends every target at it (stories a minute later) */
+function publish(posts: Posts, at: (t: string) => Date, o: { kind: string; item: { kind: string; id: string }; platforms: Platform[]; time: string; story?: boolean }) {
+  at(`${o.time.slice(0, 10)}T06:00`);
+  const id = posts.create({
+    kind: o.kind,
+    endsAt: `${o.time.slice(0, 10)}T23:59`,
+    captions: Object.fromEntries(o.platforms.map((p) => [p, 'كابشن'])),
+    image: 'C:/data/images/1.png',
+    ...(o.story ? { storyImage: 'C:/data/images/1-story.png' } : {}),
+    items: [o.item],
+    targets: o.platforms.map((platform) => ({ platform, at: o.time })),
+  });
+  posts.approve(id, 1, 'board', 'board');
+  for (const t of posts.get(id)!.targets) {
+    at(t.at);
+    expect(posts.claim(t.id)).not.toBeNull();
+    posts.settle(t.id, { state: 'published', link: `https://example.test/${t.id}` });
+  }
+  return id;
+}
+
+describe('EXT-02 weekly report: which week', () => {
+  it('EXT-02: from Sunday 10:00 the report is about the seven days before; before it, about the week before that', () => {
+    expect(reportWeek(new Date('2026-12-06T10:00+02:00'))).toEqual({ sunday: '2026-12-06', from: '2026-11-29', until: '2026-12-05' });
+    expect(reportWeek(new Date('2026-12-06T09:59+02:00'))).toEqual({ sunday: '2026-11-29', from: '2026-11-22', until: '2026-11-28' });
+    expect(reportWeek(new Date('2026-12-12T23:59+02:00')).sunday).toBe('2026-12-06');
+    expect(WEEKLY_REPORT_PATTERN).toBe('0 * * * *');
+  });
+
+  it('EXT-02: a Cairo day starts at its Cairo midnight in winter and in summer time', () => {
+    expect(cairoMidnight('2026-12-06').toISOString()).toBe('2026-12-05T22:00:00.000Z');
+    expect(cairoMidnight('2026-07-05').toISOString()).toBe('2026-07-04T21:00:00.000Z');
+  });
+});
+
+describe('EXT-02 weekly report: what it says', () => {
+  it('EXT-02: posts per platform by kind with stories apart, tender posts per sector each once, and the clicks line', async () => {
+    const { posts, at, tender, report, told } = setup('2026-11-29T06:00');
+    tender(1, 'المقاولات العامة و التوريدات');
+    tender(2, 'المقاولات العامة والتوريدات');
+    tender(3, 'أجهزة حاسب وبرمجيات');
+    tender(4, null);
+    publish(posts, at, { kind: 'free', item: { kind: 'tender', id: '1' }, platforms: ['telegram', 'facebook', 'instagram'], time: '2026-11-30T10:00', story: true });
+    publish(posts, at, { kind: 'free', item: { kind: 'tender', id: '2' }, platforms: ['facebook', 'linkedin'], time: '2026-12-01T10:00' });
+    publish(posts, at, { kind: 'paid', item: { kind: 'tender', id: '3' }, platforms: ['telegram'], time: '2026-12-02T10:00' });
+    publish(posts, at, { kind: 'free', item: { kind: 'tender', id: '4' }, platforms: ['whatsapp'], time: '2026-12-03T10:00' });
+    publish(posts, at, { kind: 'digest', item: { kind: 'tender', id: '3' }, platforms: ['telegram'], time: '2026-12-03T20:00' });
+    publish(posts, at, { kind: 'archive', item: { kind: 'archive_day', id: '2026-12-04' }, platforms: ['telegram', 'facebook'], time: '2026-12-04T12:00' });
+    // The first start sends nothing: the week before it was not the program's.
+    expect(await report.check()).toBe('done');
+    at('2026-12-06T10:00');
+    expect(await report.check()).toBe('sent');
+    expect(told).toEqual([
+      [
+        '📊 تقرير الأسبوع: من الأحد 29 نوفمبر 2026 لحد السبت 5 ديسمبر 2026',
+        '',
+        'اللي اتنشر على كل منصة:',
+        '• تليجرام: 4 بوست (مجانية 1، مدفوعة 1، ملخص 1، أرشيف 1)',
+        '• فيسبوك: 3 بوست (مجانية 2، أرشيف 1) + 1 ستوري',
+        '• إنستجرام: 1 بوست (مجانية 1) + 1 ستوري',
+        '• لينكدإن: 1 بوست (مجانية 1)',
+        '• واتساب: 1 بوست (مجانية 1)',
+        '',
+        'بوستات المناقصات حسب القطاع (4، كل بوست مرة واحدة):',
+        '• المقاولات العامة والتوريدات: 2',
+        '• أجهزة حاسب وبرمجيات: 1',
+        '• من غير قطاع: 1',
+        '',
+        CLICKS_LINE,
+      ].join('\n'),
+    ]);
+  });
+
+  it('EXT-02: a week with nothing published still gets its report', () => {
+    expect(buildReport({ from: '2026-11-29', until: '2026-12-05' }, [], () => null)).toBe(
+      ['📊 تقرير الأسبوع: من الأحد 29 نوفمبر 2026 لحد السبت 5 ديسمبر 2026', '', 'مفيش ولا بوست اتنشر الأسبوع ده.', '', CLICKS_LINE].join('\n'),
+    );
+  });
+});
+
+describe('EXT-02 weekly report: when it is sent', () => {
+  it('EXT-02: a post counts in the week it went out, not the week of its time', async () => {
+    const { posts, at, tender, report, told } = setup('2026-11-29T06:00');
+    tender(1, 'المقاولات العامة والتوريدات');
+    expect(await report.check()).toBe('done');
+    // Due Saturday 23:50, sent Sunday 00:10: it went out in the next week.
+    at('2026-12-05T06:00');
+    const id = posts.create({ kind: 'free', endsAt: '2026-12-06T23:59', captions: { telegram: 'ك' }, image: 'x.png', items: [{ kind: 'tender', id: '1' }], targets: [{ platform: 'telegram', at: '2026-12-05T23:50' }] });
+    posts.approve(id, 1, 'board', 'board');
+    at('2026-12-05T23:50');
+    const target = posts.get(id)!.targets[0]!;
+    expect(posts.claim(target.id)).not.toBeNull();
+    at('2026-12-06T00:10');
+    posts.settle(target.id, { state: 'published', link: 'https://t.me/x/1' });
+    at('2026-12-06T10:00');
+    await report.check();
+    expect(told[0]).toContain('مفيش ولا بوست اتنشر الأسبوع ده.');
+    at('2026-12-13T10:00');
+    await report.check();
+    expect(told[1]).toContain('• تليجرام: 1 بوست (مجانية 1)');
+  });
+
+  it('EXT-02: each week is sent once, and one Telegram did not take is sent again at the next check', async () => {
+    const { at, report, told, logs, unreachable, reachable } = setup('2026-12-01T12:00');
+    expect(await report.check()).toBe('done');
+    expect(told).toEqual([]);
+    expect(logs).toContain('info Weekly report: the first goes out on Sunday 2026-12-06 at 10:00');
+    at('2026-12-06T09:00');
+    expect(await report.check()).toBe('done');
+    at('2026-12-06T10:00');
+    unreachable();
+    expect(await report.check()).toBe('failed');
+    expect(logs).toContain('warn The weekly report for 2026-11-29 to 2026-12-05 reached no Telegram chat; trying again within the hour');
+    reachable();
+    at('2026-12-06T11:00');
+    expect(await report.check()).toBe('sent');
+    at('2026-12-08T15:00');
+    expect(await report.check()).toBe('done');
+    expect(told).toHaveLength(2);
+  });
+
+  it('EXT-02: a Sunday missed while the program was off is sent at the first check that week', async () => {
+    const { at, report, told } = setup('2026-12-01T12:00');
+    await report.check();
+    at('2026-12-09T08:00');
+    expect(await report.check()).toBe('sent');
+    expect(told[0]).toContain('من الأحد 29 نوفمبر 2026 لحد السبت 5 ديسمبر 2026');
+  });
+
+  it('EXT-02: the job and the start checking at once send one report', async () => {
+    const { at, report, told } = setup('2026-12-01T12:00');
+    await report.check();
+    at('2026-12-06T10:00');
+    await Promise.all([report.check(), report.job.run()]);
+    expect(told).toHaveLength(1);
+  });
+});

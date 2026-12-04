@@ -695,6 +695,23 @@ export function createPosts(db: Db, options: PostsOptions) {
     },
 
     /**
+     * The targets that went out from `from` up to `to` (not included), by when they were recorded published, each
+     * with its post (EXT-02, ADR-056); in the order of their posts, then of their targets
+     */
+    publishedBetween(from: Date, to: Date): { post: Post; target: Target }[] {
+      const rows = db
+        .prepare(`SELECT DISTINCT post_id, target_id FROM events WHERE action IN (${PUBLISHED_SQL}) AND at >= ? AND at < ? AND target_id IS NOT NULL ORDER BY post_id, target_id`)
+        .all(from.toISOString(), to.toISOString()) as { post_id: number; target_id: number }[];
+      const loaded = new Map<number, Post>();
+      return rows.flatMap((r) => {
+        const post = loaded.get(r.post_id) ?? load(r.post_id);
+        loaded.set(post.id, post);
+        const target = post.targets.find((t) => t.id === r.target_id);
+        return target ? [{ post, target }] : [];
+      });
+    },
+
+    /**
      * When approval of the post closes for the admin (APR-03, APR-05): the first deadline of its targets waiting for
      * approval, local time; null when none waits, or a kind that never closes waits.
      */
