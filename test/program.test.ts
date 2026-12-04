@@ -159,18 +159,27 @@ describe('ENV-05 a database that is not ready stops the start', () => {
 });
 
 describe('ENV-05 main logs why it could not start', () => {
+  /** What Node itself needs from the environment on Windows; no setting of the program is among them. */
+  const SYSTEM_VARS = new Set(['PATH', 'SYSTEMROOT', 'TEMP', 'TMP']);
   /**
-   * Runs `node src/main.ts` with only these settings (no `.env` value can pass the check without them). Given a
-   * root, main runs from there, so its fallback log lands in that root's `data/logs`, not the repository's (FIX-06).
+   * Runs `node src/main.ts` from `root` with only these settings: the root has no `.env` and the environment holds no
+   * setting of the shell's, so a developer's own `.env` or variables cannot fail the settings check first (FIX-08).
+   * Main's fallback log lands in that root's `data/logs`, not the repository's (FIX-06).
    */
-  const runMain = (dataDir: string, root = rootDir) =>
+  const runMain = (dataDir: string, root = linkedRoot()) =>
     spawnSync(process.execPath, ['--preserve-symlinks', '--preserve-symlinks-main', path.join(root, 'src', 'main.ts')], {
-      env: { ...process.env, DATA_DIR: dataDir, SITE_API_URL: 'https://example.test', SOCIAL_API_SECRET: 'test-only', BOARD_PORT: '4399' },
+      env: {
+        ...Object.fromEntries(Object.entries(process.env).filter(([name]) => SYSTEM_VARS.has(name.toUpperCase()))),
+        DATA_DIR: dataDir,
+        SITE_API_URL: 'https://example.test',
+        SOCIAL_API_SECRET: 'test-only',
+        BOARD_PORT: '4399',
+      },
       encoding: 'utf8',
       timeout: 20_000,
     });
 
-  it('a database that cannot be opened: exit 1, the reason in the log file of DATA_DIR', () => {
+  it('a database that cannot be opened: exit 1, the reason in the log file of DATA_DIR, whatever the repository\'s .env holds (FIX-08)', () => {
     const dir = tempDir();
     corrupt(dir);
     const result = runMain(dir);

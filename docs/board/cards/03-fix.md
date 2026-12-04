@@ -156,7 +156,7 @@ they are (APR-01, APR-03, APR-04, APR-07): the page's layout only, redesigned li
 - 2026-12-02 [approved] the supervisor, after the squash merge of pull request #47
 
 ## FIX-08 · A program test reads the repository's .env
-> status: todo | priority: P3 | layer: core | size: S | phase: 6 | depends: ENV-05
+> status: review | priority: P3 | layer: core | size: S | phase: 6 | depends: ENV-05
 
 Found while doing EXT-01 (2026-12-02). `test/program.test.ts` ("a database that cannot be opened", ENV-05) runs
 `src/main.ts` from the repository's root, so main reads the repository's own `.env` for every setting the test does not
@@ -164,13 +164,15 @@ set. With EXT-01 a daily limit counts stories (ADR-052): the supervisor's `.env`
 settings check first, and the test fails on that, not on the database it checks. Any setting in a developer's `.env`
 can do the same.
 
-- [ ] The test runs main from a temporary root with no `.env` (`linkedRoot()`, as FIX-06's test does), so only the
+- [x] The test runs main from a temporary root with no `.env` (`linkedRoot()`, as FIX-06's test does), so only the
   settings it gives are read
-- [ ] It still checks the exit, the reason on stderr and the line in `DATA_DIR`'s log
-- [ ] The full suite passes with any `.env` in the repository (checked with a low daily limit there)
+- [x] It still checks the exit, the reason on stderr and the line in `DATA_DIR`'s log
+- [x] The full suite passes with any `.env` in the repository (checked with a low daily limit there)
 
 #### Log
 - 2026-12-02 [created] Found while running the full suite for EXT-01: ENV-05 failed on the settings check, not the database
+- 2026-12-04 [start] In a worktree from `3bfd77d` (APR-10's batch 60 fixes not committed yet), branch `FIX-08-test-env`
+- 2026-12-04 [done] `runMain` in `test/program.test.ts` ("ENV-05 main logs why it could not start") now runs main from `linkedRoot()` every time, so no `.env` is read, and gives it only the four settings plus `PATH`, `SystemRoot`, `TEMP` and `TMP` from the shell, so a setting in the shell cannot leak in either; the two tests still check the exit, stderr and the log line. Checked with `DAILY_LIMIT_FACEBOOK=1` in the repository's `.env` (it failed first, as the card says) and in the shell: `npx vitest run test/program.test.ts`, then the full suite (916) and `run-checks.mjs` with that `.env` and no override. By hand: put `DAILY_LIMIT_FACEBOOK=1` in `.env`, run `npx vitest run test/program.test.ts -t FIX-08`; the `$env:DAILY_LIMIT_FACEBOOK='8'` workaround is no longer needed
 
 ## FIX-09 · A post without an image breaks its line on the board
 > status: done | priority: P2 | layer: ui | size: S | phase: 4 | depends: FIX-07
