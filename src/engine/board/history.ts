@@ -1,4 +1,4 @@
-import { type Format, PLATFORM_NAMES, PLATFORMS, type Platform } from '../platforms.ts';
+import { type Format, PLATFORM_NAMES, PLATFORMS, type Platform, targetNames as names } from '../platforms.ts';
 import { localTime, type Post, type PostEvent, type Posts, type Source, STATE_NAMES, storyTime, type Target, type TargetState } from '../posts/posts.ts';
 import { clock, esc, fullDay, image, type RestoreItem, shell, stateMark, targetLabel, when } from './page.ts';
 
@@ -171,12 +171,6 @@ const link = (url: unknown) => (typeof url === 'string' && /^https?:\/\//.test(u
 type Named = { platform: Platform; format: Format };
 const feed = (platform: Platform): Named => ({ platform, format: 'feed' });
 const story = (platform: Platform): Named => ({ platform, format: 'story' });
-/** The targets' names in a sentence, each once, the stories' after the posts' (EXT-01): "تليجرام وفيسبوك وستوري فيسبوك" */
-const names = (targets: readonly Named[]) => {
-  const of = (format: Format) => [...new Set(targets.filter((t) => t.format === format).map((t) => PLATFORM_NAMES[t.platform]))].join(' و');
-  const stories = of('story');
-  return [of('feed'), stories && `ستوري ${stories}`].filter(Boolean).join(' و');
-};
 const localOf = (iso: string) => localTime(new Date(iso));
 
 function row(post: Post, view: HistoryView): string {

@@ -23,3 +23,10 @@ export type Format = (typeof FORMATS)[number];
 export function targetName(target: { platform: Platform; format: Format }): string {
   return target.format === 'story' ? `ستوري ${PLATFORM_NAMES[target.platform]}` : PLATFORM_NAMES[target.platform];
 }
+
+/** The targets' names in a sentence, each once, the stories' after the posts' (EXT-01): "تليجرام وفيسبوك وستوري فيسبوك" */
+export function targetNames(targets: readonly { platform: Platform; format: Format }[]): string {
+  const of = (format: Format) => [...new Set(targets.filter((t) => t.format === format).map((t) => PLATFORM_NAMES[t.platform]))].join(' و');
+  const stories = of('story');
+  return [of('feed'), stories && `ستوري ${stories}`].filter(Boolean).join(' و');
+}

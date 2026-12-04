@@ -197,18 +197,18 @@ The supervisor asked on 2026-12-01 (S13) how the admin opens the board: by typin
 - 2026-12-02 [approved] the supervisor, after the squash merge of pull request #49
 
 ## APR-10 · One new time for every platform whose time passed
-> status: todo | priority: P2 | layer: core, ui | size: S | phase: 4 | depends: APR-01
+> status: review | priority: P2 | layer: core, ui | size: S | phase: 4 | depends: APR-01
 
 The supervisor's message on 2026-12-03 (S15): when a post's time passes, the board asks for a new time on each
 platform separately (`attentionItem` in `src/engine/board/page.ts` has one "غيّر الميعاد" form per target); it should
 be one choice for all of them at once. A waiting or approved post already has "غيّر لكل المنصات" (`setTimes`, APR-05).
 
-- [ ] A post on the board's attention list with two platforms or more waiting for a new time shows one "غيّر الميعاد لكل المنصات" form above the per-platform lines
-- [ ] It gives all of them the same time in one new revision; each goes back to waiting for approval (ADR-016), and its story a minute after it (ADR-052)
-- [ ] Each platform's own "غيّر الميعاد" stays, for a platform that needs another time
-- [ ] The time is checked as today (approval still open, not past the post's end, APR-03); a refusal names the reason and changes nothing
-- [ ] The post's record shows one time change for all the platforms (APR-06)
-- [ ] Tests (names start "APR-10"): several missed targets moved at once, a mix with a published one left as it is, an unknown one left out, a refused time
+- [x] A post on the board's attention list with two platforms or more waiting for a new time shows one "غيّر الميعاد لكل المنصات" form above the per-platform lines
+- [x] It gives all of them the same time in one new revision; each goes back to waiting for approval (ADR-016), and its story a minute after it (ADR-052)
+- [x] Each platform's own "غيّر الميعاد" stays, for a platform that needs another time
+- [x] The time is checked as today (approval still open, not past the post's end, APR-03); a refusal names the reason and changes nothing
+- [x] The post's record shows one time change for all the platforms (APR-06)
+- [x] Tests (names start "APR-10"): several missed targets moved at once, a mix with a published one left as it is, an unknown one left out, a refused time
 
 Assumption: "time passed" covers missed (PUB-07), approval passed (APR-03) and failed (PUB-06) targets; an unknown one
 (may already be out, ADR-016) is left out and keeps its own form.
@@ -216,3 +216,6 @@ Assumption: the board only; the Telegram bot does not offer new times today and 
 
 #### Log
 - 2026-12-03 [created] The supervisor's message (S15): rescheduling a passed post is one choice for all platforms
+- 2026-12-03 [start] Branch `APR-10-one-new-time`, stacked on `CNT-14-alt-text` (FIX-09 and CNT-14 not on `main` yet; the running program serves the working tree)
+- 2026-12-03 [done] `setTimesAgain` in `src/engine/posts/posts.ts`: one time for every post on a platform that expired (missed, held back by the daily limit, not approved in time) or failed, in one new revision, each back to `prepared` with its note cleared; its story there a minute after it (open or passed), and a passed story alone only when its post there went out; an unknown target left out; captions and the story image checked as `setTime` does; one `time changed` event with `platforms`, `stories`, `from`, `to` and `was` (stories alone: `format: story`, so the posts' approval still shows). `POST /posts/:id/times-again` in `src/engine/board/server.ts`; in `src/engine/board/page.ts` the attention item shows "غيّر الميعاد لكل المنصات" above the lines when two or more have their own form, naming them; `docs/architecture/overview.md`. Test: `npx vitest run test/times-again.test.ts`; by hand, after restarting the program, a post on two platforms or more that missed its time (or failed) shows the form in "محتاج تدخلك"; give it a time: the post goes back to the waiting list on all of them, and its record on the history page shows one line
+- 2026-12-04 [fix] The supervisor's `/code-review` (findings 1 to 4; 5, `NEXT.md`, waits for the hand-off): stories alone, their posts out already, take the time as given and are checked as a story's own time (10:01 stayed 10:01, 23:59 no longer 00:00); one list of what moves, `timesAgainOf` in `posts.ts`, used by the board and `setTimesAgain` (which returns it); the board's hint and answer name what moved, an unknown one left as it is, and an approved platform not moved that waits for approval again; `targetNames` moved from `history.ts` to `platforms.ts` for both. Test: `npx vitest run test/times-again.test.ts`

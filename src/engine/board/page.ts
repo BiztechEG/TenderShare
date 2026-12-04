@@ -1,4 +1,4 @@
-import { type Format, FORMATS, PLATFORM_NAMES, PLATFORMS, type Platform, targetName } from '../platforms.ts';
+import { type Format, FORMATS, PLATFORM_NAMES, PLATFORMS, type Platform, targetName, targetNames } from '../platforms.ts';
 import type { Headline, StatusNote } from '../posts/actions.ts';
 import {
   waitsForNewTime,
@@ -10,6 +10,7 @@ import {
   STATE_NAMES,
   storyTime,
   type Target,
+  timesAgainOf,
   type TargetState,
   UNSETTLED,
 } from '../posts/posts.ts';
@@ -545,6 +546,17 @@ function attentionItem(post: Post, targets: Target[], view: View): string {
       : `<details class="again"><summary>${label}</summary>${timeForm(post, t, view.today, again ? 'ابعته تاني في الميعاد ده' : 'غيّر الميعاد')}</details>`;
     return `<li><b>${targetLabel(t)}</b> · ${esc(when(t.at, view.today))}<span class="state">${stateMark(t.state)} ${esc(STATE_NAMES[t.state])}${why}</span>${found}${next}</li>`;
   });
+  // One new time for every platform whose time passed (APR-10), as the posts move them: a story going with its post
+  // is not counted again, and an unknown one keeps its own form (ADR-016). A platform approved and not moved waits for
+  // approval again too: the admin is told before.
+  const plan = timesAgainOf(post);
+  const reapproved = plan.reapproved.length > 0 ? `، و${esc(targetNames(plan.reapproved))} هيرجع يستنى موافقتك هو كمان عشان البوست هيتغيّر` : '';
+  const all =
+    plan.lines.length > 1
+      ? `<div class="all-again"><form hx-post="/posts/${post.id}/times-again" class="inline">${hidden(post)}${timeInput(post, plan.lines.map((t) => t.at).sort()[0]!, view.today)}<button>غيّر الميعاد لكل المنصات</button></form><span class="hint">${esc(
+          targetNames(plan.lines),
+        )}: كلهم يستنوا موافقتك تاني${reapproved}</span></div>`
+      : '';
   const stuck = (t: Target) => waitsForNewTime(t) || t.state === 'failed' || t.state === 'unknown';
   const remove = targets.some(stuck)
     ? action(post, 'reject', 'شيله', ' class="reject small" hx-confirm="تشيل البوست ده من البورد؟ مش هيتنشر على أي منصة لسه مانشرتش."')
@@ -557,7 +569,7 @@ function attentionItem(post: Post, targets: Target[], view: View): string {
     post.targets.some((t) => t.format === 'feed' && t.state !== 'published' && t.state !== 'rejected')
       ? action(post, 'drop-stories', 'شيل الستوري', ' class="small" hx-confirm="تشيل الستوري من البوست ده؟ البوست نفسه هيفضل زي ما هو."')
       : '';
-  return sideItem(post, view, '', `<ul class="targets">${lines.join('')}</ul>${readCaptions(post, targets)}`, `${remove}${dropStories}`, ' bad');
+  return sideItem(post, view, '', `${all}<ul class="targets">${lines.join('')}</ul>${readCaptions(post, targets)}`, `${remove}${dropStories}`, ' bad');
 }
 
 /** The restore page's notice of the copy the program runs from (ADR-028) */
@@ -818,6 +830,8 @@ details.change > summary { font-size: 14px; }
 .targets li { margin: 2px 0; }
 .targets .state { display: block; color: #B3261E; }
 .targets .hint { display: block; font-size: 12px; color: #5A6478; }
+.all-again { margin: 4px 0 6px; padding: 6px 8px; background: #FFF6F5; border-radius: 6px; }
+.all-again .hint { display: block; font-size: 12px; color: #5A6478; margin-top: 2px; }
 .state { color: #B3261E; }
 .caption-name { font-weight: bold; margin: 6px 0 2px; }
 .caption { white-space: pre-wrap; font: inherit; margin: 0; background: #F6EFE4; padding: 8px; border-radius: 6px; }

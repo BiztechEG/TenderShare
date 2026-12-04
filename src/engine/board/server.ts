@@ -6,7 +6,7 @@ import path from 'node:path';
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import { checkImage, fitsInstagram, IMAGE_EXTENSIONS, imageFileInfo, type ImageInfo } from '../image.ts';
 import type { Logger } from '../logger.ts';
-import { type Format, FORMATS, PLATFORM_NAMES, PLATFORMS, type Platform, targetName } from '../platforms.ts';
+import { type Format, FORMATS, PLATFORM_NAMES, PLATFORMS, type Platform, targetName, targetNames } from '../platforms.ts';
 import { adminActions, type IdeaActions } from '../posts/actions.ts';
 import { type Post, PostRefused, type Posts } from '../posts/posts.ts';
 import { historyPage, historyView } from './history.ts';
@@ -165,6 +165,14 @@ export function buildBoardServer(options: BoardOptions): FastifyInstance {
   act('times', (id, revision, form) => {
     posts.setTimes(id, revision, timeOf(form), 'board');
     return `البوست ${id}: الميعاد اتحفظ لكل المنصات`;
+  });
+  // One new time for all the post's platforms whose time passed, each waiting for approval again (APR-10); the answer
+  // names what moved, what was left as it is, and what waits for approval again without moving.
+  act('times-again', (id, revision, form) => {
+    const done = posts.setTimesAgain(id, revision, timeOf(form), 'board');
+    const left = done.unknown.length > 0 ? `. ${targetNames(done.unknown)} ماتغيّرش: ممكن يكون اتنشر، اديله ميعاده لوحده` : '';
+    const again = done.reapproved.length > 0 ? `. ${targetNames(done.reapproved)} رجع يستنى موافقتك هو كمان عشان البوست اتغيّر` : '';
+    return `البوست ${id}: ميعاد ${targetNames(done.lines)} اتغيّر ومستني موافقتك تاني${left}${again}`;
   });
   // An unknown target the admin found on its platform (PUB-06, ADR-016)
   act('published', (id, revision, form) => {
