@@ -220,7 +220,7 @@ two gaps are in the older `setTime` and `setTimes` (`src/engine/posts/posts.ts`,
 - 2026-12-04 [approved] the supervisor, in the session; merged as pull request #62 (squash)
 
 ## FIX-11 · WhatsApp Web stuck on its loading page fails the post
-> status: review | priority: P2 | layer: core | size: S | phase: 6 | depends: PUB-05
+> status: done | priority: P2 | layer: core | size: S | phase: 6 | depends: PUB-05
 
 Found in the first live run after the restart (2026-12-04, post 15 at 17:00): Telegram, Facebook, Instagram and
 LinkedIn went out, WhatsApp did not. WhatsApp Web stayed on its loading page for the whole 60-second wait (the
@@ -240,3 +240,4 @@ The supervisor chose a reload inside the same attempt (ADR-055).
 - 2026-12-04 [start] In a worktree from `main` `590c062`, branch `FIX-11-whatsapp-reload`
 - 2026-12-04 [done] In `src/engine/publish/whatsapp.ts`: after `goto`, a page that shows neither Channels nor the QR code within `waits.load` is reloaded once (`page.reload`) and waited for again; still loading, `NothingPublished` "واتساب ويب فضل بيحمّل N ثانية ومافتحش، حتى بعد reload مرة" with its screenshot; an optional `log` gets "had not loaded in N s; reloading it once" and "WhatsApp Web loaded in N s". `src/engine/publish/browser.ts`: `createBrowser` takes an optional `log` and writes "The program's browser opened in N s". `src/main.ts` hands both the program's logger. ADR-055. Tests in `test/whatsapp.test.ts` (all four failed before the fix): a page that loads in time is loaded once and its time logged; a page stuck once is reloaded and published; a page stuck twice publishes nothing, with a screenshot, after two loads; the browser's opening time is logged. Run: `npx vitest run test/whatsapp.test.ts -t FIX-11`; `run-checks.mjs` passes. Live: the next WhatsApp post's log shows "WhatsApp Web loaded in N s"
 - 2026-12-04 [fix] RV62-01: `createBrowser` writes the opening time inside the `try` that closes the browser, and ignores a line that cannot be written (test "RV62-01")
+- 2026-12-04 [approved] the supervisor, in the session; merged as pull request #63 (squash)
