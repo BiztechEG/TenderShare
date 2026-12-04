@@ -93,6 +93,7 @@ The supervisor's choices on 2026-12-04 (S17): Claude drafts the library and the 
 - 2026-12-04 [start] branch EXT-04-educational-posts, from EXT-02-weekly-report (its schema step 8 and ADR-056 come first)
 - 2026-12-04 [decision] ADR-057: one lesson a week from a fixed library (tips and the subscription's real benefits), Telegram, Facebook and Instagram by default, a cost a day from a setting and never the price
 - 2026-12-04 [issue] the live `.env` has `DAILY_LIMIT_FACEBOOK=8`; with the educational post Facebook gets 10 on its weekday (3 posts, the archive and the lesson, each with its story), so the settings check refuses to start until it is 10 or more, or Facebook leaves `EDUCATION_PLATFORMS`: the supervisor's choice
+- 2026-12-04 [note] After the samples the supervisor asked for every design to be redone (S18, CNT-15): the lesson design and its samples approval move to CNT-15; the library's texts still wait on the supervisor here
 - 2026-12-04 [note] the supervisor chose to raise it: the live `.env` now has `DAILY_LIMIT_FACEBOOK=10`, and the settings load
 - 2026-12-04 [done] Weekly educational post: a 12-lesson library (7 tips, 5 subscription benefits, one with the cost a day), its design and story, one `lesson` post a week through the same approval, settings `EDUCATION_*`, the daily limits counting it. Files: `src/tenders/content/lessons.ts`, `src/tenders/lesson-post.ts`, `src/tenders/render/lesson.ts`, `templates/lesson.html`, `templates/story-lesson.html`, `src/config.ts`, `src/main.ts`, `src/tenders/kinds.ts`, `src/tenders/db/steps.ts` (step 9 `lesson_weeks`), `src/tenders/weekly-report.ts`, `src/tenders/render/samples.ts`, `.env.example`, ADR-057, overview. Test: `npm test` (`test/lesson-post.test.ts`, config, weekly report); `npm run feed:samples` and look at `data/samples/lesson-*.png` and `story-lesson-*.png`; live: set `EDUCATION_DAY` to today and a time an hour or more ahead, start the program after 07:00, and the post is on the board for approval. Waits on the supervisor: the library's texts and the samples
 
@@ -106,6 +107,7 @@ A review of the first day's posts (S12): the archive post's link is the site's l
 
 #### Log
 - 2026-12-01 [created] From the review of the first day's posts (S12); deferred by the supervisor
+- 2026-12-04 [note] The supervisor asks for every post's link to be short (S18, ADR-058): the tender links already are (`/s/<id>?s=<platform>`), the archive's is the long one, so this card comes with CNT-15
 
 ## EXT-06 · Clicks through the API, in both sites
 > status: todo | priority: P3 | layer: core | size: M | phase: 6 | depends: EXT-02, EXT-03
@@ -114,8 +116,10 @@ A change in both sites, the old one first (ADR-003). Split out of EXT-02 by the 
 
 - [ ] Both site systems answer `GET /api/social/clicks` the same way: the clicks recorded in `social_clicks` over a date range, counted per platform and per sector, free and paid apart, preview bots apart; `docs/specs/api-contract.md` updated and `npm run contract:check` covers it
 - [ ] The weekly report (EXT-02) shows last week's clicks per platform and per sector from it
+- [ ] The answer can also count the clicks per tender, so the program compares its designs (CNT-18, ADR-060)
 - [ ] Assumption: the new system counts the website's clicks only once FIX-04 (FE-40) ships; the report says which system answered
 
 #### Log
 - 2026-12-04 [created] From EXT-02 (S16)
 - 2026-12-04 [decision] ADR-056: clicks only through `GET /api/social/clicks` in both sites, never from `social_clicks`
+- 2026-12-04 [note] The supervisor wants the three designs compared by clicks (S18, ADR-060): the clicks per tender are needed too (CNT-18)
