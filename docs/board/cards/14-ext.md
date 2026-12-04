@@ -85,8 +85,8 @@ The supervisor's choices on 2026-12-04 (S17): Claude drafts the library and the 
 - [x] A fixed content library; its posts go through the same board and approval
 - [x] The library has tips on tenders and the subscription's real benefits (only what both site systems give); no price, a cost a day only from `EDUCATION_DAILY_COST`
 - [x] One post a week on `EDUCATION_DAY` at `EDUCATION_TIME`, on `EDUCATION_PLATFORMS`, with its story; the library cycles, a missed week keeps its lesson
-- [ ] The supervisor approved the library's texts
-- [ ] The supervisor approved the design's samples (`npm run feed:samples`, `data/samples/lesson-*.png`)
+- [x] The supervisor approved the library's texts
+- [x] The supervisor approved the design's samples: moved to CNT-15 with the new designs, approved there on 2026-12-04
 
 #### Log
 - 2026-11-23 [created]
@@ -96,6 +96,7 @@ The supervisor's choices on 2026-12-04 (S17): Claude drafts the library and the 
 - 2026-12-04 [note] After the samples the supervisor asked for every design to be redone (S18, CNT-15): the lesson design and its samples approval move to CNT-15; the library's texts still wait on the supervisor here
 - 2026-12-04 [note] the supervisor chose to raise it: the live `.env` now has `DAILY_LIMIT_FACEBOOK=10`, and the settings load
 - 2026-12-04 [done] Weekly educational post: a 12-lesson library (7 tips, 5 subscription benefits, one with the cost a day), its design and story, one `lesson` post a week through the same approval, settings `EDUCATION_*`, the daily limits counting it. Files: `src/tenders/content/lessons.ts`, `src/tenders/lesson-post.ts`, `src/tenders/render/lesson.ts`, `templates/lesson.html`, `templates/story-lesson.html`, `src/config.ts`, `src/main.ts`, `src/tenders/kinds.ts`, `src/tenders/db/steps.ts` (step 9 `lesson_weeks`), `src/tenders/weekly-report.ts`, `src/tenders/render/samples.ts`, `.env.example`, ADR-057, overview. Test: `npm test` (`test/lesson-post.test.ts`, config, weekly report); `npm run feed:samples` and look at `data/samples/lesson-*.png` and `story-lesson-*.png`; live: set `EDUCATION_DAY` to today and a time an hour or more ahead, start the program after 07:00, and the post is on the board for approval. Waits on the supervisor: the library's texts and the samples
+- 2026-12-04 [note] The supervisor approved the library's texts. `EDUCATION_DAILY_COST` not given yet: while it is empty the lesson with the cost a day is left out; `EDUCATION_URL` stays `https://tenderegypt.com`
 
 ## EXT-05 · A short, tracked link for the archive post
 > status: todo | priority: P3 | layer: core | size: M | phase: 6 | depends: EXT-03, CNT-08
