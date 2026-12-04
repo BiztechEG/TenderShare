@@ -78,7 +78,7 @@ A change in both sites, the old one first (ADR-003). Moved to the publishing pha
 - 2026-12-01 [approved] The supervisor approved it as done, after phase 4's live test on all five platforms
 
 ## EXT-04 · Educational posts
-> status: review | priority: P3 | layer: core | size: M | phase: 6 | depends: APR-01
+> status: done | priority: P3 | layer: core | size: M | phase: 6 | depends: APR-01
 
 The supervisor's choices on 2026-12-04 (S17): Claude drafts the library and the supervisor approves it; one post a week on a set day and time; Telegram, Facebook and Instagram; a new design in the site's brand with its story; the library also gives the subscription's benefits, and a number only as a cost a day, never the price (ADR-057).
 
@@ -98,6 +98,7 @@ The supervisor's choices on 2026-12-04 (S17): Claude drafts the library and the 
 - 2026-12-04 [done] Weekly educational post: a 12-lesson library (7 tips, 5 subscription benefits, one with the cost a day), its design and story, one `lesson` post a week through the same approval, settings `EDUCATION_*`, the daily limits counting it. Files: `src/tenders/content/lessons.ts`, `src/tenders/lesson-post.ts`, `src/tenders/render/lesson.ts`, `templates/lesson.html`, `templates/story-lesson.html`, `src/config.ts`, `src/main.ts`, `src/tenders/kinds.ts`, `src/tenders/db/steps.ts` (step 9 `lesson_weeks`), `src/tenders/weekly-report.ts`, `src/tenders/render/samples.ts`, `.env.example`, ADR-057, overview. Test: `npm test` (`test/lesson-post.test.ts`, config, weekly report); `npm run feed:samples` and look at `data/samples/lesson-*.png` and `story-lesson-*.png`; live: set `EDUCATION_DAY` to today and a time an hour or more ahead, start the program after 07:00, and the post is on the board for approval. Waits on the supervisor: the library's texts and the samples
 - 2026-12-04 [note] The supervisor approved the library's texts. `EDUCATION_DAILY_COST` not given yet: while it is empty the lesson with the cost a day is left out; `EDUCATION_URL` stays `https://tenderegypt.com`
 - 2026-12-05 [fix] Review batch 64: a lesson post can be recorded on the restore page and counts as its week's (RV64-01); one post a week by the Cairo week, Sunday to Saturday, even after `EDUCATION_DAY` changes (RV64-02); a weekday the program was stopped is recorded missed at the next check (RV64-03); `EDUCATION_PLATFORMS` takes only Telegram, Facebook and Instagram (RV64-04) and refuses a list with none in it (RV64-05). Files: `src/tenders/lesson-post.ts`, `src/tenders/restore-items.ts`, `src/config.ts`, their tests. Test: `npx vitest run test/lesson-post.test.ts test/restore.test.ts test/config.test.ts`
+- 2026-12-05 [approved] the supervisor, merge of PR #65 after the triage of batch 64
 
 ## EXT-05 · A short, tracked link for the archive post
 > status: todo | priority: P3 | layer: core | size: M | phase: 6 | depends: EXT-03, CNT-08
