@@ -59,7 +59,7 @@ if (sameDisk) log.warn(sameDisk);
 
 let program: Program;
 // The program's browser profile, shared by the browser publishers so it opens in one place at a time (ADR-040).
-const browser = createBrowser(() => openProfile(profileDir(config.dataDir), { visible: false }));
+const browser = createBrowser(() => openProfile(profileDir(config.dataDir), { visible: false }), log);
 // Made with the posts, so the board and the bot have its "swap" and "new image" from the start (CNT-10).
 let dayPosts: DayPosts | undefined;
 let archivePost: ArchivePost | undefined;
@@ -110,7 +110,7 @@ try {
       // The company page (PUB-04): through the program's browser, off the screen, one post at a time (ADR-040, ADR-042).
       ...(config.linkedin ? { linkedin: createLinkedInPublisher({ browser, pageId: config.linkedin.pageId, screenshotDir: path.join(config.dataDir, 'screenshots'), log }) } : {}),
       // The channel (PUB-05): the same browser, so a LinkedIn and a WhatsApp post due together wait in turn (ADR-042).
-      ...(config.whatsapp ? { whatsapp: createWhatsAppPublisher({ browser, channel: config.whatsapp.channel, screenshotDir: path.join(config.dataDir, 'screenshots') }) } : {}),
+      ...(config.whatsapp ? { whatsapp: createWhatsAppPublisher({ browser, channel: config.whatsapp.channel, screenshotDir: path.join(config.dataDir, 'screenshots'), log }) } : {}),
     },
   });
 } catch (err) {
