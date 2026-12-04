@@ -8,6 +8,9 @@ export type EntityNameMode = 'real' | 'generic';
 /** The post designs (CNT-15, ADR-060): each in turn, post by post, or one fixed */
 export const POST_DESIGNS = ['rotate', 'a', 'b', 'c'] as const;
 export type PostDesign = (typeof POST_DESIGNS)[number];
+/** What makes a tender post's image (CNT-16, ADR-059): the AI all of it, the AI the scene under the template's text, or the template with a library image */
+export const IMAGE_MODES = ['full', 'scene', 'template'] as const;
+export type ImageMode = (typeof IMAGE_MODES)[number];
 /** A platform's public link and account name, for the line asking readers to follow it (CNT-11); null when not set */
 export type Follow = Record<Platform, { url: string | null; name: string | null }>;
 
@@ -27,6 +30,7 @@ export interface Config {
   entityNameMode: EntityNameMode;
   /** The design of the posts' images (CNT-15, ADR-060): `rotate` takes A, B and C in turn; a letter fixes one */
   postDesign: PostDesign;
+  imageMode: ImageMode;
   /** Single posts a day per platform (CNT-01) */
   postsPerDay: Record<Platform, number>;
   /** Each platform's post times, "HH:MM" Cairo time, earliest first: the day's first post takes the first (CNT-10) */
@@ -133,6 +137,8 @@ export function loadConfig(env: Env, rootDir: string): Config {
 
   const postDesign = (value('POST_DESIGN') ?? 'rotate').toLowerCase();
   if (!(POST_DESIGNS as readonly string[]).includes(postDesign)) problems.push(`POST_DESIGN must be rotate, A, B or C, got "${value('POST_DESIGN')}"`);
+  const imageMode = (value('IMAGE_MODE') ?? 'scene').toLowerCase();
+  if (!(IMAGE_MODES as readonly string[]).includes(imageMode)) problems.push(`IMAGE_MODE must be full, scene or template, got "${value('IMAGE_MODE')}"`);
 
   const wholeNumber = (name: string, fallback: number, min: number, max: number): number => {
     const text = value(name) ?? String(fallback);
@@ -309,6 +315,7 @@ export function loadConfig(env: Env, rootDir: string): Config {
     killSwitch: killSwitch === 'on',
     entityNameMode: entityNameMode as EntityNameMode,
     postDesign: postDesign as PostDesign,
+    imageMode: imageMode as ImageMode,
     postsPerDay,
     postTimes,
     dailyLimits,

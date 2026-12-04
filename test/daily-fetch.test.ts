@@ -263,7 +263,7 @@ describe('SRC-08 a database made before the left_out column', () => {
 
     const db = openDatabase(dir);
     cleanup.push(() => db.close());
-    expect(runSchemaSteps(db, [ENGINE_SCHEMA, TENDERS_SCHEMA])).toEqual(['tenders 2 tender_fetches.left_out', 'tenders 3 image_usage', 'tenders 4 prepared_days, swapped_out and rendered_images', 'tenders 5 tenders.site_rank', 'tenders 6 archives', 'tenders 7 generated_images and rendered_images.generated_image, fallback', 'tenders 8 weekly_reports', 'tenders 9 lesson_weeks', 'tenders 10 post_designs']);
+    expect(runSchemaSteps(db, [ENGINE_SCHEMA, TENDERS_SCHEMA])).toEqual(['tenders 2 tender_fetches.left_out', 'tenders 3 image_usage', 'tenders 4 prepared_days, swapped_out and rendered_images', 'tenders 5 tenders.site_rank', 'tenders 6 archives', 'tenders 7 generated_images and rendered_images.generated_image, fallback', 'tenders 8 weekly_reports', 'tenders 9 lesson_weeks', 'tenders 10 post_designs', 'tenders 11 rendered_images.image_mode']);
     expect(runSchemaSteps(db, [ENGINE_SCHEMA, TENDERS_SCHEMA])).toEqual([]);
     expect(stored(db).map((r) => r.id)).toEqual([1]);
     expect(fetches(db)).toEqual([expect.objectContaining({ outcome: 'ok', tender_count: 1, left_out: null })]);

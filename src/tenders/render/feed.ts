@@ -80,6 +80,16 @@ function tenderHtml(story: boolean, tender: Tender, options: FeedOptions): strin
   return fillTemplate(templateFile(options.design, 'tender'), slots, { hook, city: t.city ?? '', date, weekday, day, month, site });
 }
 
+/**
+ * A tender's post whose whole image the image API made (CNT-16, ADR-059): the image with the logo, for the post, or
+ * with `story` for its story; ready to render. The text is the AI's, so nothing is fitted.
+ */
+export function fullHtml(image: string, story: boolean): string {
+  const { head, logo } = brandSlots();
+  const slots = { head, logo, classes: pageClasses(story), photo: `<img src="${dataUrl(image)}" alt="">` };
+  return fillTemplate(path.join(TEMPLATES_DIR, 'full.html'), slots, {});
+}
+
 /** The body's classes: "story" lays a design out tall */
 export function pageClasses(story: boolean, more: string[] = []): string {
   return [...(story ? ['story'] : []), ...more].join(' ');

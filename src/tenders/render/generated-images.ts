@@ -6,12 +6,20 @@ import type { Logger } from '../../engine/logger.ts';
 import { text } from '../content/caption.ts';
 import { inCairo } from '../dates.ts';
 import type { Tender } from '../site/tender.ts';
+import { feedText } from './feed.ts';
 
 /** The fixed style of every post image: the library's, word for word (assets/sectors/README.md, a test checks it) */
 export const IMAGE_STYLE =
   'Photorealistic editorial photograph, landscape 3:2. Natural daylight, clean and uncluttered composition, a calm professional mood. Cool tones with navy blue and white accents. Set in Egypt. No text, no letters, no numbers, no logos, no watermarks, no brand names, no flags. People, if any, seen from behind or at a distance, faces not recognizable.';
 /** Landscape, as the library's images (ADR-026) */
 export const IMAGE_SIZE = '1536x1024';
+/** The whole post's image (CNT-16): portrait 2:3, cut to the post's 4:5 and shown whole in the story */
+export const FULL_IMAGE_SIZE = '1024x1536';
+export type ImageSize = typeof IMAGE_SIZE | typeof FULL_IMAGE_SIZE;
+/** The longest title the image API is asked to write: a longer one is cut at a word with "…" (CNT-16) */
+export const FULL_HOOK_MAX = 90;
+/** Who an image the AI writes all of is from (CNT-16): the brand's name, in its style line */
+const BRAND = 'مناقصات مصر';
 /** One request's limit, and how long the API is left alone after a failure (ADR-026) */
 export const IMAGE_TIMEOUT_MS = 120_000;
 export const PAUSE_AFTER_FAILURE_MS = 10 * 60_000;
@@ -56,11 +64,48 @@ export function imagePrompt(tender: Tender): string {
     .join(' ');
 }
 
+/** The title cut at a word to at most `max` characters, with "…" when cut */
+export function cutAtWord(value: string, max: number): string {
+  if (value.length <= max) return value;
+  const cut = value.slice(0, max - 1);
+  const space = cut.lastIndexOf(' ');
+  return `${(space > max / 2 ? cut.slice(0, space) : cut).trimEnd()}…`;
+}
+
+/**
+ * The prompt of a whole post's image (CNT-16, ADR-059): the scene as imagePrompt describes it, and the post's text
+ * exactly as the template shows it, from the API's values (the title, the city, the deadline and the site), for the
+ * image API to write. Its numbers and dates are the narrow exception to ADR-003: the admin checks them before
+ * approving. A paid tender's teaser is made only from the fields the site sends for it (CNT-07).
+ */
+export function fullImagePrompt(tender: Tender): string {
+  const t = feedText(tender);
+  const part = (value: string | null) => {
+    const clean = value === null ? null : text(withoutNumbers(value));
+    return clean === null || clean === '' ? null : clean;
+  };
+  const scene = [part(tender.title), part(tender.category), part(tender.sector)].filter(Boolean).join('، ');
+  const lines = [
+    `the headline, large and bold: «${cutAtWord(t.hook, FULL_HOOK_MAX)}»`,
+    t.city && `«المحافظة: ${t.city}»`,
+    `«آخر موعد: ${t.date}»`,
+    `small, at the bottom: «${t.site}»`,
+  ].filter(Boolean);
+  return [
+    `A social media post for a public tender in Egypt, from the tender alerts brand «${BRAND}»; portrait 2:3.`,
+    `A photorealistic editorial scene of the work, the goods or the place the tender is about fills the image${scene ? ` (in Arabic, for its meaning: ${scene})` : ''}, set in Egypt, with a deep navy blue shade behind the text.`,
+    `Write exactly these Arabic texts, right to left, each spelled exactly as given, every letter and digit as written: ${lines.join('; ')}.`,
+    'Write no other word, letter or number. A modern Arabic sans-serif type, white and orange on navy, high contrast, easy to read on a phone.',
+    'Keep every word at least an eighth of the height away from the top and bottom edges and a twelfth of the width away from the sides, and leave the top-right corner empty: a logo is put there.',
+    'No logos, no watermarks, no brand marks, no flags. People, if any, seen from behind or at a distance, faces not recognizable.',
+  ].join(' ');
+}
+
 export type FetchFn = (url: string, init: RequestInit) => Promise<Response>;
 
-/** Makes one image from a prompt; throws ImageApiError when it cannot */
+/** Makes one image from a prompt, landscape unless a size is given; throws ImageApiError when it cannot */
 export interface ImageApi {
-  generate(prompt: string): Promise<Buffer>;
+  generate(prompt: string, size?: ImageSize): Promise<Buffer>;
 }
 
 /** The image API gave no image; the message never carries the key */
@@ -82,7 +127,7 @@ export interface OpenAiImagesOptions {
   baseUrl?: string;
 }
 
-/** OpenAI's image API (`POST /v1/images/generations`): one landscape JPEG per prompt (ADR-026) */
+/** OpenAI's image API (`POST /v1/images/generations`): one JPEG per prompt, landscape by default (ADR-026) */
 export function openAiImages(options: OpenAiImagesOptions): ImageApi {
   const { apiKey, model, quality, timeoutMs = IMAGE_TIMEOUT_MS, fetchFn = fetch, baseUrl = OPENAI_URL } = options;
   // The key goes only in the Authorization header. OpenAI's own messages may quote part of a key: anything like one
@@ -90,14 +135,14 @@ export function openAiImages(options: OpenAiImagesOptions): ImageApi {
   const safe = (message: string) => message.replaceAll(apiKey, '[the key]').replace(/sk-[\w*-]{4,}/g, '[the key]').slice(0, 300);
 
   return {
-    async generate(prompt) {
+    async generate(prompt, size = IMAGE_SIZE) {
       const timeout = AbortSignal.timeout(timeoutMs);
       let response: Response;
       try {
         response = await fetchFn(`${baseUrl}/images/generations`, {
           method: 'POST',
           headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
-          body: JSON.stringify({ model, prompt, size: IMAGE_SIZE, quality, n: 1, output_format: 'jpeg' }),
+          body: JSON.stringify({ model, prompt, size, quality, n: 1, output_format: 'jpeg' }),
           signal: timeout,
         });
       } catch (err) {
@@ -146,8 +191,11 @@ export interface GeneratedImagesOptions {
 export interface GeneratedImages {
   /** The API would be asked now: it is set, today's cap is not reached and it is not paused after a failure */
   ready(): boolean;
-  /** A new image for the tender, saved under the day's folder; or why the post takes a library image instead */
-  make(tender: Tender, day: string): Promise<{ file: string } | { fallback: Fallback }>;
+  /**
+   * A new image for the tender, saved under the day's folder: its scene, or with `full` its whole post (CNT-16); or why
+   * the post takes the template with a library image instead
+   */
+  make(tender: Tender, day: string, mode?: 'scene' | 'full'): Promise<{ file: string } | { fallback: Fallback }>;
 }
 
 /** No image API: every post takes a library image */
@@ -167,7 +215,7 @@ export function createGeneratedImages(options: GeneratedImagesOptions): Generate
 
   return {
     ready: () => api !== null && !capped() && now().getTime() >= pausedUntil,
-    async make(tender, day) {
+    async make(tender, day, mode = 'scene') {
       if (api === null) return { fallback: 'off' };
       const today = inCairo(now()).day;
       if (capped()) {
@@ -177,12 +225,13 @@ export function createGeneratedImages(options: GeneratedImagesOptions): Generate
       }
       if (now().getTime() < pausedUntil) return { fallback: 'failed' };
       try {
-        const image = await api.generate(imagePrompt(tender));
+        const image = mode === 'full' ? await api.generate(fullImagePrompt(tender), FULL_IMAGE_SIZE) : await api.generate(imagePrompt(tender));
         const dir = path.join(dataDir, 'images', day, 'generated');
         mkdirSync(dir, { recursive: true });
         const ext = extension(image)!;
-        let file = path.join(dir, `${tender.id}${ext}`);
-        for (let n = 2; existsSync(file); n++) file = path.join(dir, `${tender.id}-${n}${ext}`);
+        const name = mode === 'full' ? `${tender.id}-full` : String(tender.id);
+        let file = path.join(dir, `${name}${ext}`);
+        for (let n = 2; existsSync(file); n++) file = path.join(dir, `${name}-${n}${ext}`);
         writeFileSync(file, image);
         record.run(today, tender.id, file, now().toISOString());
         return { file };

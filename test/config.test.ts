@@ -17,6 +17,7 @@ describe('ENV-01 settings', () => {
       killSwitch: false,
       entityNameMode: 'real',
       postDesign: 'rotate',
+      imageMode: 'scene',
       postsPerDay: { telegram: 3, facebook: 3, instagram: 3, linkedin: 1, whatsapp: 1 },
       postTimes: {
         telegram: ['10:00', '14:30', '20:00'],
@@ -348,6 +349,18 @@ describe('CNT-15 post design setting (ADR-060)', () => {
 
   it('refuses any other value', () => {
     expect(() => loadConfig({ ...valid, POST_DESIGN: 'D' }, root)).toThrow('POST_DESIGN must be rotate, A, B or C, got "D"');
+  });
+});
+
+describe('CNT-16 image mode setting (ADR-059)', () => {
+  it('CNT-16: makes the scene by default; full or template in any case', () => {
+    expect(loadConfig(valid, root).imageMode).toBe('scene');
+    expect(loadConfig({ ...valid, IMAGE_MODE: 'Full' }, root).imageMode).toBe('full');
+    expect(loadConfig({ ...valid, IMAGE_MODE: 'template' }, root).imageMode).toBe('template');
+  });
+
+  it('CNT-16: refuses any other value', () => {
+    expect(() => loadConfig({ ...valid, IMAGE_MODE: 'ai' }, root)).toThrow('IMAGE_MODE must be full, scene or template, got "ai"');
   });
 });
 

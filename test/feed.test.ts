@@ -1,11 +1,11 @@
-import { writeFileSync } from 'node:fs';
+import { rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { type Browser, chromium } from 'playwright';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { HiddenFieldsError } from '../src/tenders/content/caption.ts';
 import { DESIGNS } from '../src/tenders/render/designs.ts';
-import { createRenderer, FEED_SIZE, feedHtml, feedText, RenderError, type Renderer, STORY_SIZE, storyHtml, WHATSAPP_NUMBER } from '../src/tenders/render/feed.ts';
+import { createRenderer, FEED_SIZE, feedHtml, feedText, fullHtml, RenderError, type Renderer, STORY_SIZE, storyHtml, WHATSAPP_NUMBER } from '../src/tenders/render/feed.ts';
 import type { Tender } from '../src/tenders/site/tender.ts';
 import { tender } from './fixtures/tenders.ts';
 
@@ -163,6 +163,19 @@ describe('CNT-15 rendering every design', () => {
     await expect(renderer.render('<html><body></body></html>')).rejects.toThrow(/fitPost/);
     const { png } = await renderer.render(feedHtml(example(), inA));
     expect(size(png)).toEqual(FEED_SIZE);
+  });
+
+  it("CNT-16: the AI's whole portrait image in its frame, cut to the post and whole in the story; refused when it does not load", async () => {
+    const image = path.join(os.tmpdir(), `tendershare-full-${process.pid}.png`);
+    // A 2×3 portrait PNG, as the image API's 1024×1536 is.
+    writeFileSync(image, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAADCAIAAAA2iEnWAAAAEElEQVR4nGMQUHAAIgYUCgAahQKhfGljhgAAAABJRU5ErkJggg==', 'base64'));
+    expect(size((await renderer.render(fullHtml(image, false))).png)).toEqual(FEED_SIZE);
+    expect(size((await renderer.render(fullHtml(image, true), STORY_SIZE)).png)).toEqual(STORY_SIZE);
+    const broken = path.join(os.tmpdir(), `tendershare-broken-${process.pid}.png`);
+    writeFileSync(broken, 'not an image');
+    await expect(renderer.render(fullHtml(broken, false))).rejects.toThrow("the AI's image did not load");
+    rmSync(image);
+    rmSync(broken);
   });
 });
 

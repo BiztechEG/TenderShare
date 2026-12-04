@@ -1,0 +1,34 @@
+<!doctype html>
+<!--
+  A tender's post whose whole image the image API made, its text too (CNT-16, ADR-059, IMAGE_MODE=full): the AI's
+  portrait 2:3 image cut to the post's 1080×1350, or with the "story" class shown whole on the brand's navy in the
+  story's 1080×1920. The prompt keeps the AI's text an eighth of the height from the top and bottom and the top-right
+  corner empty, so the cut loses none of it, the story's bars cover none of it and the logo put there hides none of
+  it. Filled by src/tenders/render/feed.ts; the same for every design.
+-->
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+{{{head}}}
+<style>
+  body { background: var(--ink); }
+  .frame { position: absolute; inset: 0; overflow: hidden; }
+  .story .frame { inset: auto 0; top: 150px; height: 1620px; }
+  .frame img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .logo { position: absolute; top: 48px; right: 48px; }
+  .story .logo { top: 333px; }
+  .logo-pill img { height: 56px; }
+</style>
+</head>
+<body class="{{{classes}}}">
+<div class="frame">{{{photo}}}</div>
+<div class="logo logo-pill">{{{logo}}}</div>
+<script>
+  // Nothing to fit: the image carries the text. It is refused only if it did not load.
+  window.fitPost = () => {
+    const img = document.querySelector('.frame img');
+    return { titleLines: 0, problems: img && img.naturalWidth > 0 ? [] : ["the AI's image did not load"] };
+  };
+</script>
+</body>
+</html>

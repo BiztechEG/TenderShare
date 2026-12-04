@@ -155,5 +155,13 @@ export const TENDERS_SCHEMA: SchemaOwner = {
         at TEXT NOT NULL
       );`,
     },
+    {
+      step: 11,
+      name: 'rendered_images.image_mode',
+      // What made each post image (CNT-16, ADR-059): `full` (all of it by the image API), `scene` (the API's scene under
+      // the design's text) or `template` (the design with a library image, by the setting or as the fallback). Null for
+      // an image made before CNT-16.
+      sql: `ALTER TABLE rendered_images ADD COLUMN image_mode TEXT CHECK (image_mode IN ('full', 'scene', 'template'));`,
+    },
   ],
 };
