@@ -171,6 +171,33 @@ describe('APR-10 one new time for every platform whose time passed', () => {
     late.posts.setTimesAgain(late.id, 1, '2026-11-27T23:59', 'board');
     expect(rows(late.posts, late.id).filter((r) => r.includes('story'))).toEqual(['facebook story 23:59 prepared', 'instagram story 23:59 prepared']);
   });
+
+  it('APR-10 a story held at the post\'s end closes a minute before its post; a time it cannot be approved for is refused (RV60-01)', () => {
+    const { posts, id, events, setClock } = setup({ storyImage: STORY, endsAt: '2026-11-27T23:59', targets: on('facebook', 'instagram') });
+    setClock('2026-11-27T11:30');
+    posts.expire();
+    const before = rows(posts, id);
+    const changes = events(id).length;
+    // The posts' approval closes at 23:29; their stories, held at 23:59, at 23:28.
+    setClock('2026-11-27T23:28:30');
+    expect(() => posts.setTimesAgain(id, 1, '2026-11-27T23:59', 'board')).toThrow(/ميعاد الموافقة على الميعاد 2026-11-27 23:59 فات \(كان 2026-11-27 23:28\)/);
+    expect(rows(posts, id)).toEqual(before);
+    expect(posts.get(id)!.revision).toBe(1);
+    expect(events(id)).toHaveLength(changes);
+  });
+
+  it('APR-10 a failed target sent again keeps no approval of its own (RV60-02)', () => {
+    const { posts, id, setState } = setup({ storyImage: STORY, targets: on('facebook', 'instagram') });
+    setState('facebook', 'feed', 'failed');
+    setState('facebook', 'story', 'failed');
+    setState('instagram', 'feed', 'published');
+    setState('instagram', 'story', 'failed');
+    expect(posts.get(id)!.targets.filter((t) => t.state === 'failed').every((t) => t.approvedRevision === 1)).toBe(true);
+    posts.setTimesAgain(id, 1, '2026-11-27T15:00', 'board');
+    const sent = posts.get(id)!.targets.filter((t) => t.state === 'prepared');
+    expect(sent).toHaveLength(3);
+    expect(sent.every((t) => t.approvedRevision === null && t.approvedBy === null && t.approvedAt === null)).toBe(true);
+  });
 });
 
 describe('APR-10 on the board', () => {

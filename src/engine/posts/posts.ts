@@ -1204,12 +1204,13 @@ export function createPosts(db: Db, options: PostsOptions) {
       // With its post, a story goes a minute after it; alone, at the time given.
       const storyTo = alone ? at : storyAt(post, at);
       if (!alone) checkTime(post, at);
-      if (stories.some((t) => !feeds.some((f) => f.platform === t.platform))) checkTime(post, storyTo, 'story');
+      // Every story moved: one held at the post's end closes a minute before its post (RV60-01).
+      if (stories.length > 0) checkTime(post, storyTo, 'story');
       for (const t of feeds) checkCaption(t.platform, post.captions[t.platform], post.image);
       if (stories.some(passedTime)) storyImageOf(post);
-      for (const t of feeds) db.prepare("UPDATE post_targets SET planned_at = ?, last_error = NULL, state = 'prepared' WHERE id = ?").run(at, t.id);
+      for (const t of feeds) db.prepare("UPDATE post_targets SET planned_at = ?, last_error = NULL, state = 'prepared', approved_revision = NULL, approved_by = NULL, approved_at = NULL WHERE id = ?").run(at, t.id);
       for (const t of stories) {
-        if (passedTime(t)) db.prepare("UPDATE post_targets SET planned_at = ?, last_error = NULL, state = 'prepared' WHERE id = ?").run(storyTo, t.id);
+        if (passedTime(t)) db.prepare("UPDATE post_targets SET planned_at = ?, last_error = NULL, state = 'prepared', approved_revision = NULL, approved_by = NULL, approved_at = NULL WHERE id = ?").run(storyTo, t.id);
         else db.prepare('UPDATE post_targets SET planned_at = ? WHERE id = ?').run(storyTo, t.id);
       }
       // Several platforms in one record line. Stories alone are recorded as a story's own time, so the history page

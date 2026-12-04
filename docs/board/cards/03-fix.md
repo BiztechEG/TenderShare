@@ -192,3 +192,23 @@ the history page keep their image's cell and are not hit.
 - 2026-12-03 [start] On `EXT-01-stories`'s working tree, EXT-01 not committed yet (it touches the same `page.ts`); the branch `FIX-09-image-less-line` is made from EXT-01's commit when the supervisor says commit, FIX-09's part kept apart as a patch
 - 2026-12-03 [done] `sideItem` in `src/engine/board/page.ts` puts a plain "نص" square (`.thumb.none`, 44px) in the image's place when a post has no image, so its name and line keep their columns on the approved, published and attention lists (one function draws all three). Test: `npx vitest run test/board.test.ts -t FIX-09` (an approved and a published Telegram-only post: the mark, no image link). Looked at in Chromium with an image-less post under one with an image. By hand: `npm start`, the day's Telegram message on the board's side
 - 2026-12-03 [approved] the supervisor, by merging pull request #57 (into `EXT-01-stories`, stacked); it reaches main with CNT-14's branch
+
+## FIX-10 · A platform's own new time checks its story's approval and clears an old approval
+> status: todo | priority: P3 | layer: core | size: S | phase: 6 | depends: EXT-01
+
+Found in review batch 60 of APR-10 (2026-12-04, RV60-01 and RV60-02, fixed there in `setTimesAgain` only). The same
+two gaps are in the older `setTime` and `setTimes` (`src/engine/posts/posts.ts`, EXT-01):
+
+- A story moved with its post goes a minute after it but never past the post's end (`storyTime`). Held at the end, its
+  approval closes a minute before its post's, yet only the post's time is checked. Example: post's end and new time
+  23:59, clock 23:28:30: the time is taken, then the story expires as soon as it is approved.
+- A failed target sent again goes back to `prepared` with its old `approved_revision`, `approved_by` and `approved_at`.
+  Nothing is published by it (`claim` checks the state and the revision), but the record says it is approved.
+
+- [ ] `setTime` and `setTimes` check every story they move with `checkTime(post, storyTo, 'story')` before any change
+- [ ] A target sent again (`setTime`'s `move`) has its three approval fields cleared, as `newRevision` does
+- [ ] Tests (names start "FIX-10"), failing before the fix: both refusals change nothing; a failed feed and story sent
+  again by their own time keep no approval
+
+#### Log
+- 2026-12-04 [created] Found in review batch 60 (APR-10): RV60-01 and RV60-02 hold for `setTime` and `setTimes` too
