@@ -156,7 +156,7 @@ they are (APR-01, APR-03, APR-04, APR-07): the page's layout only, redesigned li
 - 2026-12-02 [approved] the supervisor, after the squash merge of pull request #47
 
 ## FIX-08 · A program test reads the repository's .env
-> status: review | priority: P3 | layer: core | size: S | phase: 6 | depends: ENV-05
+> status: done | priority: P3 | layer: core | size: S | phase: 6 | depends: ENV-05
 
 Found while doing EXT-01 (2026-12-02). `test/program.test.ts` ("a database that cannot be opened", ENV-05) runs
 `src/main.ts` from the repository's root, so main reads the repository's own `.env` for every setting the test does not
@@ -173,6 +173,7 @@ can do the same.
 - 2026-12-02 [created] Found while running the full suite for EXT-01: ENV-05 failed on the settings check, not the database
 - 2026-12-04 [start] In a worktree from `3bfd77d` (APR-10's batch 60 fixes not committed yet), branch `FIX-08-test-env`
 - 2026-12-04 [done] `runMain` in `test/program.test.ts` ("ENV-05 main logs why it could not start") now runs main from `linkedRoot()` every time, so no `.env` is read, and gives it only the four settings plus `PATH`, `SystemRoot`, `TEMP` and `TMP` from the shell, so a setting in the shell cannot leak in either; the two tests still check the exit, stderr and the log line. Checked with `DAILY_LIMIT_FACEBOOK=1` in the repository's `.env` (it failed first, as the card says) and in the shell: `npx vitest run test/program.test.ts`, then the full suite (916) and `run-checks.mjs` with that `.env` and no override. By hand: put `DAILY_LIMIT_FACEBOOK=1` in `.env`, run `npx vitest run test/program.test.ts -t FIX-08`; the `$env:DAILY_LIMIT_FACEBOOK='8'` workaround is no longer needed
+- 2026-12-04 [approved] the supervisor, in the session; merged as pull request #61 (squash)
 
 ## FIX-09 · A post without an image breaks its line on the board
 > status: done | priority: P2 | layer: ui | size: S | phase: 4 | depends: FIX-07
