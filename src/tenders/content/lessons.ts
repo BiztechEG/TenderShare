@@ -35,7 +35,8 @@ export const LESSONS: readonly Lesson[] = [
     id: 'full-details',
     topic: 'subscription',
     title: 'تفاصيل المناقصة كاملة قدامك',
-    intro: 'المشترك بيشوف المناقصة كلها مش جزء منها، فيقرر بسرعة يدخل ولا لأ.',
+    // No "مشترك" wording (ADR-058, RV63-06).
+    intro: 'لما تشوف المناقصة كلها مش جزء منها، تقرر بسرعة تدخل ولا لأ.',
     points: ['اسم الجهة صاحبة المناقصة', 'التفاصيل كاملة زي ما اتنشرت', 'كراسة الشروط والمرفقات لما تكون متاحة'],
   },
   {
@@ -139,23 +140,26 @@ export const LESSON_BADGES = { tip: 'نصيحة', subscription: 'ليه تشتر
 const OPENINGS = { tip: '💡', subscription: '⭐' } as const;
 export const LESSON_CTAS = { tip: 'تابع المناقصات الجديدة كل يوم على موقعنا 👇', subscription: 'اعرف الباقات واشترك من موقعنا 👇' } as const;
 const HASHTAGS = { tip: '#نصائح_المناقصات', subscription: '#اشتراك_مناقصات_مصر' } as const;
+/** The call to comment on the platforms that take comments (CNT-15, ADR-058, RV63-05), one for each topic */
+export const LESSON_QUESTIONS = {
+  tip: 'إيه أكتر حاجة بتحتار فيها وانت بتقدّم على مناقصة؟ قولنا في كومنت 👇',
+  subscription: 'إيه أهم حاجة بتدور عليها في المناقصة قبل ما تقرر تدخلها؟ قولنا في كومنت 👇',
+} as const;
 
 /**
  * A lesson's caption (EXT-04, ADR-057): its title, its sentence, its three points, its call with the link, the
- * WhatsApp line and the platform's follow line (CNT-11); the feed's ends with the hashtags, Telegram's has none.
+ * WhatsApp line and the platform's follow line (CNT-11); the feed's ends with the hashtags, Telegram's has none. The
+ * question asking for a comment goes after the points on Facebook, Instagram and LinkedIn only (CNT-15, ADR-058).
  */
 export function buildLessonCaption(lesson: Lesson, url: string, follow: string | null = null): Caption {
-  const lines = [
-    `${OPENINGS[lesson.topic]} ${lesson.title}`,
-    lesson.intro,
-    ...lesson.points.map((p) => `✅ ${p}`),
-    LESSON_CTAS[lesson.topic],
-    url,
-    WHATSAPP_LINE,
-    ...(follow ? [follow] : []),
-  ];
-  const feed = [...lines, `#مناقصات_مصر ${HASHTAGS[lesson.topic]} #مناقصات`].join('\n');
-  return { feed, whatsapp: feed, telegram: lines.join('\n') };
+  const before = [`${OPENINGS[lesson.topic]} ${lesson.title}`, lesson.intro, ...lesson.points.map((p) => `✅ ${p}`)];
+  const after = [LESSON_CTAS[lesson.topic], url, WHATSAPP_LINE, ...(follow ? [follow] : [])];
+  const hashtags = `#مناقصات_مصر ${HASHTAGS[lesson.topic]} #مناقصات`;
+  return {
+    feed: [...before, LESSON_QUESTIONS[lesson.topic], ...after, hashtags].join('\n'),
+    whatsapp: [...before, ...after, hashtags].join('\n'),
+    telegram: [...before, ...after].join('\n'),
+  };
 }
 
 /** Each platform's caption of a lesson (Telegram's without hashtags) */

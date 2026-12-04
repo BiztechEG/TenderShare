@@ -15,11 +15,11 @@ body { font-family: 'Cairo', sans-serif; color: var(--navy); position: relative;
 .wordmark { font-size: 44px; font-weight: 900; line-height: 1; color: var(--navy); white-space: nowrap; }
 .wordmark span { color: var(--orange); }
 
-/* A word longer than the line wraps inside itself instead of running out of sight. */
-.hook { font-weight: 900; line-height: 1.28; overflow-wrap: anywhere; }
+/* Text wraps only between words; a word wider than its line is made smaller by fit.js, or the post is refused (RV63-04). */
+.hook { font-weight: 900; line-height: 1.28; }
 .one { white-space: nowrap; overflow: hidden; max-width: 100%; }
 .v { white-space: nowrap; }
-.v.wrap { white-space: normal; overflow-wrap: anywhere; }
+.v.wrap { white-space: normal; }
 .site { direction: ltr; unicode-bidi: isolate; }
 
 .photo img { width: 100%; height: 100%; object-fit: cover; display: block; }

@@ -149,7 +149,7 @@ export function createArchivePost(options: ArchivePostOptions): ArchivePost {
         'idea',
       );
       write.run({ day, outcome: 'posted', tender_count: archive.tender_count, record: JSON.stringify(archive), post_id: id, reason: null, at: now().toISOString() });
-      designs.record(file, design, 'archive', true);
+      designs.record(file, design, 'archive', true, id);
       return id;
     })();
   }

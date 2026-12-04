@@ -10,7 +10,7 @@ import type { Logger } from '../src/engine/logger.ts';
 import { adminActions } from '../src/engine/posts/actions.ts';
 import { createPosts, PostRefused } from '../src/engine/posts/posts.ts';
 import { ALT_TEXT_END, WHATSAPP_LINE } from '../src/tenders/content/caption.ts';
-import { buildLessonAltText, buildLessonCaption, DAILY_COST_SLOT, filledLesson, type Lesson, LESSON_CTAS, LESSONS, lessonCaptions, nextLesson, usableLessons } from '../src/tenders/content/lessons.ts';
+import { buildLessonAltText, buildLessonCaption, DAILY_COST_SLOT, filledLesson, type Lesson, LESSON_CTAS, LESSON_QUESTIONS, LESSONS, lessonCaptions, nextLesson, usableLessons } from '../src/tenders/content/lessons.ts';
 import { TENDERS_SCHEMA } from '../src/tenders/db/steps.ts';
 import { TENDER_KINDS } from '../src/tenders/kinds.ts';
 import { createLessonPost, type LessonPostOptions, LESSON_PATTERN } from '../src/tenders/lesson-post.ts';
@@ -132,18 +132,31 @@ describe('EXT-04 the lesson library (ADR-057)', () => {
     expect(nextLesson(null, 9, new Set(LESSONS.map((l) => l.id)))).toBeNull();
   });
 
-  it('EXT-04: the caption is the title, the sentence, the points, the call and the link; hashtags on the feed only', () => {
+  it('EXT-04 CNT-15: the caption is the title, the sentence, the points, the call and the link; the question where comments are taken, hashtags on the feed and WhatsApp', () => {
     const tip = LESSONS.find((l) => l.topic === 'tip')!;
     const caption = buildLessonCaption(tip, URL, 'تابعنا على فيسبوك');
-    const lines = [`💡 ${tip.title}`, tip.intro, ...tip.points.map((p) => `✅ ${p}`), LESSON_CTAS.tip, URL, WHATSAPP_LINE, 'تابعنا على فيسبوك'];
-    expect(caption.telegram).toBe(lines.join('\n'));
-    expect(caption.feed).toBe([...lines, '#مناقصات_مصر #نصائح_المناقصات #مناقصات'].join('\n'));
+    const before = [`💡 ${tip.title}`, tip.intro, ...tip.points.map((p) => `✅ ${p}`)];
+    const after = [LESSON_CTAS.tip, URL, WHATSAPP_LINE, 'تابعنا على فيسبوك'];
+    const hashtags = '#مناقصات_مصر #نصائح_المناقصات #مناقصات';
+    expect(caption.telegram).toBe([...before, ...after].join('\n'));
+    expect(caption.feed).toBe([...before, LESSON_QUESTIONS.tip, ...after, hashtags].join('\n'));
+    expect(caption.whatsapp).toBe([...before, ...after, hashtags].join('\n'));
     const benefit = LESSONS.find((l) => l.topic === 'subscription')!;
-    const both = lessonCaptions(benefit, URL, ['telegram', 'instagram'], () => null);
-    expect(both.telegram!.split('\n')[0]).toBe(`⭐ ${benefit.title}`);
-    expect(both.telegram).not.toContain('#');
-    expect(both.instagram).toContain(LESSON_CTAS.subscription);
-    expect(both.instagram!.split('\n').at(-1)).toBe('#مناقصات_مصر #اشتراك_مناقصات_مصر #مناقصات');
+    const all = lessonCaptions(benefit, URL, ['telegram', 'facebook', 'instagram', 'linkedin', 'whatsapp'], () => null);
+    expect(all.telegram!.split('\n')[0]).toBe(`⭐ ${benefit.title}`);
+    expect(all.telegram).not.toContain('#');
+    expect(all.instagram).toContain(LESSON_CTAS.subscription);
+    expect(all.instagram!.split('\n').at(-1)).toBe('#مناقصات_مصر #اشتراك_مناقصات_مصر #مناقصات');
+    // RV63-05: the question on the three platforms that take comments, not on Telegram or WhatsApp.
+    for (const p of ['facebook', 'instagram', 'linkedin'] as const) expect(all[p]).toContain(LESSON_QUESTIONS.subscription);
+    for (const p of ['telegram', 'whatsapp'] as const) expect(all[p]).not.toContain(LESSON_QUESTIONS.subscription);
+  });
+
+  it('CNT-15: no lesson of the library says "مشترك" in its caption or its image (ADR-058, RV63-06)', () => {
+    for (const lesson of LESSONS.map((l) => filledLesson(l, 1000))) {
+      const captions = lessonCaptions(lesson, URL, ['telegram', 'facebook', 'instagram', 'linkedin', 'whatsapp'], () => null);
+      for (const text of [...Object.values(captions), ...DESIGNS.flatMap((d) => [lessonHtml(lesson, URL, d), lessonStoryHtml(lesson, URL, d)])]) expect(text, lesson.id).not.toMatch(/مشترك/);
+    }
   });
 
   it('EXT-04 CNT-14: the alt text is the title and the points, within 400 characters, ending with the brand', () => {

@@ -81,10 +81,10 @@ export const TENDER_ITEM = 'tender';
 const ITEM = TENDER_ITEM;
 type Access = Tender['access'];
 
-/** A post's design, and whether a new post took it in the designs' turn (a swap or a new image keeps its post's) */
+/** A post image's design, and its post: null for a new post, whose design is recorded with it (RV63-01) */
 interface Look {
   design: Design;
-  turn: boolean;
+  post: number | null;
 }
 
 interface Rendered {
@@ -173,7 +173,7 @@ export function createDayPosts(options: DayPostsOptions): DayPosts {
     db.transaction(() => {
       saveRendered.run(file, tender.id, JSON.stringify(tender), picture.library, picture.generated, picture.fallback, now().toISOString());
       if (picture.library !== null) recordImageUse(db, picture.library, tender.id, now());
-      designs.record(file, look.design, 'tender', look.turn);
+      designs.record(file, look.design, 'tender', false, look.post);
     })();
     return { file, story };
   };
@@ -306,29 +306,30 @@ export function createDayPosts(options: DayPostsOptions): DayPosts {
     const perDay = (p: Platform) => (switches[p].on ? rules.postsPerDay[p] : 0);
     const count = Math.max(0, ...PLATFORMS.map(perDay));
     const slots = Array.from({ length: count }, (_, i) => ({
+      index: i,
       access: (rules.paidEvery > 0 && (i + 1) % rules.paidEvery === 0 ? 'paid' : 'free') as Access,
       targets: PLATFORMS.filter((p) => i < perDay(p))
         .map((platform) => ({ platform, at: `${day}T${rules.postTimes[platform][i]}` }))
         .filter((t) => open(t.at)),
     })).filter((slot) => slot.targets.length > 0);
 
-    const made: (Rendered & { targets: ReadyPost['targets'] })[] = [];
+    const made: (Rendered & { targets: ReadyPost['targets']; design: Design })[] = [];
     if (slots.length > 0) {
       const passed = new Set<number>();
       // A post with no tender of its kind left takes one of the other kind (ADR-024); none are paid with teasers off.
       const kinds = (access: Access): Access[] => (rules.paidEvery === 0 ? ['free'] : access === 'paid' ? ['paid', 'free'] : ['free', 'paid']);
       const browser = await renderer();
       try {
-        for (const { access, targets } of slots) {
+        for (const { index, access, targets } of slots) {
           let next: Rendered | null = null;
-          // Each new post takes the next design (CNT-15, ADR-060); a tender passed over leaves it to the next one.
-          const look = { design: designs.next('tender'), turn: true };
+          // Each post takes its place's design of the day (CNT-15, ADR-060, RV63-03), kept by a slot whose time passed.
+          const look = { design: designs.ofSlot(day, index), post: null };
           for (const kind of kinds(access)) {
             next = await nextRendered(browser, day, kind, targets.map((t) => t.platform), passed, look, made.map((m) => m.tender));
             if (next) break;
           }
           if (!next) break;
-          made.push({ ...next, targets });
+          made.push({ ...next, targets, design: look.design });
         }
       } finally {
         await browser.close();
@@ -356,9 +357,9 @@ export function createDayPosts(options: DayPostsOptions): DayPosts {
     const telegramOn = switches.telegram.on && still.telegram.on;
     const digest = telegramOn ? digestFor(day, kept.map((m) => m.tender)) : null;
 
-    // All of the day's posts and the mark that it is done, or none of them.
+    // All of the day's posts, their designs and the mark that it is done, or none of them (RV63-01).
     db.transaction(() => {
-      for (const post of ready) posts.create(post, 'idea');
+      ready.forEach((post, i) => designs.record(post.image, kept[i]!.design, 'tender', true, posts.create(post, 'idea')));
       if (digest) posts.create(digest, 'idea');
       markPrepared.run(day, now().toISOString(), ready.length + (digest ? 1 : 0));
     })();
@@ -394,11 +395,8 @@ export function createDayPosts(options: DayPostsOptions): DayPosts {
     return row ? (JSON.parse(row.record) as Tender) : null;
   };
   const dayOf = (post: Post) => post.targets[0]?.at.slice(0, 10) ?? inCairo(now()).day;
-  /** A swap or a new image keeps the post's design; a post made before CNT-15 takes the next one */
-  const lookOf = (post: Post): Look => {
-    const design = designs.of(post.image);
-    return design ? { design, turn: false } : { design: designs.next('tender'), turn: true };
-  };
+  /** A swap or a new image keeps the post's design, after the admin's own image too (RV63-02); a post made before CNT-15 takes the next one */
+  const lookOf = (post: Post): Look => ({ design: designs.ofPost(post) ?? designs.next('tender'), post: post.id });
   /** The board's and the bot's name of the post's design; null for a post made before CNT-15 */
   const designName = (post: Post): string | null => {
     const design = designs.of(post.image);

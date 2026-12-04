@@ -43,7 +43,8 @@ export function archiveStoryHtml(archive: Archive, design: Design): string {
 
 function archiveTemplateHtml(story: boolean, archive: Archive, design: Design): string {
   const t = archiveText(archive);
-  const chips = [...t.sectors.map((name) => `<span class="v">${escapeHtml(name)}</span>`), ...(t.more ? [`<span class="v more">${escapeHtml(t.more)}</span>`] : [])];
+  // A sector's name may be cut with "…" when no size shows it whole, so one name never costs the day's post (RV22-03).
+  const chips = [...t.sectors.map((name) => `<span class="v cut">${escapeHtml(name)}</span>`), ...(t.more ? [`<span class="v more">${escapeHtml(t.more)}</span>`] : [])];
   const slots = { ...brandSlots(), classes: pageClasses(story), sectors: chips.length > 0 ? `<div class="secs">${chips.join('')}</div>` : '' };
   return fillTemplate(templateFile(design, 'archive'), slots, { date: t.date, count: t.count, label: t.label, site: t.site });
 }

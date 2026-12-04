@@ -166,22 +166,36 @@ describe('CNT-15 rendering every design', () => {
   });
 });
 
-// Runs in the page: the hook's lines counted from the text's own boxes, apart from fitPost().
+// Runs in the page: the hook's lines counted from the text's own boxes, apart from fitPost(); and the words of the hook
+// and the values that are split over two lines, from each word's own boxes (RV63-04).
 const MEASURE = `(() => {
   const hook = document.querySelector('.hook');
   const range = document.createRange();
   range.selectNodeContents(hook);
   const tops = new Set([...range.getClientRects()].map((r) => Math.round(r.top / 10)));
-  return { lines: tops.size, hook: hook.textContent, values: [...document.querySelectorAll('.v')].filter((v) => v.offsetParent).map((v) => v.textContent) };
+  const values = [...document.querySelectorAll('.v')].filter((v) => v.offsetParent);
+  const split = [];
+  for (const el of [hook, ...values]) {
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      for (const m of node.textContent.matchAll(/\\S+/g)) {
+        const word = document.createRange();
+        word.setStart(node, m.index);
+        word.setEnd(node, m.index + m[0].length);
+        if (new Set([...word.getClientRects()].map((r) => Math.round(r.top / 10))).size > 1) split.push(m[0]);
+      }
+    }
+  }
+  return { lines: tops.size, hook: hook.textContent, values: values.map((v) => v.textContent), split };
 })()`;
 
-async function fitted(browser: Browser, html: string) {
-  const page = await browser.newPage({ viewport: FEED_SIZE });
+async function fitted(browser: Browser, html: string, viewport = FEED_SIZE) {
+  const page = await browser.newPage({ viewport });
   try {
     await page.setContent(html);
     await page.evaluate('document.fonts.ready.then(() => true)');
     const fit = (await page.evaluate('fitPost()')) as { titleLines: number; problems: string[] };
-    const seen = (await page.evaluate(MEASURE)) as { lines: number; hook: string; values: string[] };
+    const seen = (await page.evaluate(MEASURE)) as { lines: number; hook: string; values: string[]; split: string[] };
     return { fit, seen };
   } finally {
     await page.close();
@@ -206,9 +220,25 @@ describe('CNT-15 fitting the hook', () => {
     expect(title.startsWith(`${seen.hook.slice(0, -2)} `)).toBe(true);
   });
 
+  it.each(DESIGNS)('design %s: never splits a long word or number over two lines in the post or its story (RV63-04)', async (design) => {
+    const word = 'والاستشاراتالهندسيةوالتصميمات';
+    const title = `توريد ${word} رقم 12345678901234567890 لمبنى الإدارة`;
+    for (const [html, size] of [[feedHtml(example({ title }), { image: null, design }), FEED_SIZE], [storyHtml(example({ title }), { image: null, design }), STORY_SIZE]] as const) {
+      const { fit, seen } = await fitted(browser, html, size);
+      expect(seen.split).toEqual([]);
+      // Shown whole, or refused: never cut inside it.
+      if (fit.problems.length === 0) expect(seen.hook).toContain(word);
+    }
+    // One word too wide for any size is refused, not broken.
+    const { fit, seen } = await fitted(browser, feedHtml(example({ title: 'ك'.repeat(60) }), { image: null, design }));
+    expect(fit.problems).toContain('the title does not fit');
+    expect(seen.split).toEqual([]);
+  });
+
   it.each(DESIGNS)('design %s: shows a long city and the deadline whole (RV14-04)', async (design) => {
     const { fit, seen } = await fitted(browser, feedHtml(example({ city: LONG_CITY }), { image: null, design }));
     expect(fit.problems).toEqual([]);
     expect(seen.values).toContain(LONG_CITY);
+    expect(seen.split).toEqual([]);
   });
 });

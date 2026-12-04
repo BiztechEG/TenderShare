@@ -211,7 +211,7 @@ export function createLessonPost(options: LessonPostOptions): LessonPost {
             'idea',
           );
           write.run({ day, outcome: 'posted', lesson: lesson.id, post_id: id, reason: null, at: now().toISOString() });
-          designs.record(image, design, 'lesson', true);
+          designs.record(image, design, 'lesson', true, id);
           return id;
         })();
       });
@@ -276,10 +276,11 @@ export function createLessonPost(options: LessonPostOptions): LessonPost {
         if (next === null) return null;
         const lesson = filledLesson(next, rules.dailyCost);
         const day = post.targets[0]?.at.slice(0, 10) ?? inCairo(now()).day;
-        const kept = designs.of(post.image);
+        // The post's design, after the admin's own image too (RV63-02).
+        const kept = designs.ofPost(post);
         const design = kept ?? designs.next('lesson');
         return withImages(day, lesson, design, (image, story) => {
-          designs.record(image, design, 'lesson', kept === null);
+          designs.record(image, design, 'lesson', kept === null, post.id);
           return {
             captions: captionsFor(lesson, [...new Set(post.targets.map((t) => t.platform))]),
             image,

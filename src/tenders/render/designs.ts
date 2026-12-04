@@ -21,30 +21,51 @@ export function templateFile(design: Design, name: TemplateName): string {
 }
 
 export interface Designs {
-  /** The design a new post of the family takes: POST_DESIGN's, or with `rotate` the one after the family's last */
+  /** The design a new archive or educational post takes: POST_DESIGN's, or with `rotate` the one after the family's last */
   next(family: DesignFamily): Design;
-  /** The design an image was made with; null for one made before CNT-15 */
+  /**
+   * The design of a day's tender post by its place in the day (0 the first): POST_DESIGN's, or with `rotate` the three
+   * in turn from a first that moves on by one each day. A place is a platform's time, so over three days each platform
+   * and hour has every design (ADR-060, RV63-03); a tender passed over leaves its place's design to the next one.
+   */
+  ofSlot(day: string, slot: number): Design;
+  /** The design an image was made with; null for one made before CNT-15, or for the admin's own image (APR-08) */
   of(file: string): Design | null;
-  /** Records an image's design; `turn` when a new post took it, not when a swap or a new image kept its post's */
-  record(file: string, design: Design, family: DesignFamily, turn: boolean): void;
+  /** The post's design: its image's, else the last one recorded for the post, so the admin's own image keeps it (RV63-02) */
+  ofPost(post: { id: number; image: string }): Design | null;
+  /**
+   * Records an image's design and its post (null until the post is saved); `turn` when a new post took it, not when a
+   * swap or a new image kept its post's. A new post's turn is recorded with the post, so a post not saved takes none (RV63-01).
+   */
+  record(file: string, design: Design, family: DesignFamily, turn: boolean, post: number | null): void;
 }
+
+const DAY_MS = 86_400_000;
 
 /** Each post's design, kept in `post_designs` (CNT-15, ADR-060) */
 export function createDesigns(db: Db, setting: PostDesign, now: () => Date = () => new Date()): Designs {
   const last = db.prepare('SELECT design FROM post_designs WHERE family = ? AND turn = 1 ORDER BY rowid DESC LIMIT 1');
   const one = db.prepare('SELECT design FROM post_designs WHERE file = ?');
-  const save = db.prepare('INSERT OR REPLACE INTO post_designs (file, design, family, turn, at) VALUES (?, ?, ?, ?, ?)');
+  const ofItsPost = db.prepare('SELECT design FROM post_designs WHERE post_id = ? ORDER BY rowid DESC LIMIT 1');
+  const save = db.prepare('INSERT OR REPLACE INTO post_designs (file, design, family, turn, post_id, at) VALUES (?, ?, ?, ?, ?, ?)');
+  const of = (file: string) => (one.get(file) as { design: Design } | undefined)?.design ?? null;
   return {
     next(family) {
       if (setting !== 'rotate') return setting;
       const row = last.get(family) as { design: Design } | undefined;
       return row ? DESIGNS[(DESIGNS.indexOf(row.design) + 1) % DESIGNS.length]! : DESIGNS[0];
     },
-    of(file) {
-      return (one.get(file) as { design: Design } | undefined)?.design ?? null;
+    ofSlot(day, slot) {
+      if (setting !== 'rotate') return setting;
+      const days = Math.floor(Date.parse(`${day}T00:00:00Z`) / DAY_MS);
+      return DESIGNS[(days + slot) % DESIGNS.length]!;
     },
-    record(file, design, family, turn) {
-      save.run(file, design, family, turn ? 1 : 0, now().toISOString());
+    of,
+    ofPost(post) {
+      return of(post.image) ?? (ofItsPost.get(post.id) as { design: Design } | undefined)?.design ?? null;
+    },
+    record(file, design, family, turn, post) {
+      save.run(file, design, family, turn ? 1 : 0, post, now().toISOString());
     },
   };
 }

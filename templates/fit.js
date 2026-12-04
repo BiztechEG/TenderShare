@@ -2,9 +2,12 @@
 // inside a word, so a number or a date is shown whole or not at all; what cannot be shown that way is a problem and
 // the post is not made. The template marks:
 //   .hook   the title, when the post has one: smaller (down to data-min px, 44 by default) until it takes data-max lines (3 by default;
-//           data-max-story in a story) and the page fits, then whole words dropped from its end, with "…"
+//           data-max-story in a story), no word is wider than its line and the page fits, then whole words dropped from
+//           its end, with "…"
 //   .one    a one-line text that may lose whole words (a badge)
-//   .v      a value never cut (a city, a date, a sector): smaller (down to data-min px, 24), then wrapped
+//   .v      a value never cut (a city, a date): smaller (down to data-min px, 24), then wrapped between its words
+//   .v.cut  a value that may be cut (an archive's sector name): as .v, then cut from its end letter by letter
+//           with "…" until it fits, so one long name never costs the day's post (RV22-03)
 //   .zone   a part of the page: none may overlap another or leave the page
 //   .box    a part whose content must fit inside it
 // Returns { titleLines, problems }; titleLines is 0 without a title.
@@ -39,16 +42,26 @@ window.fitPost = () => {
     shrink(el, Number(el.dataset.min || 22), () => wide(el));
     dropWords(el, 'badge', () => wide(el));
   }
+  // Cuts letters from the end, with "…", until the text fits.
+  const dropLetters = (el, tooBig) => {
+    let text = el.textContent.trim();
+    while (tooBig() && text.length > 1) {
+      text = text.slice(0, -1).trim();
+      el.textContent = `${text}…`;
+    }
+  };
   for (const value of all('.v')) {
     shrink(value, Number(value.dataset.min || 24), () => wide(value));
     if (wide(value)) value.classList.add('wrap');
+    if (wide(value) && value.classList.contains('cut')) dropLetters(value, () => wide(value));
     if (wide(value)) problems.push(`the value "${value.textContent}" does not fit`);
   }
 
   const hook = document.querySelector('.hook');
   if (hook) {
     const most = Number((document.body.classList.contains('story') && hook.dataset.maxStory) || hook.dataset.max || 3);
-    const hookTooBig = () => lines(hook) > most || crowded();
+    // A word wider than the line is never broken inside itself (RV63-04): it makes the hook too big.
+    const hookTooBig = () => lines(hook) > most || wide(hook) || crowded();
     shrink(hook, Number(hook.dataset.min || 44), hookTooBig);
     dropWords(hook, 'title', hookTooBig);
   }

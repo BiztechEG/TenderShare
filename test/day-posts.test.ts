@@ -8,7 +8,7 @@ import { type Db, openDatabase, runSchemaSteps } from '../src/engine/db/database
 import { ENGINE_SCHEMA } from '../src/engine/db/steps.ts';
 import type { Logger } from '../src/engine/logger.ts';
 import { adminActions } from '../src/engine/posts/actions.ts';
-import { createPosts, PostRefused, type Posts, type ReadyPost } from '../src/engine/posts/posts.ts';
+import { createPosts, type Post, PostRefused, type Posts, type ReadyPost } from '../src/engine/posts/posts.ts';
 import { actionsByKind } from '../src/tenders/archive-post.ts';
 import type { Platform } from '../src/engine/platforms.ts';
 import { buildAltText, buildCaption, buildDigestCaption, captionFor, followLine, TEASER_CTA, trackedUrl } from '../src/tenders/content/caption.ts';
@@ -457,6 +457,68 @@ describe('CNT-10 review batch 20', () => {
     expect(posts.get(second!.id)!.items).toEqual([{ kind: 'tender', id: '104' }]);
     expect(pages.at(-2)).toContain('Design B,');
     expect(day.actions.describe!(posts.get(second!.id)!)).toContain(' · 🎨 تصميم B');
+  });
+
+  /** Each post's design as the board names it */
+  const designsOf = (day: ReturnType<typeof setup>['day'], list: readonly Post[]) => list.map((p) => day.actions.headline!(p)!.tags.find((t) => t.text.startsWith('🎨'))?.text ?? null);
+
+  it("CNT-15 a day's first post takes the design after the day before's first, so each platform and hour has every design (RV63-03)", async () => {
+    const shown = [];
+    for (const [date, before] of [['2026-11-27', '2026-11-26'], ['2026-11-28', '2026-11-27'], ['2026-11-29', '2026-11-28']] as const) {
+      const { day, posts } = setup({ day: date, tenders: FIVE.map((t) => ({ ...t, published_on: before })) });
+      await day.prepare();
+      shown.push(designsOf(day, posts.list()));
+    }
+    expect(shown).toEqual([
+      ['🎨 تصميم A', '🎨 تصميم B', '🎨 تصميم C'],
+      ['🎨 تصميم B', '🎨 تصميم C', '🎨 تصميم A'],
+      ['🎨 تصميم C', '🎨 تصميم A', '🎨 تصميم B'],
+    ]);
+  });
+
+  it("CNT-15 a slot whose time has passed keeps its place's design: the later posts take theirs (RV63-03)", async () => {
+    const { day, posts } = setup({ at: '12:00' });
+    await day.prepare();
+    expect(designsOf(day, posts.list())).toEqual(['🎨 تصميم B', '🎨 تصميم C']);
+  });
+
+  it('CNT-15 a design is taken only with its saved post: a day refused records none, and its retry the same (RV63-01)', async () => {
+    let creates = 0;
+    const { day, posts, db } = setup({
+      wrapPosts: (p) =>
+        ({
+          ...p,
+          create: (ready: ReadyPost) => {
+            if (++creates === 2) throw new PostRefused('مرفوض للتجربة');
+            return p.create(ready, 'idea');
+          },
+        }) as Posts,
+    });
+    const taken = () => db.prepare('SELECT design, post_id FROM post_designs WHERE turn = 1 ORDER BY rowid').all();
+    await expect(day.prepare()).rejects.toThrow('مرفوض للتجربة');
+    expect(taken()).toEqual([]);
+    await day.prepare();
+    const list = posts.list();
+    expect(taken()).toEqual(list.map((p, i) => ({ design: 'abc'[i], post_id: p.id })));
+  });
+
+  it("CNT-15 the admin's own image keeps the post's design: a swap after it takes the same and moves no turn (RV63-02)", async () => {
+    const { day, posts, pages, db, dataDir, restart } = setup();
+    await day.prepare();
+    const second = posts.list()[1]!;
+    const own = path.join(dataDir, 'own.png');
+    writeFileSync(own, 'png');
+    posts.replaceContent(second.id, 1, { image: own }, 'board', 'own image');
+    // The admin's own image is no design: the board names none.
+    expect(designsOf(day, [posts.get(second.id)!])).toEqual([null]);
+    const turns = () => db.prepare('SELECT COUNT(*) AS n FROM post_designs WHERE turn = 1').get();
+    expect(turns()).toEqual({ n: 3 });
+    // After a restart too, the swap takes the post's design B.
+    const again = restart();
+    await adminActions(posts, again.actions, 'board').swap(second.id, 2);
+    expect(pages.at(-2)).toContain('Design B,');
+    expect(designsOf(day, [posts.get(second.id)!])).toEqual(['🎨 تصميم B']);
+    expect(turns()).toEqual({ n: 3 });
   });
 
   it('new image takes another image of the sector even when each one is in a post today (RV20-04)', async () => {

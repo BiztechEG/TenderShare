@@ -143,14 +143,15 @@ export const TENDERS_SCHEMA: SchemaOwner = {
     {
       step: 10,
       name: 'post_designs',
-      // Each post image's design (CNT-15, ADR-060), by its file: the board shows it, and a swap or a new image keeps
-      // its post's. Tender, archive and lesson posts (`family`) each take the designs in their own turn; `turn` is 1
-      // when a new post took the next design, 0 when a swap or a new image kept its post's.
+      // Each post image's design (CNT-15, ADR-060), by its file, and its post once saved: the board shows it, and a
+      // swap or a new image keeps its post's, after the admin's own image too (RV63-02). `turn` is 1 for a new post's
+      // design, recorded with the post (RV63-01); archive and lesson posts take the one after their family's last.
       sql: `CREATE TABLE post_designs (
         file TEXT PRIMARY KEY,
         design TEXT NOT NULL CHECK (design IN ('a', 'b', 'c')),
         family TEXT NOT NULL CHECK (family IN ('tender', 'archive', 'lesson')),
         turn INTEGER NOT NULL CHECK (turn IN (0, 1)),
+        post_id INTEGER,
         at TEXT NOT NULL
       );`,
     },
