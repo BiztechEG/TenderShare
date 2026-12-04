@@ -78,12 +78,23 @@ A change in both sites, the old one first (ADR-003). Moved to the publishing pha
 - 2026-12-01 [approved] The supervisor approved it as done, after phase 4's live test on all five platforms
 
 ## EXT-04 · Educational posts
-> status: todo | priority: P3 | layer: core | size: M | phase: 6 | depends: APR-01
+> status: review | priority: P3 | layer: core | size: M | phase: 6 | depends: APR-01
 
-- [ ] A fixed content library; its posts go through the same board and approval
+The supervisor's choices on 2026-12-04 (S17): Claude drafts the library and the supervisor approves it; one post a week on a set day and time; Telegram, Facebook and Instagram; a new design in the site's brand with its story; the library also gives the subscription's benefits, and a number only as a cost a day, never the price (ADR-057).
+
+- [x] A fixed content library; its posts go through the same board and approval
+- [x] The library has tips on tenders and the subscription's real benefits (only what both site systems give); no price, a cost a day only from `EDUCATION_DAILY_COST`
+- [x] One post a week on `EDUCATION_DAY` at `EDUCATION_TIME`, on `EDUCATION_PLATFORMS`, with its story; the library cycles, a missed week keeps its lesson
+- [ ] The supervisor approved the library's texts
+- [ ] The supervisor approved the design's samples (`npm run feed:samples`, `data/samples/lesson-*.png`)
 
 #### Log
 - 2026-11-23 [created]
+- 2026-12-04 [start] branch EXT-04-educational-posts, from EXT-02-weekly-report (its schema step 8 and ADR-056 come first)
+- 2026-12-04 [decision] ADR-057: one lesson a week from a fixed library (tips and the subscription's real benefits), Telegram, Facebook and Instagram by default, a cost a day from a setting and never the price
+- 2026-12-04 [issue] the live `.env` has `DAILY_LIMIT_FACEBOOK=8`; with the educational post Facebook gets 10 on its weekday (3 posts, the archive and the lesson, each with its story), so the settings check refuses to start until it is 10 or more, or Facebook leaves `EDUCATION_PLATFORMS`: the supervisor's choice
+- 2026-12-04 [note] the supervisor chose to raise it: the live `.env` now has `DAILY_LIMIT_FACEBOOK=10`, and the settings load
+- 2026-12-04 [done] Weekly educational post: a 12-lesson library (7 tips, 5 subscription benefits, one with the cost a day), its design and story, one `lesson` post a week through the same approval, settings `EDUCATION_*`, the daily limits counting it. Files: `src/tenders/content/lessons.ts`, `src/tenders/lesson-post.ts`, `src/tenders/render/lesson.ts`, `templates/lesson.html`, `templates/story-lesson.html`, `src/config.ts`, `src/main.ts`, `src/tenders/kinds.ts`, `src/tenders/db/steps.ts` (step 9 `lesson_weeks`), `src/tenders/weekly-report.ts`, `src/tenders/render/samples.ts`, `.env.example`, ADR-057, overview. Test: `npm test` (`test/lesson-post.test.ts`, config, weekly report); `npm run feed:samples` and look at `data/samples/lesson-*.png` and `story-lesson-*.png`; live: set `EDUCATION_DAY` to today and a time an hour or more ahead, start the program after 07:00, and the post is on the board for approval. Waits on the supervisor: the library's texts and the samples
 
 ## EXT-05 · A short, tracked link for the archive post
 > status: todo | priority: P3 | layer: core | size: M | phase: 6 | depends: EXT-03, CNT-08

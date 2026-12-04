@@ -26,6 +26,7 @@ Every requirement of TenderShare with a stable ID. Format: [conventions.md](conv
 | S14 | The supervisor's message: Facebook shows the program's images with its own alt text ("May be an image of text") | 2026-12-02 |
 | S15 | The supervisor's message: a post whose time passed is given a new time platform by platform; it should be one choice for all platforms at once | 2026-12-03 |
 | S16 | Conversation with the supervisor on EXT-02: the weekly report goes out with posts first; the clicks need an endpoint in both sites, a card of its own | 2026-12-04 |
+| S17 | Conversation with the supervisor on EXT-04: a weekly educational post on three platforms, the subscription's benefits in the library, and a cost a day instead of the price | 2026-12-04 |
 
 ## SRC · Site data API
 
@@ -95,6 +96,6 @@ Every requirement of TenderShare with a stable ID. Format: [conventions.md](conv
 | EXT-01 | Story design (1080×1920) and story publishing | feature | S2 | agreed |
 | EXT-02 | A weekly report to the admin on Telegram: posts and clicks per platform and sector | feature | S2 | agreed |
 | EXT-03 | Click tracking: `/s/{id}` records the platform a visitor came from, in both site systems | feature | S2 | agreed |
-| EXT-04 | Educational posts from a fixed content library | feature | S2 | agreed |
+| EXT-04 | Educational posts from a fixed content library: tips on tenders and the subscription's benefits (a cost a day, never the price), one a week (S17) | feature | S2, S17 | agreed |
 | EXT-05 | The archive post's link is a short, tracked link like the tenders' (`/s/…?s=<platform>`), in both site systems; deferred by the supervisor on 2026-12-01 | feature | S12 | agreed |
 | EXT-06 | The sites answer the clicks recorded in `social_clicks` through the API (`GET /api/social/clicks`), the same in both systems; the weekly report (EXT-02) adds them | feature | S16 | agreed |

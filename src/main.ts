@@ -20,6 +20,7 @@ import { TENDER_KINDS } from './tenders/kinds.ts';
 import { LIBRARY_DIR } from './tenders/render/check-images.ts';
 import { createGeneratedImages, openAiImages } from './tenders/render/generated-images.ts';
 import { libraryWarning } from './tenders/render/sector-images.ts';
+import { createLessonPost, LESSON_KIND, type LessonPost } from './tenders/lesson-post.ts';
 import { createDailyFetch, FETCH_JOB, lastFetchNote } from './tenders/site/daily-fetch.ts';
 import { createWeeklyReport } from './tenders/weekly-report.ts';
 
@@ -64,6 +65,7 @@ const browser = createBrowser(() => openProfile(profileDir(config.dataDir), { vi
 // Made with the posts, so the board and the bot have its "swap" and "new image" from the start (CNT-10).
 let dayPosts: DayPosts | undefined;
 let archivePost: ArchivePost | undefined;
+let lessonPost: LessonPost | undefined;
 try {
   program = await startProgram({
     dataDir: config.dataDir,
@@ -89,8 +91,20 @@ try {
         rules: config.archive,
         follow: config.follow,
       });
+      // The weekly educational post (EXT-04), from the fixed library.
+      lessonPost = createLessonPost({
+        db,
+        posts,
+        log,
+        alert: (message) => program.alert(message),
+        onPosted: () => void program.bot?.offer(),
+        dataDir: config.dataDir,
+        rules: config.education,
+        follow: config.follow,
+      });
       // The board's status bar names the last fetch (APR-05).
-      return { ...actionsByKind({ [ARCHIVE_KIND]: archivePost.actions, [DIGEST_KIND]: dayPosts.digestActions }, dayPosts.actions), status: () => [lastFetchNote(db)] };
+      const byKind = { [ARCHIVE_KIND]: archivePost.actions, [DIGEST_KIND]: dayPosts.digestActions, [LESSON_KIND]: lessonPost.actions };
+      return { ...actionsByKind(byKind, dayPosts.actions), status: () => [lastFetchNote(db)] };
     },
     telegram: config.telegram ?? undefined,
     killSwitch: config.killSwitch,
@@ -186,6 +200,12 @@ void archive.check().catch((err: unknown) => log.error(`Today's archive could no
 const weeklyReport = createWeeklyReport({ db: program.db, posts: program.posts, log, tell: program.tell });
 program.scheduler.add(weeklyReport.job);
 void weeklyReport.check().catch((err: unknown) => log.error(`The weekly report could not be checked: ${err instanceof Error ? err.message : String(err)}`));
+// The weekly educational post (EXT-04, ADR-057): on the hour on its weekday, and now if the program starts on it.
+const lessons = lessonPost!;
+if (config.education.platforms.length === 0) log.info('EDUCATION_PLATFORMS is none: no educational posts');
+else if (config.education.dailyCost === null) log.info('EDUCATION_DAILY_COST is not set: the library posts that say the cost a day are left out');
+program.scheduler.add(lessons.job);
+void lessons.check().catch((err: unknown) => log.error(`This week's educational post could not be checked: ${err instanceof Error ? err.message : String(err)}`));
 
 const imageWarning = libraryWarning(LIBRARY_DIR);
 if (imageWarning) log.warn(imageWarning);

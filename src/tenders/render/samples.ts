@@ -6,9 +6,11 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Archive } from '../site/contract.ts';
 import type { Tender } from '../site/tender.ts';
+import { filledLesson, LESSONS } from '../content/lessons.ts';
 import { archiveHtml, archiveStoryHtml } from './archive.ts';
 import { LIBRARY_DIR } from './check-images.ts';
 import { createRenderer, feedHtml, STORY_SIZE, storyHtml } from './feed.ts';
+import { lessonHtml, lessonStoryHtml } from './lesson.ts';
 import { groupOf, readImageLibrary } from './sector-images.ts';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
@@ -79,6 +81,19 @@ try {
     const file = path.join(OUT, `${name}.png`);
     writeFileSync(file, (await renderer.render(html, size)).png);
     console.log(file);
+  }
+  // Every lesson of the educational library (EXT-04), its post and its story. The cost a day is a made-up 10, for the
+  // look only: the real one is EDUCATION_DAILY_COST.
+  for (const lesson of LESSONS.map((l) => filledLesson(l, 10))) {
+    for (const [name, html, size] of [
+      [`lesson-${lesson.id}`, lessonHtml(lesson, 'https://tenderegypt.com'), undefined],
+      [`story-lesson-${lesson.id}`, lessonStoryHtml(lesson, 'https://tenderegypt.com'), STORY_SIZE],
+    ] as const) {
+      const file = path.join(OUT, `${name}.png`);
+      const { png, titleLines } = await renderer.render(html, size);
+      writeFileSync(file, png);
+      console.log(`${file} (title on ${titleLines} lines)`);
+    }
   }
 } finally {
   await renderer.close();

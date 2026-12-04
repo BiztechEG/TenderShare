@@ -35,6 +35,12 @@ export interface Config {
   paidEvery: number;
   /** The daily archive post (CNT-08, ADR-008, ADR-025): its platforms, the Cairo times it is looked for, and the fewest tenders it is made for */
   archive: { platforms: Platform[]; from: string; until: string; minTenders: number };
+  /**
+   * The weekly educational post (EXT-04, ADR-057): its platforms (none: no educational posts), its Cairo weekday (0 is
+   * Sunday) and time, the link its caption gives, and the subscription's cost a day in pounds that some library posts
+   * say ("أقل من X جنيه في اليوم"); null leaves those posts out. The subscription's price is never said.
+   */
+  education: { platforms: Platform[]; weekday: number; time: string; url: string; dailyCost: number | null };
   /** Tenders in the 09:00 Telegram digest (PUB-01) */
   digestSize: number;
   /** Tender types that are not an open call, never selected (CNT-01) */
@@ -166,9 +172,28 @@ export function loadConfig(env: Env, rootDir: string): Config {
   if (TIME.test(archive.from) && TIME.test(archive.until) && archive.from >= archive.until) {
     problems.push(`ARCHIVE_FROM (${archive.from}) must be earlier than ARCHIVE_UNTIL (${archive.until})`);
   }
+  const educationText = value('EDUCATION_PLATFORMS') ?? 'telegram,facebook,instagram';
+  const educationPlatforms = educationText.toLowerCase() === 'none' ? [] : educationText.split(',').map((p) => p.trim().toLowerCase()).filter((p) => p !== '');
+  for (const p of educationPlatforms) if (!(PLATFORMS as readonly string[]).includes(p)) problems.push(`EDUCATION_PLATFORMS must name platforms from ${PLATFORMS.join(', ')}, or be "none", got "${p}"`);
+  const weekdayText = (value('EDUCATION_DAY') ?? 'tuesday').toLowerCase();
+  const weekday = WEEKDAYS.indexOf(weekdayText);
+  if (weekday === -1) problems.push(`EDUCATION_DAY must be a weekday in English (${WEEKDAYS.join(', ')}), got "${weekdayText}"`);
+  const educationUrl = value('EDUCATION_URL') ?? DEFAULT_EDUCATION_URL;
+  if (!isHttpUrl(educationUrl)) problems.push(`EDUCATION_URL must be a whole http:// or https:// address, got "${educationUrl}"`);
+  const dailyCost = value('EDUCATION_DAILY_COST') === undefined ? null : wholeNumber('EDUCATION_DAILY_COST', 0, 1, 1000);
+  const education = {
+    platforms: PLATFORMS.filter((p) => educationPlatforms.includes(p)),
+    weekday,
+    time: time('EDUCATION_TIME', '12:00'),
+    url: educationUrl,
+    dailyCost,
+  };
+  // Made from 07:00 on its weekday, its approval closing 30 minutes before its time: an earlier time leaves no room.
+  if (TIME.test(education.time) && education.time < '08:00') problems.push(`EDUCATION_TIME must be 08:00 or later, so the post is made and approved before it, got "${education.time}"`);
   // Each platform's limit, every post counted (ADR-039): the day's posts, Telegram's digest and the archive must fit
   // under it, or the approval of the last one would be refused every day. On Instagram and Facebook each of them has
-  // its story, counted too (ADR-052); the digest has no image, so no story.
+  // its story, counted too (ADR-052); the digest has no image, so no story. On its weekday the educational post is one
+  // more (ADR-057).
   const dailyLimits: Partial<Record<Platform, number>> = {};
   for (const p of PLATFORMS) {
     const name = `DAILY_LIMIT_${p.toUpperCase()}`;
@@ -176,7 +201,7 @@ export function loadConfig(env: Env, rootDir: string): Config {
     if (value(name) === undefined && fallback === undefined) continue;
     const limit = wholeNumber(name, fallback ?? 0, 1, 50);
     dailyLimits[p] = limit;
-    const extra = [p === 'telegram' && 'the digest', archive.platforms.includes(p) && 'the archive post'].filter((e) => e !== false);
+    const extra = [p === 'telegram' && 'the digest', archive.platforms.includes(p) && 'the archive post', education.platforms.includes(p) && 'the weekly educational post'].filter((e) => e !== false);
     const stories = STORY_PLATFORMS.includes(p);
     const day = (postsPerDay[p] + extra.length) * (stories ? 2 : 1);
     if (Number.isInteger(limit) && Number.isInteger(postsPerDay[p]) && day > limit) {
@@ -278,6 +303,7 @@ export function loadConfig(env: Env, rootDir: string): Config {
     dailyLimits,
     paidEvery,
     archive,
+    education,
     digestSize,
     skippedTenderTypes,
     telegram: telegramToken === undefined ? null : { token: telegramToken, chatIds: [...new Set(chatIds)], channel },
@@ -332,12 +358,17 @@ export function loadCheckConfig(env: Env): CheckConfig {
 
 /** A Cairo clock time, HH:MM */
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
+/** EDUCATION_DAY's names, in JavaScript's order (0 is Sunday) */
+const WEEKDAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
+/** Where an educational post sends its readers when EDUCATION_URL is not set: the site's home (ADR-057) */
+const DEFAULT_EDUCATION_URL = 'https://tenderegypt.com';
 
 /** CNT-01: 3 for Facebook, Instagram and Telegram (10:00, 14:30, 20:00, PUB-01); 1 for LinkedIn and WhatsApp (PUB-04). */
 const DEFAULT_POSTS_PER_DAY: Record<Platform, number> = { telegram: 3, facebook: 3, instagram: 3, linkedin: 1, whatsapp: 1 };
 /**
- * ADR-039: LinkedIn and WhatsApp 2 (the day's post and the archive), Instagram 10 (its 3 posts and the archive with
- * their stories, 8, ADR-052; far under Meta's own limit, which PUB-03 asks before each post); Telegram and Facebook none.
+ * ADR-039: LinkedIn and WhatsApp 2 (the day's post and the archive), Instagram 10 (its 3 posts, the archive and the
+ * weekly educational post with their stories, ADR-052, ADR-057; far under Meta's own limit, which PUB-03 asks before
+ * each post); Telegram and Facebook none.
  */
 const DEFAULT_DAILY_LIMITS: Partial<Record<Platform, number>> = { instagram: 10, linkedin: 2, whatsapp: 2 };
 /** PUB-01: 10:00, 14:30 and 20:00; LinkedIn's and WhatsApp's one post is the day's first, at 10:00 (CNT-10, the supervisor on 2026-11-27). */

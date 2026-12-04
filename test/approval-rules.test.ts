@@ -22,12 +22,13 @@ const archive = (over = {}) =>
   ready({ kind: 'archive', endsAt: '2026-11-27T23:59', items: [{ kind: 'archive_day', id: '2026-11-27' }], targets: [{ platform: 'telegram', at: '2026-11-27T12:00' }], ...over });
 
 describe('APR-03 the tender kinds', () => {
-  it('free, paid and digest wait for their time and close 30 minutes before it; archive goes out once approved', () => {
+  it('free, paid, digest and lesson (EXT-04) wait for their time and close 30 minutes before it; archive goes out once approved', () => {
     expect(TENDER_KINDS).toEqual({
       free: { waitsForTime: true, closesBefore: 30 },
       paid: { waitsForTime: true, closesBefore: 30 },
       digest: { waitsForTime: true, closesBefore: 30 },
       archive: { waitsForTime: false },
+      lesson: { waitsForTime: true, closesBefore: 30 },
     });
   });
 
