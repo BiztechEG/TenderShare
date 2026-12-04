@@ -66,6 +66,7 @@
 | 58 | EXT-01, ADR-051 and ADR-052 (branch `EXT-01-stories`, commits `de14742` and `f073568`) | Codex (default model) | triaged: 3 accepted and fixed, 1 supervisor decision (ADR-054) |
 | 59 | FIX-09, CNT-14 and ADR-053 (branches `FIX-09-image-less-line` and `CNT-14-alt-text`, commits `96601f3` and `27354bd`) | Codex (default model) | triaged: 2 accepted and fixed |
 | 60 | APR-10 (branch `APR-10-one-new-time`, commit `aa07474`) | Codex (default model) | triaged: 2 accepted and fixed (FIX-10 for the same gaps in older code) |
+| 61 | FIX-08 and FIX-10 (branches `FIX-08-test-env` and `FIX-10-own-time-approval`, commits `0d4775b` and `6b4877a`) | Codex (default model) | triaged: no findings |
 
 <!-- One section per batch:
 
@@ -738,3 +739,11 @@ Codex's weekly limit was at 7%, so the supervisor chose the kit's read-only revi
 |---|---|---|
 | RV60-01 | accepted and fixed | True: a story moved with its post is held at the post's end (`storyTime`), and its approval closes a minute before its post's (`deadline` adds the story's minute), but `setTimesAgain` checked a story's time only when it moved without its post. At 23:28:30, a new time of 23:59 for a post ending 23:59 was taken, and its stories could never be approved in time. `setTimesAgain` (`src/engine/posts/posts.ts`) now checks every story it moves. Test (`test/times-again.test.ts`, failed before the fix): the time is refused with the story's closing time (23:28), and the targets, the revision and the record stay as they were. The same gap in the older `setTime` and `setTimes` is card FIX-10 |
 | RV60-02 | accepted and fixed | True: a failed target sent again went back to `prepared` with its old approval fields (`newRevision` clears them only for `approved` targets). Not a way around approval (`claim` checks the state and the revision), but the record was wrong. `setTimesAgain` now clears `approved_revision`, `approved_by` and `approved_at` on every target it sends again. Test (same file, failed before the fix): a failed feed and two failed stories keep no approval. The same in `setTime` is card FIX-10 |
+
+## Batch 61: FIX-08 and FIX-10
+
+No findings. The reviewer confirmed that FIX-08's `runMain` reads neither the repository's `.env` nor a shell setting and still checks the exit, stderr and the log line, and that FIX-10 checks a moved story's time before any change and after the no-op return, and clears the approval only on targets sent again. One limit: Git refused to read FIX-08's commit for the reviewer (`dubious ownership`: the reviewer runs as another user than the worktree's owner), so FIX-08 was read from the batch's diff and the surrounding code. Nothing to fix.
+
+| Finding | Verdict | What was done |
+|---|---|---|
+| (none) | no findings | Nothing to fix |

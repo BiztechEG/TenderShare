@@ -1145,9 +1145,12 @@ export function createPosts(db: Db, options: PostsOptions) {
       const storyTo = story ? storyAt(post, at) : null;
       const storyAgain = story !== undefined && AGAIN.includes(story.state);
       if (target.at === at && !again && (!story || (story.at === storyTo && !storyAgain))) return;
+      // Held at the post's end, the story closes a minute before its post (FIX-10, as RV60-01).
+      if (story) checkTime(post, storyTo!, 'story');
+      // Sent again, a target waits for a new approval: its old one is cleared (FIX-10, as RV60-02).
       const move = (t: Target, to: string) =>
         AGAIN.includes(t.state)
-          ? db.prepare("UPDATE post_targets SET planned_at = ?, last_error = NULL, state = 'prepared' WHERE id = ?").run(to, t.id)
+          ? db.prepare("UPDATE post_targets SET planned_at = ?, last_error = NULL, state = 'prepared', approved_revision = NULL, approved_by = NULL, approved_at = NULL WHERE id = ?").run(to, t.id)
           : db.prepare('UPDATE post_targets SET planned_at = ? WHERE id = ?').run(to, t.id);
       move(target, at);
       if (story) move(story, storyTo!);
@@ -1175,6 +1178,7 @@ export function createPosts(db: Db, options: PostsOptions) {
       const to = (t: Target) => (t.format === 'story' ? storyAt(post, at) : at);
       const moved = open.filter((t) => t.at !== to(t));
       if (moved.length === 0) return;
+      if (moved.some((t) => t.format === 'story')) checkTime(post, storyAt(post, at), 'story');
       for (const t of moved) db.prepare('UPDATE post_targets SET planned_at = ? WHERE id = ?').run(to(t), t.id);
       const feeds = moved.filter((t) => t.format === 'feed');
       const stories = moved.filter((t) => t.format === 'story');

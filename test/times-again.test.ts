@@ -200,6 +200,53 @@ describe('APR-10 one new time for every platform whose time passed', () => {
   });
 });
 
+describe('FIX-10 a platform\'s own new time', () => {
+  /** A Facebook post and story ending 23:59, approved at 08:00; the clock at 23:28:30, when only the post's approval is open */
+  const lateSetup = () => {
+    const late = setup({ storyImage: STORY, endsAt: '2026-11-27T23:59', targets: on('facebook') });
+    late.setClock('2026-11-27T23:28:30');
+    return { ...late, before: rows(late.posts, late.id), changes: late.events(late.id).length };
+  };
+  const unchanged = ({ posts, id, events, before, changes }: ReturnType<typeof lateSetup>) => {
+    expect(rows(posts, id)).toEqual(before);
+    expect(posts.get(id)!.revision).toBe(1);
+    expect(events(id)).toHaveLength(changes);
+  };
+  const STORY_CLOSED = /ميعاد الموافقة على الميعاد 2026-11-27 23:59 فات \(كان 2026-11-27 23:28\)/;
+
+  it('FIX-10 setTime refuses a time its story, held at the post\'s end, cannot be approved for, and changes nothing', () => {
+    const late = lateSetup();
+    expect(() => late.posts.setTime(late.id, 1, 'facebook', '2026-11-27T23:59', 'board')).toThrow(STORY_CLOSED);
+    unchanged(late);
+  });
+
+  it('FIX-10 setTimes refuses a time a story it moves cannot be approved for, and changes nothing', () => {
+    const late = lateSetup();
+    expect(() => late.posts.setTimes(late.id, 1, '2026-11-27T23:59', 'board')).toThrow(STORY_CLOSED);
+    unchanged(late);
+  });
+
+  it('FIX-10 a failed post and story sent again by the post\'s own time keep no approval', () => {
+    const { posts, id, setState } = setup({ storyImage: STORY, targets: on('facebook') });
+    setState('facebook', 'feed', 'failed');
+    setState('facebook', 'story', 'failed');
+    expect(posts.get(id)!.targets.every((t) => t.approvedRevision === 1)).toBe(true);
+    posts.setTime(id, 1, 'facebook', '2026-11-27T15:00', 'board');
+    expect(rows(posts, id)).toEqual(['facebook feed 15:00 prepared', 'facebook story 15:01 prepared']);
+    expect(posts.get(id)!.targets.every((t) => t.approvedRevision === null && t.approvedBy === null && t.approvedAt === null)).toBe(true);
+  });
+
+  it('FIX-10 a failed story sent again by its own time keeps no approval', () => {
+    const { posts, id, setState } = setup({ storyImage: STORY, targets: on('facebook') });
+    setState('facebook', 'feed', 'published');
+    setState('facebook', 'story', 'failed');
+    posts.setTime(id, 1, 'facebook', '2026-11-27T15:00', 'board', 'story');
+    const story = posts.get(id)!.targets.find((t) => t.format === 'story')!;
+    expect([story.state, story.at.slice(11)]).toEqual(['prepared', '15:00']);
+    expect([story.approvedRevision, story.approvedBy, story.approvedAt]).toEqual([null, null, null]);
+  });
+});
+
 describe('APR-10 on the board', () => {
   /** The board's attention item of the post */
   const itemOf = (html: string, id: number) => {

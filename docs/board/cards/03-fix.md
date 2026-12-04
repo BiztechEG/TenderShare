@@ -197,7 +197,7 @@ the history page keep their image's cell and are not hit.
 - 2026-12-03 [approved] the supervisor, by merging pull request #57 (into `EXT-01-stories`, stacked); it reaches main with CNT-14's branch
 
 ## FIX-10 · A platform's own new time checks its story's approval and clears an old approval
-> status: todo | priority: P3 | layer: core | size: S | phase: 6 | depends: EXT-01
+> status: done | priority: P3 | layer: core | size: S | phase: 6 | depends: EXT-01
 
 Found in review batch 60 of APR-10 (2026-12-04, RV60-01 and RV60-02, fixed there in `setTimesAgain` only). The same
 two gaps are in the older `setTime` and `setTimes` (`src/engine/posts/posts.ts`, EXT-01):
@@ -208,10 +208,13 @@ two gaps are in the older `setTime` and `setTimes` (`src/engine/posts/posts.ts`,
 - A failed target sent again goes back to `prepared` with its old `approved_revision`, `approved_by` and `approved_at`.
   Nothing is published by it (`claim` checks the state and the revision), but the record says it is approved.
 
-- [ ] `setTime` and `setTimes` check every story they move with `checkTime(post, storyTo, 'story')` before any change
-- [ ] A target sent again (`setTime`'s `move`) has its three approval fields cleared, as `newRevision` does
-- [ ] Tests (names start "FIX-10"), failing before the fix: both refusals change nothing; a failed feed and story sent
+- [x] `setTime` and `setTimes` check every story they move with `checkTime(post, storyTo, 'story')` before any change
+- [x] A target sent again (`setTime`'s `move`) has its three approval fields cleared, as `newRevision` does
+- [x] Tests (names start "FIX-10"), failing before the fix: both refusals change nothing; a failed feed and story sent
   again by their own time keep no approval
 
 #### Log
 - 2026-12-04 [created] Found in review batch 60 (APR-10): RV60-01 and RV60-02 hold for `setTime` and `setTimes` too
+- 2026-12-04 [start] In a worktree from `1cd048d` (APR-10 with its batch 60 fixes), branch `FIX-10-own-time-approval`
+- 2026-12-04 [done] In `src/engine/posts/posts.ts`: `setTime` checks the story it moves with its post (`checkTime(post, storyTo, 'story')`) and `setTimes` every story it moves, after the "nothing to change" return and before any change, so a refused time changes nothing; `setTime`'s `move` clears `approved_revision`, `approved_by` and `approved_at` on a target it sends again, as `setTimesAgain` does. Tests in `test/times-again.test.ts` (all four failed before the fix): `setTime` and `setTimes` at 23:28:30 for a post ending 23:59 refuse 23:59 with the story's closing time (23:28) and leave the targets, the revision and the record as they were; a failed feed and story sent again by the post's time, and a failed story by its own time, keep no approval. Run: `npx vitest run test/times-again.test.ts -t FIX-10`; `run-checks.mjs` passes
+- 2026-12-04 [approved] the supervisor, in the session; merged as pull request #62 (squash)
