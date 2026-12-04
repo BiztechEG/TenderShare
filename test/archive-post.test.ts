@@ -10,10 +10,11 @@ import type { Logger } from '../src/engine/logger.ts';
 import { adminActions } from '../src/engine/posts/actions.ts';
 import { createPosts, type Post, PostRefused, type Posts, type ReadyPost } from '../src/engine/posts/posts.ts';
 import { actionsByKind, ARCHIVE_PATTERN, createArchivePost } from '../src/tenders/archive-post.ts';
-import { ARCHIVE_CTA, ARCHIVE_OPENING, buildArchiveAltText, buildArchiveCaption, followLine, WHATSAPP_LINE } from '../src/tenders/content/caption.ts';
+import { ARCHIVE_CTA, ARCHIVE_QUESTION, buildArchiveAltText, buildArchiveCaption, captionFor, followLine, opportunities, otherSectors, WHATSAPP_LINE } from '../src/tenders/content/caption.ts';
 import { TENDERS_SCHEMA } from '../src/tenders/db/steps.ts';
 import { TENDER_KINDS } from '../src/tenders/kinds.ts';
 import { archiveHtml, archiveStoryHtml, archiveText } from '../src/tenders/render/archive.ts';
+import { DESIGNS } from '../src/tenders/render/designs.ts';
 import { createRenderer, type Renderer, STORY_SIZE, WHATSAPP_NUMBER } from '../src/tenders/render/feed.ts';
 import type { Archive } from '../src/tenders/site/contract.ts';
 
@@ -145,60 +146,80 @@ describe('ENV-06 the archive on a restored copy', () => {
   });
 });
 
-describe('CNT-08 the archive caption (ADR-025)', () => {
-  it('is the list template: the date, the count, the top 3 sectors and the archive link, numbers from the endpoint', () => {
+describe('CNT-08 CNT-15 the archive caption (ADR-025, ADR-058)', () => {
+  it('is the list: the count as opportunities, the date, the top 3 sectors, a count of the rest, a question and the link', () => {
     const caption = buildArchiveCaption(ARCHIVE);
-    const lines = [
-      ARCHIVE_OPENING,
-      '📅 الخميس 26 نوفمبر 2026',
-      '🔢 1,237 مناقصة',
-      'أكتر القطاعات:',
-      '• المقاولات: 412',
-      '• إدارة المرافق: 203',
-      '• أجهزة طبية: 97',
-      ARCHIVE_CTA,
-      ARCHIVE.public_url,
-      WHATSAPP_LINE,
-    ];
-    expect(caption.telegram).toBe(lines.join('\n'));
-    expect(caption.feed).toBe([...lines, '#مناقصات_مصر #أرشيف_المناقصات #مناقصات'].join('\n'));
-    // Only the top 3: the fourth sector's name and count are nowhere.
+    const before = ['📋 1,237 فرصة جديدة النهارده', '📅 الخميس 26 نوفمبر 2026', 'أكتر القطاعات:', '• المقاولات: 412', '• إدارة المرافق: 203', '• أجهزة طبية: 97', '• وقطاعين كمان'];
+    const after = [ARCHIVE_CTA, ARCHIVE.public_url, WHATSAPP_LINE];
+    const hashtags = '#مناقصات_مصر #أرشيف_المناقصات #مناقصات';
+    expect(caption.telegram).toBe([...before, ...after].join('\n'));
+    expect(caption.feed).toBe([...before, ARCHIVE_QUESTION, ...after, hashtags].join('\n'));
+    // WhatsApp channels take no comments: no question there.
+    expect(caption.whatsapp).toBe([...before, ...after, hashtags].join('\n'));
+    expect(captionFor(caption, 'whatsapp')).toBe(caption.whatsapp);
+    expect(captionFor(caption, 'linkedin')).toBe(caption.feed);
+    // Only the top 3 by name: the others are counted, never named; no "مناقصة" and no "أرشيف اليوم جاهز".
     expect(caption.feed).not.toContain('كتب وأدوات مكتبية');
+    expect(caption.feed).not.toMatch(/مناقصة|جاهز/);
+    expect(ARCHIVE_CTA).toBe('القائمة كاملة متاحة دلوقتي على موقعنا 👇');
   });
 
   it('leaves the sectors out, with their heading, when the answer has none', () => {
     const caption = buildArchiveCaption({ ...ARCHIVE, sectors: [] });
-    expect(caption.telegram).not.toContain('أكتر القطاعات');
-    expect(caption.telegram.split('\n')).toEqual([ARCHIVE_OPENING, '📅 الخميس 26 نوفمبر 2026', '🔢 1,237 مناقصة', ARCHIVE_CTA, ARCHIVE.public_url, WHATSAPP_LINE]);
+    expect(caption.telegram.split('\n')).toEqual(['📋 1,237 فرصة جديدة النهارده', '📅 الخميس 26 نوفمبر 2026', ARCHIVE_CTA, ARCHIVE.public_url, WHATSAPP_LINE]);
+  });
+
+  it.each([
+    [1, 'فرصة جديدة'],
+    [2, 'فرصتين جداد'],
+    [3, 'فرص جديدة'],
+    [10, 'فرص جديدة'],
+    [11, 'فرصة جديدة'],
+    [1237, 'فرصة جديدة'],
+  ])('CNT-15 says %i as "%s"', (count, words) => {
+    expect(opportunities(count)).toBe(words);
+  });
+
+  it.each([
+    [0, null],
+    [-2, null],
+    [1, 'وقطاع تاني'],
+    [2, 'وقطاعين كمان'],
+    [5, 'و5 قطاعات تانية'],
+    [18, 'و18 قطاع تاني'],
+  ])('CNT-15 counts %i sectors after the top ones as %s', (count, words) => {
+    expect(otherSectors(count)).toBe(words);
   });
 });
 
-describe('CNT-08 the archive design', () => {
-  it('shows only the endpoint values: the date, the count, the top 3 sectors with their counts, and the site', () => {
+describe('CNT-08 CNT-15 the archive design', () => {
+  it('shows only the endpoint values: the date, the count, the top 3 sectors by name, a count of the rest, and the site', () => {
     expect(archiveText(ARCHIVE)).toEqual({
       date: 'الخميس 26 نوفمبر 2026',
       count: '1,237',
-      sectors: [
-        { name: 'المقاولات', count: '412', share: 100 },
-        { name: 'إدارة المرافق', count: '203', share: 49 },
-        { name: 'أجهزة طبية', count: '97', share: 24 },
-      ],
+      label: 'فرصة جديدة النهارده',
+      sectors: ['المقاولات', 'إدارة المرافق', 'أجهزة طبية'],
+      more: 'وقطاعين كمان',
       site: 'www.tenderegypt.test',
-      whatsapp: WHATSAPP_NUMBER,
     });
-    const html = archiveHtml(ARCHIVE);
-    for (const value of ['الخميس 26 نوفمبر 2026', '1,237', 'المقاولات', '412', '203', '97', 'www.tenderegypt.test']) expect(html).toContain(value);
-    expect(html).not.toContain('كتب وأدوات مكتبية');
-    // Every digit in the page's text is one of the endpoint's numbers, its date, or the WhatsApp number.
-    const shown = html
-      .replace(/<style>[\s\S]*?<\/style>|<script>[\s\S]*?<\/script>|<[^>]+>/g, ' ')
-      .match(/[\d,]+/g)!
-      .filter((n) => /\d/.test(n));
-    expect(new Set(shown)).toEqual(new Set(['26', '2026', '1,237', '412', '203', '97', WHATSAPP_NUMBER]));
+  });
+
+  it.each(DESIGNS)('design %s, post and story: every number from the endpoint, no other sector named, no WhatsApp number', (design) => {
+    for (const html of [archiveHtml(ARCHIVE, design), archiveStoryHtml(ARCHIVE, design)]) {
+      for (const value of ['الخميس 26 نوفمبر 2026', '1,237', 'فرصة جديدة النهارده', 'المقاولات', 'وقطاعين كمان', 'www.tenderegypt.test']) expect(html).toContain(value);
+      expect(html).not.toContain('كتب وأدوات مكتبية');
+      const shown = html
+        .replace(/<style>[\s\S]*?<\/style>|<script>[\s\S]*?<\/script>|<[^>]+>/g, ' ')
+        .match(/[\d,]+/g)!
+        .filter((n) => /\d/.test(n));
+      expect(new Set(shown)).toEqual(new Set(['26', '2026', '1,237']));
+      expect(html).not.toContain(WHATSAPP_NUMBER);
+      expect(html).not.toMatch(/مناقصة|جاهز/);
+    }
   });
 
   it("escapes a sector's name, and reads braces in it as text, not as a slot", () => {
-    const html = archiveHtml({ ...ARCHIVE, sectors: [{ name: '<b>{{date}}</b>', count: 5 }] });
+    const html = archiveHtml({ ...ARCHIVE, sectors: [{ name: '<b>{{date}}</b>', count: 5 }] }, 'a');
     expect(html).toContain('&#60;b&#62;{{date}}&#60;/b&#62;');
   });
 
@@ -211,27 +232,18 @@ describe('CNT-08 the archive design', () => {
       await renderer?.close();
     });
 
+    const LONG_NAME = 'توريد وتركيب وصيانة أجهزة ومعدات التكييف والتبريد المركزي للمباني الحكومية والمستشفيات';
+    const long = { ...ARCHIVE, sectors: [{ name: LONG_NAME, count: 412 }, ...ARCHIVE.sectors.slice(1)] };
+    const word = { ...ARCHIVE, sectors: [{ name: 'م'.repeat(120), count: 412 }, ...ARCHIVE.sectors.slice(1)] };
+    const size = (png: Buffer) => ({ width: png.readUInt32BE(16), height: png.readUInt32BE(20) });
+
     // The renderer refuses a post whose text does not fit (RenderError), so a PNG means every name was fitted.
-    it('is a whole 1080×1350 PNG, a long sector name fitted rather than refused', async () => {
-      const long = { ...ARCHIVE, sectors: [{ name: 'توريد وتركيب وصيانة أجهزة ومعدات التكييف والتبريد المركزي للمباني الحكومية والمستشفيات', count: 412 }, ...ARCHIVE.sectors.slice(1)] };
-      const { png } = await renderer.render(archiveHtml(long));
-      expect(png.subarray(1, 4).toString()).toBe('PNG');
-      expect({ width: png.readUInt32BE(16), height: png.readUInt32BE(20) }).toEqual({ width: 1080, height: 1350 });
-    }, 30_000);
-
-    it('fits a sector name of one word too long to cut at a word, so the day keeps its post (RV22-03)', async () => {
-      const word = { ...ARCHIVE, sectors: [{ name: 'م'.repeat(120), count: 412 }, ...ARCHIVE.sectors.slice(1)] };
-      const { png } = await renderer.render(archiveHtml(word));
-      expect(png.readUInt32BE(16)).toBe(1080);
-    }, 30_000);
-
-    it('EXT-01 its story is a whole 1080×1920 PNG with the same values, a long sector name fitted (ADR-051)', async () => {
-      const html = archiveStoryHtml(ARCHIVE);
-      for (const value of ['الخميس 26 نوفمبر 2026', '1,237', 'المقاولات', '412', '203', '97', 'www.tenderegypt.test', WHATSAPP_NUMBER]) expect(html).toContain(value);
-      const long = { ...ARCHIVE, sectors: [{ name: 'توريد وتركيب وصيانة أجهزة ومعدات التكييف والتبريد المركزي للمباني الحكومية والمستشفيات', count: 412 }, ...ARCHIVE.sectors.slice(1)] };
-      const { png } = await renderer.render(archiveStoryHtml(long), STORY_SIZE);
-      expect({ width: png.readUInt32BE(16), height: png.readUInt32BE(20) }).toEqual(STORY_SIZE);
-    }, 30_000);
+    it.each(DESIGNS)('design %s: a whole post and story, a long sector name and a one-word one fitted rather than refused (RV22-03, EXT-01)', async (design) => {
+      for (const archive of [ARCHIVE, long, word, { ...ARCHIVE, sectors: [] }]) {
+        expect(size((await renderer.render(archiveHtml(archive, design))).png)).toEqual({ width: 1080, height: 1350 });
+        expect(size((await renderer.render(archiveStoryHtml(archive, design), STORY_SIZE)).png)).toEqual(STORY_SIZE);
+      }
+    }, 60_000);
   });
 });
 
@@ -269,7 +281,7 @@ describe('CNT-08 asking for the archive', () => {
       kind: 'archive',
       endsAt: `${DAY}T23:59`,
       revision: 1,
-      captions: { telegram: caption.telegram, facebook: caption.feed, whatsapp: caption.feed },
+      captions: { telegram: caption.telegram, facebook: caption.feed, whatsapp: caption.whatsapp },
       items: [{ kind: 'archive_day', id: DAY }],
     });
     // Facebook takes its story a minute after the post (EXT-01, ADR-051).
@@ -290,7 +302,7 @@ describe('CNT-08 asking for the archive', () => {
   it('takes every number in the post and its design from the endpoint (ADR-003)', async () => {
     const { archive, posts, pages } = setup();
     await archive.check();
-    expect(pages).toEqual([archiveHtml(ARCHIVE), archiveStoryHtml(ARCHIVE)]);
+    expect(pages).toEqual([archiveHtml(ARCHIVE, 'a'), archiveStoryHtml(ARCHIVE, 'a')]);
     expect(posts.list()[0]!.captions.telegram).toBe(buildArchiveCaption(ARCHIVE).telegram);
   });
 
@@ -480,7 +492,7 @@ describe('CNT-08 when the archive does not come', () => {
     let fail = true;
     const { archive, at, posts, dataDir } = setup({
       render: async (html) => {
-        if (fail && html === archiveStoryHtml(ARCHIVE)) throw new Error('the browser closed');
+        if (fail && html === archiveStoryHtml(ARCHIVE, 'a')) throw new Error('the browser closed');
         return { png: Buffer.from('archive png'), titleLines: 1 };
       },
     });
@@ -499,8 +511,9 @@ describe('CNT-08 the admin actions on the archive post', () => {
     const { archive, posts } = setup();
     await archive.check();
     const post = posts.list()[0]!;
-    expect(archive.actions.describe!(post)).toBe('أرشيف يوم الخميس 26 نوفمبر 2026 · 1,237 مناقصة');
-    expect(archive.actions.headline!(post)).toEqual({ title: 'أرشيف يوم الخميس 26 نوفمبر 2026', tags: [{ text: 'الأرشيف' }, { text: '1,237 مناقصة' }] });
+    // CNT-15: with the design it took.
+    expect(archive.actions.describe!(post)).toBe('أرشيف يوم الخميس 26 نوفمبر 2026 · 1,237 مناقصة · 🎨 تصميم A');
+    expect(archive.actions.headline!(post)).toEqual({ title: 'أرشيف يوم الخميس 26 نوفمبر 2026', tags: [{ text: 'الأرشيف' }, { text: '1,237 مناقصة' }, { text: '🎨 تصميم A' }] });
     const admin = adminActions(posts, archive.actions, 'board');
     await expect(admin.swap(1, 1)).rejects.toThrow('بوست الأرشيف مينفعش يتبدّل');
     await expect(admin.regenerate(1, 1)).rejects.toThrow(PostRefused);
@@ -604,7 +617,7 @@ describe('CNT-11 the line asking to follow the other platforms, in the archive p
     await archive.check();
     const { captions } = posts.list()[0]!;
     for (const platform of RULES.platforms) {
-      expect(captions[platform], platform).toBe(platform === 'telegram' ? buildArchiveCaption(ARCHIVE, followLine(platform, FOLLOW)).telegram : buildArchiveCaption(ARCHIVE, followLine(platform, FOLLOW)).feed);
+      expect(captions[platform], platform).toBe(captionFor(buildArchiveCaption(ARCHIVE, followLine(platform, FOLLOW)), platform));
     }
     expect(captions.telegram!.split('\n').at(-1)).toBe('تابعنا كمان على: فيسبوك https://www.facebook.com/TenderEgypt');
     expect(captions.instagram!.split('\n').at(-2)).toBe('تابعنا كمان على: تليجرام @TenderEgyptEG | فيسبوك www.facebook.com/TenderEgypt');

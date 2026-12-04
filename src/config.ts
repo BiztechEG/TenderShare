@@ -5,6 +5,9 @@ import { FACEBOOK_GRAPH_VERSION } from './engine/publish/facebook.ts';
 export const TIMEZONE = 'Africa/Cairo';
 
 export type EntityNameMode = 'real' | 'generic';
+/** The post designs (CNT-15, ADR-060): each in turn, post by post, or one fixed */
+export const POST_DESIGNS = ['rotate', 'a', 'b', 'c'] as const;
+export type PostDesign = (typeof POST_DESIGNS)[number];
 /** A platform's public link and account name, for the line asking readers to follow it (CNT-11); null when not set */
 export type Follow = Record<Platform, { url: string | null; name: string | null }>;
 
@@ -22,6 +25,8 @@ export interface Config {
   /** The kill switch in the settings (APR-04, ADR-027): on stops all publishing, whatever the board says */
   killSwitch: boolean;
   entityNameMode: EntityNameMode;
+  /** The design of the posts' images (CNT-15, ADR-060): `rotate` takes A, B and C in turn; a letter fixes one */
+  postDesign: PostDesign;
   /** Single posts a day per platform (CNT-01) */
   postsPerDay: Record<Platform, number>;
   /** Each platform's post times, "HH:MM" Cairo time, earliest first: the day's first post takes the first (CNT-10) */
@@ -125,6 +130,9 @@ export function loadConfig(env: Env, rootDir: string): Config {
   if (entityNameMode !== 'real' && entityNameMode !== 'generic') {
     problems.push(`ENTITY_NAME_MODE must be "real" or "generic", got "${entityNameMode}"`);
   }
+
+  const postDesign = (value('POST_DESIGN') ?? 'rotate').toLowerCase();
+  if (!(POST_DESIGNS as readonly string[]).includes(postDesign)) problems.push(`POST_DESIGN must be rotate, A, B or C, got "${value('POST_DESIGN')}"`);
 
   const wholeNumber = (name: string, fallback: number, min: number, max: number): number => {
     const text = value(name) ?? String(fallback);
@@ -300,6 +308,7 @@ export function loadConfig(env: Env, rootDir: string): Config {
     boardPort,
     killSwitch: killSwitch === 'on',
     entityNameMode: entityNameMode as EntityNameMode,
+    postDesign: postDesign as PostDesign,
     postsPerDay,
     postTimes,
     dailyLimits,

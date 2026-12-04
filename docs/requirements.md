@@ -41,6 +41,7 @@ Every requirement of TenderShare with a stable ID. Format: [conventions.md](conv
 | SRC-07 | The new site's legacy import keeps the old tenders in their old sectors as far as the new site allows (ADR-011): the copier category the old site has in two sectors sits under computers, where most of its tenders were; the rest is a known, accepted difference | bug | S4 | agreed |
 | SRC-04 | Every day at 07:00 Cairo time the program fetches candidate tenders from `SITE_API_URL`; when the site does not answer it retries, then alerts the admin | feature | S1, S2 | agreed |
 | SRC-08 | A tender that breaks the contract is left out and reported, and the rest of the answer is kept; a break of the answer as a whole, or a sign that paid fields leak, still refuses all of it (ADR-020) | change | S6 | agreed |
+| SRC-09 | The archive endpoint (`GET /api/social/archive`) also sends `sector_count`, the number of sectors with at least one of the day's tenders, in both site systems (the old one first, ADR-003) and in the API contract; the archive post and caption count the sectors after their top 3 from it ("و18 قطاع تاني"), not from the top 5 the endpoint sends | change | S18 | agreed |
 
 ## CNT · Post content
 

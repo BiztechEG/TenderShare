@@ -174,3 +174,20 @@ Assumptions, waiting for the supervisor:
 - 2026-11-27 [done] The contract check sorts each problem: a tender's own problem leaves it out (`leftOut`), a break of the answer's shape or a sign of a leak still throws. The daily fetch stores the rest, alerts with every tender left out (the secret scrubbed), and records `left_out` (schema step tenders 2). Files: `src/tenders/site/contract.ts`, `src/tenders/site/daily-fetch.ts`, `src/tenders/db/steps.ts`, `docs/architecture/overview.md` §3. Test: `npm test` (`test/contract.test.ts`, `test/daily-fetch.test.ts`, the SRC-08 cases); by hand, a site answer with one tender whose title has two spaces: the log says "(1 left out)", the alert names that tender, the other tender is in `tenders`
 - 2026-11-27 [note] Batch 13 (Codex): 5 findings, all accepted and fixed: the secret scrubbed in its JSON form too (RV13-01), a paid tender missing a hidden field is left out, not a leak (RV13-02), every tender left out is named (RV13-03), and tests for a left-out tender that breaks the shape and for the upgrade from step 1 (RV13-04, RV13-05)
 - 2026-11-27 [approved] The supervisor merged pull request #11
+
+## SRC-09 · The archive endpoint sends the day's sector count
+> status: todo | priority: P3 | layer: core | size: M | phase: 6 | depends: SRC-05, SRC-06, CNT-15
+
+A change in both sites, the old one first (ADR-003). Split out of CNT-15 by the supervisor on 2026-12-04 (S18): the archive post names its top 3 sectors and gives only a count of the rest, but the endpoint sends only the top 5, so CNT-15 counts the rest from those (at most "وقطاعين كمان").
+
+- [ ] [specs/api-contract.md](../../specs/api-contract.md) adds `sector_count`: the number of sectors with at least one of the day's tenders (free and paid, counted like `sectors`), a whole number, at least the number of `sectors` sent
+- [ ] The old site (`I:\wamp64\www\Laravel6`) sends it, with its feature test
+- [ ] Then the new site (`F:\Biztech\Projects\Tender\TenderEgypt`) sends the same, in its OpenAPI file, with its test
+- [ ] The contract check (SRC-03) compares it, and both systems answer the same for a sample day
+- [ ] The program's archive check requires it; the archive post, its caption and its alt text count the rest as `sector_count − 3` ("و18 قطاع تاني"); nothing when it is 3 or less
+- [ ] Tests for each rule
+
+Assumption: a tender without a sector is not counted as a sector, as in `sectors` today.
+
+#### Log
+- 2026-12-04 [created] From the supervisor's answer on CNT-15's archive count: a new field in the API rather than the count from the top 5

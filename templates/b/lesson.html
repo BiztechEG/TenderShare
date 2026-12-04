@@ -1,0 +1,35 @@
+<!doctype html>
+<!--
+  Design B (CNT-15, ADR-060): the weekly educational post (EXT-04), 1080×1350, or with the "story" class its story
+  (1080×1920). The lesson's badge, title and three points, from the fixed library. Filled by
+  src/tenders/render/lesson.ts: a slot in two braces is text (escaped), in three braces markup the code builds.
+-->
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+{{{head}}}
+<style>
+  body { background: var(--beige); }
+  .top { position: absolute; top: 52px; right: 56px; left: 56px; display: flex; justify-content: space-between; align-items: center; gap: 32px; }
+  .story .top { top: 250px; }
+  .logo img { height: 76px; }
+  .kick { background: var(--navy); color: #fff; font-weight: 800; font-size: 30px; padding: 10px 28px 14px; border-radius: 999px; min-width: 0; }
+  .mid { position: absolute; top: 160px; bottom: 170px; right: 56px; left: 56px; display: flex; flex-direction: column; justify-content: center; }
+  .story .mid { top: 380px; bottom: 420px; }
+  .hook { font-size: 84px; color: var(--navy); }
+  .story .hook { font-size: 90px; }
+  .pts { margin-top: 48px; display: flex; flex-direction: column; gap: 22px; }
+  .pt { background: #fff; border-radius: 30px; padding: 28px 34px; display: flex; gap: 26px; align-items: center; font-size: 40px; font-weight: 700; line-height: 1.35; box-shadow: 0 8px 22px rgba(31,42,68,.08); border-right: 12px solid var(--orange); }
+  .story .pt { font-size: 44px; }
+  .pt .n { flex-shrink: 0; font-size: 64px; font-weight: 900; color: var(--orange); width: 50px; text-align: center; }
+  .cta { position: absolute; right: 56px; left: 56px; bottom: 52px; background: var(--orange); color: #fff; border-radius: 999px; display: flex; justify-content: center; gap: 16px; font-size: 34px; font-weight: 800; padding: 22px 24px 26px; }
+  .story .cta { bottom: 300px; }
+</style>
+</head>
+<body class="{{{classes}}}">
+<div class="top zone"><div class="logo">{{{logo}}}</div><div class="kick one">{{badge}}</div></div>
+<div class="mid zone box"><h1 class="hook" data-max="3">{{title}}</h1><div class="pts">{{{points}}}</div></div>
+<div class="cta zone"><span>{{cta}}</span><span class="site">{{site}}</span></div>
+{{{fit}}}
+</body>
+</html>

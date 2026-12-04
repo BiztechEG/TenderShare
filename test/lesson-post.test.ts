@@ -15,7 +15,8 @@ import { TENDERS_SCHEMA } from '../src/tenders/db/steps.ts';
 import { TENDER_KINDS } from '../src/tenders/kinds.ts';
 import { createLessonPost, type LessonPostOptions, LESSON_PATTERN } from '../src/tenders/lesson-post.ts';
 import { createRenderer, type Renderer, STORY_SIZE, WHATSAPP_NUMBER } from '../src/tenders/render/feed.ts';
-import { lessonHtml, lessonStoryHtml } from '../src/tenders/render/lesson.ts';
+import { DESIGNS } from '../src/tenders/render/designs.ts';
+import { LESSON_LINKS, lessonHtml, lessonStoryHtml } from '../src/tenders/render/lesson.ts';
 
 /** A Tuesday, EDUCATION_DAY's default */
 const DAY = '2026-12-08';
@@ -155,18 +156,20 @@ describe('EXT-04 the lesson library (ADR-057)', () => {
   });
 });
 
-describe('EXT-04 the lesson design', () => {
-  it('EXT-04: shows the badge, the title, the three points, the call without its pointer and the site host', () => {
+describe('EXT-04 CNT-15 the lesson design', () => {
+  it.each(DESIGNS)('EXT-04 CNT-15 design %s: shows the badge, the title, the three points, the line to the site and its host; no WhatsApp number', (design) => {
     const lesson = { ...LESSONS[0]!, points: ['<b>{{title}}</b>', 'ب', 'ج'] as const };
-    const html = lessonHtml(lesson, URL);
-    expect(html).toContain('نصيحة');
-    expect(html).toContain(lesson.title);
-    expect(html).toContain('&#60;b&#62;{{title}}&#60;/b&#62;');
-    expect(html).toContain(LESSON_CTAS.tip.replace(/\s*👇$/u, ''));
-    expect(html).not.toContain('👇');
-    expect(html).toContain('www.tenderegypt.test');
-    expect(html).not.toContain('/ar/pricing');
-    expect(lessonStoryHtml(lesson, URL)).toContain(WHATSAPP_NUMBER);
+    for (const html of [lessonHtml(lesson, URL, design), lessonStoryHtml(lesson, URL, design)]) {
+      expect(html).toContain('نصيحة');
+      expect(html).toContain(lesson.title);
+      expect(html).toContain('&#60;b&#62;{{title}}&#60;/b&#62;');
+      expect(html).toContain(LESSON_LINKS.tip);
+      expect(html).not.toContain('👇');
+      expect(html).toContain('www.tenderegypt.test');
+      expect(html).not.toContain('/ar/pricing');
+      // The WhatsApp number is in the caption only (CNT-15).
+      expect(html).not.toContain(WHATSAPP_NUMBER);
+    }
   });
 
   describe('rendered', () => {
@@ -179,11 +182,11 @@ describe('EXT-04 the lesson design', () => {
     });
 
     // The renderer refuses a page whose text does not fit (RenderError), so a PNG means the lesson fitted.
-    it('EXT-04: every lesson of the library fits its post and its story', async () => {
+    it.each(DESIGNS)('EXT-04 CNT-15 design %s: every lesson of the library fits its post and its story', async (design) => {
       for (const lesson of LESSONS.map((l) => filledLesson(l, 1000))) {
-        const { png } = await renderer.render(lessonHtml(lesson, URL));
+        const { png } = await renderer.render(lessonHtml(lesson, URL, design));
         expect({ width: png.readUInt32BE(16), height: png.readUInt32BE(20) }, lesson.id).toEqual({ width: 1080, height: 1350 });
-        const { png: story } = await renderer.render(lessonStoryHtml(lesson, URL), STORY_SIZE);
+        const { png: story } = await renderer.render(lessonStoryHtml(lesson, URL, design), STORY_SIZE);
         expect({ width: story.readUInt32BE(16), height: story.readUInt32BE(20) }, lesson.id).toEqual(STORY_SIZE);
       }
     }, 120_000);
@@ -366,8 +369,9 @@ describe('EXT-04 the weekly educational post (ADR-057)', () => {
     const { lessons, posts } = setup();
     await lessons.check();
     const post = posts.get(1)!;
-    expect(lessons.actions.describe!(post)).toBe(`بوست تعليمي: ${LESSONS[0]!.title}`);
-    expect(lessons.actions.headline!(post)).toEqual({ title: LESSONS[0]!.title, tags: [{ text: 'تعليمي' }, { text: 'نصيحة' }, { text: 'الثلاثاء 8 ديسمبر 2026' }] });
+    // With the design it took (CNT-15).
+    expect(lessons.actions.describe!(post)).toBe(`بوست تعليمي: ${LESSONS[0]!.title} · 🎨 تصميم A`);
+    expect(lessons.actions.headline!(post)).toEqual({ title: LESSONS[0]!.title, tags: [{ text: 'تعليمي' }, { text: 'نصيحة' }, { text: 'الثلاثاء 8 ديسمبر 2026' }, { text: '🎨 تصميم A' }] });
     await expect(adminActions(posts, lessons.actions, 'board').regenerate(1, 1)).rejects.toThrow(PostRefused);
     await expect(adminActions(posts, lessons.actions, 'board').regenerate(1, 1)).rejects.toThrow('البوست التعليمي تصميمه ثابت');
     expect(posts.get(1)!.revision).toBe(1);

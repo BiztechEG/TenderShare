@@ -1,0 +1,51 @@
+<!doctype html>
+<!--
+  Design B, "the deadline leads" (CNT-15, ADR-058, ADR-060): a tender's post (1080×1350) or, with the "story" class,
+  its story (1080×1920). The image shows only the title as the hook, the city and the deadline; a paid tender's teaser
+  looks the same. Filled by src/tenders/render/feed.ts: a slot in two braces is text (escaped), in three braces markup
+  the code builds. Every value comes from the API.
+-->
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+{{{head}}}
+<style>
+  body { background: var(--beige); }
+  .top { position: absolute; top: 52px; right: 56px; left: 56px; display: flex; justify-content: space-between; align-items: center; gap: 32px; }
+  .story .top { top: 250px; }
+  .logo img { height: 76px; }
+  .kick { background: var(--navy); color: #fff; font-weight: 800; font-size: 30px; padding: 10px 28px 14px; border-radius: 999px; }
+  .page { position: absolute; top: 172px; bottom: 176px; right: 56px; left: 56px; display: flex; flex-direction: column; gap: 34px; }
+  .story .page { top: 370px; bottom: 432px; }
+  .photo { position: relative; flex: 1; min-height: 160px; border-radius: 40px; overflow: hidden; }
+  .photo .label { bottom: 22px; }
+  .hook { font-size: 68px; color: var(--navy); flex-shrink: 0; }
+  .story .hook { font-size: 80px; }
+  .row { display: flex; gap: 24px; align-items: stretch; flex-shrink: 0; }
+  .cal { width: 300px; flex-shrink: 0; background: #fff; border-radius: 32px; overflow: hidden; text-align: center; box-shadow: 0 10px 28px rgba(31,42,68,.1); }
+  .no-city .cal { flex: 1; }
+  .cal .h { background: var(--orange); color: #fff; font-size: 30px; font-weight: 800; padding: 10px 0 14px; }
+  .cal .d { font-size: 120px; font-weight: 900; color: var(--navy); line-height: 1.05; margin-top: 6px; }
+  .cal .m { font-size: 34px; font-weight: 700; color: var(--muted); padding: 0 16px 18px; }
+  .city { flex: 1; min-width: 0; background: #fff; border-radius: 32px; padding: 30px 40px; box-shadow: 0 10px 28px rgba(31,42,68,.1); display: flex; flex-direction: column; justify-content: center; }
+  .city .k { font-size: 30px; font-weight: 700; color: var(--orange); display: flex; gap: 12px; align-items: center; }
+  .city .k .ico { font-size: 40px; }
+  .city .v { font-size: 68px; font-weight: 900; line-height: 1.3; }
+  .cta { position: absolute; right: 56px; left: 56px; bottom: 52px; background: var(--orange); color: #fff; border-radius: 999px; display: flex; justify-content: center; gap: 16px; font-size: 36px; font-weight: 800; padding: 22px 24px 26px; }
+  .story .cta { bottom: 300px; }
+</style>
+</head>
+<body class="{{{classes}}}">
+<div class="top zone"><div class="logo">{{{logo}}}</div><div class="kick">فرصة جديدة</div></div>
+<div class="page zone box">
+  <div class="photo">{{{photo}}}<span class="label">صورة توضيحية</span></div>
+  <h1 class="hook" data-max="2" data-max-story="3">{{hook}}</h1>
+  <div class="row">
+    <div class="cal"><div class="h">آخر موعد</div><div class="d">{{day}}</div><div class="m v">{{weekday}} · {{month}}</div></div>
+    <div class="city"><div class="k"><span class="ico">{{{pin}}}</span>المحافظة</div><div class="v">{{city}}</div></div>
+  </div>
+</div>
+<div class="cta zone"><span>التفاصيل كاملة على</span><span class="site">{{site}}</span></div>
+{{{fit}}}
+</body>
+</html>

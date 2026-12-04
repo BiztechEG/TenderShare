@@ -1,15 +1,23 @@
 import type { EntityNameMode, Follow } from '../../config.ts';
 import { PLATFORM_NAMES, PLATFORMS, type Platform } from '../../engine/platforms.ts';
 import { type Archive, PAID_HIDDEN } from '../site/contract.ts';
-import type { Money, Tender } from '../site/tender.ts';
+import type { Tender } from '../site/tender.ts';
 import { sectorKey } from './sector-names.ts';
 import { SECTORS } from './sectors.ts';
 
 export interface Caption {
-  /** Facebook, Instagram, LinkedIn and WhatsApp */
+  /** Facebook, Instagram and LinkedIn: with the call to comment (CNT-15) and the hashtag line */
   feed: string;
-  /** The same content without the hashtag line */
+  /** WhatsApp, whose channels take no comments: the feed caption without the call to comment */
+  whatsapp: string;
+  /** Telegram: without the call to comment and the hashtag line */
   telegram: string;
+}
+
+/** The caption one platform takes */
+export function captionFor(caption: Caption, platform: Platform): string {
+  if (platform === 'telegram') return caption.telegram;
+  return platform === 'whatsapp' ? caption.whatsapp : caption.feed;
 }
 
 /**
@@ -27,9 +35,20 @@ export const GENERIC_ENTITY = 'جهة كبيرة';
 /** Fixed lines of the approved template (publishing specification, section 5). */
 export const CTA_LINE = 'التفاصيل كاملة مجانًا على موقعنا 👇';
 export const WHATSAPP_LINE = '💬 واتساب: wa.me/201211117218';
-/** A paid tender's teaser (ADR-024): its opening, and its call to subscribe in place of the free call */
+/** A paid tender's teaser (ADR-024): its opening, and its call; nothing says it is for subscribers (CNT-15, ADR-058) */
 export const TEASER_OPENING = '🔥 فرصة جديدة';
-export const SUBSCRIBE_LINE = '🔒 تفاصيل المناقصة كاملة للمشتركين، اشترك وشوفها 👇';
+export const TEASER_CTA = 'التفاصيل كاملة على موقعنا 👇';
+/**
+ * The call to comment (CNT-15, ADR-058): a question the viewer can answer, on the platforms that take comments. A
+ * tender's is picked by its ID, so its post keeps it on a swap of its image and the next tender asks another.
+ */
+export const TENDER_QUESTIONS = [
+  'شركتك بتشتغل في المجال ده؟ قولنا في كومنت 👇',
+  'تعرف حد ممكن يستفيد من الفرصة دي؟ منشنه في كومنت 👇',
+  'قدّمت على فرصة زي دي قبل كده؟ احكيلنا في كومنت 👇',
+  'عايز فرص زي دي في مجالك؟ اكتب مجالك في كومنت 👇',
+] as const;
+export const ARCHIVE_QUESTION = 'أنهي قطاع بتدور فيه على فرص؟ اكتبه في كومنت 👇';
 const HASHTAG_FIRST = '#مناقصات_مصر';
 const HASHTAG_LAST = '#مناقصات';
 /** Used in the opening sentence when the API has no type, so the sentence still reads (ADR-018, kept by ADR-049). */
@@ -79,26 +98,26 @@ export function buildCaption(tender: Tender, entityNameMode: EntityNameMode, fol
 
   // The first line names where too, so a search for a city finds it (CNT-14, ADR-053); the city's own line went.
   const header = known([type, sector, city], ' | ');
-  const money = known([price('التأمين', tender.deposit), price('الكراسة', tender.document_price)], ' | ');
 
-  const lines = [
-    header && `⚡ ${header}`,
-    title && `${type ?? GENERIC_TYPE} من ${entity} ${forTitle(title)}.`,
-    `📅 متاحة لحد: ${longDate(tender.deadline)}`,
-    money && `💰 ${money}`,
-    wording?.audience,
-    CTA_LINE,
-    tender.public_url,
-    WHATSAPP_LINE,
-    follow,
-  ].filter((line): line is string => Boolean(line));
+  // Shorter (CNT-15, ADR-058): the deposit and the booklet's price are left for the site, and a question invites a comment.
+  return composed(
+    [header && `⚡ ${header}`, title && `${type ?? GENERIC_TYPE} من ${entity} ${forTitle(title)}.`, `📅 متاحة لحد: ${longDate(tender.deadline)}`, wording?.audience],
+    tenderQuestion(tender),
+    [CTA_LINE, tender.public_url, WHATSAPP_LINE, follow],
+    wording?.hashtag,
+    city,
+  );
+}
 
-  return withHashtags(lines, wording?.hashtag, city);
+/** The tender's call to comment (CNT-15) */
+export function tenderQuestion(tender: Tender): string {
+  return TENDER_QUESTIONS[tender.id % TENDER_QUESTIONS.length]!;
 }
 
 /**
- * A paid tender's teaser (ADR-007, ADR-024): only the fields the site sends for it, and a call to subscribe. One that
- * came with a hidden field filled is refused, though the contract check already refuses such an answer.
+ * A paid tender's teaser (ADR-007, ADR-024): only the fields the site sends for it, and the call to its details, with
+ * no subscriber wording (CNT-15, ADR-058). One that came with a hidden field filled is refused, though the contract
+ * check already refuses such an answer.
  */
 function buildTeaser(tender: Tender, follow: string | null): Caption {
   refuseHiddenFields(tender);
@@ -109,17 +128,13 @@ function buildTeaser(tender: Tender, follow: string | null): Caption {
   const wording = wordingOf(sector);
   const header = known([type, sector, city], ' | ');
 
-  const lines = [
-    header && `⚡ ${header}`,
-    title && `${TEASER_OPENING}: ${title}.`,
-    `📅 متاحة لحد: ${longDate(tender.deadline)}`,
-    wording?.audience,
-    SUBSCRIBE_LINE,
-    tender.public_url,
-    WHATSAPP_LINE,
-    follow,
-  ].filter((line): line is string => Boolean(line));
-  return withHashtags(lines, wording?.hashtag, city);
+  return composed(
+    [header && `⚡ ${header}`, title && `${TEASER_OPENING}: ${title}.`, `📅 متاحة لحد: ${longDate(tender.deadline)}`, wording?.audience],
+    tenderQuestion(tender),
+    [TEASER_CTA, tender.public_url, WHATSAPP_LINE, follow],
+    wording?.hashtag,
+    city,
+  );
 }
 
 /**
@@ -143,27 +158,49 @@ export function refuseHiddenFields(tender: Tender): void {
   if (filled.length > 0) throw new HiddenFieldsError(`Paid tender ${tender.id} came with ${filled.join(', ')}, which the site must never send for it: it is not posted`);
 }
 
-/** The archive post's fixed lines (ADR-025) */
-export const ARCHIVE_OPENING = '📚 أرشيف مناقصات النهارده جاهز';
-export const ARCHIVE_CTA = 'شوف كل مناقصات اليوم على موقعنا 👇';
+/** The archive post's fixed line (ADR-025, CNT-15) */
+export const ARCHIVE_CTA = 'القائمة كاملة متاحة دلوقتي على موقعنا 👇';
 const ARCHIVE_HASHTAG = 'أرشيف_المناقصات';
-/** Sectors the archive post names: the biggest first (CNT-08) */
+/** Sectors the archive post names: the biggest first (CNT-08); the rest only counted (CNT-15) */
 export const ARCHIVE_SECTORS = 3;
 
-/** The day's archive post caption (CNT-08, ADR-025): every number and the date from the archive endpoint; `follow` as buildCaption's. */
+/** "فرصة", a word for every kind of announcement, agreeing with the number before it: فرصتين, 3 to 10 فرص, else فرصة (CNT-15) */
+export function opportunities(count: number): string {
+  if (count === 2) return 'فرصتين جداد';
+  return count >= 3 && count <= 10 ? 'فرص جديدة' : 'فرصة جديدة';
+}
+
+/** The sectors after the top ones, as a count only (CNT-15): وقطاع تاني, وقطاعين كمان, و5 قطاعات تانية, و18 قطاع تاني */
+export function otherSectors(count: number): string | null {
+  if (count <= 0) return null;
+  if (count === 1) return 'وقطاع تاني';
+  if (count === 2) return 'وقطاعين كمان';
+  return count <= 10 ? `و${amount(count)} قطاعات تانية` : `و${amount(count)} قطاع تاني`;
+}
+
+/** The day's count as the archive post says it: "1,237 فرصة جديدة النهارده" (CNT-15) */
+export function archiveCount(archive: Archive): string {
+  return `${amount(archive.tender_count)} ${opportunities(archive.tender_count)} النهارده`;
+}
+
+/**
+ * The day's archive post caption (CNT-08, ADR-025, CNT-15): the count and the date, the top sectors by name and only a
+ * count for the rest, a question, the call and the link; every number and the date from the archive endpoint. The
+ * rest's count is of the sectors the endpoint sent. `follow` as buildCaption's.
+ */
 export function buildArchiveCaption(archive: Archive, follow: string | null = null): Caption {
   const sectors = archive.sectors.slice(0, ARCHIVE_SECTORS);
-  const lines = [
-    ARCHIVE_OPENING,
-    `📅 ${longDate(archive.date)}`,
-    `🔢 ${amount(archive.tender_count)} مناقصة`,
-    ...(sectors.length > 0 ? ['أكتر القطاعات:', ...sectors.map((s) => `• ${s.name}: ${amount(s.count)}`)] : []),
-    ARCHIVE_CTA,
-    archive.public_url,
-    WHATSAPP_LINE,
-    ...(follow ? [follow] : []),
-  ];
-  return withHashtags(lines, ARCHIVE_HASHTAG);
+  const more = otherSectors(archive.sectors.length - ARCHIVE_SECTORS);
+  return composed(
+    [
+      `📋 ${archiveCount(archive)}`,
+      `📅 ${longDate(archive.date)}`,
+      ...(sectors.length > 0 ? ['أكتر القطاعات:', ...sectors.map((s) => `• ${s.name}: ${amount(s.count)}`), ...(more ? [`• ${more}`] : [])] : []),
+    ],
+    ARCHIVE_QUESTION,
+    [ARCHIVE_CTA, archive.public_url, WHATSAPP_LINE, follow],
+    ARCHIVE_HASHTAG,
+  );
 }
 
 /** The 09:00 Telegram digest's fixed lines (PUB-01, ADR-032) */
@@ -184,10 +221,17 @@ export function buildDigestCaption(tenders: readonly Tender[], follow: string | 
   return [DIGEST_OPENING, ...items, [DIGEST_CTA, WHATSAPP_LINE, follow].filter(Boolean).join('\n')].join('\n\n');
 }
 
-/** The hashtag line ends the feed caption; Telegram's has none (CNT-02). A tender's city has its own after the sector (CNT-14). */
-function withHashtags(lines: string[], hashtag: string | undefined, city: string | null = null): Caption {
+type Line = string | null | undefined;
+
+/**
+ * A caption's three forms: the lines with no value dropped, the question between `before` and `after` where comments
+ * are taken (CNT-15), the hashtag line at the end but on Telegram (CNT-02). A tender's city has its own hashtag after
+ * the sector's (CNT-14).
+ */
+function composed(before: Line[], question: string, after: Line[], hashtag: string | undefined, city: string | null = null): Caption {
   const hashtags = [HASHTAG_FIRST, hashtag && `#${hashtag}`, city && cityHashtag(city), HASHTAG_LAST].filter(Boolean).join(' ');
-  return { feed: [...lines, hashtags].join('\n'), telegram: lines.join('\n') };
+  const lines = (...parts: Line[]) => parts.filter((line): line is string => Boolean(line)).join('\n');
+  return { feed: lines(...before, question, ...after, hashtags), whatsapp: lines(...before, ...after, hashtags), telegram: lines(...before, ...after) };
 }
 
 /** "#مناقصات_<city>", anything not a letter or a digit as "_" (CNT-14, ADR-053); null when nothing is left */
@@ -200,8 +244,8 @@ export function cityHashtag(city: string): string | null {
 export const ALT_TEXT_MAX = 400;
 /** Every alt text ends with the site's name (ADR-053) */
 export const ALT_TEXT_END = 'مناقصات مصر';
-/** A paid teaser's alt text says where its details are (ADR-007, ADR-053) */
-export const ALT_TEXT_PAID = 'تفاصيلها للمشتركين';
+/** A paid teaser's alt text says where its details are (ADR-007, ADR-053), with no subscriber wording (CNT-15) */
+export const ALT_TEXT_PAID = 'تفاصيلها على الموقع';
 
 /**
  * A tender's alt text (CNT-14, ADR-053): what it is, from whom (free only, as its caption), where and until when, from
@@ -244,13 +288,13 @@ export function buildAltText(tender: Tender, entityNameMode: EntityNameMode): st
 }
 
 /**
- * The archive post's alt text (CNT-14, ADR-053): its day, count and biggest sectors, from the archive endpoint. Longer
+ * The archive post's alt text (CNT-14, ADR-053, CNT-15): its day, count and biggest sectors, from the archive endpoint. Longer
  * than ALT_TEXT_MAX, its last sectors are left out, never the day, the count or the site's name (RV59-02).
  */
 export function buildArchiveAltText(archive: Archive): string {
   const sectors = archive.sectors.slice(0, ARCHIVE_SECTORS).map((s) => `${s.name} (${amount(s.count)})`);
   const write = (named: string[]) =>
-    [`أرشيف مناقصات ${longDate(archive.date)}: ${amount(archive.tender_count)} مناقصة`, named.length > 0 ? `أكتر القطاعات: ${named.join('، ')}` : null, ALT_TEXT_END]
+    [`قائمة ${longDate(archive.date)}: ${archiveCount(archive)}`, named.length > 0 ? `أكتر القطاعات: ${named.join('، ')}` : null, ALT_TEXT_END]
       .filter((part): part is string => Boolean(part))
       .join('. ');
   let alt = write(sectors);
@@ -284,12 +328,6 @@ export function longDate(date: string): string {
 export function text(value: string | null): string | null {
   const clean = value?.trim().replace(/\s+/g, ' ') ?? '';
   return clean === '' || clean === UNKNOWN ? null : clean;
-}
-
-function price(label: string, money: Money | null): string | null {
-  if (money === null) return null;
-  const currency = text(money.currency);
-  return `${label}: ${amount(money.amount)}${currency === null ? '' : ` ${currency}`}`;
 }
 
 /** The API's amount with thousands commas; the fraction is kept exactly as sent, never rounded (RV10-01). */

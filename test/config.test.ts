@@ -16,6 +16,7 @@ describe('ENV-01 settings', () => {
       boardPort: 4300,
       killSwitch: false,
       entityNameMode: 'real',
+      postDesign: 'rotate',
       postsPerDay: { telegram: 3, facebook: 3, instagram: 3, linkedin: 1, whatsapp: 1 },
       postTimes: {
         telegram: ['10:00', '14:30', '20:00'],
@@ -335,6 +336,18 @@ describe('CNT-05 entity name setting', () => {
 
   it('refuses any other value', () => {
     expect(() => loadConfig({ ...valid, ENTITY_NAME_MODE: 'hidden' }, root)).toThrow(/ENTITY_NAME_MODE/);
+  });
+});
+
+describe('CNT-15 post design setting (ADR-060)', () => {
+  it('takes the designs in turn by default, or fixes one, in either case', () => {
+    expect(loadConfig(valid, root).postDesign).toBe('rotate');
+    expect(loadConfig({ ...valid, POST_DESIGN: 'B' }, root).postDesign).toBe('b');
+    expect(loadConfig({ ...valid, POST_DESIGN: 'c' }, root).postDesign).toBe('c');
+  });
+
+  it('refuses any other value', () => {
+    expect(() => loadConfig({ ...valid, POST_DESIGN: 'D' }, root)).toThrow('POST_DESIGN must be rotate, A, B or C, got "D"');
   });
 });
 

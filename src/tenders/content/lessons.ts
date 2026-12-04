@@ -1,5 +1,5 @@
 import type { Platform } from '../../engine/platforms.ts';
-import { ALT_TEXT_END, type Caption, WHATSAPP_LINE } from './caption.ts';
+import { ALT_TEXT_END, type Caption, captionFor, WHATSAPP_LINE } from './caption.ts';
 
 /**
  * The educational posts' fixed library (EXT-04, ADR-057): tips on taking part in tenders, and the subscription's real
@@ -154,7 +154,8 @@ export function buildLessonCaption(lesson: Lesson, url: string, follow: string |
     WHATSAPP_LINE,
     ...(follow ? [follow] : []),
   ];
-  return { feed: [...lines, `#مناقصات_مصر ${HASHTAGS[lesson.topic]} #مناقصات`].join('\n'), telegram: lines.join('\n') };
+  const feed = [...lines, `#مناقصات_مصر ${HASHTAGS[lesson.topic]} #مناقصات`].join('\n');
+  return { feed, whatsapp: feed, telegram: lines.join('\n') };
 }
 
 /** Each platform's caption of a lesson (Telegram's without hashtags) */
@@ -162,7 +163,7 @@ export function lessonCaptions(lesson: Lesson, url: string, platforms: readonly 
   return Object.fromEntries(
     platforms.map((p) => {
       const caption = buildLessonCaption(lesson, url, follow(p));
-      return [p, p === 'telegram' ? caption.telegram : caption.feed];
+      return [p, captionFor(caption, p)];
     }),
   );
 }

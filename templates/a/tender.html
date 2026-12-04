@@ -1,0 +1,51 @@
+<!doctype html>
+<!--
+  Design A, "the photo leads" (CNT-15, ADR-058, ADR-060): a tender's post (1080×1350) or, with the "story" class, its
+  story (1080×1920). The image shows only the title as the hook, the city and the deadline; a paid tender's teaser
+  looks the same. Filled by src/tenders/render/feed.ts: a slot in two braces is text (escaped), in three braces markup
+  the code builds. Every value comes from the API.
+-->
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+{{{head}}}
+<style>
+  body { background: var(--ink); color: #fff; }
+  .photo { position: absolute; inset: 0; }
+  .photo .label { top: 160px; }
+  .story .photo .label { top: 350px; }
+  .shade { position: absolute; inset: 0; background: linear-gradient(to top, rgba(14,20,36,.97) 0%, rgba(14,20,36,.9) 44%, rgba(14,20,36,.25) 72%, rgba(14,20,36,.45) 100%); }
+  .story .shade { background: linear-gradient(to top, rgba(14,20,36,.97) 0%, rgba(14,20,36,.9) 40%, rgba(14,20,36,.25) 66%, rgba(14,20,36,.45) 100%); }
+  .top { position: absolute; top: 56px; right: 56px; left: 56px; display: flex; justify-content: space-between; align-items: center; gap: 32px; }
+  .story .top { top: 250px; }
+  .logo-pill img { height: 62px; }
+  .kick { background: var(--orange); color: #fff; font-weight: 800; font-size: 32px; padding: 10px 30px 14px; border-radius: 999px; }
+  .content { position: absolute; right: 64px; left: 64px; bottom: 64px; }
+  .story .content { bottom: 300px; }
+  .hook { font-size: 80px; }
+  .story .hook { font-size: 88px; }
+  .chips { display: flex; gap: 22px; margin-top: 40px; }
+  .chip { flex: 1; min-width: 0; background: rgba(255,255,255,.1); border: 2px solid rgba(255,255,255,.22); border-radius: 28px; padding: 20px 28px 24px; display: flex; gap: 20px; align-items: center; }
+  .chip .ico { font-size: 54px; color: var(--orange); }
+  .chip > div { min-width: 0; flex: 1; }
+  .chip .k { font-size: 26px; font-weight: 600; opacity: .8; line-height: 1.3; }
+  .chip .v { font-size: 42px; font-weight: 800; line-height: 1.3; }
+  .link { margin-top: 36px; padding-top: 28px; border-top: 2px solid rgba(255,255,255,.18); display: flex; justify-content: space-between; gap: 24px; font-size: 34px; font-weight: 700; }
+  .link .site { color: var(--orange); }
+</style>
+</head>
+<body class="{{{classes}}}">
+<div class="photo">{{{photo}}}<span class="label">صورة توضيحية</span></div>
+<div class="shade"></div>
+<div class="top zone"><div class="logo logo-pill">{{{logo}}}</div><div class="kick">فرصة جديدة</div></div>
+<div class="content zone">
+  <h1 class="hook" data-max="3">{{hook}}</h1>
+  <div class="chips">
+    <div class="chip city"><span class="ico">{{{pin}}}</span><div><div class="k">المحافظة</div><div class="v">{{city}}</div></div></div>
+    <div class="chip"><span class="ico">{{{clock}}}</span><div><div class="k">آخر موعد</div><div class="v">{{date}}</div></div></div>
+  </div>
+  <div class="link"><span>التفاصيل كاملة على</span><span class="site">{{site}}</span></div>
+</div>
+{{{fit}}}
+</body>
+</html>

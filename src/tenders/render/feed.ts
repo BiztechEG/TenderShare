@@ -2,121 +2,98 @@ import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { type Browser, chromium } from 'playwright';
-import type { EntityNameMode } from '../../config.ts';
-import { amount, GENERIC_ENTITY, GENERIC_TYPE, longDate, refuseHiddenFields, text } from '../content/caption.ts';
-import type { Money, Tender } from '../site/tender.ts';
+import { GENERIC_TYPE, longDate, refuseHiddenFields, text } from '../content/caption.ts';
+import type { Tender } from '../site/tender.ts';
+import { type Design, templateFile, TEMPLATES_DIR } from './designs.ts';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
-export const FEED_TEMPLATE = path.join(ROOT, 'templates', 'feed.html');
-/** A tender's story, the feed post's design laid out tall (EXT-01, ADR-051) */
-export const STORY_TEMPLATE = path.join(ROOT, 'templates', 'story.html');
 export const FONT_FILE = path.join(ROOT, 'assets', 'fonts', 'Cairo.ttf');
 /** The company logo; until it is added, the post shows the name as a wordmark */
 export const LOGO_FILES = ['logo.svg', 'logo.png'].map((name) => path.join(ROOT, 'assets', 'brand', name));
 export const FEED_SIZE = { width: 1080, height: 1350 };
 export const STORY_SIZE = { width: 1080, height: 1920 };
-/** The number in the caption's WhatsApp line (CNT-02), written the way Egyptians dial it */
+/** The number in the caption's WhatsApp line (CNT-02), written the way Egyptians dial it; never on an image (ADR-060) */
 export const WHATSAPP_NUMBER = '01211117218';
 
 const MIME: Record<string, string> = { '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.svg': 'image/svg+xml' };
 
+const PIN =
+  '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2a7 7 0 0 0-7 7c0 5.2 7 13 7 13s7-7.8 7-13a7 7 0 0 0-7-7Zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5Z"/></svg>';
+const CLOCK =
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="M12 6.5V12l3.5 2.2"/></svg>';
+
 export interface FeedOptions {
-  entityNameMode: EntityNameMode;
   /** The sector image's file (CNT-04); null shows a plain placeholder */
   image: string | null;
+  /** The post's design (CNT-15, ADR-060) */
+  design: Design;
 }
 
-/** What the post says, each value from the API, only formatted as the caption formats it */
+/**
+ * What a tender's image shows (CNT-15, ADR-058): only the title as the hook, the city and the deadline, each from the
+ * API, formatted as the caption formats it. A paid tender's teaser shows the same, so nothing on it is locked.
+ */
 export interface FeedText {
-  badge: string;
-  title: string;
-  sub: string;
-  /** A locked card stands in for what only subscribers see (CNT-07) */
-  cards: { label: string; value: string; locked?: true }[];
-  /** A paid tender's teaser: the "للمشتركين" lock badge */
-  lock: boolean;
+  hook: string;
+  city: string | null;
+  /** The deadline without its year: "الأحد 7 ديسمبر" */
+  date: string;
+  weekday: string;
+  day: string;
+  month: string;
   site: string;
-  whatsapp: string;
 }
 
-/** A teaser's locked card, in place of the deposit (ADR-007) */
-export const LOCKED_CARD = { label: 'التأمين والكراسة', value: 'للمشتركين', locked: true } as const;
-
-export function feedText(tender: Tender, entityNameMode: EntityNameMode): FeedText {
-  if (tender.access === 'paid') return teaserText(tender);
-  const entity = (entityNameMode === 'real' ? text(tender.entity) : null) ?? GENERIC_ENTITY;
-  // Formatted as the caption formats it: an unknown currency is left out, the amount stays (RV14-05).
-  const money = (label: string, value: Money | null) =>
-    value === null ? null : { label, value: [amount(value.amount), text(value.currency)].filter(Boolean).join(' ') };
-  const city = text(tender.city);
-  // The caption's date, its weekday moved to the label so the date fits the card.
-  const [weekday, ...date] = longDate(tender.deadline).split(' ');
-  const cards = [
-    city && { label: 'المحافظة', value: city },
-    { label: `آخر موعد · ${weekday}`, value: date.join(' ') },
-    // The deposit when there is one, else the booklet's price (the approved design has room for three cards).
-    money('التأمين', tender.deposit) ?? money('سعر الكراسة', tender.document_price),
-  ].filter((card): card is { label: string; value: string } => Boolean(card));
+export function feedText(tender: Tender): FeedText {
+  // A teaser is made only from the fields the site sends for a paid tender (CNT-07).
+  if (tender.access === 'paid') refuseHiddenFields(tender);
+  const [weekday = '', day = '', month = ''] = longDate(tender.deadline).split(' ');
   return {
-    badge: text(tender.type) ?? GENERIC_TYPE,
-    title: text(tender.title) ?? '',
-    sub: [entity, text(tender.sector)].filter(Boolean).join(' · '),
-    cards,
-    lock: false,
+    hook: text(tender.title) ?? text(tender.type) ?? GENERIC_TYPE,
+    city: text(tender.city),
+    date: `${weekday} ${day} ${month}`,
+    weekday,
+    day,
+    month,
     site: new URL(tender.public_url).host,
-    whatsapp: WHATSAPP_NUMBER,
   };
 }
 
-/** A paid tender's teaser (CNT-07): only the fields the site sends for it; its entity, deposit and booklet are locked */
-function teaserText(tender: Tender): FeedText {
-  refuseHiddenFields(tender);
-  const city = text(tender.city);
-  const [weekday, ...date] = longDate(tender.deadline).split(' ');
-  return {
-    badge: text(tender.type) ?? GENERIC_TYPE,
-    title: text(tender.title) ?? '',
-    sub: text(tender.sector) ?? '',
-    cards: [...(city ? [{ label: 'المحافظة', value: city }] : []), { label: `آخر موعد · ${weekday}`, value: date.join(' ') }, { ...LOCKED_CARD }],
-    lock: true,
-    site: new URL(tender.public_url).host,
-    whatsapp: WHATSAPP_NUMBER,
-  };
-}
-
-const LOCK_ICON =
-  '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 1a5 5 0 0 0-5 5v3H6a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V11a2 2 0 0 0-2-2h-1V6a5 5 0 0 0-5-5zm-3 8V6a3 3 0 0 1 6 0v3H9zm3 4a2 2 0 0 1 1 3.73V19h-2v-2.27A2 2 0 0 1 12 13z"/></svg>';
-
-/** The template filled for one tender, ready to render */
+/** The design's tender template filled for one tender, ready to render */
 export function feedHtml(tender: Tender, options: FeedOptions): string {
-  return tenderHtml(FEED_TEMPLATE, tender, options);
+  return tenderHtml(false, tender, options);
 }
 
-/** The story template filled for one tender with the same values as its post (EXT-01), ready to render at STORY_SIZE */
+/** The same design laid out tall for the tender's story (EXT-01), ready to render at STORY_SIZE */
 export function storyHtml(tender: Tender, options: FeedOptions): string {
-  return tenderHtml(STORY_TEMPLATE, tender, options);
+  return tenderHtml(true, tender, options);
 }
 
-function tenderHtml(template: string, tender: Tender, options: FeedOptions): string {
-  const t = feedText(tender, options.entityNameMode);
-  const slots: Record<string, string> = {
+function tenderHtml(story: boolean, tender: Tender, options: FeedOptions): string {
+  const t = feedText(tender);
+  const slots = {
     ...brandSlots(),
+    classes: pageClasses(story, t.city === null ? ['no-city'] : []),
     photo: options.image ? `<img src="${dataUrl(options.image)}" alt="">` : '<div class="placeholder">مناقصات مصر</div>',
-    cards: t.cards
-      .map((c) => `<div class="card${c.locked ? ' locked' : ''}"><div class="k">${escapeHtml(c.label)}</div><div class="v">${c.locked ? LOCK_ICON : ''}${escapeHtml(c.value)}</div></div>`)
-      .join(''),
-    lock: t.lock ? `<span class="lock">${LOCK_ICON}للمشتركين</span>` : '',
   };
-  const values: Record<string, string> = { badge: t.badge, title: t.title, sub: t.sub, site: t.site, whatsapp: t.whatsapp };
-  return fillTemplate(template, slots, values);
+  const { hook, date, weekday, day, month, site } = t;
+  return fillTemplate(templateFile(options.design, 'tender'), slots, { hook, city: t.city ?? '', date, weekday, day, month, site });
 }
 
-/** The font and the logo every post template embeds */
-export function brandSlots(): { font: string; logo: string } {
+/** The body's classes: "story" lays a design out tall */
+export function pageClasses(story: boolean, more: string[] = []): string {
+  return [...(story ? ['story'] : []), ...more].join(' ');
+}
+
+/** What every post template embeds: the font with the shared styles, the logo, the fitting script and the icons */
+export function brandSlots(): { head: string; logo: string; fit: string; pin: string; clock: string } {
   const logo = LOGO_FILES.find((file) => existsSync(file));
   return {
-    font: fontData(),
+    head: `<style>@font-face { font-family: 'Cairo'; src: url(data:font/ttf;base64,${fontData()}) format('truetype'); font-weight: 200 1000; } ${shared('base.css')}</style>`,
     logo: logo ? `<img src="${dataUrl(logo)}" alt="">` : '<div class="wordmark">مناقصات <span>مصر</span></div>',
+    fit: `<script>${shared('fit.js')}</script>`,
+    pin: PIN,
+    clock: CLOCK,
   };
 }
 
@@ -129,7 +106,6 @@ export function fillTemplate(file: string, slots: Record<string, string>, values
     markup !== undefined ? slot(slots, markup) : escapeHtml(slot(values, plain!)),
   );
 }
-
 
 /** The post's text cannot be shown whole: it is not made rather than shown cut. */
 export class RenderError extends Error {}
@@ -169,6 +145,13 @@ let font: string | undefined;
 function fontData(): string {
   font ??= readFileSync(FONT_FILE).toString('base64');
   return font;
+}
+
+/** base.css or fit.js, read once */
+const sharedFiles = new Map<string, string>();
+function shared(name: string): string {
+  if (!sharedFiles.has(name)) sharedFiles.set(name, readFileSync(path.join(TEMPLATES_DIR, name), 'utf8'));
+  return sharedFiles.get(name)!;
 }
 
 function dataUrl(file: string): string {

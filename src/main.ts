@@ -18,6 +18,7 @@ import { createDayPosts, DAY_POSTS_JOB, DAY_POSTS_PATTERN, DIGEST_KIND, type Day
 import { TENDERS_SCHEMA } from './tenders/db/steps.ts';
 import { TENDER_KINDS } from './tenders/kinds.ts';
 import { LIBRARY_DIR } from './tenders/render/check-images.ts';
+import { createDesigns } from './tenders/render/designs.ts';
 import { createGeneratedImages, openAiImages } from './tenders/render/generated-images.ts';
 import { libraryWarning } from './tenders/render/sector-images.ts';
 import { createLessonPost, LESSON_KIND, type LessonPost } from './tenders/lesson-post.ts';
@@ -77,7 +78,9 @@ try {
     actions: ({ db, posts }) => {
       // Each post's own image from OpenAI (CNT-09); without a key every post takes a library image.
       const images = config.images && createGeneratedImages({ db, dataDir: config.dataDir, log, api: openAiImages(config.images), perDay: config.images.perDay });
-      dayPosts = createDayPosts({ db, posts, log, dataDir: config.dataDir, rules: config, ...(images ? { images } : {}) });
+      // Each post's design: POST_DESIGN's, or the three in turn (CNT-15, ADR-060).
+      const designs = createDesigns(db, config.postDesign);
+      dayPosts = createDayPosts({ db, posts, log, dataDir: config.dataDir, rules: config, designs, ...(images ? { images } : {}) });
       // The archive post (CNT-08) alerts and offers through the program, which exists before its first check.
       archivePost = createArchivePost({
         db,
@@ -90,6 +93,7 @@ try {
         secret: config.socialApiSecret,
         rules: config.archive,
         follow: config.follow,
+        designs,
       });
       // The weekly educational post (EXT-04), from the fixed library.
       lessonPost = createLessonPost({
@@ -101,6 +105,7 @@ try {
         dataDir: config.dataDir,
         rules: config.education,
         follow: config.follow,
+        designs,
       });
       // The board's status bar names the last fetch (APR-05).
       const byKind = { [ARCHIVE_KIND]: archivePost.actions, [DIGEST_KIND]: dayPosts.digestActions, [LESSON_KIND]: lessonPost.actions };
