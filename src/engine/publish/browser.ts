@@ -61,8 +61,11 @@ export function createBrowser(open: () => Promise<BrowserContext>, log?: Pick<Lo
         } catch (err) {
           throw new NothingPublished(`متصفح البرنامج ماتفتحش: ${err instanceof Error ? err.message : String(err)}`);
         }
-        log?.info(`The program's browser opened in ${Math.round((Date.now() - opening) / 1000)} s`);
         try {
+          // Inside the try that closes the browser; a line that cannot be written changes nothing in the post (RV62-01).
+          try {
+            log?.info(`The program's browser opened in ${Math.round((Date.now() - opening) / 1000)} s`);
+          } catch {}
           return await work(context);
         } finally {
           // The answer is already decided; a window that will not close changes nothing in it.

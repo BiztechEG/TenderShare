@@ -434,4 +434,16 @@ describe('FIX-11 WhatsApp Web stuck on its loading page', { timeout: 30_000 }, (
     expect(await browser.use(async () => 'done')).toBe('done');
     expect(lines).toEqual([expect.stringMatching(/^The program's browser opened in \d+ s$/)]);
   });
+
+  it('still runs the work and closes the browser when that line cannot be written (RV62-01)', async () => {
+    let closed = 0;
+    const context = { close: async () => void closed++ } as unknown as BrowserContext;
+    const browser = createBrowser(async () => context, {
+      info: () => {
+        throw new Error('ENOSPC: no space left on device');
+      },
+    });
+    expect(await browser.use(async () => 'done')).toBe('done');
+    expect(closed).toBe(1);
+  });
 });
