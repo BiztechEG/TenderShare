@@ -65,6 +65,7 @@
 | 57 | APR-08 (branch `APR-08-own-image`, commit `d2494fa`) | Codex (default model) | triaged: 4 accepted and fixed |
 | 58 | EXT-01, ADR-051 and ADR-052 (branch `EXT-01-stories`, commits `de14742` and `f073568`) | Codex (default model) | triaged: 3 accepted and fixed, 1 supervisor decision (ADR-054) |
 | 59 | FIX-09, CNT-14 and ADR-053 (branches `FIX-09-image-less-line` and `CNT-14-alt-text`, commits `96601f3` and `27354bd`) | Codex (default model) | triaged: 2 accepted and fixed |
+| 60 | APR-10 (branch `APR-10-one-new-time`, commit `aa07474`) | Codex (default model) | triaged: 2 accepted and fixed (FIX-10 for the same gaps in older code) |
 
 <!-- One section per batch:
 
@@ -730,3 +731,10 @@ Codex's weekly limit was at 7%, so the supervisor chose the kit's read-only revi
 |---|---|---|
 | RV59-01 | accepted and fixed | True: the panel was left only when its field was visible, so a panel that opened with a field of another name stayed over Next and the whole post failed, against ADR-053. `addAltText` (`src/engine/publish/linkedin.ts`) now notes that the alt text's button was clicked and then presses Cancel (or Back) whatever the field is named; when Cancel cannot be pressed either, Next fails as before and the post is `NothingPublished` with its screenshot. Test: a panel whose field is "Describe this image" (`test/linkedin.test.ts`, failed before the fix): the post goes out and the error is logged. LinkedIn's names for the button, the field and Cancel are still guesses until the live check |
 | RV59-02 | accepted and fixed | True: the 400 limit cut the finished text, which could take off "مناقصات مصر" or part of the date. `buildAltText` (`src/tenders/content/caption.ts`) now shortens its parts in turn with "…", the title, the entity (back to the generic name when too little is left), the sector, the city, then the type, and never the deadline, the paid line or the site's name; `buildArchiveAltText` leaves its last sectors out until it fits, never the day or the count. Tests (`test/caption.test.ts`, both failed before the fix): a long entity, a long sector and city, every part long, a paid teaser, archive sectors too long for three or for one |
+
+## Batch 60: APR-10, one new time for every platform whose time passed
+
+| Finding | Verdict | What was done |
+|---|---|---|
+| RV60-01 | accepted and fixed | True: a story moved with its post is held at the post's end (`storyTime`), and its approval closes a minute before its post's (`deadline` adds the story's minute), but `setTimesAgain` checked a story's time only when it moved without its post. At 23:28:30, a new time of 23:59 for a post ending 23:59 was taken, and its stories could never be approved in time. `setTimesAgain` (`src/engine/posts/posts.ts`) now checks every story it moves. Test (`test/times-again.test.ts`, failed before the fix): the time is refused with the story's closing time (23:28), and the targets, the revision and the record stay as they were. The same gap in the older `setTime` and `setTimes` is card FIX-10 |
+| RV60-02 | accepted and fixed | True: a failed target sent again went back to `prepared` with its old approval fields (`newRevision` clears them only for `approved` targets). Not a way around approval (`claim` checks the state and the revision), but the record was wrong. `setTimesAgain` now clears `approved_revision`, `approved_by` and `approved_at` on every target it sends again. Test (same file, failed before the fix): a failed feed and two failed stories keep no approval. The same in `setTime` is card FIX-10 |

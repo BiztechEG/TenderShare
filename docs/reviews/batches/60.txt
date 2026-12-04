@@ -1,0 +1,6 @@
+Batch 60: card APR-10 (one new time on the board for every platform of a post whose time passed), branch APR-10-one-new-time, commit aa07474, on top of CNT-14-alt-text.
+Diff: tools/review/logs/batch-60.diff (git diff aa07474~1 aa07474). The working tree is APR-10-one-new-time.
+Read the card APR-10 in docs/board/cards/12-apr.md, ADR-016 (sent again waits for approval) and ADR-052 (a story a minute after its post).
+Focus on: src/engine/posts/posts.ts (timesAgainOf, setTimesAgain; compare with setTime and setTimes beside them), src/engine/board/page.ts (attentionItem: the form, its hint, its default time), src/engine/board/server.ts (times-again route and its answer), src/engine/platforms.ts (targetNames, moved from history.ts).
+Look for: a target sent again that may already be out (unknown, publishing, published), a story moved before its post or past the post's end, a time accepted whose approval already closed (a feed's or a story's), a refusal that leaves part of the change, an approval kept on a target that changed, the board's list of platforms differing from what is moved, unescaped text on the board, and the engine importing outside src/engine/.
+Tests: test/times-again.test.ts (names start "APR-10"). Run no builds or tests. Do not open .env or data/.

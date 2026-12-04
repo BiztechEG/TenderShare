@@ -270,6 +270,38 @@ const NEW_TIME_NOTES: readonly string[] = [MISSED_NOTE, LIMIT_NOTE];
  */
 export const waitsForNewTime = (t: Pick<Target, 'state' | 'lastError'>): boolean => t.state === 'expired' && t.lastError !== null && NEW_TIME_NOTES.includes(t.lastError);
 
+/** A target whose time passed without it going out: expired (missed, held back, not approved in time) or failed */
+const passedTime = (t: Pick<Target, 'state'>): boolean => t.state === 'expired' || t.state === 'failed';
+
+/** What one new time for every platform whose time passed moves and leaves (APR-10); the board and the posts share it */
+export interface TimesAgain {
+  /** The posts on their platforms, sent again */
+  feeds: Target[];
+  /** The stories that move: with their post moved, open or passed; alone, passed, once their post there went out */
+  stories: Target[];
+  /** What the admin is giving a time to: the posts, and the stories alone */
+  lines: Target[];
+  /** Unknown targets, left out: they may be out already (ADR-016) */
+  unknown: Target[];
+  /** Approved targets not moved, waiting for approval again with the post's new revision (ADR-016) */
+  reapproved: Target[];
+}
+export function timesAgainOf(post: Pick<Post, 'targets'>): TimesAgain {
+  const feeds = post.targets.filter((t) => t.format === 'feed' && passedTime(t));
+  const moving = (p: Platform) => feeds.some((t) => t.platform === p);
+  const outThere = (p: Platform) => post.targets.some((t) => t.platform === p && t.format === 'feed' && t.state === 'published');
+  const stories = post.targets.filter(
+    (t) => t.format === 'story' && (moving(t.platform) ? OPEN.includes(t.state) || passedTime(t) : passedTime(t) && outThere(t.platform)),
+  );
+  return {
+    feeds,
+    stories,
+    lines: [...feeds, ...stories.filter((t) => !moving(t.platform))],
+    unknown: post.targets.filter((t) => t.state === 'unknown'),
+    reapproved: post.targets.filter((t) => t.state === 'approved' && !stories.includes(t)),
+  };
+}
+
 /** The states a platform's daily count takes in (overview §2): approved, or reached `publishing` whatever came of it */
 const COUNTED: readonly TargetState[] = ['approved', 'publishing', 'published', 'failed', 'unknown'];
 /** When its time comes, only those that reached `publishing` count: an approved one later that day waits its turn */
@@ -1152,6 +1184,46 @@ export function createPosts(db: Db, options: PostsOptions) {
         from: feeds.map((t) => t.at),
         to: at,
       });
+    }),
+
+    /**
+     * One new time for every platform of the post whose time passed (APR-10): missed, held back by the daily limit,
+     * not approved in time, or failed. Each goes back to waiting for approval in one new revision (ADR-016), its story a
+     * minute after it (ADR-052), as `setTime` does for one; a story whose post went out there already goes alone. An
+     * unknown target may be out already and is left out: the admin sends it again by its own time. Stories alone, their
+     * posts out already, take the time as given, as a story's own time does. As after any change, a platform approved
+     * and not moved waits for approval again too (ADR-016). A refused time changes nothing.
+     */
+    setTimesAgain: db.transaction((postId: number, revision: number, at: string, source: Source): TimesAgain => {
+      const post = load(postId);
+      sameRevision(post, revision);
+      const plan = timesAgainOf(post);
+      const { feeds, stories } = plan;
+      if (plan.lines.length === 0) throw new PostRefused(`البوست ${postId} مالوش منصة ميعادها فات`);
+      const alone = feeds.length === 0;
+      // With its post, a story goes a minute after it; alone, at the time given.
+      const storyTo = alone ? at : storyAt(post, at);
+      if (!alone) checkTime(post, at);
+      // Every story moved: one held at the post's end closes a minute before its post (RV60-01).
+      if (stories.length > 0) checkTime(post, storyTo, 'story');
+      for (const t of feeds) checkCaption(t.platform, post.captions[t.platform], post.image);
+      if (stories.some(passedTime)) storyImageOf(post);
+      for (const t of feeds) db.prepare("UPDATE post_targets SET planned_at = ?, last_error = NULL, state = 'prepared', approved_revision = NULL, approved_by = NULL, approved_at = NULL WHERE id = ?").run(at, t.id);
+      for (const t of stories) {
+        if (passedTime(t)) db.prepare("UPDATE post_targets SET planned_at = ?, last_error = NULL, state = 'prepared', approved_revision = NULL, approved_by = NULL, approved_at = NULL WHERE id = ?").run(storyTo, t.id);
+        else db.prepare('UPDATE post_targets SET planned_at = ? WHERE id = ?').run(storyTo, t.id);
+      }
+      // Several platforms in one record line. Stories alone are recorded as a story's own time, so the history page
+      // does not read them as the posts sent again (its "who decided" column).
+      newRevision(post, source, 'time changed', {
+        platforms: feeds.map((t) => t.platform),
+        ...(stories.length > 0 ? { stories: stories.map((t) => t.platform) } : {}),
+        ...(alone ? { format: 'story' } : {}),
+        from: (alone ? stories : feeds).map((t) => t.at),
+        to: alone ? storyTo : at,
+        was: (alone ? stories : feeds).map((t) => t.state),
+      });
+      return plan;
     }),
 
     /**
