@@ -131,6 +131,19 @@ describe('EXT-02 weekly report: what it says', () => {
     ]);
   });
 
+  it('EXT-04: an educational post is counted by its platforms as تعليمي, never in the sectors', async () => {
+    const { posts, at, tender, report, told } = setup('2026-11-29T06:00');
+    tender(1, 'المقاولات العامة والتوريدات');
+    publish(posts, at, { kind: 'free', item: { kind: 'tender', id: '1' }, platforms: ['telegram'], time: '2026-11-30T10:00' });
+    publish(posts, at, { kind: 'lesson', item: { kind: 'lesson', id: 'alerts' }, platforms: ['telegram', 'instagram'], time: '2026-12-01T12:00', story: true });
+    expect(await report.check()).toBe('done');
+    at('2026-12-06T10:00');
+    expect(await report.check()).toBe('sent');
+    expect(told[0]).toContain('• تليجرام: 2 بوست (مجانية 1، تعليمي 1)');
+    expect(told[0]).toContain('• إنستجرام: 1 بوست (تعليمي 1) + 1 ستوري');
+    expect(told[0]).toContain('بوستات المناقصات حسب القطاع (1، كل بوست مرة واحدة):');
+  });
+
   it('EXT-02: a week with nothing published still gets its report', () => {
     expect(buildReport({ from: '2026-11-29', until: '2026-12-05' }, [], () => null)).toBe(
       ['📊 تقرير الأسبوع: من الأحد 29 نوفمبر 2026 لحد السبت 5 ديسمبر 2026', '', 'مفيش ولا بوست اتنشر الأسبوع ده.', '', CLICKS_LINE].join('\n'),

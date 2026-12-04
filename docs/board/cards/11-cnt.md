@@ -311,3 +311,75 @@ Assumption: Instagram's `alt_text` and Facebook's `alt_text_custom` are checked 
 - 2026-12-03 [done] `buildAltText`, `buildArchiveAltText` and `cityHashtag` in `src/tenders/content/caption.ts` (at most 400 characters, the title shortened first; a paid teaser names no entity); the first line "⚡ <type> | <sector> | <city>" and the city hashtag, the 📍 line gone (free and paid; archive and digest unchanged). `posts.alt_text` (schema step 5, `src/engine/db/steps.ts`, `src/engine/posts/posts.ts`): written by `src/tenders/day-posts.ts` (a swap writes the new tender's) and `src/tenders/archive-post.ts`; a new image or the admin's own image keeps it, as it describes the post (ADR-053). Sent by `src/engine/publish/facebook.ts` (`alt_text_custom` on the post and the story photo), `instagram.ts` (`alt_text` on a post, none on a story: the API takes none), `linkedin.ts` (the image editor's alternative text, never in the way: a failure is logged and the post goes on). Shown read-only under the captions on the board (`src/engine/board/page.ts`). Telegram and WhatsApp take no alt text: unchanged. Tests: `npm test` ("CNT-14" in `test/caption.test.ts`, `facebook`, `instagram`, `linkedin`, `posts`, `database`, `day-posts`, `archive-post`, `board`). Not yet: the live check on Facebook, and LinkedIn's field names read from the real page, both waiting on the supervisor's go (the page is public)
 - 2026-12-03 [fix] Review batch 59: LinkedIn's alt text panel is left by Cancel once its button was clicked, whatever its field is named, so the post goes on (RV59-01); the 400-character limit shortens the parts in turn and never cuts the deadline, the paid line or "مناقصات مصر", and the archive's leaves its last sectors out (RV59-02). Test: `npx vitest run test/linkedin.test.ts test/caption.test.ts`
 - 2026-12-03 [approved] the supervisor, by merging pull request #58 (into `FIX-09-image-less-line`, stacked); it reaches main with this branch, the batch 59 fixes included. The live check on Facebook and LinkedIn still waits on the supervisor's go
+
+## CNT-15 · A new design for every post: less on the image, a call to comment
+> status: todo | priority: P1 | layer: core | size: L | phase: 6 | depends: EXT-04
+
+The supervisor on 2026-12-04 (S18), after the EXT-04 samples: the posts' and the stories' templates and the educational posts all need a better design. Giving every detail lowers engagement, so the post shows less and invites the viewer to comment for the rest (ADR-058).
+
+- [x] Three design directions (tender post and story, paid teaser, archive, educational post) as samples (`data/samples/directions/`)
+- [ ] All three directions kept (ADR-060): `POST_DESIGN` = `A` | `B` | `C` | `rotate` (default `rotate`, in turn post by post); each post records its design, and the board shows it
+- [ ] Every direction in every template, feed and story: the image shows a short hook, the city and the deadline, nothing more (no entity, deposit or booklet price); the WhatsApp number in the caption only
+- [ ] No "مشترك" / "للمشتركين" wording on any image or caption; a paid teaser simply shows less
+- [ ] Captions shorter: the hook, a few lines, a call to comment, and the link, always kept and short (EXT-05 for the archive)
+- [ ] Numbers and dates still from the API only, in the template's text (ADR-003); alt text follows the new content (CNT-14)
+- [ ] The archive post: a word that fits every kind of announcement ("فرصة", not "مناقصة"), its top sectors by name and only a count for the rest ("و18 قطاع تاني", from the API), and "القائمة كاملة متاحة دلوقتي على موقعنا" instead of "أرشيف اليوم جاهز"
+- [ ] Samples approved by the supervisor (`npm run feed:samples`)
+
+Assumption: the subscription lessons of EXT-04 may still say "اشترك" (they are about the subscription); only the "للمشتركين" labels go. To confirm with the samples.
+Assumption: the call to comment is an invitation the admin answers by hand for now; an automatic reply is not asked for (the supervisor kept the link in every post instead).
+
+#### Log
+- 2026-12-04 [created] From the supervisor's conversation (S18)
+- 2026-12-04 [decision] ADR-058: less on the image (hook, city, deadline), a call to comment, the link always kept and short, no subscriber wording
+- 2026-12-04 [decision] ADR-060: the three directions (A the photo leads, B the deadline leads, C the opportunity ticket) are all kept and taken in turn, or one fixed by `POST_DESIGN`; compared by clicks (CNT-18); the WhatsApp number leaves the image
+- 2026-12-04 [note] The supervisor on the archive post: a general word for every kind of announcement instead of "مناقصة", only a count for the sectors after the top ones, and a better line than "أرشيف اليوم جاهز" (for example "القائمة متاحة الآن على موقعنا")
+
+## CNT-16 · The post image's mode as a setting: all AI, AI scene, or the template
+> status: todo | priority: P2 | layer: core | size: M | phase: 6 | depends: CNT-15
+
+The supervisor on 2026-12-04 (S18): since the image is already made with AI (CNT-09), it could make the whole image, the current system staying for when AI is off or unavailable; a setting, so it can be changed if the AI writes something wrong, as the admin reviews every post anyway (ADR-059).
+
+- [ ] `IMAGE_MODE`: `full` (the AI makes the whole image, its text included, from the post's API values), `scene` (the AI makes the scene, the template writes the text), `template` (the template with a library image)
+- [ ] AI off, failing or over `OPENAI_IMAGES_PER_DAY`: the template with a library image, and the board says so (ADR-026)
+- [ ] The board shows which mode made each image, so the admin checks an AI-written image's text before approving
+- [ ] Feed and story; the story's own size and safe areas
+- [ ] Tests per mode and for each fallback (CNT-16)
+
+Assumption: the default is `scene`, as it keeps the numbers exact; to confirm with the samples.
+
+#### Log
+- 2026-12-04 [created] From the supervisor's conversation (S18)
+- 2026-12-04 [decision] ADR-059: the image and the caption modes are settings; an AI-written text is checked by the admin's review; the templates are the fallback
+
+## CNT-17 · The caption's mode as a setting: written by AI, or the templates
+> status: todo | priority: P2 | layer: core | size: M | phase: 6 | depends: CNT-15
+
+The supervisor on 2026-12-04 (S18): the caption written by AI too, as a setting (ADR-059).
+
+- [ ] `CAPTION_MODE`: `ai` (an AI writes the caption from the post's API values and the approved style of CNT-15) or `template` (the current builders)
+- [ ] AI off or failing: the template caption, and the board says so
+- [ ] The program, not the AI, adds the link, the WhatsApp line, the follow line (CNT-11) and the hashtags, and checks each platform's caption length
+- [ ] Every platform's caption, Telegram's without hashtags; the alt text stays the program's (CNT-14)
+- [ ] Tests per mode and for the fallback (CNT-17)
+
+Assumption: the same OpenAI key as the images (`OPENAI_API_KEY`), a text model chosen when the card starts and recorded in an ADR.
+
+#### Log
+- 2026-12-04 [created] From the supervisor's conversation (S18)
+- 2026-12-04 [decision] ADR-059: the caption's mode is a setting; the templates are the fallback
+
+## CNT-18 · Compare the designs by their clicks
+> status: todo | priority: P3 | layer: core | size: S | phase: 6 | depends: CNT-15, EXT-06
+
+The supervisor on 2026-12-04 (S18): the three directions are taken in turn and the best is found by the clicks on the posts' short links (ADR-060).
+
+- [ ] Each published post's design is known by its tender (CNT-15 records it)
+- [ ] The weekly report (EXT-02) shows the clicks per design over the week, from EXT-06's clicks per tender, with the number of posts of each, so a design with fewer posts is not judged by its total
+- [ ] Tests (CNT-18)
+
+Assumption: a few weeks of posts are needed before a difference means something; the report gives the counts, the supervisor decides when to fix one design with `POST_DESIGN`.
+
+#### Log
+- 2026-12-04 [created] From the supervisor's conversation (S18)
+- 2026-12-04 [decision] ADR-060: the designs are compared by link clicks from EXT-06

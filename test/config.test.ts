@@ -27,6 +27,7 @@ describe('ENV-01 settings', () => {
       dailyLimits: { instagram: 10, linkedin: 2, whatsapp: 2 },
       paidEvery: 3,
       archive: { platforms: ['telegram', 'facebook', 'instagram', 'linkedin', 'whatsapp'], from: '08:00', until: '15:00', minTenders: 50 },
+      education: { platforms: ['telegram', 'facebook', 'instagram'], weekday: 2, time: '12:00', url: 'https://tenderegypt.com', dailyCost: null },
       digestSize: 5,
       skippedTenderTypes: ['استدراك', 'نتيجة'],
       telegram: null,
@@ -257,22 +258,34 @@ describe('PUB-04 the daily limit settings (ADR-039)', () => {
       'DAILY_LIMIT_LINKEDIN is 1, but linkedin gets 2 posts a day (POSTS_PER_DAY_LINKEDIN, the archive post): raise it, or post less there',
     );
     // Telegram's 09:00 digest is a post of its own.
-    expect(errorOf({ DAILY_LIMIT_TELEGRAM: '4' })).toContain('DAILY_LIMIT_TELEGRAM is 4, but telegram gets 5 posts a day (POSTS_PER_DAY_TELEGRAM, the digest, the archive post)');
-    expect(errorOf({ DAILY_LIMIT_TELEGRAM: '5' })).toBe('');
+    expect(errorOf({ DAILY_LIMIT_TELEGRAM: '4', EDUCATION_PLATFORMS: 'none' })).toContain('DAILY_LIMIT_TELEGRAM is 4, but telegram gets 5 posts a day (POSTS_PER_DAY_TELEGRAM, the digest, the archive post)');
+    expect(errorOf({ DAILY_LIMIT_TELEGRAM: '5', EDUCATION_PLATFORMS: 'none' })).toBe('');
     // Without the archive there, one post fits under 1.
     expect(loadConfig({ ...valid, DAILY_LIMIT_LINKEDIN: '1', ARCHIVE_PLATFORMS: 'telegram,facebook,instagram,whatsapp' }, root).dailyLimits.linkedin).toBe(1);
-    expect(errorOf({ DAILY_LIMIT_INSTAGRAM: '6', POSTS_PER_DAY_INSTAGRAM: '3', ARCHIVE_PLATFORMS: 'telegram' })).toBe('');
+    expect(errorOf({ DAILY_LIMIT_INSTAGRAM: '6', POSTS_PER_DAY_INSTAGRAM: '3', ARCHIVE_PLATFORMS: 'telegram', EDUCATION_PLATFORMS: 'none' })).toBe('');
   });
 
   it('EXT-01 counts each Instagram and Facebook post twice, with its story (ADR-052)', () => {
-    expect(errorOf({ DAILY_LIMIT_INSTAGRAM: '7' })).toContain(
+    const noLessons = { EDUCATION_PLATFORMS: 'none' };
+    expect(errorOf({ ...noLessons, DAILY_LIMIT_INSTAGRAM: '7' })).toContain(
       'DAILY_LIMIT_INSTAGRAM is 7, but instagram gets 8 posts a day (POSTS_PER_DAY_INSTAGRAM, the archive post, each with its story): raise it, or post less there',
     );
-    expect(errorOf({ DAILY_LIMIT_INSTAGRAM: '8' })).toBe('');
-    expect(errorOf({ DAILY_LIMIT_FACEBOOK: '6', ARCHIVE_PLATFORMS: 'telegram' })).toBe('');
-    expect(errorOf({ DAILY_LIMIT_FACEBOOK: '5', ARCHIVE_PLATFORMS: 'telegram' })).toContain('DAILY_LIMIT_FACEBOOK is 5, but facebook gets 6 posts a day');
+    expect(errorOf({ ...noLessons, DAILY_LIMIT_INSTAGRAM: '8' })).toBe('');
+    expect(errorOf({ ...noLessons, DAILY_LIMIT_FACEBOOK: '6', ARCHIVE_PLATFORMS: 'telegram' })).toBe('');
+    expect(errorOf({ ...noLessons, DAILY_LIMIT_FACEBOOK: '5', ARCHIVE_PLATFORMS: 'telegram' })).toContain('DAILY_LIMIT_FACEBOOK is 5, but facebook gets 6 posts a day');
     // The digest has no image, so no story: Telegram's count does not double.
-    expect(errorOf({ DAILY_LIMIT_TELEGRAM: '5' })).toBe('');
+    expect(errorOf({ ...noLessons, DAILY_LIMIT_TELEGRAM: '5' })).toBe('');
+  });
+
+  it('EXT-04 counts the weekly educational post on its platforms, with its story (ADR-057)', () => {
+    // Instagram's default 10 is its 3 posts, the archive and the educational post, each with its story.
+    expect(errorOf({})).toBe('');
+    expect(errorOf({ DAILY_LIMIT_INSTAGRAM: '9' })).toContain(
+      'DAILY_LIMIT_INSTAGRAM is 9, but instagram gets 10 posts a day (POSTS_PER_DAY_INSTAGRAM, the archive post, the weekly educational post, each with its story): raise it, or post less there',
+    );
+    expect(errorOf({ DAILY_LIMIT_FACEBOOK: '8' })).toContain('DAILY_LIMIT_FACEBOOK is 8, but facebook gets 10 posts a day');
+    expect(errorOf({ DAILY_LIMIT_FACEBOOK: '8', EDUCATION_PLATFORMS: 'telegram,instagram' })).toBe('');
+    expect(errorOf({ DAILY_LIMIT_TELEGRAM: '5' })).toContain('telegram gets 6 posts a day (POSTS_PER_DAY_TELEGRAM, the digest, the archive post, the weekly educational post)');
   });
 });
 
@@ -409,6 +422,46 @@ describe('CNT-08 archive post settings', () => {
     ] as const) {
       expect(() => loadConfig({ ...valid, ...env }, root), JSON.stringify(env)).toThrow(problem);
     }
+  });
+});
+
+describe('EXT-04 the educational post settings (ADR-057)', () => {
+  it('EXT-04 reads the platforms in the usual order, the weekday, the time, the link and the cost a day', () => {
+    const config = loadConfig(
+      { ...valid, EDUCATION_PLATFORMS: ' Instagram, telegram ', EDUCATION_DAY: ' Saturday ', EDUCATION_TIME: '08:00', EDUCATION_URL: 'https://www.tenderegypt.com/ar/pricing', EDUCATION_DAILY_COST: ' 7 ' },
+      root,
+    );
+    expect(config.education).toEqual({ platforms: ['telegram', 'instagram'], weekday: 6, time: '08:00', url: 'https://www.tenderegypt.com/ar/pricing', dailyCost: 7 });
+    expect(loadConfig({ ...valid, EDUCATION_PLATFORMS: 'none', EDUCATION_DAY: 'sunday' }, root).education).toMatchObject({ platforms: [], weekday: 0 });
+  });
+
+  it('EXT-04 refuses an unknown platform or day, a time before 08:00, a link that is not http and a cost out of range', () => {
+    for (const [env, problem] of [
+      [{ EDUCATION_PLATFORMS: 'telegram,twitter' }, /EDUCATION_PLATFORMS .*twitter/],
+      [{ EDUCATION_PLATFORMS: ',,,' }, /EDUCATION_PLATFORMS must name at least one platform, or be "none", got ",,,"/],
+      [{ EDUCATION_DAY: 'tues' }, /EDUCATION_DAY .*tues/],
+      [{ EDUCATION_TIME: '7:30' }, /EDUCATION_TIME must be a time like 08:00/],
+      [{ EDUCATION_TIME: '07:59' }, /EDUCATION_TIME must be 08:00 or later/],
+      [{ EDUCATION_URL: 'tenderegypt.com' }, /EDUCATION_URL/],
+      [{ EDUCATION_DAILY_COST: '0' }, /EDUCATION_DAILY_COST must be a whole number from 1 to 1000/],
+      [{ EDUCATION_DAILY_COST: '9.5' }, /EDUCATION_DAILY_COST must be a whole number from 1 to 1000/],
+    ] as const) {
+      expect(() => loadConfig({ ...valid, ...env }, root), JSON.stringify(env)).toThrow(problem);
+    }
+  });
+});
+
+describe('EXT-04 review batch 64', () => {
+  it('EXT-04 RV64-04: the educational post goes only to Telegram, Facebook and Instagram, whatever the limits', () => {
+    for (const p of ['linkedin', 'whatsapp']) {
+      expect(() => loadConfig({ ...valid, EDUCATION_PLATFORMS: `telegram,${p}`, DAILY_LIMIT_LINKEDIN: '9', DAILY_LIMIT_WHATSAPP: '9' }, root)).toThrow(
+        `EDUCATION_PLATFORMS must name platforms from telegram, facebook, instagram (ADR-057), or be "none", got "${p}"`,
+      );
+    }
+  });
+
+  it('EXT-04 RV64-05: a list with no platform in it is refused, not read as "none"', () => {
+    for (const text of [',,,', ' , ']) expect(() => loadConfig({ ...valid, EDUCATION_PLATFORMS: text }, root)).toThrow(/EDUCATION_PLATFORMS must name at least one platform/);
   });
 });
 

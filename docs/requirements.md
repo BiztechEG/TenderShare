@@ -26,6 +26,8 @@ Every requirement of TenderShare with a stable ID. Format: [conventions.md](conv
 | S14 | The supervisor's message: Facebook shows the program's images with its own alt text ("May be an image of text") | 2026-12-02 |
 | S15 | The supervisor's message: a post whose time passed is given a new time platform by platform; it should be one choice for all platforms at once | 2026-12-03 |
 | S16 | Conversation with the supervisor on EXT-02: the weekly report goes out with posts first; the clicks need an endpoint in both sites, a card of its own | 2026-12-04 |
+| S17 | Conversation with the supervisor on EXT-04: a weekly educational post on three platforms, the subscription's benefits in the library, and a cost a day instead of the price | 2026-12-04 |
+| S18 | Conversation with the supervisor after the EXT-04 samples: every post's design redone, fewer details and a call to comment, no subscriber wording, the image and the caption made by AI as settings, every link short; the three design directions taken in turn and compared by clicks | 2026-12-04 |
 
 ## SRC · Site data API
 
@@ -58,6 +60,10 @@ Every requirement of TenderShare with a stable ID. Format: [conventions.md](conv
 | CNT-12 | The site's sector names are corrected in both systems by the supervisor (spelling, `و` joined to the next word); the program follows the corrected names with no gap: its sector wording, sector images and contract check know both the old and the corrected name of each sector | change | S12 | agreed |
 | CNT-13 | A free tender's opening sentence reads "<type> من <entity> لـ<title>" with no "طارح/طارحة", and a leading "عملية" is dropped from the title | change | S12 | agreed |
 | CNT-14 | Every image the program publishes carries its own alt text, written from the post's values from the API, wherever the platform lets it be set (Facebook, Instagram, LinkedIn, and the stories), instead of the platform's guess ("May be an image of text"); plus the search improvements the posts can take | feature | S14 | agreed |
+| CNT-15 | Every post's design is redone (tender post and story, paid teaser, archive, educational post): the image shows only a short hook, the city and the deadline; the caption gives less and invites comments, the link always kept and short; no "مشترك" wording; three design directions, all kept and taken in turn or one fixed by a setting | change | S18 | agreed |
+| CNT-16 | The post image's mode is a setting: the whole image made by AI with its text (the admin reviews it), an AI scene with the text written by the template, or the template with a library image; with AI off, failing or over its daily cap, the template | feature | S18 | agreed |
+| CNT-17 | The caption's mode is a setting: written by AI from the post's values, or the current templates; with AI off or failing, the template | feature | S18 | agreed |
+| CNT-18 | The three designs are compared by the clicks on their posts' short links, so the supervisor can keep the best one | feature | S18 | agreed |
 
 ## APR · Approval
 
@@ -95,6 +101,6 @@ Every requirement of TenderShare with a stable ID. Format: [conventions.md](conv
 | EXT-01 | Story design (1080×1920) and story publishing | feature | S2 | agreed |
 | EXT-02 | A weekly report to the admin on Telegram: posts and clicks per platform and sector | feature | S2 | agreed |
 | EXT-03 | Click tracking: `/s/{id}` records the platform a visitor came from, in both site systems | feature | S2 | agreed |
-| EXT-04 | Educational posts from a fixed content library | feature | S2 | agreed |
+| EXT-04 | Educational posts from a fixed content library: tips on tenders and the subscription's benefits (a cost a day, never the price), one a week (S17) | feature | S2, S17 | agreed |
 | EXT-05 | The archive post's link is a short, tracked link like the tenders' (`/s/…?s=<platform>`), in both site systems; deferred by the supervisor on 2026-12-01 | feature | S12 | agreed |
 | EXT-06 | The sites answer the clicks recorded in `social_clicks` through the API (`GET /api/social/clicks`), the same in both systems; the weekly report (EXT-02) adds them | feature | S16 | agreed |

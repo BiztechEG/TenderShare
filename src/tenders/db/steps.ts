@@ -126,5 +126,19 @@ export const TENDERS_SCHEMA: SchemaOwner = {
         at TEXT NOT NULL
       );`,
     },
+    {
+      step: 9,
+      name: 'lesson_weeks',
+      // Each educational post's weekday (EXT-04, ADR-057), by its Cairo day, so a week gets one at most: `posted` with
+      // its lesson and post, or `missed` with why. The next post takes the lesson after the last posted one.
+      sql: `CREATE TABLE lesson_weeks (
+        day TEXT PRIMARY KEY,
+        outcome TEXT NOT NULL CHECK (outcome IN ('posted', 'missed')),
+        lesson TEXT,
+        post_id INTEGER,
+        reason TEXT,
+        at TEXT NOT NULL
+      );`,
+    },
   ],
 };

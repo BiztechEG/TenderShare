@@ -8,6 +8,7 @@ import { longDate, text } from './content/caption.ts';
 import { sectorKey } from './content/sector-names.ts';
 import { addDays, inCairo } from './dates.ts';
 import { DIGEST_KIND, TENDER_ITEM } from './day-posts.ts';
+import { LESSON_KIND } from './lesson-post.ts';
 
 export interface WeeklyReportOptions {
   db: Db;
@@ -34,7 +35,7 @@ export const WEEKLY_REPORT_PATTERN = '0 * * * *';
 const REPORT_HOUR = 10;
 const NO_SECTOR = 'من غير قطاع';
 /** A feed post's kind in the per-platform line, in this order; another kind is named as it is */
-const KIND_NAMES: Readonly<Record<string, string>> = { free: 'مجانية', paid: 'مدفوعة', [DIGEST_KIND]: 'ملخص', [ARCHIVE_KIND]: 'أرشيف' };
+const KIND_NAMES: Readonly<Record<string, string>> = { free: 'مجانية', paid: 'مدفوعة', [DIGEST_KIND]: 'ملخص', [ARCHIVE_KIND]: 'أرشيف', [LESSON_KIND]: 'تعليمي' };
 export const CLICKS_LINE = 'الكليكات: لسه مش بتتعد في التقرير، هتتضاف لما الموقع يبعتها.';
 
 /** The week the latest report is about, by Cairo dates: its Sunday (the report's day) and the seven days before it */

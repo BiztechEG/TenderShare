@@ -45,6 +45,7 @@ description: Requirements from docs/requirements.md, EXT module. After the first
 - 2026-12-04 [note] The clicks live in the sites' `social_clicks` and no API answers them, while TenderShare may not read a site's database (ADR-003). The supervisor chose the posts now and the clicks as a card of their own: EXT-06
 - 2026-12-04 [decision] ADR-056: Sunday 10:00 (or the next hourly check that week; once a week, the first start's week skipped), the seven days before by publish time, per platform (post and story apart, feeds by kind) and per sector (tender posts, each once); clicks not counted yet
 - 2026-12-04 [done] `src/tenders/weekly-report.ts`: an hourly job (and a check at start) sends, from Sunday 10:00, the seven days before (Sunday to Saturday, Cairo) to the admin's chats: per platform the targets published in the week (by their published event; feed posts by kind, stories apart), per sector the free and paid posts that went out, each once (sector from `tenders.record`, current name), and a line that clicks are not counted yet; each week once (`weekly_reports`, tenders schema step 8), the first start's week skipped, one that reached no chat sent again within the hour. The engine gives `posts.publishedBetween`; the bot and the program give `tell` (a plain message, no ⚠️; the log with the bot off). Files: `src/tenders/weekly-report.ts` (new), `src/tenders/db/steps.ts`, `src/engine/posts/posts.ts`, `src/engine/telegram/bot.ts`, `src/program.ts`, `src/main.ts`, ADR-056, overview; tests `test/weekly-report.test.ts` (new), `approval-bot`, `daily-fetch` ("EXT-02"). Test: `npm test`; live: the first report on Sunday 2026-12-06 at 10:00
+- 2026-12-04 [note] The supervisor merged pull request #64 (`f40bd96`); the live criterion waits on the first report, Sunday 2026-12-06 10:00, after the program is restarted from `main`
 
 ## EXT-03 · Click tracking in both sites
 > status: done | priority: P1 | layer: core | size: M | phase: 4 | depends: SRC-02
@@ -77,12 +78,27 @@ A change in both sites, the old one first (ADR-003). Moved to the publishing pha
 - 2026-12-01 [approved] The supervisor approved it as done, after phase 4's live test on all five platforms
 
 ## EXT-04 · Educational posts
-> status: todo | priority: P3 | layer: core | size: M | phase: 6 | depends: APR-01
+> status: done | priority: P3 | layer: core | size: M | phase: 6 | depends: APR-01
 
-- [ ] A fixed content library; its posts go through the same board and approval
+The supervisor's choices on 2026-12-04 (S17): Claude drafts the library and the supervisor approves it; one post a week on a set day and time; Telegram, Facebook and Instagram; a new design in the site's brand with its story; the library also gives the subscription's benefits, and a number only as a cost a day, never the price (ADR-057).
+
+- [x] A fixed content library; its posts go through the same board and approval
+- [x] The library has tips on tenders and the subscription's real benefits (only what both site systems give); no price, a cost a day only from `EDUCATION_DAILY_COST`
+- [x] One post a week on `EDUCATION_DAY` at `EDUCATION_TIME`, on `EDUCATION_PLATFORMS`, with its story; the library cycles, a missed week keeps its lesson
+- [x] The supervisor approved the library's texts
+- [x] The supervisor approved the design's samples: moved to CNT-15 with the new designs, approved there on 2026-12-04
 
 #### Log
 - 2026-11-23 [created]
+- 2026-12-04 [start] branch EXT-04-educational-posts, from EXT-02-weekly-report (its schema step 8 and ADR-056 come first)
+- 2026-12-04 [decision] ADR-057: one lesson a week from a fixed library (tips and the subscription's real benefits), Telegram, Facebook and Instagram by default, a cost a day from a setting and never the price
+- 2026-12-04 [issue] the live `.env` has `DAILY_LIMIT_FACEBOOK=8`; with the educational post Facebook gets 10 on its weekday (3 posts, the archive and the lesson, each with its story), so the settings check refuses to start until it is 10 or more, or Facebook leaves `EDUCATION_PLATFORMS`: the supervisor's choice
+- 2026-12-04 [note] After the samples the supervisor asked for every design to be redone (S18, CNT-15): the lesson design and its samples approval move to CNT-15; the library's texts still wait on the supervisor here
+- 2026-12-04 [note] the supervisor chose to raise it: the live `.env` now has `DAILY_LIMIT_FACEBOOK=10`, and the settings load
+- 2026-12-04 [done] Weekly educational post: a 12-lesson library (7 tips, 5 subscription benefits, one with the cost a day), its design and story, one `lesson` post a week through the same approval, settings `EDUCATION_*`, the daily limits counting it. Files: `src/tenders/content/lessons.ts`, `src/tenders/lesson-post.ts`, `src/tenders/render/lesson.ts`, `templates/lesson.html`, `templates/story-lesson.html`, `src/config.ts`, `src/main.ts`, `src/tenders/kinds.ts`, `src/tenders/db/steps.ts` (step 9 `lesson_weeks`), `src/tenders/weekly-report.ts`, `src/tenders/render/samples.ts`, `.env.example`, ADR-057, overview. Test: `npm test` (`test/lesson-post.test.ts`, config, weekly report); `npm run feed:samples` and look at `data/samples/lesson-*.png` and `story-lesson-*.png`; live: set `EDUCATION_DAY` to today and a time an hour or more ahead, start the program after 07:00, and the post is on the board for approval. Waits on the supervisor: the library's texts and the samples
+- 2026-12-04 [note] The supervisor approved the library's texts. `EDUCATION_DAILY_COST` not given yet: while it is empty the lesson with the cost a day is left out; `EDUCATION_URL` stays `https://tenderegypt.com`
+- 2026-12-05 [fix] Review batch 64: a lesson post can be recorded on the restore page and counts as its week's (RV64-01); one post a week by the Cairo week, Sunday to Saturday, even after `EDUCATION_DAY` changes (RV64-02); a weekday the program was stopped is recorded missed at the next check (RV64-03); `EDUCATION_PLATFORMS` takes only Telegram, Facebook and Instagram (RV64-04) and refuses a list with none in it (RV64-05). Files: `src/tenders/lesson-post.ts`, `src/tenders/restore-items.ts`, `src/config.ts`, their tests. Test: `npx vitest run test/lesson-post.test.ts test/restore.test.ts test/config.test.ts`
+- 2026-12-05 [approved] the supervisor, merge of PR #65 after the triage of batch 64
 
 ## EXT-05 · A short, tracked link for the archive post
 > status: todo | priority: P3 | layer: core | size: M | phase: 6 | depends: EXT-03, CNT-08
@@ -94,6 +110,7 @@ A review of the first day's posts (S12): the archive post's link is the site's l
 
 #### Log
 - 2026-12-01 [created] From the review of the first day's posts (S12); deferred by the supervisor
+- 2026-12-04 [note] The supervisor asks for every post's link to be short (S18, ADR-058): the tender links already are (`/s/<id>?s=<platform>`), the archive's is the long one, so this card comes with CNT-15
 
 ## EXT-06 · Clicks through the API, in both sites
 > status: todo | priority: P3 | layer: core | size: M | phase: 6 | depends: EXT-02, EXT-03
@@ -102,8 +119,10 @@ A change in both sites, the old one first (ADR-003). Split out of EXT-02 by the 
 
 - [ ] Both site systems answer `GET /api/social/clicks` the same way: the clicks recorded in `social_clicks` over a date range, counted per platform and per sector, free and paid apart, preview bots apart; `docs/specs/api-contract.md` updated and `npm run contract:check` covers it
 - [ ] The weekly report (EXT-02) shows last week's clicks per platform and per sector from it
+- [ ] The answer can also count the clicks per tender, so the program compares its designs (CNT-18, ADR-060)
 - [ ] Assumption: the new system counts the website's clicks only once FIX-04 (FE-40) ships; the report says which system answered
 
 #### Log
 - 2026-12-04 [created] From EXT-02 (S16)
 - 2026-12-04 [decision] ADR-056: clicks only through `GET /api/social/clicks` in both sites, never from `social_clicks`
+- 2026-12-04 [note] The supervisor wants the three designs compared by clicks (S18, ADR-060): the clicks per tender are needed too (CNT-18)
