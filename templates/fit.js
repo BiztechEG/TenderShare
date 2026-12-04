@@ -10,6 +10,7 @@
 //           with "…" until it fits, so one long name never costs the day's post (RV22-03)
 //   .zone   a part of the page: none may overlap another or leave the page
 //   .box    a part whose content must fit inside it
+//   .site   the site's address: kept inside its zone, else the post is refused (RV63-04)
 // Returns { titleLines, problems }; titleLines is 0 without a title.
 window.fitPost = () => {
   const problems = [];
@@ -30,13 +31,18 @@ window.fitPost = () => {
   };
   const all = (selector) => [...document.querySelectorAll(selector)].filter((el) => el.offsetParent !== null || el === document.body);
   const overflowing = () => all('.box').some((box) => box.scrollHeight > box.clientHeight + 1);
+  const outside = (el, around) => {
+    const [r, z] = [el.getBoundingClientRect(), around.getBoundingClientRect()];
+    return r.left < z.left - 1 || r.right > z.right + 1;
+  };
+  const spilling = () => all('.site').some((site) => outside(site, site.closest('.zone') ?? document.body));
   const overlapping = () => {
     const page = { width: innerWidth, height: innerHeight };
     const rects = all('.zone').map((el) => el.getBoundingClientRect());
     if (rects.some((r) => r.top < -1 || r.left < -1 || r.bottom > page.height + 1 || r.right > page.width + 1)) return true;
     return rects.some((a, i) => rects.slice(i + 1).some((b) => a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1));
   };
-  const crowded = () => overflowing() || overlapping();
+  const crowded = () => overflowing() || overlapping() || spilling();
 
   for (const el of all('.one')) {
     shrink(el, Number(el.dataset.min || 22), () => wide(el));

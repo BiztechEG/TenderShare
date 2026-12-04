@@ -235,6 +235,14 @@ describe('CNT-15 fitting the hook', () => {
     expect(seen.split).toEqual([]);
   });
 
+  it.each(DESIGNS)("design %s: refuses a site's address too long for its line rather than let it leave the post (RV63-04, second read)", async (design) => {
+    const long = example({ public_url: `https://${'tenders'.repeat(24)}.example.com/s/184233` });
+    for (const [html, size] of [[feedHtml(long, { image: null, design }), FEED_SIZE], [storyHtml(long, { image: null, design }), STORY_SIZE]] as const) {
+      const { fit } = await fitted(browser, html, size);
+      expect(fit.problems).toContain("the post's parts do not fit its page");
+    }
+  });
+
   it.each(DESIGNS)('design %s: shows a long city and the deadline whole (RV14-04)', async (design) => {
     const { fit, seen } = await fitted(browser, feedHtml(example({ city: LONG_CITY }), { image: null, design }));
     expect(fit.problems).toEqual([]);

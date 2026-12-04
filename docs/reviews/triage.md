@@ -68,7 +68,7 @@
 | 60 | APR-10 (branch `APR-10-one-new-time`, commit `aa07474`) | Codex (default model) | triaged: 2 accepted and fixed (FIX-10 for the same gaps in older code) |
 | 61 | FIX-08 and FIX-10 (branches `FIX-08-test-env` and `FIX-10-own-time-approval`, commits `0d4775b` and `6b4877a`) | Codex (default model) | triaged: no findings |
 | 62 | FIX-11 (branch `FIX-11-whatsapp-reload`, commit `50cb6a8`) | Codex (default model) | triaged: 1 accepted and fixed |
-| 63 | CNT-15 and SRC-09's split (branch `CNT-15-new-post-designs`, commit `c52e224`) | Codex (default model) | triaged: 6 accepted and fixed |
+| 63 | CNT-15 and SRC-09's split (branch `CNT-15-new-post-designs`, commit `c52e224`) | Codex (default model), run twice | triaged: 7 accepted and fixed, 1 accepted in part |
 | 64 | EXT-04 (branch `EXT-04-educational-posts`, PR #65) | Codex (default model) | triaged: 5 accepted and fixed |
 
 <!-- One section per batch:
@@ -767,6 +767,13 @@ No findings. The reviewer confirmed that FIX-08's `runMain` reads neither the re
 | RV63-04 | accepted and fixed | True: `overflow-wrap: anywhere` let a long word or number break between lines. Removed from `.hook` and `.v.wrap`; `fit.js` refuses a hook still wider than its box after shrinking. An archive's sector chip is `v cut`: after shrinking and wrapping it is cut letter by letter with "…", so one long name never costs the day's post (RV22-03). Test "RV63-04" in `test/feed.test.ts` (every design, feed and story): no word of the hook or the values spans two line tops, by the characters' positions; it failed before the fix |
 | RV63-05 | accepted and fixed | True: the educational caption had no call to comment. `LESSON_QUESTIONS`: one question per topic, on Facebook, Instagram and LinkedIn only, not on Telegram or WhatsApp, as the tender and archive captions (`src/tenders/content/lessons.ts`). New wording for the supervisor to see |
 | RV63-06 | accepted and fixed | True: the "full-details" lesson's intro said "المشترك". New intro: "لما تشوف المناقصة كلها مش جزء منها، تقرر بسرعة تدخل ولا لأ."; a test checks every lesson's caption and image in every design for "مشترك" (`test/lesson-post.test.ts`). New wording for the supervisor to see |
+
+The batch ran twice at 01:00 by mistake, once from the live folder and once from the review worktree, on the same scope. The table above triages the worktree's report (`batch-63.md`); the live folder's (`batch-63-second.md`) found RV63-01, -02, -03, -05 and -06 again in other words, and two findings of its own:
+
+| Finding | Verdict | What was done |
+|---|---|---|
+| RV63-04 (second report) | accepted and fixed | True: the site's address is no fitted text and no zone of its own, so an address too long for its line left the post sideways (design A) without a problem. `fit.js` now refuses a post whose `.site` leaves its zone (`spilling`, part of `crowded`); a check of every zone's width was tried and dropped, as design C's ticket notches leave it on purpose. Test in `test/feed.test.ts` ("too long for its line", every design, feed and story); it failed before the fix. The address is the site's host, so in practice it fits or never does |
+| RV63-07 | accepted in part | The archive's short link is EXT-05's, as CNT-15's criterion says ("EXT-05 for the archive"): it needs a short archive link in both sites (old first, ADR-003), so it is not CNT-15's code. But EXT-05's note "this card comes with CNT-15" read as if it were done with it: a new note on EXT-05 says it is its own card, still to do, in the queue after CNT-15 |
 
 ## Batch 64: EXT-04, the weekly educational post
 
