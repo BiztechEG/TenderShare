@@ -364,3 +364,25 @@ describe('APR-05 what the board needs from the posts', () => {
     expect(posts.get(id)!.revision).toBe(1);
   });
 });
+
+describe('CNT-14 a post keeps its alt text (ADR-053)', () => {
+  const ALT = 'مناقصة عامة من الهيئة القومية للأنفاق لتوريد أجهزة كمبيوتر. مناقصات مصر';
+
+  it('CNT-14 is saved with the post, trimmed; none when not given or empty', () => {
+    const { posts } = setup();
+    expect(posts.get(posts.create(ready({ altText: `  ${ALT} ` })))!.altText).toBe(ALT);
+    expect(posts.get(posts.create(ready()))!.altText).toBeNull();
+    expect(posts.get(posts.create(ready({ altText: '  ' })))!.altText).toBeNull();
+  });
+
+  it("CNT-14 a swap writes the new item's; a new image or the admin's own image keeps it", () => {
+    const { posts } = setup();
+    const id = posts.create(ready({ altText: ALT }));
+    posts.replaceContent(id, 1, { image: 'C:/x/1b.png' }, 'board', 'image regenerated');
+    expect(posts.get(id)!.altText).toBe(ALT);
+    posts.replaceContent(id, 2, { image: 'C:/x/own.png' }, 'board', 'own image');
+    expect(posts.get(id)!.altText).toBe(ALT);
+    posts.replaceContent(id, 3, { items: [{ kind: 'tender', id: '502' }], image: 'C:/x/502.png', altText: 'مناقصة 502. مناقصات مصر' }, 'board', 'item swapped');
+    expect(posts.get(id)).toMatchObject({ revision: 4, altText: 'مناقصة 502. مناقصات مصر' });
+  });
+});

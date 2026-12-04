@@ -289,16 +289,16 @@ A review of the first day's posts (S12): "مكتب الخبير... طارحة م
 - 2026-12-02 [approved] the supervisor, by merging pull request #50 (the sample caption included)
 
 ## CNT-14 · Alt text on every published image, and the posts' search wording
-> status: todo | priority: P2 | layer: core | size: M | phase: 4 | depends: CNT-02, PUB-02, PUB-03, PUB-04
+> status: done | priority: P2 | layer: core | size: M | phase: 4 | depends: CNT-02, PUB-02, PUB-03, PUB-04
 
 The supervisor's message on 2026-12-02 (S14): Facebook shows the program's images with its own guessed alt text, "May be an image of text". Every place that takes an alt text gets one, and the posts get whatever helps them be found.
 
-- [ ] Each post's alt text is written from its values from the API only (ADR-003): for a free tender its type, entity (or "جهة كبيرة", CNT-05), title, sector, city and deadline; for a paid teaser only its public fields; for the archive post its day, count and top sectors; ending with "مناقصات مصر"
-- [ ] It is kept with the post, shown on the board, and goes with every image the platform lets it set: Facebook's photo (`alt_text_custom`), Instagram's post (`alt_text`), LinkedIn's image (its "Alternative text" field in the browser publisher), and the stories where the API takes it (EXT-01)
-- [ ] It is made again with a new image, a swap or the admin's own image (APR-08); within each platform's alt text limit
-- [ ] Telegram and WhatsApp take no alt text: left as they are, said in the card's done line
-- [ ] Search wording: the caption's first line names what the tender is and where (sector and city) before anything else, and the hashtags take the city as well as the sector (assumption below)
-- [ ] Tests per platform: the alt text sent, its limit, and a post without one still published (CNT-14)
+- [x] Each post's alt text is written from its values from the API only (ADR-003): for a free tender its type, entity (or "جهة كبيرة", CNT-05), title, sector, city and deadline; for a paid teaser only its public fields; for the archive post its day, count and top sectors; ending with "مناقصات مصر"
+- [x] It is kept with the post, shown on the board, and goes with every image the platform lets it set: Facebook's photo (`alt_text_custom`), Instagram's post (`alt_text`), LinkedIn's image (its "Alternative text" field in the browser publisher), and the stories where the API takes it (EXT-01)
+- [x] It is made again with a new image, a swap or the admin's own image (APR-08); within each platform's alt text limit
+- [x] Telegram and WhatsApp take no alt text: left as they are, said in the card's done line
+- [x] Search wording: the caption's first line names what the tender is and where (sector and city) before anything else, and the hashtags take the city as well as the sector (assumption below)
+- [x] Tests per platform: the alt text sent, its limit, and a post without one still published (CNT-14)
 - [ ] Tried live on Facebook: the published image shows the program's alt text
 
 Assumption: "any SEO improvement" means the posts' own wording on the platforms (alt text, the first line, hashtags), not the site's pages; the site's link previews (title and image of `/s/{id}`) are site work and would be a card of their own. To confirm with the supervisor before the work starts.
@@ -306,3 +306,8 @@ Assumption: Instagram's `alt_text` and Facebook's `alt_text_custom` are checked 
 
 #### Log
 - 2026-12-02 [created] From the supervisor's message (S14)
+- 2026-12-03 [note] The supervisor confirmed the first assumption: the posts' own wording only (alt text, first line, hashtags), not the site's link previews. Meta's docs checked: `alt_text_custom` on a page photo, `alt_text` on an Instagram image post only (not stories)
+- 2026-12-03 [start] ADR-053. On `EXT-01-stories`'s working tree (EXT-01 and FIX-09 not committed; snapshot `refs/wip/before-cnt14` to commit CNT-14 apart)
+- 2026-12-03 [done] `buildAltText`, `buildArchiveAltText` and `cityHashtag` in `src/tenders/content/caption.ts` (at most 400 characters, the title shortened first; a paid teaser names no entity); the first line "⚡ <type> | <sector> | <city>" and the city hashtag, the 📍 line gone (free and paid; archive and digest unchanged). `posts.alt_text` (schema step 5, `src/engine/db/steps.ts`, `src/engine/posts/posts.ts`): written by `src/tenders/day-posts.ts` (a swap writes the new tender's) and `src/tenders/archive-post.ts`; a new image or the admin's own image keeps it, as it describes the post (ADR-053). Sent by `src/engine/publish/facebook.ts` (`alt_text_custom` on the post and the story photo), `instagram.ts` (`alt_text` on a post, none on a story: the API takes none), `linkedin.ts` (the image editor's alternative text, never in the way: a failure is logged and the post goes on). Shown read-only under the captions on the board (`src/engine/board/page.ts`). Telegram and WhatsApp take no alt text: unchanged. Tests: `npm test` ("CNT-14" in `test/caption.test.ts`, `facebook`, `instagram`, `linkedin`, `posts`, `database`, `day-posts`, `archive-post`, `board`). Not yet: the live check on Facebook, and LinkedIn's field names read from the real page, both waiting on the supervisor's go (the page is public)
+- 2026-12-03 [fix] Review batch 59: LinkedIn's alt text panel is left by Cancel once its button was clicked, whatever its field is named, so the post goes on (RV59-01); the 400-character limit shortens the parts in turn and never cuts the deadline, the paid line or "مناقصات مصر", and the archive's leaves its last sectors out (RV59-02). Test: `npx vitest run test/linkedin.test.ts test/caption.test.ts`
+- 2026-12-03 [approved] the supervisor, by merging pull request #58 (into `FIX-09-image-less-line`, stacked); it reaches main with this branch, the batch 59 fixes included. The live check on Facebook and LinkedIn still waits on the supervisor's go

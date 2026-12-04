@@ -11,7 +11,7 @@ import { adminActions } from '../src/engine/posts/actions.ts';
 import { createPosts, PostRefused, type Posts, type ReadyPost } from '../src/engine/posts/posts.ts';
 import { actionsByKind } from '../src/tenders/archive-post.ts';
 import type { Platform } from '../src/engine/platforms.ts';
-import { buildCaption, buildDigestCaption, followLine, SUBSCRIBE_LINE, trackedUrl } from '../src/tenders/content/caption.ts';
+import { buildAltText, buildCaption, buildDigestCaption, followLine, SUBSCRIBE_LINE, trackedUrl } from '../src/tenders/content/caption.ts';
 import { createDayPosts, DIGEST_KIND } from '../src/tenders/day-posts.ts';
 import { TENDERS_SCHEMA } from '../src/tenders/db/steps.ts';
 import { TENDER_KINDS } from '../src/tenders/kinds.ts';
@@ -1162,5 +1162,18 @@ describe('CNT-11 the line asking to follow the other platforms, in the day posts
     expect(digest.items.map((i) => i.id)).toEqual(['101', '102', '103', '104']);
     expect(digest.captions.telegram).toBe(buildDigestCaption(tenders.slice(0, 4), line));
     expect(logged).toContain("The 09:00 digest left out 1 tender: its caption was over Telegram's limit of 4096");
+  });
+});
+
+describe('CNT-14 the alt text of a day post (ADR-053)', () => {
+  it("is made with the post from its tender, takes the swapped-in tender's, and stays with a new image", async () => {
+    const { day, posts, admin } = setup({ images: ['1.jpg', '2.jpg', '3.jpg', '4.jpg'] });
+    await day.prepare();
+    const [first, second] = posts.list();
+    expect(first!.altText).toBe(buildAltText(FIVE[0]!, 'real'));
+    await admin.swap(second!.id, 1);
+    expect(posts.get(second!.id)!.altText).toBe(buildAltText(FIVE[3]!, 'real'));
+    await admin.regenerate(first!.id, 1);
+    expect(posts.get(first!.id)!.altText).toBe(buildAltText(FIVE[0]!, 'real'));
   });
 });

@@ -7,7 +7,7 @@ import { PLATFORMS } from '../engine/platforms.ts';
 import type { IdeaActions } from '../engine/posts/actions.ts';
 import { type Post, PostRefused, type Posts } from '../engine/posts/posts.ts';
 import type { Job } from '../engine/schedule/scheduler.ts';
-import { amount, buildArchiveCaption, followLine, longDate } from './content/caption.ts';
+import { amount, buildArchiveAltText, buildArchiveCaption, followLine, longDate } from './content/caption.ts';
 import { inCairo } from './dates.ts';
 import { archiveHtml, archiveStoryHtml } from './render/archive.ts';
 import { createRenderer, type Renderer, STORY_SIZE } from './render/feed.ts';
@@ -136,6 +136,7 @@ export function createArchivePost(options: ArchivePostOptions): ArchivePost {
           ),
           image: file,
           storyImage: story,
+          altText: buildArchiveAltText(archive),
           items: [{ kind: ITEM, id: day }],
           // Due at once: an archive post waits for its approval, not for a time (ADR-008).
           targets: platforms.map((platform) => ({ platform, at: `${day}T${time}` })),

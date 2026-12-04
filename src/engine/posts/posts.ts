@@ -41,6 +41,8 @@ export interface ReadyPost {
    * (STORY_PLATFORMS), a minute after the post there
    */
   storyImage?: string | null;
+  /** The image's alt text (CNT-14, ADR-053), sent where the platform takes one */
+  altText?: string | null;
   items: Item[];
   targets: { platform: Platform; at: string }[];
 }
@@ -68,6 +70,8 @@ export interface Post {
   image: string;
   /** The story's image (ADR-051); null for a post with no story, or whose stories the admin took away */
   storyImage: string | null;
+  /** The image's alt text (ADR-053); null for a post made without one */
+  altText: string | null;
   items: Item[];
   /** In the order of PLATFORMS, a platform's post before its story */
   targets: Target[];
@@ -105,6 +109,8 @@ export interface NewContent {
   image?: string;
   /** The story's new image (ADR-051); left out, a post with a story takes the new image for it too */
   storyImage?: string;
+  /** The new item's alt text (ADR-053); left out, the post keeps its own (a new image describes the same post) */
+  altText?: string;
   items?: Item[];
 }
 
@@ -145,6 +151,7 @@ interface PostRow {
   captions: string;
   image: string;
   story_image: string | null;
+  alt_text: string | null;
   created_at: string;
 }
 interface TargetRow {
@@ -381,6 +388,7 @@ export function createPosts(db: Db, options: PostsOptions) {
       captions: JSON.parse(row.captions),
       image: row.image,
       storyImage: row.story_image,
+      altText: row.alt_text,
       items,
       targets,
       createdAt: row.created_at,
@@ -511,8 +519,8 @@ export function createPosts(db: Db, options: PostsOptions) {
     const stories = storyImage === null ? [] : ready.targets.filter((t) => STORY_PLATFORMS.includes(t.platform));
     const id = Number(
       db
-        .prepare('INSERT INTO posts (kind, ends_at, revision, captions, image, story_image, created_at) VALUES (?, ?, 1, ?, ?, ?, ?)')
-        .run(ready.kind, endsAt, JSON.stringify(ready.captions), ready.image, storyImage, stamp()).lastInsertRowid,
+        .prepare('INSERT INTO posts (kind, ends_at, revision, captions, image, story_image, alt_text, created_at) VALUES (?, ?, 1, ?, ?, ?, ?, ?)')
+        .run(ready.kind, endsAt, JSON.stringify(ready.captions), ready.image, storyImage, altTextOf(ready.altText), stamp()).lastInsertRowid,
     );
     const item = db.prepare('INSERT INTO post_items (post_id, item_kind, item_id) VALUES (?, ?, ?)');
     for (const i of ready.items) item.run(id, i.kind, i.id);
@@ -810,13 +818,20 @@ export function createPosts(db: Db, options: PostsOptions) {
      * the step that publishes (PUB-04, PUB-05): true, go on; false, the kill switch is on or the target's platform was
      * switched off (APR-07), and nothing is to be sent. The target goes back to `approved` only while nothing was
      * published, that is it has no platform ID yet; one with an ID stays `publishing` for PUB-06 to settle, so it is
-     * never sent twice (APR-04).
+     * never sent twice (APR-04). `late`: the post ended, or the target is more than an hour past its time, while it
+     * was got ready (PUB-07, RV58-02); it is left `publishing` for the publisher's failure to settle.
      */
-    beforeRetry: db.transaction((targetId: number): boolean => {
+    beforeRetry: db.transaction((targetId: number): boolean | 'late' => {
       const why = stopped(targetId);
-      if (why === null) return true;
-      dropRetry(targetId, why);
-      return false;
+      if (why !== null) {
+        dropRetry(targetId, why);
+        return false;
+      }
+      const row = publishingRow(targetId);
+      if (!row) return true;
+      const post = load(row.post_id);
+      const target = post.targets.find((t) => t.id === targetId)!;
+      return ended(post) || missed(post, target.at) ? 'late' : true;
     }),
 
     /**
@@ -1074,7 +1089,8 @@ export function createPosts(db: Db, options: PostsOptions) {
      * given a time whose approval is still open is sent again: it waits for approval again (ADR-016, ADR-030); never
      * past the post's end (APR-03), so an archive post only until the end of its day (ADR-008). A post's new time moves
      * its story on that platform too, a minute after it, and sends it again when it expired or failed (ADR-052); a
-     * story given its own time moves alone.
+     * story given its own time moves alone. A story is not sent again alone while its post there expired or failed
+     * too: that post is given its time first, and takes the story with it (RV58-01).
      */
     setTime: db.transaction((postId: number, revision: number, platform: Platform, at: string, source: Source, format: Format = 'feed'): void => {
       const post = load(postId);
@@ -1085,6 +1101,9 @@ export function createPosts(db: Db, options: PostsOptions) {
       }
       checkTime(post, at, format);
       const again = AGAIN.includes(target.state);
+      if (again && format === 'story' && post.targets.some((t) => t.platform === platform && t.format === 'feed' && (t.state === 'expired' || t.state === 'failed'))) {
+        throw new PostRefused(`${targetName(target)} بتتبعت مع البوست: اديه ميعاد على ${PLATFORM_NAMES[platform]} الأول، والستوري هتتحرك معاه`);
+      }
       // Sent again, it waits for approval: its caption must fit (RV40-01), or a story its image.
       if (again && format === 'story') storyImageOf(post);
       else if (again) checkCaption(platform, post.captions[platform], post.image);
@@ -1221,8 +1240,9 @@ export function createPosts(db: Db, options: PostsOptions) {
         // A post with a story takes its new story image, or the new image itself (the admin's own: ADR-051); one whose
         // stories were taken away gets none back.
         const storyImage = post.storyImage === null ? null : (content.storyImage ?? content.image ?? post.storyImage);
+        const altText = content.altText === undefined ? post.altText : altTextOf(content.altText);
         for (const t of post.targets) if (OPEN.includes(t.state) && t.format === 'feed') checkCaption(t.platform, captions[t.platform], image);
-        db.prepare('UPDATE posts SET captions = ?, image = ?, story_image = ? WHERE id = ?').run(JSON.stringify(captions), image, storyImage, postId);
+        db.prepare('UPDATE posts SET captions = ?, image = ?, story_image = ?, alt_text = ? WHERE id = ?').run(JSON.stringify(captions), image, storyImage, altText, postId);
         if (content.items) {
           db.prepare('DELETE FROM post_items WHERE post_id = ?').run(postId);
           const item = db.prepare('INSERT INTO post_items (post_id, item_kind, item_id) VALUES (?, ?, ?)');
@@ -1233,6 +1253,12 @@ export function createPosts(db: Db, options: PostsOptions) {
       },
     ),
   };
+}
+
+/** An alt text as kept: trimmed, and none when empty (ADR-053) */
+function altTextOf(value: string | null | undefined): string | null {
+  const clean = value?.trim() ?? '';
+  return clean === '' ? null : clean;
 }
 
 /** A platform's caption is there and within the platform's limits (FIX-01): no post is offered for approval with one over them */

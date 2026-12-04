@@ -27,7 +27,8 @@ export interface InstagramPublisherOptions {
  * 3. makes a media container with that URL and the Instagram caption, and waits for it to be ready;
  * 4. publishes the container, then reads the post's link.
  * Nothing is public before step 4, so a failure in steps 1 to 3 is NothingPublished, whatever it was. A story (EXT-01,
- * ADR-051) takes the same steps with the post's story image and a `STORIES` container, without a caption.
+ * ADR-051) takes the same steps with the post's story image and a `STORIES` container, without a caption. A post's
+ * container carries its alt text (`alt_text`, CNT-14); a story's cannot.
  */
 export function createInstagramPublisher({ accountId, pageId, statusWaits = STATUS_WAITS_MS, ...options }: InstagramPublisherOptions): Publisher {
   const graph = createGraph(options, 'إنستجرام');
@@ -43,7 +44,10 @@ export function createInstagramPublisher({ accountId, pageId, statusWaits = STAT
       const container = await step(story ? 'ما اتنشرش على ستوري إنستجرام' : 'ما اتنشرش على إنستجرام', async () => {
         await checkLimit(graph, accountId);
         const imageUrl = await photoUrl(graph, pageId, image);
-        const fields = story ? { image_url: imageUrl, media_type: 'STORIES' } : { image_url: imageUrl, caption };
+        // A post's container takes its alt text; a story's takes none (CNT-14, ADR-053).
+        const fields: Record<string, string> = story
+          ? { image_url: imageUrl, media_type: 'STORIES' }
+          : { image_url: imageUrl, caption, ...(post.altText ? { alt_text: post.altText } : {}) };
         const made = answered(graph, await graph.request(`${accountId}/media`, form(fields)));
         const id = made.body?.id;
         if (typeof id !== 'string' || !/^\d+$/.test(id)) throw new Error(`إنستجرام عمل الـ container من غير رقم: ${made.text.slice(0, 200)}`);

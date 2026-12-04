@@ -1,7 +1,7 @@
 import { accessSync, constants, mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { type BrowserContext, chromium, type Locator, type Page } from 'playwright';
-import { KillSwitchOn, MayHavePublished, NothingPublished, type StillGo } from './publisher.ts';
+import { KillSwitchOn, MayHavePublished, NothingPublished, type StillGo, TooLate } from './publisher.ts';
 
 /** The program's Chromium profile, logged in to LinkedIn and WhatsApp by hand once (overview §3); a secret, never in Git */
 export const PROFILE_FOLDER = 'browser-profile';
@@ -171,12 +171,13 @@ export async function publishClick(button: Locator, stillGo: StillGo | undefined
   if (!free) throw new NothingPublished(`ما اتنشرش على ${site}: زرار ${what} اتغطّى أو اتقفل قبل الضغط، فماتضغطش`, await shot());
   // The kill switch, or the platform's switch, may have changed while the post was got ready (RV32-01, APR-07); nothing
   // is awaited between this and the click (RV48-01). A database error here sent nothing.
-  let go: boolean;
+  let go: boolean | 'late';
   try {
     go = stillGo ? stillGo() : true;
   } catch (err) {
     throw new NothingPublished(`ماقدرتش أتأكد من مفتاح الإيقاف قبل النشر: ${why(err)}`, await shot());
   }
+  if (go === 'late') throw new TooLate(await shot());
   if (!go) throw new KillSwitchOn();
   try {
     await button.page().mouse.click(point.x, point.y);

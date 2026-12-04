@@ -383,9 +383,13 @@ ${feeds.length > 1 ? `<details class="own-times"><summary>ميعاد مختلف 
       (t) =>
         `<form hx-post="/posts/${post.id}/caption">${hidden(post, t)}<label>${esc(PLATFORM_NAMES[t.platform])}<textarea name="caption" rows="8" dir="rtl">${esc(post.captions[t.platform] ?? '')}</textarea></label><button>احفظ الكابشن</button></form>`,
     )
-    .join('')}</details>`;
+    .join('')}${altLine(post)}</details>`;
   return { times, captions };
 }
+
+/** The image's alt text (CNT-14, ADR-053), read only: the idea writes it from the post's item; empty when it has none */
+const altLine = (post: Post) =>
+  post.altText ? `<p class="caption-name">وصف الصورة (alt text)</p><p class="alt" dir="rtl">${esc(post.altText)}</p>` : '';
 
 /**
  * The post's stories (EXT-01, ADR-052): their platforms and time, their image a click away, and taking them off while
@@ -464,7 +468,9 @@ function heading(post: Post, view: View): string {
  */
 function sideItem(post: Post, view: View, line: string, more: string, end = '', cls = ''): string {
   const title = view.head(post)?.title ?? view.name(post);
-  return `<li class="item${cls}" data-post="${post.id}">${image(post, 'thumb')}<div class="text"><b class="name" title="${esc(view.name(post))}">${esc(title)}</b><span class="line">${line}</span></div>${
+  // A post without an image (the day's Telegram message) keeps the image's place, or its text falls in it (FIX-09).
+  const thumb = post.image ? image(post, 'thumb') : '<span class="thumb none" title="بوست من غير صورة">نص</span>';
+  return `<li class="item${cls}" data-post="${post.id}">${thumb}<div class="text"><b class="name" title="${esc(view.name(post))}">${esc(title)}</b><span class="line">${line}</span></div>${
     end ? `<div class="end">${end}</div>` : ''
   }${more ? `<div class="more-row">${more}</div>` : ''}</li>`;
 }
@@ -474,7 +480,7 @@ const readCaptions = (post: Post, targets: Target[]) => {
   const feeds = targets.filter((t) => t.format === 'feed');
   return feeds.length === 0
     ? ''
-    : `<details><summary>الكابشن</summary>${feeds.map((t) => `<p class="caption-name">${esc(PLATFORM_NAMES[t.platform])}</p><pre class="caption">${esc(post.captions[t.platform] ?? '')}</pre>`).join('')}</details>`;
+    : `<details><summary>الكابشن</summary>${feeds.map((t) => `<p class="caption-name">${esc(PLATFORM_NAMES[t.platform])}</p><pre class="caption">${esc(post.captions[t.platform] ?? '')}</pre>`).join('')}${altLine(post)}</details>`;
 };
 
 /** Approved, still to go out: its time, and the same edits as a waiting post, each a new revision approved again */
@@ -531,15 +537,24 @@ function attentionItem(post: Post, targets: Target[], view: View): string {
         : '';
     const why = t.lastError ? `: ${esc(t.lastError)}` : '';
     const label = again ? 'ابعته تاني' : 'غيّر الميعاد';
-    return `<li><b>${targetLabel(t)}</b> · ${esc(when(t.at, view.today))}<span class="state">${stateMark(t.state)} ${esc(STATE_NAMES[t.state])}${why}</span>${found}<details class="again"><summary>${label}</summary>${timeForm(post, t, view.today, again ? 'ابعته تاني في الميعاد ده' : 'غيّر الميعاد')}</details></li>`;
+    // A story whose post there expired or failed too goes again with that post's new time, never alone (RV58-01).
+    const withPost =
+      t.format === 'story' && t.state !== 'unknown' && post.targets.some((f) => f.platform === t.platform && f.format === 'feed' && (f.state === 'expired' || f.state === 'failed'));
+    const next = withPost
+      ? '<span class="hint">بتتبعت مع البوست لما تديله ميعاد</span>'
+      : `<details class="again"><summary>${label}</summary>${timeForm(post, t, view.today, again ? 'ابعته تاني في الميعاد ده' : 'غيّر الميعاد')}</details>`;
+    return `<li><b>${targetLabel(t)}</b> · ${esc(when(t.at, view.today))}<span class="state">${stateMark(t.state)} ${esc(STATE_NAMES[t.state])}${why}</span>${found}${next}</li>`;
   });
   const stuck = (t: Target) => waitsForNewTime(t) || t.state === 'failed' || t.state === 'unknown';
   const remove = targets.some(stuck)
     ? action(post, 'reject', 'شيله', ' class="reject small" hx-confirm="تشيل البوست ده من البورد؟ مش هيتنشر على أي منصة لسه مانشرتش."')
     : '';
-  // A story that went wrong can go alone, the post kept (EXT-01, ADR-052), while a post of it is still on the board.
+  // A story that went wrong can go alone, the post kept (EXT-01, ADR-052), while a post of it has not gone out yet on
+  // some platform, here or in another part of the board (RV58-03).
   const dropStories =
-    post.storyImage !== null && targets.some((t) => t.format === 'story' && stuck(t)) && targets.some((t) => t.format === 'feed')
+    post.storyImage !== null &&
+    targets.some((t) => t.format === 'story' && stuck(t)) &&
+    post.targets.some((t) => t.format === 'feed' && t.state !== 'published' && t.state !== 'rejected')
       ? action(post, 'drop-stories', 'شيل الستوري', ' class="small" hx-confirm="تشيل الستوري من البوست ده؟ البوست نفسه هيفضل زي ما هو."')
       : '';
   return sideItem(post, view, '', `<ul class="targets">${lines.join('')}</ul>${readCaptions(post, targets)}`, `${remove}${dropStories}`, ' bad');
@@ -787,6 +802,8 @@ details.change > summary { font-size: 14px; }
 .item { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; column-gap: 10px; align-items: center; padding: 9px 0; border-top: 1px solid #F0EAE0; }
 .item:first-child { border-top: 0; }
 .item .thumb img { width: 44px; height: 44px; object-fit: cover; border-radius: 6px; display: block; }
+.alt { margin: 4px 0 8px; padding: 8px 10px; border-radius: 6px; background: #F7F4EF; color: #4A5468; font-size: 13px; line-height: 1.6; }
+.item .thumb.none { width: 44px; height: 44px; border-radius: 6px; display: flex; align-items: center; justify-content: center; background: #F3EEE6; color: #8A93A6; font-size: 12px; }
 .item .text { min-width: 0; font-size: 14px; }
 .item .name { display: block; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .item .line { display: block; color: #5A6478; font-size: 12.5px; }
@@ -800,6 +817,7 @@ details.change > summary { font-size: 14px; }
 .targets { list-style: none; padding: 0; margin: 0; }
 .targets li { margin: 2px 0; }
 .targets .state { display: block; color: #B3261E; }
+.targets .hint { display: block; font-size: 12px; color: #5A6478; }
 .state { color: #B3261E; }
 .caption-name { font-weight: bold; margin: 6px 0 2px; }
 .caption { white-space: pre-wrap; font: inherit; margin: 0; background: #F6EFE4; padding: 8px; border-radius: 6px; }

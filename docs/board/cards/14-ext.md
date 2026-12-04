@@ -7,12 +7,12 @@ description: Requirements from docs/requirements.md, EXT module. After the first
 ---
 
 ## EXT-01 · Stories
-> status: review | priority: P3 | layer: core, ui | size: M | phase: 6 | depends: PUB-03
+> status: done | priority: P3 | layer: core, ui | size: M | phase: 6 | depends: PUB-03
 
 - [x] A 1080×1920 version of each design: free tender, paid teaser and the archive post, from `templates/story.html` with the post's values from the API only; samples approved by the supervisor before the publishing part
 - [x] Every post with an image on Instagram or Facebook gets a story target there, one minute after its post, approved with it and under the same rules (deadline, end, kill switch, platform switch, retries, unknown, alerts) (ADR-051)
 - [x] A new time, a change of platforms, a new image, a swap and the admin's own image carry over to the stories; the admin can take a post's stories away
-- [x] The board, the bot and the history show a story apart from its post, with its own state and link
+- [x] The board and the history show a story apart from its post, with its own state and link; the bot names it apart in the approval message and its alerts (ADR-054)
 - [x] Instagram's story through a `STORIES` container, Facebook's through `photo_stories`; tests for each step and refusal (EXT-01)
 - [ ] Tried live on the real Instagram account and Facebook page, with the supervisor's go-ahead
 
@@ -25,6 +25,12 @@ description: Requirements from docs/requirements.md, EXT module. After the first
 - 2026-12-02 [decision] ADR-052: a story's approval closes with its post's; a new time, platforms and content carry over to it; "شيل الستوري" is a new revision; an archive post's story is due with it; the daily limits count stories (and ADR-051's note that they are only for LinkedIn and WhatsApp is corrected)
 - 2026-12-02 [note] Found FIX-08: ENV-05's test of main reads the repository's `.env`, so with the supervisor's `DAILY_LIMIT_FACEBOOK=4` it fails on the settings check (Facebook now needs 8: three posts and the archive, each with its story). It passes with 8
 - 2026-12-02 [done] A story is a target of its own (`post_targets.format`, `posts.story_image`, a schema step that keeps the targets' IDs): made with the post on Instagram and Facebook, a minute after it, approved, moved, re-sent, taken off and counted in the daily limits as ADR-052 says; Facebook's through an unpublished photo then `photo_stories`, Instagram's through a `STORIES` container; the board (story line, story image, "شيل الستوري", a failed or unknown story's own time and resolve), the bot and the history page show it as "ستوري <platform>". Files: `src/engine/db/` (`steps.ts`, `database.ts`), `src/engine/posts/` (`posts.ts`, `actions.ts`), `src/engine/platforms.ts`, `src/engine/publish/` (`facebook.ts`, `instagram.ts`, `graph.ts`, `publisher.ts`), `src/engine/board/` (`page.ts`, `server.ts`, `history.ts`), `src/engine/telegram/bot.ts`, `src/config.ts`, `src/program.ts`, `src/tenders/day-posts.ts`, `src/tenders/archive-post.ts`, `.env.example`, ADR-052, overview; tests `stories` (new), `database`, `config`, `daily-limit`, `day-posts`, `archive-post`, `facebook`, `instagram`, `board`, `approval-bot`, `history`, `program` ("EXT-01"). Test: `npm test`; on the board, after raising `DAILY_LIMIT_FACEBOOK` to 8 or more, a post on Facebook or Instagram shows its stories a minute after it. Waits on the live test, with the supervisor's go-ahead
+- 2026-12-03 [fix] RV58-01: a story is not sent again alone while its post there expired or failed; the post's time takes it (`setTime`, the board shows no time form for it)
+- 2026-12-03 [fix] RV58-02: right before the step that makes a post public, a post past its end or its missed hour is not sent: `beforeRetry` answers `late`, the publishers throw `TooLate`, and it fails with no retry
+- 2026-12-03 [fix] RV58-03: "شيل الستوري" shows beside a failed story while any of the post's posts has not gone out, wherever it is on the board
+- 2026-12-03 [note] RV58-04 waits on the supervisor: the bot sends no "published" message with a link for any post, so the criterion on the bot showing a story's state and link is not met as written
+- 2026-12-03 [decision] ADR-054: the supervisor chose to keep the bot as it is: no "published" message or link for any post; a story is named apart in its approval message and alerts, its link is on the board and the history page; the criterion corrected
+- 2026-12-03 [approved] the supervisor, by merging pull request #56 (squash); the batch 58 fixes and ADR-054 go to main with CNT-14's branch
 
 ## EXT-02 · Weekly report
 > status: todo | priority: P3 | layer: core | size: S | phase: 6 | depends: PUB-02

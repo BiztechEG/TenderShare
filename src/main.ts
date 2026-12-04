@@ -108,7 +108,7 @@ try {
       // The account (PUB-03): its image from an unpublished photo of the page, with the page's token (ADR-006).
       ...(config.facebook && config.instagram ? { instagram: createInstagramPublisher({ ...config.facebook, accountId: config.instagram.accountId }) } : {}),
       // The company page (PUB-04): through the program's browser, off the screen, one post at a time (ADR-040, ADR-042).
-      ...(config.linkedin ? { linkedin: createLinkedInPublisher({ browser, pageId: config.linkedin.pageId, screenshotDir: path.join(config.dataDir, 'screenshots') }) } : {}),
+      ...(config.linkedin ? { linkedin: createLinkedInPublisher({ browser, pageId: config.linkedin.pageId, screenshotDir: path.join(config.dataDir, 'screenshots'), log }) } : {}),
       // The channel (PUB-05): the same browser, so a LinkedIn and a WhatsApp post due together wait in turn (ADR-042).
       ...(config.whatsapp ? { whatsapp: createWhatsAppPublisher({ browser, channel: config.whatsapp.channel, screenshotDir: path.join(config.dataDir, 'screenshots') }) } : {}),
     },

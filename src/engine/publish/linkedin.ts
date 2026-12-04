@@ -17,6 +17,14 @@ export const LINKEDIN_UI = {
   preview: 'Image preview',
   post: 'Post',
   viewPost: 'View post',
+  /**
+   * The image editor's alternative text (CNT-14, ADR-053): its button, its field and the button that keeps it, or
+   * the one that leaves it. Not yet read from the real page: the live test checks them.
+   */
+  altText: /^(alternative text|alt text|alt)$/i,
+  altField: /alternative text|alt text/i,
+  altSave: /^(save|done|apply)$/i,
+  altCancel: /^(cancel|back)$/i,
 } as const;
 
 /** How long each step may take, in ms */
@@ -27,6 +35,8 @@ export const LINKEDIN_WAITS = {
   posted: 60_000,
   /** The "View post" link after it */
   link: 15_000,
+  /** Each step of the image's alt text, which is never waited on long (ADR-053) */
+  alt: 5_000,
 };
 
 export interface LinkedInPublisherOptions {
@@ -40,6 +50,8 @@ export interface LinkedInPublisherOptions {
   pause?: () => Promise<void>;
   waits?: Partial<typeof LINKEDIN_WAITS>;
   now?: () => Date;
+  /** Told when the image's alt text could not be set; the post goes out without it (ADR-053) */
+  log?: { error(text: string): void };
 }
 
 /** Said when LinkedIn shows its login page instead of the page's admin */
@@ -49,14 +61,15 @@ export const LOGIN_NOTE = 'لينكدإن طلب تسجيل الدخول (أو �
  * The LinkedIn company page's publisher (PUB-04, ADR-040, ADR-041, ADR-042), through the program's browser at the
  * post's time:
  * 1. opens the page's admin posts, where the composer posts as the page; a login page means the session ran out;
- * 2. opens the composer and adds the image through the media button, then Next;
+ * 2. opens the composer and adds the image through the media button, gives it the post's alt text when it can
+ *    (CNT-14: never in the way, a failure is only logged), then Next;
  * 3. puts the caption in after the image, and checks it reads back the same and the image is still there;
  * 4. asks the kill switch, then clicks Post and waits for the composer to close;
  * 5. reads the post's link from the "View post" notice, or the page's newest post.
  * Nothing is public before Post, so a failure in steps 1 to 3 is NothingPublished; after it, MayHavePublished. Each
  * failure leaves a screenshot. Never retried (ADR-016).
  */
-export function createLinkedInPublisher({ browser, pageId, screenshotDir, pause = humanPause, now = () => new Date(), ...options }: LinkedInPublisherOptions): Publisher {
+export function createLinkedInPublisher({ browser, pageId, screenshotDir, pause = humanPause, now = () => new Date(), log, ...options }: LinkedInPublisherOptions): Publisher {
   const waits = { ...LINKEDIN_WAITS, ...options.waits };
   const adminPosts = `${LINKEDIN_SITE}/company/${pageId}/admin/page-posts/published/`;
 
@@ -93,6 +106,10 @@ export function createLinkedInPublisher({ browser, pageId, screenshotDir, pause 
             composer.getByRole('button', { name: LINKEDIN_UI.addMedia, exact: true }).click({ timeout: waits.step }),
           ]);
           await chooser.setFiles(post.image);
+          if (post.altText) {
+            const failed = await addAltText(page, post.altText, waits.alt);
+            if (failed) log?.error(`Post ${post.id} on LinkedIn: its image went without its alt text (${failed})`);
+          }
           await pause();
           await page.getByRole('button', { name: LINKEDIN_UI.next, exact: true }).click({ timeout: waits.step });
           const preview = composer.getByRole('img', { name: LINKEDIN_UI.preview });
@@ -125,6 +142,29 @@ export function createLinkedInPublisher({ browser, pageId, screenshotDir, pause 
       });
     },
   };
+}
+
+/**
+ * Gives the image in LinkedIn's image editor its alt text (CNT-14, ADR-053): its button, its field, then the button that
+ * keeps it. Gives back why it could not, after leaving the alt text's panel if it opened, or null when it was set.
+ */
+async function addAltText(page: Page, altText: string, timeout: number): Promise<string | null> {
+  let opened = false;
+  try {
+    await page.getByRole('button', { name: LINKEDIN_UI.altText }).first().click({ timeout });
+    opened = true;
+    const field = page.getByRole('textbox', { name: LINKEDIN_UI.altField }).first();
+    await field.fill(altText, { timeout });
+    await page.getByRole('button', { name: LINKEDIN_UI.altSave }).first().click({ timeout });
+    await field.waitFor({ state: 'hidden', timeout });
+    return null;
+  } catch (err) {
+    const why = err instanceof Error ? (err.message.split('\n')[0] ?? err.message) : String(err);
+    // Leaves the panel once its button was clicked, whatever its field is named, so Next can be reached (RV59-01).
+    const cancel = page.getByRole('button', { name: LINKEDIN_UI.altCancel }).first();
+    if (opened && (await cancel.isVisible().catch(() => false))) await cancel.click({ timeout }).catch(() => undefined);
+    return why;
+  }
 }
 
 /**

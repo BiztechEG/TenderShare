@@ -7,7 +7,7 @@ import type { Logger } from '../engine/logger.ts';
 import { PLATFORMS, type Platform } from '../engine/platforms.ts';
 import type { IdeaActions } from '../engine/posts/actions.ts';
 import type { NewContent, Post, Posts, ReadyPost } from '../engine/posts/posts.ts';
-import { buildCaption, buildDigestCaption, followLine, HiddenFieldsError, trackedUrl } from './content/caption.ts';
+import { buildAltText, buildCaption, buildDigestCaption, followLine, HiddenFieldsError, trackedUrl } from './content/caption.ts';
 import { selectTenders, WINDOW_DAYS } from './content/select.ts';
 import { addDays, inCairo } from './dates.ts';
 import { APPROVAL_CLOSES_BEFORE_MINUTES } from './kinds.ts';
@@ -335,6 +335,7 @@ export function createDayPosts(options: DayPostsOptions): DayPosts {
         captions: captionsFor(m.tender, m.targets.map((t) => t.platform)),
         image: m.file,
         storyImage: m.story,
+        altText: buildAltText(m.tender, rules.entityNameMode),
         items: [{ kind: ITEM, id: String(m.tender.id) }],
         targets: m.targets,
       }));
@@ -470,6 +471,7 @@ export function createDayPosts(options: DayPostsOptions): DayPosts {
             captions: captionsFor(next.tender, [...new Set(post.targets.map((t) => t.platform))]),
             image: next.file,
             storyImage: next.story,
+            altText: buildAltText(next.tender, rules.entityNameMode),
             items: [{ kind: ITEM, id: String(next.tender.id) }],
           };
         }),
