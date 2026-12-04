@@ -1,6 +1,7 @@
 import path from 'node:path';
 import type { Locator, Page } from 'playwright';
 import { type Browser, checkImage, humanPause, pageOf, publishClick, screenshot, squeeze, waitEnabled } from './browser.ts';
+import type { Logger } from '../logger.ts';
 import { checkCaptionFits, MayHavePublished, NothingPublished, type Publisher } from './publisher.ts';
 
 export const WHATSAPP_SITE = 'https://web.whatsapp.com/';
@@ -30,7 +31,7 @@ export const WHATSAPP_UI = {
 
 /** How long each step may take, in ms */
 export const WHATSAPP_WAITS = {
-  /** WhatsApp Web loading the chats */
+  /** WhatsApp Web loading the chats; once more after a reload (FIX-11) */
   load: 60_000,
   /** A pane, the menu, the photo preview */
   step: 30_000,
@@ -49,6 +50,8 @@ export interface WhatsAppPublisherOptions {
   pause?: () => Promise<void>;
   waits?: Partial<typeof WHATSAPP_WAITS>;
   now?: () => Date;
+  /** Where how long WhatsApp Web took to load, and its reload, are written (FIX-11) */
+  log?: Pick<Logger, 'info' | 'warn'>;
 }
 
 /** Said when WhatsApp Web shows its QR code instead of the chats */
@@ -57,7 +60,8 @@ export const LOGIN_NOTE = 'واتساب ويب طلب ربط الجهاز (QR co
 /**
  * The WhatsApp channel's publisher (PUB-05, ADR-040, ADR-042, ADR-043), through the program's browser at the post's
  * time:
- * 1. opens WhatsApp Web, then the channel from the channel list; a QR code means the link to the phone ran out;
+ * 1. opens WhatsApp Web, reloaded once if it is still loading (FIX-11, ADR-055), then the channel from the channel
+ *    list; a QR code means the link to the phone ran out;
  * 2. attaches the image through Attach, Photos & videos;
  * 3. types the caption line by line in the preview (Shift+Enter between lines: Enter sends), and checks it reads back
  *    the same and the image is still there;
@@ -66,7 +70,7 @@ export const LOGIN_NOTE = 'واتساب ويب طلب ربط الجهاز (QR co
  * failure leaves a screenshot. Never retried (ADR-016). WhatsApp Web shows no link to an update (only a copy button,
  * which would overwrite the admin's clipboard), so WhatsApp Web's address stands in for it.
  */
-export function createWhatsAppPublisher({ browser, channel, screenshotDir, pause = humanPause, now = () => new Date(), ...options }: WhatsAppPublisherOptions): Publisher {
+export function createWhatsAppPublisher({ browser, channel, screenshotDir, pause = humanPause, now = () => new Date(), log, ...options }: WhatsAppPublisherOptions): Publisher {
   const waits = { ...WHATSAPP_WAITS, ...options.waits };
 
   return {
@@ -88,9 +92,23 @@ export function createWhatsAppPublisher({ browser, channel, screenshotDir, pause
         };
 
         try {
-          await page.goto(WHATSAPP_SITE, { waitUntil: 'domcontentloaded', timeout: waits.step });
           const channels = page.getByRole('button', { name: WHATSAPP_UI.channels, exact: true });
-          await channels.or(page.getByText(WHATSAPP_UI.login)).first().waitFor({ timeout: waits.load });
+          const loaded = channels.or(page.getByText(WHATSAPP_UI.login)).first();
+          const started = Date.now();
+          await page.goto(WHATSAPP_SITE, { waitUntil: 'domcontentloaded', timeout: waits.step });
+          // WhatsApp Web can stay on its loading page. Nothing is sent before Send, so it is reloaded once (FIX-11, ADR-055).
+          try {
+            await loaded.waitFor({ timeout: waits.load });
+          } catch {
+            log?.warn(`Post ${post.id} on WhatsApp: WhatsApp Web had not loaded in ${secondsSince(started)} s; reloading it once`);
+            await page.reload({ waitUntil: 'domcontentloaded', timeout: waits.step });
+            try {
+              await loaded.waitFor({ timeout: waits.load });
+            } catch {
+              throw new NothingPublished(`واتساب ويب فضل بيحمّل ${secondsSince(started)} ثانية ومافتحش، حتى بعد reload مرة: اديله ميعاد جديد من البورد`);
+            }
+          }
+          log?.info(`Post ${post.id} on WhatsApp: WhatsApp Web loaded in ${secondsSince(started)} s`);
           if (await linkGone()) throw new NothingPublished(LOGIN_NOTE);
           const lang = (await page.locator('html').getAttribute('lang')) ?? '';
           if (!/^en/i.test(lang)) throw new NothingPublished(`لغة واتساب ويب "${lang}"، والبرنامج بيقرا الصفحة بالإنجليزي: خلّي لغة واتساب ويب English من Settings ← General ← Language`);
@@ -157,6 +175,9 @@ export function createWhatsAppPublisher({ browser, channel, screenshotDir, pause
     },
   };
 }
+
+/** Whole seconds since a time in ms */
+const secondsSince = (start: number) => Math.round((Date.now() - start) / 1000);
 
 /** A text as compared with an update: no emoji (WhatsApp shows them as images), no spaces or line breaks */
 const plain = (text: string) => squeeze(text.replace(/[\p{Extended_Pictographic}\u200d\ufe0f]/gu, ''));

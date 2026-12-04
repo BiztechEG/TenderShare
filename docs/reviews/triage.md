@@ -67,6 +67,7 @@
 | 59 | FIX-09, CNT-14 and ADR-053 (branches `FIX-09-image-less-line` and `CNT-14-alt-text`, commits `96601f3` and `27354bd`) | Codex (default model) | triaged: 2 accepted and fixed |
 | 60 | APR-10 (branch `APR-10-one-new-time`, commit `aa07474`) | Codex (default model) | triaged: 2 accepted and fixed (FIX-10 for the same gaps in older code) |
 | 61 | FIX-08 and FIX-10 (branches `FIX-08-test-env` and `FIX-10-own-time-approval`, commits `0d4775b` and `6b4877a`) | Codex (default model) | triaged: no findings |
+| 62 | FIX-11 (branch `FIX-11-whatsapp-reload`, commit `50cb6a8`) | Codex (default model) | triaged: 1 accepted and fixed |
 
 <!-- One section per batch:
 
@@ -747,3 +748,9 @@ No findings. The reviewer confirmed that FIX-08's `runMain` reads neither the re
 | Finding | Verdict | What was done |
 |---|---|---|
 | (none) | no findings | Nothing to fix |
+
+## Batch 62: FIX-11, WhatsApp Web stuck on its loading page
+
+| Finding | Verdict | What was done |
+|---|---|---|
+| RV62-01 | accepted and fixed | True: `createBrowser` wrote the opening time before the `try` whose `finally` closes the browser, so a log line that could not be written (the program's logger uses `appendFileSync`, a full disk throws) left the browser open with its profile held, and the error was not `NothingPublished`, so the target would go `unknown` though nothing had started. The line is now written inside that `try`, and its failure is ignored: it changes nothing in the post (`src/engine/publish/browser.ts`). Test (`test/whatsapp.test.ts`, "RV62-01", failed before the fix): with a logger that throws, the work still runs and the browser is closed once. The WhatsApp publisher's own log lines are inside its `try` before Send, so a failure there is already `NothingPublished` with a screenshot |

@@ -59,6 +59,8 @@ interface Site {
   captionMangled?: boolean;
   /** The photo leaves the preview once the caption is typed (RV38-05) */
   photoDrops?: boolean;
+  /** How many loads of the page stay on its loading page, as on 2026-12-04 (FIX-11) */
+  loadsStuck?: number;
 }
 
 /**
@@ -70,9 +72,10 @@ interface Site {
 function fakeWhatsApp(site: Site = {}) {
   const sent: { text: string; file: string; byEnter: boolean }[] = [];
   let opens = 0;
+  let loads = 0;
   let uncovered = false;
   const flag = (on: boolean | undefined) => (on ? 'true' : 'false');
-  const html = () => `<!doctype html><html lang="${site.lang ?? 'en'}"><body><div id="app">Loading your chats</div>
+  const html = (load: number) => `<!doctype html><html lang="${site.lang ?? 'en'}"><body><div id="app">Loading your chats</div>
 <script>
 const app = document.getElementById('app');
 const channel = ${JSON.stringify(CHANNEL)};
@@ -94,6 +97,8 @@ function update(text, id, icon) {
 }
 if (${flag(site.loggedOut)}) {
   app.innerHTML = '<h1>Steps to log in</h1><canvas aria-label="Scan this QR code to link a device!"></canvas>';
+} else if (${load} <= ${site.loadsStuck ?? 0}) {
+  // Stays on its loading page.
 } else setTimeout(() => {
   app.innerHTML = '<button id="channels">Channels</button><div id="side"></div><div id="main"></div>';
   document.getElementById('channels').onclick = () => {
@@ -186,7 +191,7 @@ async function send(file, byEnter) {
       uncovered = true;
       return route.fulfill({ status: 204 });
     }
-    if (url.pathname === '/') return route.fulfill({ contentType: 'text/html; charset=utf-8', body: html() });
+    if (url.pathname === '/') return route.fulfill({ contentType: 'text/html; charset=utf-8', body: html(++loads) });
     return route.fulfill({ status: 404, body: '' });
   };
 
@@ -196,7 +201,7 @@ async function send(file, byEnter) {
     await context.route('https://web.whatsapp.com/**', handle);
     return context;
   });
-  return { browser, sent, opens: () => opens, uncovered: () => uncovered };
+  return { browser, sent, opens: () => opens, loads: () => loads, uncovered: () => uncovered };
 }
 
 function imageFile(): string {
@@ -379,5 +384,66 @@ describe('PUB-05 the WhatsApp channel publisher', { timeout: 30_000 }, () => {
     const missing = await failure(whatsapp.publish(claimed({ image: path.join(tempDir(), 'gone.png') }), () => true));
     expect(missing).toBeInstanceOf(NothingPublished);
     expect(site.opens()).toBe(0);
+  });
+});
+
+describe('FIX-11 WhatsApp Web stuck on its loading page', { timeout: 30_000 }, () => {
+  function stuckPublisher(browser: ReturnType<typeof fakeWhatsApp>['browser'], lines: string[]) {
+    return createWhatsAppPublisher({
+      browser,
+      channel: CHANNEL,
+      screenshotDir: tempDir(),
+      pause: async () => {},
+      waits: { load: 1_000, step: 3_000, sent: 1_500 },
+      now: () => new Date('2026-11-27T10:00:30'),
+      log: { info: (line) => lines.push(line), warn: (line) => lines.push(line) },
+    });
+  }
+
+  it('loads WhatsApp Web once when it loads in time, and logs how long it took', async () => {
+    const site = fakeWhatsApp();
+    const lines: string[] = [];
+    expect(await stuckPublisher(site.browser, lines).publish(claimed(), () => true)).toBe(WHATSAPP_SITE);
+    expect(site.loads()).toBe(1);
+    expect(lines).toEqual([expect.stringMatching(/^Post \d+ on WhatsApp: WhatsApp Web loaded in \d+ s$/)]);
+  });
+
+  it('reloads it once when it is still loading, then publishes, and says so in the log', async () => {
+    const site = fakeWhatsApp({ loadsStuck: 1 });
+    const lines: string[] = [];
+    expect(await stuckPublisher(site.browser, lines).publish(claimed(), () => true)).toBe(WHATSAPP_SITE);
+    expect(site.loads()).toBe(2);
+    expect(site.sent).toHaveLength(1);
+    expect(lines[0]).toMatch(/WhatsApp Web had not loaded in \d+ s; reloading it once$/);
+    expect(lines[1]).toMatch(/WhatsApp Web loaded in \d+ s$/);
+  });
+
+  it('publishes nothing, with a screenshot, when it is still loading after the reload; never a third load', async () => {
+    const site = fakeWhatsApp({ loadsStuck: 2 });
+    const err = await failure(stuckPublisher(site.browser, []).publish(claimed(), () => true));
+    expect(err).toBeInstanceOf(NothingPublished);
+    expect(err.message).toMatch(/^واتساب ويب فضل بيحمّل \d+ ثانية ومافتحش، حتى بعد reload مرة: اديله ميعاد جديد من البورد$/);
+    expect(existsSync((err as NothingPublished).screenshot!)).toBe(true);
+    expect(site.loads()).toBe(2);
+    expect(site.sent).toEqual([]);
+  });
+
+  it("logs how long the program's browser took to open", async () => {
+    const lines: string[] = [];
+    const browser = createBrowser(async () => chromiumBrowser.newContext(), { info: (line) => lines.push(line) });
+    expect(await browser.use(async () => 'done')).toBe('done');
+    expect(lines).toEqual([expect.stringMatching(/^The program's browser opened in \d+ s$/)]);
+  });
+
+  it('still runs the work and closes the browser when that line cannot be written (RV62-01)', async () => {
+    let closed = 0;
+    const context = { close: async () => void closed++ } as unknown as BrowserContext;
+    const browser = createBrowser(async () => context, {
+      info: () => {
+        throw new Error('ENOSPC: no space left on device');
+      },
+    });
+    expect(await browser.use(async () => 'done')).toBe('done');
+    expect(closed).toBe(1);
   });
 });

@@ -1,6 +1,7 @@
 import { accessSync, constants, mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { type BrowserContext, chromium, type Locator, type Page } from 'playwright';
+import type { Logger } from '../logger.ts';
 import { KillSwitchOn, MayHavePublished, NothingPublished, type StillGo, TooLate } from './publisher.ts';
 
 /** The program's Chromium profile, logged in to LinkedIn and WhatsApp by hand once (overview §3); a secret, never in Git */
@@ -42,23 +43,29 @@ export async function openProfile(dir: string, options: { visible: boolean }): P
 export interface Browser {
   /**
    * Opens the profile, runs the work in it and closes it. One work at a time: two posts due in the same minute wait
-   * their turn instead of opening the profile twice. A profile that cannot open throws NothingPublished.
+   * their turn instead of opening the profile twice. A profile that cannot open throws NothingPublished. How long it
+   * took to open is logged (FIX-11).
    */
   use<T>(work: (context: BrowserContext) => Promise<T>): Promise<T>;
 }
 
-export function createBrowser(open: () => Promise<BrowserContext>): Browser {
+export function createBrowser(open: () => Promise<BrowserContext>, log?: Pick<Logger, 'info'>): Browser {
   let queue: Promise<unknown> = Promise.resolve();
   return {
     use(work) {
       const run = async () => {
         let context: BrowserContext;
+        const opening = Date.now();
         try {
           context = await open();
         } catch (err) {
           throw new NothingPublished(`متصفح البرنامج ماتفتحش: ${err instanceof Error ? err.message : String(err)}`);
         }
         try {
+          // Inside the try that closes the browser; a line that cannot be written changes nothing in the post (RV62-01).
+          try {
+            log?.info(`The program's browser opened in ${Math.round((Date.now() - opening) / 1000)} s`);
+          } catch {}
           return await work(context);
         } finally {
           // The answer is already decided; a window that will not close changes nothing in it.
