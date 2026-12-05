@@ -278,14 +278,16 @@ export function buildAltText(tender: Tender, entityNameMode: EntityNameMode): st
 /**
  * The archive post's alt text (CNT-14, ADR-053, CNT-15): its day, count and biggest sectors, then a count of the rest
  * (SRC-09), from the archive endpoint. Longer than ALT_TEXT_MAX, its last sectors are left out and counted with the rest,
- * never the day, the count or the site's name (RV59-02).
+ * never the day, the count or the site's name (RV59-02); with every name left out, the day's sectors are only counted.
  */
 export function buildArchiveAltText(archive: Archive): string {
   const sectors = archive.sectors.slice(0, ARCHIVE_SECTORS).map((s) => `${s.name} (${amount(s.count)})`);
   const write = (named: string[]) => {
     const more = otherSectors(archive.sector_count - named.length);
     const listed = [...named, ...(more ? [more] : [])].join('، ');
-    return [`قائمة ${longDate(archive.date)}: ${archiveCount(archive)}`, named.length > 0 ? `أكتر القطاعات: ${listed}` : null, ALT_TEXT_END]
+    // With no name left, the day's sectors are still counted (RV69-03).
+    const sectorsPart = named.length > 0 ? `أكتر القطاعات: ${listed}` : inSectors(archive.sector_count);
+    return [`قائمة ${longDate(archive.date)}: ${archiveCount(archive)}`, sectorsPart, ALT_TEXT_END]
       .filter((part): part is string => Boolean(part))
       .join('. ');
   };
@@ -295,6 +297,14 @@ export function buildArchiveAltText(archive: Archive): string {
     alt = write(sectors);
   }
   return alt;
+}
+
+/** "في 21 قطاع", as Arabic counts; null for none */
+function inSectors(count: number): string | null {
+  if (count <= 0) return null;
+  if (count === 1) return 'في قطاع واحد';
+  if (count === 2) return 'في قطاعين';
+  return count <= 10 ? `في ${amount(count)} قطاعات` : `في ${amount(count)} قطاع`;
 }
 
 /**

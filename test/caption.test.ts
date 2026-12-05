@@ -548,8 +548,12 @@ describe('CNT-14 the alt text of a post (ADR-053)', () => {
     const alt = buildArchiveAltText(archive);
     expect(alt.length).toBeLessThanOrEqual(ALT_TEXT_MAX);
     expect(alt).toBe(`قائمة الثلاثاء 1 ديسمبر 2026: 1,237 فرصة جديدة النهارده. أكتر القطاعات: ${name(1)} (1)، وقطاعين كمان. مناقصات مصر`);
-    const huge = buildArchiveAltText({ ...archive, sectors: [{ name: 'ك'.repeat(500), count: 1 }], sector_count: 1 });
-    expect(huge).toBe('قائمة الثلاثاء 1 ديسمبر 2026: 1,237 فرصة جديدة النهارده. مناقصات مصر');
+    // With every name left out, the day's sectors are still counted (RV69-03).
+    const huge = (sector_count: number) => buildArchiveAltText({ ...archive, sectors: [{ name: 'ك'.repeat(500), count: 1 }], sector_count });
+    expect(huge(1)).toBe('قائمة الثلاثاء 1 ديسمبر 2026: 1,237 فرصة جديدة النهارده. في قطاع واحد. مناقصات مصر');
+    expect(huge(2)).toContain('النهارده. في قطاعين. مناقصات مصر');
+    expect(huge(7)).toContain('النهارده. في 7 قطاعات. مناقصات مصر');
+    expect(huge(21)).toBe('قائمة الثلاثاء 1 ديسمبر 2026: 1,237 فرصة جديدة النهارده. في 21 قطاع. مناقصات مصر');
   });
 });
 

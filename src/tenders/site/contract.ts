@@ -142,11 +142,11 @@ export function readArchiveAnswer(body: unknown, date: string): ArchiveAnswer {
     if (data.date !== date) problem(`"date" is ${shown(data.date)}, not the day asked (${date})`);
     const total = data.tender_count;
     if (!Number.isInteger(total) || (total as number) < 0) problem('"tender_count" is not a whole number of 0 or more');
+    let sum = 0;
     if (!Array.isArray(data.sectors)) {
       problem('"sectors" is not a list');
     } else {
       if (data.sectors.length > 5) problem(`"sectors" lists ${data.sectors.length}, more than 5`);
-      let sum = 0;
       let before: { name: string; count: number } | undefined;
       const names = new Set<string>();
       for (const [i, s] of data.sectors.entries()) {
@@ -168,7 +168,8 @@ export function readArchiveAnswer(body: unknown, date: string): ArchiveAnswer {
       }
       if (Number.isInteger(total) && sum > (total as number)) problem(`the sectors count ${sum} tenders, more than "tender_count" (${total})`);
     }
-    // Every sector counted has a tender, and a list shorter than five is every sector there is (SRC-09).
+    // Every sector counted has a tender, so the ones not listed need one each beyond the listed ones' (RV69-02), and a
+    // list shorter than five is every sector there is (SRC-09).
     const many = data.sector_count;
     if (!Number.isInteger(many) || (many as number) < 0) {
       problem('"sector_count" is not a whole number of 0 or more');
@@ -176,7 +177,10 @@ export function readArchiveAnswer(body: unknown, date: string): ArchiveAnswer {
       const listed = data.sectors.length;
       if ((many as number) < listed) problem(`"sector_count" is ${many}, fewer than the ${listed} sectors listed`);
       else if (listed < 5 && many !== listed) problem(`"sector_count" is ${many}, but "sectors" lists all ${listed} there are`);
-      if (Number.isInteger(total) && (many as number) > (total as number)) problem(`"sector_count" is ${many}, more than "tender_count" (${total})`);
+      const unlisted = (many as number) - listed;
+      if (Number.isInteger(total) && unlisted > 0 && sum + unlisted > (total as number)) {
+        problem(`"sector_count" is ${many}: its ${unlisted} sectors not listed need a tender each, but the listed ones leave ${Math.max(0, (total as number) - sum)} of "tender_count" (${total})`);
+      }
     }
     if (!isHttpUrlText(data.public_url)) problem('"public_url" is not an http(s) address');
   }

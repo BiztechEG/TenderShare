@@ -1,0 +1,14 @@
+Batch 69 (small): card SRC-09, the archive endpoint sends the day's sector count (`sector_count`) in both sites (ADR-003, ADR-008, ADR-011).
+Diff: tools/review/logs/batch-69.diff = this repo's `git diff main...SRC-09-archive-sector-count` plus two commits in OTHER repositories
+(read only, never edit or switch their branch): the old Laravel site `git -C I:/wamp64/www/Laravel6 show b957099` and the
+new Laravel site `git -C F:/Biztech/Projects/Tender/TenderEgypt show 1ef540bc`.
+Here: src/tenders/site/contract.ts (readArchiveAnswer), compare.ts (compareArchives), src/tenders/content/caption.ts
+(buildArchiveCaption, buildArchiveAltText), src/tenders/render/archive.ts; spec docs/specs/api-contract.md.
+Sites: app/Http/Controllers/Api/SocialArchiveController.php in each; the new site's TenderEGApi.openapi.yaml.
+Look for: the two sites counting `sector_count` differently (merged names, null sector, inactive or other-day tenders, an empty
+day); a contract rule the reader in contract.ts misses or a correct answer it refuses; the ADR-011 one-sector allowance up to
+2026-10-16 being too loose or too strict; the "و18 قطاع تاني" count wrong on the design, the caption or the alt text at the
+edges (3 or fewer sectors, names dropped from the alt text for length); old stored archives without the field breaking anything.
+Tests: test/archive-post.test.ts, test/caption.test.ts, test/contract-check.test.ts ("SRC-09"), the sites' SocialArchiveApiTest.php.
+Look for tests that would pass without the code.
+Skip docs wording. Never open .env or .env.testing. Run no builds or tests.

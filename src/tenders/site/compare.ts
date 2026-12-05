@@ -82,7 +82,7 @@ function importAllowance(old: Tender, now: Tender, differ: string[]): string | n
 /**
  * Compares a day's archive on both systems; `null` is no archive yet (404). `public_url` is each system's own page and
  * is not compared here (it is opened instead). Up to LAST_AFFECTED_DAY the sector counts, and the number of sectors by
- * one, may move as ADR-011 allows.
+ * one when the lists allow it, may move as ADR-011 allows.
  */
 export function compareArchives(date: string, legacy: Archive | null, next: Archive | null): Comparison {
   const differences: string[] = [];
@@ -95,11 +95,10 @@ export function compareArchives(date: string, legacy: Archive | null, next: Arch
   if (legacy.tender_count !== next.tender_count) {
     differences.push(`${at}: "tender_count" is ${legacy.tender_count} on legacy, ${next.tender_count} on new`);
   }
-  // ADR-011's moves can empty office supplies on the new system and add computers to it: one sector fewer or more.
   const sectorGap = next.sector_count - legacy.sector_count;
   if (sectorGap !== 0) {
     const text = `${at}: "sector_count" is ${legacy.sector_count} on legacy, ${next.sector_count} on new`;
-    if (date <= LAST_AFFECTED_DAY && Math.abs(sectorGap) === 1) allowed.push(`${text} (ADR-011, up to ${LAST_AFFECTED_DAY})`);
+    if (date <= LAST_AFFECTED_DAY && sectorCountMayMove(sectorGap, legacy.sectors, next.sectors)) allowed.push(`${text} (ADR-011, up to ${LAST_AFFECTED_DAY})`);
     else differences.push(text);
   }
   const listed = (sectors: Archive['sectors']) => sectors.map((s) => `${s.name} ${s.count}`).join(', ');
@@ -133,6 +132,20 @@ export function compareArchives(date: string, legacy: Archive | null, next: Arch
   }
   if (moved.length > 0) allowed.push(`${at}: ${moved.join('; ')} (ADR-011, up to ${LAST_AFFECTED_DAY})`);
   return { differences, allowed };
+}
+
+/**
+ * Whether ADR-011's moves explain one sector fewer or more on the new system, as far as the two lists show (RV69-01):
+ * one fewer is office supplies emptied into computers, so the new system no longer lists it, and the legacy one has it
+ * and the new one has computers; one more is computers appearing on the new system, so the legacy one does not list it
+ * and the new one has it. A system that lists fewer than five lists every sector it has.
+ */
+function sectorCountMayMove(gap: number, legacy: Archive['sectors'], next: Archive['sectors']): boolean {
+  const lists = (sectors: Archive['sectors'], name: string) => sectors.some((s) => sectorKey(s.name) === name);
+  const mayHave = (sectors: Archive['sectors'], name: string) => sectors.length === 5 || lists(sectors, name);
+  if (gap === -1) return !lists(next, BOOKS) && mayHave(legacy, BOOKS) && mayHave(next, COMPUTERS);
+  if (gap === 1) return !lists(legacy, COMPUTERS) && mayHave(next, COMPUTERS);
+  return false;
 }
 
 /** Equal values; an amount's keys may come in any order. */
