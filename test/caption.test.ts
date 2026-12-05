@@ -8,6 +8,7 @@ import {
   buildArchiveAltText,
   buildArchiveCaption,
   buildCaption,
+  captionFor,
   cityHashtag,
   buildDigestCaption,
   CTA_LINE,
@@ -16,7 +17,9 @@ import {
   GENERIC_ENTITY,
   HiddenFieldsError,
   longDate,
-  SUBSCRIBE_LINE,
+  TEASER_CTA,
+  TENDER_QUESTIONS,
+  tenderQuestion,
   WHATSAPP_LINE,
 } from '../src/tenders/content/caption.ts';
 import { SECTORS } from '../src/tenders/content/sectors.ts';
@@ -43,15 +46,17 @@ const example = (over: Partial<Tender> = {}) =>
 
 const lines = (text: string) => text.split('\n');
 
-describe('CNT-02 the approved template', () => {
-  it('writes every line of the template, in its order', () => {
+describe('CNT-02 CNT-15 the approved template (ADR-058)', () => {
+  const QUESTION = 'تعرف حد ممكن يستفيد من الفرصة دي؟ منشنه في كومنت 👇';
+
+  it('writes every line of the template, in its order: no money line, a question before the call', () => {
     expect(buildCaption(example(), 'real').feed).toBe(
       [
         '⚡ مناقصة عامة | أجهزة حاسب وبرمجيات | القاهرة',
         'مناقصة عامة من الهيئة القومية للأنفاق لتوريد أجهزة كمبيوتر ومستلزماتها.',
         '📅 متاحة لحد: الخميس 10 ديسمبر 2026',
-        '💰 التأمين: 50,000 ج.م | الكراسة: 500 ج.م',
         'مناسبة لشركات الكمبيوتر والبرمجيات',
+        QUESTION,
         'التفاصيل كاملة مجانًا على موقعنا 👇',
         'https://tenderegypt.com/s/184233',
         '💬 واتساب: wa.me/201211117218',
@@ -60,10 +65,26 @@ describe('CNT-02 the approved template', () => {
     );
   });
 
-  it('gives Telegram the same content without the hashtag line', () => {
-    const { feed, telegram } = buildCaption(example(), 'real');
-    expect(telegram).toBe(lines(feed).slice(0, -1).join('\n'));
-    expect(telegram).not.toContain('#');
+  it('CNT-15 gives WhatsApp the feed without the question, and Telegram without the question and the hashtag line', () => {
+    const caption = buildCaption(example(), 'real');
+    const all = lines(caption.feed);
+    expect(caption.whatsapp).toBe(all.filter((l) => l !== QUESTION).join('\n'));
+    expect(caption.telegram).toBe(all.slice(0, -1).filter((l) => l !== QUESTION).join('\n'));
+    expect(caption.telegram).not.toContain('#');
+    expect(caption.telegram).not.toContain('كومنت');
+  });
+
+  it('CNT-15 each platform takes its own form', () => {
+    const caption = buildCaption(example(), 'real');
+    expect(captionFor(caption, 'telegram')).toBe(caption.telegram);
+    expect(captionFor(caption, 'whatsapp')).toBe(caption.whatsapp);
+    for (const p of ['facebook', 'instagram', 'linkedin'] as const) expect(captionFor(caption, p)).toBe(caption.feed);
+  });
+
+  it('CNT-15 the question is picked by the tender ID, so the next tender asks another, and it holds no number', () => {
+    expect(new Set([184232, 184233, 184234, 184235].map((id) => tenderQuestion(example({ id }))))).toEqual(new Set(TENDER_QUESTIONS));
+    expect(tenderQuestion(example())).toBe(QUESTION);
+    for (const q of TENDER_QUESTIONS) expect(q).not.toMatch(/[0-9٠-٩]/);
   });
 
   it('drops the period the title already ends with, so the sentence has one', () => {
@@ -85,10 +106,11 @@ describe('CNT-02 a value the API does not have', () => {
     expect(lines(feed).at(-1)).toBe('#مناقصات_مصر #برمجيات #مناقصات');
   });
 
-  it('drops only the missing part of the money line, and the whole line when both are missing', () => {
-    expect(buildCaption(example({ deposit: null }), 'real').feed).toContain('\n💰 الكراسة: 500 ج.م\n');
-    expect(buildCaption(example({ document_price: null }), 'real').feed).toContain('\n💰 التأمين: 50,000 ج.م\n');
-    expect(buildCaption(example({ deposit: null, document_price: null }), 'real').feed).not.toContain('💰');
+  it('CNT-15 writes no deposit or booklet price: they are left for the site', () => {
+    const { feed } = buildCaption(example(), 'real');
+    expect(feed).not.toContain('💰');
+    expect(feed).not.toContain('50,000');
+    expect(feed).not.toContain('الكراسة');
   });
 
   it('drops the missing part of the first line, and the whole line when type, sector and city are all missing', () => {
@@ -236,8 +258,6 @@ describe('CNT-02 every number and date in the caption is the API value', () => {
       ...runs(t.title),
       String(day),
       String(year),
-      ...(t.deposit ? [String(t.deposit.amount)] : []),
-      ...(t.document_price ? [String(t.document_price.amount)] : []),
     ];
   };
 
@@ -247,17 +267,6 @@ describe('CNT-02 every number and date in the caption is the API value', () => {
     expect(numbersIn(feed, t)).toEqual([...apiNumbers(t), ...runs(t.city)]);
     expect(numbersIn(telegram, t)).toEqual(apiNumbers(t));
     expect(feed).toContain(`📅 متاحة لحد: ${longDate(t.deadline)}\n`);
-  });
-
-  it('writes amounts with thousands commas and keeps every decimal the API sent (RV10-01)', () => {
-    const money = (deposit: number, price: number) =>
-      lines(buildCaption(example({ deposit: egp(deposit), document_price: egp(price) }), 'real').feed).find((l) =>
-        l.startsWith('💰'),
-      );
-    expect(money(50000, 500)).toBe('💰 التأمين: 50,000 ج.م | الكراسة: 500 ج.م');
-    expect(money(1250000.5, 7)).toBe('💰 التأمين: 1,250,000.5 ج.م | الكراسة: 7 ج.م');
-    expect(money(123.456, 0.001)).toBe('💰 التأمين: 123.456 ج.م | الكراسة: 0.001 ج.م');
-    expect(money(1000.125, 999)).toBe('💰 التأمين: 1,000.125 ج.م | الكراسة: 999 ج.م');
   });
 
   it('writes the weekday and month as Egyptian Arabic does, for every month', () => {
@@ -294,22 +303,26 @@ describe('CNT-02 the sector map', () => {
 const paidExample = (over: Partial<Tender> = {}) =>
   example({ details: null, entity: null, deposit: null, document_price: null, access: 'paid', ...over });
 
-describe('CNT-07 the teaser caption', () => {
-  it('writes the teaser template: title, type, sector, city, deadline and link, then the call to subscribe (ADR-024)', () => {
+describe('CNT-07 CNT-15 the teaser caption', () => {
+  it('writes the teaser template: title, type, sector, city, deadline, a question, then the call and the link (ADR-024, ADR-058)', () => {
     const caption = buildCaption(paidExample(), 'real');
-    expect(caption.feed).toBe(
-      [
-        '⚡ مناقصة عامة | أجهزة حاسب وبرمجيات | القاهرة',
-        '🔥 فرصة جديدة: توريد أجهزة كمبيوتر ومستلزماتها.',
-        '📅 متاحة لحد: الخميس 10 ديسمبر 2026',
-        SECTORS['أجهزة حاسب وبرمجيات']!.audience,
-        SUBSCRIBE_LINE,
-        'https://tenderegypt.com/s/184233',
-        WHATSAPP_LINE,
-        `#مناقصات_مصر #${SECTORS['أجهزة حاسب وبرمجيات']!.hashtag} #مناقصات_القاهرة #مناقصات`,
-      ].join('\n'),
-    );
-    expect(caption.telegram).toBe(lines(caption.feed).slice(0, -1).join('\n'));
+    const before = [
+      '⚡ مناقصة عامة | أجهزة حاسب وبرمجيات | القاهرة',
+      '🔥 فرصة جديدة: توريد أجهزة كمبيوتر ومستلزماتها.',
+      '📅 متاحة لحد: الخميس 10 ديسمبر 2026',
+      SECTORS['أجهزة حاسب وبرمجيات']!.audience,
+    ];
+    const after = [TEASER_CTA, 'https://tenderegypt.com/s/184233', WHATSAPP_LINE];
+    const hashtags = `#مناقصات_مصر #${SECTORS['أجهزة حاسب وبرمجيات']!.hashtag} #مناقصات_القاهرة #مناقصات`;
+    expect(caption.feed).toBe([...before, tenderQuestion(paidExample()), ...after, hashtags].join('\n'));
+    expect(caption.whatsapp).toBe([...before, ...after, hashtags].join('\n'));
+    expect(caption.telegram).toBe([...before, ...after].join('\n'));
+  });
+
+  it('CNT-15 says nothing about subscribers', () => {
+    const { feed, whatsapp, telegram } = buildCaption(paidExample(), 'real');
+    for (const text of [feed, whatsapp, telegram]) expect(text).not.toMatch(/مشترك|اشترك|🔒/);
+    expect(TEASER_CTA).toBe('التفاصيل كاملة على موقعنا 👇');
   });
 
   it('never names an entity, not even the generic one, nor a deposit, booklet or the free call', () => {
@@ -322,12 +335,12 @@ describe('CNT-07 the teaser caption', () => {
     }
   });
 
-  it('drops a missing line, and keeps the deadline, the call to subscribe and the link', () => {
-    const { feed } = buildCaption(paidExample({ type: null, sector: null, city: 'غير محدد' }), 'real');
-    expect(lines(feed)).toEqual([
+  it('drops a missing line, and keeps the deadline, the call and the link', () => {
+    const { whatsapp } = buildCaption(paidExample({ type: null, sector: null, city: 'غير محدد' }), 'real');
+    expect(lines(whatsapp)).toEqual([
       '🔥 فرصة جديدة: توريد أجهزة كمبيوتر ومستلزماتها.',
       '📅 متاحة لحد: الخميس 10 ديسمبر 2026',
-      SUBSCRIBE_LINE,
+      TEASER_CTA,
       'https://tenderegypt.com/s/184233',
       WHATSAPP_LINE,
       '#مناقصات_مصر #مناقصات',
@@ -431,10 +444,10 @@ describe('CNT-11 the line asking to follow the other platforms', () => {
 
   it('CNT-11 the line counts in the caption limits (FIX-01): a caption at the limit without it is over with it', () => {
     const line = followLine('whatsapp', FOLLOW)!;
-    const base = buildCaption(example({ title: 'توريد' }), 'real').feed.length;
+    const base = buildCaption(example({ title: 'توريد' }), 'real').whatsapp.length;
     const title = `توريد ${'ب'.repeat(1024 - base - 1)}`;
-    expect(captionOver('whatsapp', buildCaption(example({ title }), 'real').feed, true)).toBeNull();
-    expect(captionOver('whatsapp', buildCaption(example({ title }), 'real', line).feed, true)).toMatchObject({ of: 'characters', count: 1024 + line.length + 1 });
+    expect(captionOver('whatsapp', buildCaption(example({ title }), 'real').whatsapp, true)).toBeNull();
+    expect(captionOver('whatsapp', buildCaption(example({ title }), 'real', line).whatsapp, true)).toMatchObject({ of: 'characters', count: 1024 + line.length + 1 });
   });
 });
 
@@ -454,9 +467,9 @@ describe('CNT-14 the alt text of a post (ADR-053)', () => {
     expect(buildAltText(example({ entity: null }), 'real')).toContain(`من ${GENERIC_ENTITY} ل`);
   });
 
-  it('CNT-14 a paid teaser: no entity at all, and says the details are for subscribers', () => {
+  it('CNT-14 CNT-15 a paid teaser: no entity at all, and says the details are on the site, with no subscriber wording', () => {
     const alt = buildAltText(paidExample(), 'real');
-    expect(alt).toBe('مناقصة عامة لتوريد أجهزة كمبيوتر ومستلزماتها. قطاع أجهزة حاسب وبرمجيات، في القاهرة. متاحة لحد الخميس 10 ديسمبر 2026. تفاصيلها للمشتركين. مناقصات مصر');
+    expect(alt).toBe('مناقصة عامة لتوريد أجهزة كمبيوتر ومستلزماتها. قطاع أجهزة حاسب وبرمجيات، في القاهرة. متاحة لحد الخميس 10 ديسمبر 2026. تفاصيلها على الموقع. مناقصات مصر');
     expect(alt).not.toContain(GENERIC_ENTITY);
     expect(() => buildAltText(paidExample({ entity: 'الهيئة القومية للأنفاق' }), 'real')).toThrow(HiddenFieldsError);
   });
@@ -493,7 +506,7 @@ describe('CNT-14 the alt text of a post (ADR-053)', () => {
     }
     const paid = buildAltText(paidExample({ sector: long('قطاع'), city: long('مدينة') }), 'real');
     expect(paid.length).toBeLessThanOrEqual(ALT_TEXT_MAX);
-    expect(paid.endsWith('. متاحة لحد الخميس 10 ديسمبر 2026. تفاصيلها للمشتركين. مناقصات مصر')).toBe(true);
+    expect(paid.endsWith('. متاحة لحد الخميس 10 ديسمبر 2026. تفاصيلها على الموقع. مناقصات مصر')).toBe(true);
   });
 
   it('CNT-14 every number in it is the API value', () => {
@@ -501,7 +514,7 @@ describe('CNT-14 the alt text of a post (ADR-053)', () => {
     expect(buildAltText(t, 'real').match(/[0-9٠-٩]+/g)).toEqual(['57357', '25', '٦', '3', '2027']);
   });
 
-  it('CNT-14 the archive post: its date, count and biggest sectors', () => {
+  it('CNT-14 CNT-15 the archive post: its date, count as opportunities and biggest sectors', () => {
     const archive = {
       date: '2026-12-01',
       tender_count: 1237,
@@ -514,9 +527,9 @@ describe('CNT-14 the alt text of a post (ADR-053)', () => {
       public_url: 'https://tenderegypt.com/ar/archive/2026-12-01',
     };
     expect(buildArchiveAltText(archive)).toBe(
-      'أرشيف مناقصات الثلاثاء 1 ديسمبر 2026: 1,237 مناقصة. أكتر القطاعات: مقاولات (310)، أجهزة طبية (120)، أجهزة حاسب وبرمجيات (95). مناقصات مصر',
+      'قائمة الثلاثاء 1 ديسمبر 2026: 1,237 فرصة جديدة النهارده. أكتر القطاعات: مقاولات (310)، أجهزة طبية (120)، أجهزة حاسب وبرمجيات (95). مناقصات مصر',
     );
-    expect(buildArchiveAltText({ ...archive, sectors: [] })).toBe('أرشيف مناقصات الثلاثاء 1 ديسمبر 2026: 1,237 مناقصة. مناقصات مصر');
+    expect(buildArchiveAltText({ ...archive, sectors: [] })).toBe('قائمة الثلاثاء 1 ديسمبر 2026: 1,237 فرصة جديدة النهارده. مناقصات مصر');
   });
 
   it(`CNT-14 RV59-02 the archive post with long sector names leaves its last sectors out, never the end`, () => {
@@ -529,9 +542,9 @@ describe('CNT-14 the alt text of a post (ADR-053)', () => {
     };
     const alt = buildArchiveAltText(archive);
     expect(alt.length).toBeLessThanOrEqual(ALT_TEXT_MAX);
-    expect(alt).toBe(`أرشيف مناقصات الثلاثاء 1 ديسمبر 2026: 1,237 مناقصة. أكتر القطاعات: ${name(1)} (1)، ${name(2)} (2). مناقصات مصر`);
+    expect(alt).toBe(`قائمة الثلاثاء 1 ديسمبر 2026: 1,237 فرصة جديدة النهارده. أكتر القطاعات: ${name(1)} (1)، ${name(2)} (2). مناقصات مصر`);
     const huge = buildArchiveAltText({ ...archive, sectors: [{ name: 'ك'.repeat(500), count: 1 }] });
-    expect(huge).toBe('أرشيف مناقصات الثلاثاء 1 ديسمبر 2026: 1,237 مناقصة. مناقصات مصر');
+    expect(huge).toBe('قائمة الثلاثاء 1 ديسمبر 2026: 1,237 فرصة جديدة النهارده. مناقصات مصر');
   });
 });
 

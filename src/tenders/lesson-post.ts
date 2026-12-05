@@ -13,6 +13,7 @@ import { addDays, inCairo } from './dates.ts';
 import { APPROVAL_CLOSES_BEFORE_MINUTES } from './kinds.ts';
 import { lessonHtml, lessonStoryHtml } from './render/lesson.ts';
 import { createRenderer, type Renderer, STORY_SIZE } from './render/feed.ts';
+import { createDesigns, type Design, DESIGN_NAMES, type Designs } from './render/designs.ts';
 
 export interface LessonPostOptions {
   db: Db;
@@ -29,6 +30,8 @@ export interface LessonPostOptions {
   renderer?: () => Promise<Renderer>;
   library?: readonly Lesson[];
   now?: () => Date;
+  /** Each post's design (CNT-15, ADR-060); the three in turn by default */
+  designs?: Designs;
 }
 
 /** What one check came to; only `posted` made a post */
@@ -60,7 +63,7 @@ export const LESSON_FROM = '07:00';
  * approval has closed with none made is recorded as missed, and the next week takes the same lesson.
  */
 export function createLessonPost(options: LessonPostOptions): LessonPost {
-  const { db, posts, log, alert, dataDir, rules, onPosted, renderer = createRenderer, library = LESSONS, now = () => new Date() } = options;
+  const { db, posts, log, alert, dataDir, rules, onPosted, renderer = createRenderer, library = LESSONS, now = () => new Date(), designs = createDesigns(db, 'rotate', now) } = options;
   const inWeek = db.prepare('SELECT 1 FROM lesson_weeks WHERE day >= ? AND day < ? LIMIT 1');
   const latestDay = db.prepare('SELECT MAX(day) AS day FROM lesson_weeks');
   const write = db.prepare('INSERT INTO lesson_weeks (day, outcome, lesson, post_id, reason, at) VALUES (@day, @outcome, @lesson, @post_id, @reason, @at)');
@@ -109,14 +112,14 @@ export function createLessonPost(options: LessonPostOptions): LessonPost {
 
   const captionsFor = (lesson: Lesson, platforms: readonly Platform[]) => lessonCaptions(lesson, rules.url, platforms, (p) => followLine(p, options.follow));
 
-  /** The lesson's feed and story images under the day's folder; removed again if `use` throws or returns null */
-  async function withImages<T>(day: string, lesson: Lesson, use: (image: string, story: string) => T | null): Promise<T | null> {
+  /** The lesson's feed and story images in the design, under the day's folder; removed again if `use` throws or returns null */
+  async function withImages<T>(day: string, lesson: Lesson, design: Design, use: (image: string, story: string) => T | null): Promise<T | null> {
     const browser = await renderer();
     let png: Buffer;
     let storyPng: Buffer;
     try {
-      ({ png } = await browser.render(lessonHtml(lesson, rules.url)));
-      ({ png: storyPng } = await browser.render(lessonStoryHtml(lesson, rules.url), STORY_SIZE));
+      ({ png } = await browser.render(lessonHtml(lesson, rules.url, design)));
+      ({ png: storyPng } = await browser.render(lessonStoryHtml(lesson, rules.url, design), STORY_SIZE));
     } finally {
       await browser.close();
     }
@@ -188,7 +191,9 @@ export function createLessonPost(options: LessonPostOptions): LessonPost {
     if (next === null) return missed(day, 'the library has no lesson to post');
     const lesson = filledLesson(next, rules.dailyCost);
     try {
-      const postId = await withImages(day, lesson, (image, story) => {
+      // Each educational post takes the next design (CNT-15, ADR-060).
+      const design = designs.next('lesson');
+      const postId = await withImages(day, lesson, design, (image, story) => {
         // Every platform switched off while it was made: nothing to make it for (RV48-03).
         const on = onPlatforms();
         if (on.length === 0) return null;
@@ -206,6 +211,7 @@ export function createLessonPost(options: LessonPostOptions): LessonPost {
             'idea',
           );
           write.run({ day, outcome: 'posted', lesson: lesson.id, post_id: id, reason: null, at: now().toISOString() });
+          designs.record(image, design, 'lesson', true, id);
           return id;
         })();
       });
@@ -251,29 +257,40 @@ export function createLessonPost(options: LessonPostOptions): LessonPost {
     actions: {
       describe(post) {
         const lesson = lessonOf(post);
-        return lesson ? `بوست تعليمي: ${lesson.title}` : `البوست التعليمي ${post.id}`;
+        const design = designs.of(post.image);
+        return lesson ? `بوست تعليمي: ${lesson.title}${design ? ` · 🎨 ${DESIGN_NAMES[design]}` : ''}` : `البوست التعليمي ${post.id}`;
       },
       headline(post) {
         const lesson = lessonOf(post);
         const day = post.targets[0]?.at.slice(0, 10);
-        return lesson ? { title: lesson.title, tags: [{ text: 'تعليمي' }, { text: LESSON_BADGES[lesson.topic] }, ...(day ? [{ text: longDate(day) }] : [])] } : null;
+        const design = designs.of(post.image);
+        return lesson
+          ? { title: lesson.title, tags: [{ text: 'تعليمي' }, { text: LESSON_BADGES[lesson.topic] }, ...(day ? [{ text: longDate(day) }] : []), ...(design ? [{ text: `🎨 ${DESIGN_NAMES[design]}` }] : [])] }
+          : null;
       },
-      // The next lesson of the library in its place, for the platforms the post still goes to.
+      // The next lesson of the library in its place, for the platforms the post still goes to, in the post's design
+      // (CNT-15): a post made before CNT-15 takes the next one.
       async swap(post): Promise<NewContent | null> {
         const current = post.items.find((i) => i.kind === LESSON_ITEM)?.id ?? null;
         const next = nextLesson(current, rules.dailyCost, new Set(current === null ? [] : [current]), library);
         if (next === null) return null;
         const lesson = filledLesson(next, rules.dailyCost);
         const day = post.targets[0]?.at.slice(0, 10) ?? inCairo(now()).day;
-        return withImages(day, lesson, (image, story) => ({
-          captions: captionsFor(lesson, [...new Set(post.targets.map((t) => t.platform))]),
-          image,
-          storyImage: story,
-          altText: buildLessonAltText(lesson),
-          items: [{ kind: LESSON_ITEM, id: lesson.id }],
-        }));
+        // The post's design, after the admin's own image too (RV63-02).
+        const kept = designs.ofPost(post);
+        const design = kept ?? designs.next('lesson');
+        return withImages(day, lesson, design, (image, story) => {
+          designs.record(image, design, 'lesson', kept === null, post.id);
+          return {
+            captions: captionsFor(lesson, [...new Set(post.targets.map((t) => t.platform))]),
+            image,
+            storyImage: story,
+            altText: buildLessonAltText(lesson),
+            items: [{ kind: LESSON_ITEM, id: lesson.id }],
+          };
+        });
       },
-      // A lesson's design is fixed: the swap gives another lesson, there is no other image of the same one.
+      // A lesson's image is fixed by its design: the swap gives another lesson, there is no other image of the same one.
       regenerate: async () => {
         throw new PostRefused('البوست التعليمي تصميمه ثابت، بدّله بدرس تاني لو عايز');
       },

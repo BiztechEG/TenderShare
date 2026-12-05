@@ -1,0 +1,61 @@
+<!doctype html>
+<!--
+  Design C, "the opportunity ticket" (CNT-15, ADR-058, ADR-060): a tender's post (1080×1350) or, with the "story"
+  class, its story (1080×1920). The image shows only the title as the hook, the city and the deadline; a paid tender's
+  teaser looks the same. Filled by src/tenders/render/feed.ts: a slot in two braces is text (escaped), in three braces
+  markup the code builds. Every value comes from the API.
+-->
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+{{{head}}}
+<style>
+  body { background: var(--navy); }
+  .photo { position: absolute; top: 0; right: 0; left: 0; height: 760px; }
+  .story .photo { height: 1150px; }
+  .photo::after { content: ''; position: absolute; inset: 0; background: linear-gradient(to bottom, rgba(31,42,68,.35) 0%, rgba(31,42,68,0) 30%, rgba(31,42,68,0) 60%, var(--navy) 100%); }
+  .photo .label { top: 160px; }
+  .story .photo .label { top: 350px; }
+  .corner { position: absolute; width: 520px; height: 520px; border-radius: 50%; background: var(--orange); left: -260px; bottom: -260px; opacity: .95; }
+  .top { position: absolute; top: 52px; right: 56px; left: 56px; display: flex; align-items: center; z-index: 2; }
+  .story .top { top: 250px; }
+  .logo-pill img { height: 58px; }
+  .ticket { position: absolute; right: 56px; left: 56px; bottom: 150px; background: #fff; border-radius: 36px; box-shadow: 0 20px 50px rgba(0,0,0,.35); z-index: 2; }
+  .story .ticket { bottom: 420px; }
+  .ticket .body { padding: 40px 48px 34px; }
+  .kick { display: inline-block; background: var(--orange); color: #fff; font-weight: 800; font-size: 28px; padding: 8px 26px 12px; border-radius: 999px; }
+  .hook { margin-top: 20px; font-size: 64px; color: var(--navy); }
+  .story .hook { font-size: 72px; }
+  .perf { position: relative; height: 0; border-top: 4px dashed #D9D2C5; margin: 0 40px; }
+  .perf::before, .perf::after { content: ''; position: absolute; top: -30px; width: 56px; height: 56px; border-radius: 50%; background: var(--navy); }
+  .perf::before { right: -68px; }
+  .perf::after { left: -68px; }
+  .stub { display: flex; padding: 30px 48px 38px; }
+  .stub > div { flex: 1; min-width: 0; display: flex; gap: 18px; align-items: center; }
+  .stub .date { border-right: 3px solid #EEE8DD; padding-right: 32px; }
+  .no-city .stub .date { border-right: 0; padding-right: 0; }
+  .stub .ico { font-size: 52px; color: var(--orange); }
+  .stub > div > div { min-width: 0; flex: 1; }
+  .stub .k { font-size: 26px; font-weight: 700; color: var(--muted); line-height: 1.3; }
+  .stub .v { font-size: 42px; font-weight: 900; line-height: 1.3; }
+  .link { position: absolute; right: 56px; left: 56px; bottom: 60px; color: #fff; display: flex; justify-content: space-between; align-items: center; gap: 24px; font-size: 34px; font-weight: 700; z-index: 2; }
+  .story .link { bottom: 310px; }
+  .link .site { color: var(--orange); background: #fff; padding: 4px 26px 8px; border-radius: 999px; }
+</style>
+</head>
+<body class="{{{classes}}}">
+<div class="photo">{{{photo}}}<span class="label">صورة توضيحية</span></div>
+<div class="corner"></div>
+<div class="top zone"><div class="logo logo-pill">{{{logo}}}</div></div>
+<div class="ticket zone">
+  <div class="body"><span class="kick">فرصة جديدة</span><h1 class="hook" data-max="3">{{hook}}</h1></div>
+  <div class="perf"></div>
+  <div class="stub">
+    <div class="city"><span class="ico">{{{pin}}}</span><div><div class="k">المحافظة</div><div class="v">{{city}}</div></div></div>
+    <div class="date"><span class="ico">{{{clock}}}</span><div><div class="k">آخر موعد</div><div class="v">{{date}}</div></div></div>
+  </div>
+</div>
+<div class="link zone"><span>التفاصيل كاملة على</span><span class="site">{{site}}</span></div>
+{{{fit}}}
+</body>
+</html>

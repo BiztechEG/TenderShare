@@ -1,0 +1,47 @@
+<!doctype html>
+<!--
+  Design C (CNT-15, ADR-060): the day's list post (CNT-08), 1080×1350, or with the "story" class its story (1080×1920).
+  The day's count, its top sectors by name and how many sectors more; the date and every number from the archive
+  endpoint. Filled by src/tenders/render/archive.ts: a slot in two braces is text (escaped), in three braces markup.
+-->
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+{{{head}}}
+<style>
+  body { background: var(--navy); }
+  .corner { position: absolute; width: 520px; height: 520px; border-radius: 50%; background: var(--orange); left: -260px; bottom: -260px; opacity: .95; }
+  .top { position: absolute; top: 52px; right: 56px; left: 56px; display: flex; justify-content: space-between; align-items: center; gap: 32px; z-index: 2; }
+  .story .top { top: 250px; }
+  .logo-pill img { height: 58px; }
+  .date { color: #fff; font-size: 34px; font-weight: 700; }
+  .ticket { position: absolute; right: 56px; left: 56px; top: 50%; transform: translateY(-50%); background: #fff; border-radius: 36px; box-shadow: 0 20px 50px rgba(0,0,0,.35); z-index: 2; }
+  .ticket .body { padding: 40px 48px 34px; }
+  .kick { display: inline-block; background: var(--orange); color: #fff; font-weight: 800; font-size: 28px; padding: 8px 26px 12px; border-radius: 999px; }
+  .num { font-size: 250px; font-weight: 900; color: var(--orange); line-height: 1.05; margin-top: 10px; }
+  .story .num { font-size: 290px; }
+  .lbl { font-size: 62px; font-weight: 900; line-height: 1.25; }
+  .perf { position: relative; height: 0; border-top: 4px dashed #D9D2C5; margin: 0 40px; }
+  .perf::before, .perf::after { content: ''; position: absolute; top: -30px; width: 56px; height: 56px; border-radius: 50%; background: var(--navy); }
+  .perf::before { right: -68px; }
+  .perf::after { left: -68px; }
+  .perf:last-child { display: none; }
+  .secs { gap: 14px; padding: 30px 48px 38px; }
+  .secs span { background: var(--beige); border: 2px solid var(--beige); border-radius: 999px; padding: 8px 26px 12px; font-size: 30px; font-weight: 700; }
+  .link { position: absolute; right: 56px; left: 56px; bottom: 60px; color: #fff; display: flex; justify-content: space-between; align-items: center; gap: 24px; font-size: 34px; font-weight: 700; z-index: 2; }
+  .story .link { bottom: 310px; }
+  .link .site { color: var(--orange); background: #fff; padding: 4px 26px 8px; border-radius: 999px; }
+</style>
+</head>
+<body class="{{{classes}}}">
+<div class="corner"></div>
+<div class="top zone"><div class="logo logo-pill">{{{logo}}}</div><div class="date v">{{date}}</div></div>
+<div class="ticket zone">
+  <div class="body"><span class="kick">قائمة اليوم</span><div class="num v">{{count}}</div><div class="lbl">{{label}}</div></div>
+  <div class="perf"></div>
+  {{{sectors}}}
+</div>
+<div class="link zone"><span>القائمة كاملة متاحة دلوقتي على</span><span class="site">{{site}}</span></div>
+{{{fit}}}
+</body>
+</html>

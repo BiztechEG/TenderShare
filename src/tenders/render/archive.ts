@@ -1,55 +1,50 @@
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { amount, ARCHIVE_SECTORS, longDate } from '../content/caption.ts';
+import { amount, ARCHIVE_SECTORS, longDate, opportunities, otherSectors } from '../content/caption.ts';
 import type { Archive } from '../site/contract.ts';
-import { brandSlots, escapeHtml, fillTemplate, WHATSAPP_NUMBER } from './feed.ts';
+import { type Design, templateFile } from './designs.ts';
+import { brandSlots, escapeHtml, fillTemplate, pageClasses } from './feed.ts';
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
-export const ARCHIVE_TEMPLATE = path.join(ROOT, 'templates', 'archive.html');
-/** The archive post's story, its design laid out tall (EXT-01, ADR-051) */
-export const ARCHIVE_STORY_TEMPLATE = path.join(ROOT, 'templates', 'story-archive.html');
-
-/** What the archive post shows, each number and the date from the archive endpoint, formatted as the caption does */
+/**
+ * What the day's list post shows (CNT-08, CNT-15): the count and the date from the archive endpoint, formatted as the
+ * caption does, its top sectors by name, and how many of the sectors the endpoint sent are left out.
+ */
 export interface ArchiveText {
   date: string;
   count: string;
-  /** The top sectors, biggest first; `share` is the bar's length against the biggest, in percent */
-  sectors: { name: string; count: string; share: number }[];
+  /** "فرصة جديدة النهارده", agreeing with the count */
+  label: string;
+  /** The top sectors' names, biggest first */
+  sectors: string[];
+  /** "و2 قطاع تاني" or the like; null when no sector is left out */
+  more: string | null;
   site: string;
-  whatsapp: string;
 }
 
 export function archiveText(archive: Archive): ArchiveText {
-  const top = archive.sectors.slice(0, ARCHIVE_SECTORS);
-  const biggest = top[0]?.count ?? 0;
   return {
     date: longDate(archive.date),
     count: amount(archive.tender_count),
-    sectors: top.map((s) => ({ name: s.name, count: amount(s.count), share: biggest > 0 ? Math.round((s.count / biggest) * 100) : 0 })),
+    label: `${opportunities(archive.tender_count)} النهارده`,
+    sectors: archive.sectors.slice(0, ARCHIVE_SECTORS).map((s) => s.name),
+    more: otherSectors(archive.sectors.length - ARCHIVE_SECTORS),
     site: new URL(archive.public_url).host,
-    whatsapp: WHATSAPP_NUMBER,
   };
 }
 
-/** The archive template filled for one day, ready to render with the feed's renderer (CNT-08) */
-export function archiveHtml(archive: Archive): string {
-  return archiveTemplateHtml(ARCHIVE_TEMPLATE, archive);
+/** The sectors after the top ones, as a count only: وقطاع تاني, وقطاعين كمان, و5 قطاعات تانية, و18 قطاع تاني */
+/** The design's archive template filled for one day, ready to render with the feed's renderer (CNT-08) */
+export function archiveHtml(archive: Archive, design: Design): string {
+  return archiveTemplateHtml(false, archive, design);
 }
 
-/** The archive story filled with the same values as its post (EXT-01), ready to render at STORY_SIZE */
-export function archiveStoryHtml(archive: Archive): string {
-  return archiveTemplateHtml(ARCHIVE_STORY_TEMPLATE, archive);
+/** The same design laid out tall for the archive's story (EXT-01), ready to render at STORY_SIZE */
+export function archiveStoryHtml(archive: Archive, design: Design): string {
+  return archiveTemplateHtml(true, archive, design);
 }
 
-function archiveTemplateHtml(template: string, archive: Archive): string {
+function archiveTemplateHtml(story: boolean, archive: Archive, design: Design): string {
   const t = archiveText(archive);
-  const rows = t.sectors
-    .map(
-      (s) =>
-        `<div class="row"><div class="line"><span class="name">${escapeHtml(s.name)}</span><span class="count">${escapeHtml(s.count)}</span></div>` +
-        `<div class="bar"><span style="width: ${s.share}%"></span></div></div>`,
-    )
-    .join('');
-  const slots = { ...brandSlots(), sectors: rows.length > 0 ? `<h2>أكتر القطاعات</h2>${rows}` : '' };
-  return fillTemplate(template, slots, { date: t.date, count: t.count, site: t.site, whatsapp: t.whatsapp });
+  // A sector's name may be cut with "…" when no size shows it whole, so one name never costs the day's post (RV22-03).
+  const chips = [...t.sectors.map((name) => `<span class="v cut">${escapeHtml(name)}</span>`), ...(t.more ? [`<span class="v more">${escapeHtml(t.more)}</span>`] : [])];
+  const slots = { ...brandSlots(), classes: pageClasses(story), sectors: chips.length > 0 ? `<div class="secs">${chips.join('')}</div>` : '' };
+  return fillTemplate(templateFile(design, 'archive'), slots, { date: t.date, count: t.count, label: t.label, site: t.site });
 }

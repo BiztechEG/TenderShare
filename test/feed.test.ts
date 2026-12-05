@@ -3,8 +3,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { type Browser, chromium } from 'playwright';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { GENERIC_ENTITY, HiddenFieldsError } from '../src/tenders/content/caption.ts';
-import { createRenderer, feedHtml, feedText, LOCKED_CARD, RenderError, type Renderer, STORY_SIZE, storyHtml, WHATSAPP_NUMBER } from '../src/tenders/render/feed.ts';
+import { HiddenFieldsError } from '../src/tenders/content/caption.ts';
+import { DESIGNS } from '../src/tenders/render/designs.ts';
+import { createRenderer, FEED_SIZE, feedHtml, feedText, RenderError, type Renderer, STORY_SIZE, storyHtml, WHATSAPP_NUMBER } from '../src/tenders/render/feed.ts';
 import type { Tender } from '../src/tenders/site/tender.ts';
 import { tender } from './fixtures/tenders.ts';
 
@@ -25,92 +26,103 @@ const example = (over: Partial<Tender> = {}) =>
     ...over,
   });
 
+/** The contract's example as a paid tender: the site sends no entity, deposit, booklet or details (ADR-007) */
+const paidExample = (over: Partial<Tender> = {}) =>
+  example({ details: null, entity: null, deposit: null, document_price: null, access: 'paid', ...over });
+
 const LONG_TITLE =
   'توريد وتركيب وتشغيل وصيانة محطة معالجة مياه الصرف الصحي بقرية الرياينة مركز أبو تيج محافظة أسيوط شاملة الأعمال المدنية والكهروميكانيكية والتجارب';
+const LONG_CITY = 'مدينة السادس من أكتوبر الجديدة';
 
-const plain = { entityNameMode: 'real' as const, image: null };
+const inA = { image: null, design: 'a' } as const;
 
-/** The text a reader sees: the body without its style and script, tags removed, entities decoded. */
+/** The text a reader sees: the body without its script, tags removed, entities decoded. */
 function shownText(html: string): string {
-  const body = html.slice(html.indexOf('<body>'), html.indexOf('<script>'));
+  const body = html.slice(html.indexOf('<body'), html.lastIndexOf('<script>'));
   return body
     .replace(/<[^>]+>/g, ' ')
     .replace(/&#(\d+);/g, (_, code: string) => String.fromCharCode(Number(code)))
     .replace(/\s+/g, ' ');
 }
 
+const numbers = (html: string) => shownText(html).match(/\d[\d,.]*\d|\d/g);
+
 /** PNG width and height from its header */
 const size = (png: Buffer) => ({ width: png.readUInt32BE(16), height: png.readUInt32BE(20) });
 
-describe('CNT-03 the post shows only the API values', () => {
-  it('puts the type, title, entity, sector, city, deadline, deposit and site on the post', () => {
-    expect(feedText(example(), 'real')).toEqual({
-      badge: 'مناقصة عامة',
-      title: 'توريد أجهزة كمبيوتر ومستلزماتها',
-      sub: 'الهيئة القومية للأنفاق · أجهزة حاسب وبرمجيات',
-      cards: [
-        { label: 'المحافظة', value: 'القاهرة' },
-        { label: 'آخر موعد · الخميس', value: '10 ديسمبر 2026' },
-        { label: 'التأمين', value: '50,000 ج.م' },
-      ],
-      lock: false,
+describe('CNT-15 the post shows only a hook, the city and the deadline (ADR-058)', () => {
+  it('takes the title as the hook, the city, the deadline and the site, from the API', () => {
+    expect(feedText(example())).toEqual({
+      hook: 'توريد أجهزة كمبيوتر ومستلزماتها',
+      city: 'القاهرة',
+      date: 'الخميس 10 ديسمبر',
+      weekday: 'الخميس',
+      day: '10',
+      month: 'ديسمبر',
       site: 'tenderegypt.com',
-      whatsapp: '01211117218',
     });
   });
 
-  it.each([
-    ['the deposit', { deposit: egp(1250000.75) }, ['25', '3', '10', '2026', '1,250,000.75', WHATSAPP_NUMBER]],
-    ['the booklet price', { deposit: null, document_price: egp(1500.5), deadline: '2027-01-05' }, ['25', '3', '5', '2027', '1,500.5', WHATSAPP_NUMBER]],
-  ])('shows exactly the API numbers, in order, with %s, and no Arabic-Indic digits (RV14-06)', (_, over, expected) => {
-    const shown = shownText(feedHtml(example({ title: 'توريد 25 جهاز تكييف لمبنى 3', ...over }), plain));
-    expect(shown.match(/\d[\d,.]*\d|\d/g)).toEqual(expected);
-    expect(shown).not.toMatch(/[٠-٩۰-۹]/);
+  it('takes the type, then the generic type, as the hook when there is no title, and no city for an unknown one', () => {
+    expect(feedText(example({ title: ' ', city: 'غير محدد' }))).toMatchObject({ hook: 'مناقصة عامة', city: null });
+    expect(feedText(example({ title: '', type: null })).hook).toBe('عملية');
   });
 
-  it('shows the booklet price when there is no deposit', () => {
-    expect(feedText(example({ deposit: null }), 'real').cards.at(-1)).toEqual({ label: 'سعر الكراسة', value: '500 ج.م' });
+  it.each(DESIGNS)('design %s, post and story: the hook, city, deadline and site, and nothing more', (design) => {
+    for (const html of [feedHtml(example(), { image: null, design }), storyHtml(example(), { image: null, design })]) {
+      const shown = shownText(html);
+      for (const value of ['توريد أجهزة كمبيوتر ومستلزماتها', 'القاهرة', '10', 'ديسمبر', 'tenderegypt.com']) expect(shown).toContain(value);
+      // No entity, sector, deposit or booklet price, no WhatsApp number (in the caption only), no subscriber wording.
+      for (const hidden of ['الهيئة القومية للأنفاق', 'أجهزة حاسب وبرمجيات', '50,000', '500', WHATSAPP_NUMBER, 'مشترك']) expect(shown).not.toContain(hidden);
+      // The only number shown is the API's deadline, with no Arabic-Indic digits (RV14-06).
+      expect(numbers(html)).toEqual(['10']);
+      expect(shown).not.toMatch(/[٠-٩۰-۹]/);
+    }
   });
 
-  it('leaves out an unknown currency and keeps the amount, as the caption does (RV14-05)', () => {
-    const t = example({ deposit: { amount: 500, currency: 'غير محدد' } });
-    expect(feedText(t, 'real').cards.at(-1)).toEqual({ label: 'التأمين', value: '500' });
+  it.each(DESIGNS)('design %s: a tender with no city shows only its deadline', (design) => {
+    const html = feedHtml(example({ city: null }), { image: null, design });
+    expect(html).toMatch(/<body class="[^"]*\bno-city\b/);
+    expect(feedHtml(example(), { image: null, design })).not.toMatch(/<body class="[^"]*\bno-city\b/);
   });
 
-  it('drops the card of a missing city, or of a missing deposit and booklet price, instead of writing "غير محدد"', () => {
-    const { cards } = feedText(example({ city: 'غير محدد', deposit: null, document_price: null }), 'real');
-    expect(cards).toEqual([{ label: 'آخر موعد · الخميس', value: '10 ديسمبر 2026' }]);
-  });
-
-  it('uses the generic type and leaves out an unknown sector', () => {
-    const t = feedText(example({ type: null, sector: ' ' }), 'real');
-    expect(t.badge).toBe('عملية');
-    expect(t.sub).toBe('الهيئة القومية للأنفاق');
-  });
-
-  it('writes the generic entity when the entity name is hidden', () => {
-    const t = example();
-    expect(feedText(t, 'generic').sub).toBe(`${GENERIC_ENTITY} · أجهزة حاسب وبرمجيات`);
-    expect(feedHtml(t, { entityNameMode: 'generic', image: null })).not.toContain('الهيئة القومية للأنفاق');
+  it('marks the story, so the same template is laid out tall (EXT-01, ADR-051)', () => {
+    expect(storyHtml(example(), inA)).toMatch(/<body class="[^"]*\bstory\b/);
+    expect(feedHtml(example(), inA)).not.toMatch(/<body class="[^"]*\bstory\b/);
   });
 
   it('escapes the API text, so a tag in a title is shown as text', () => {
-    const html = feedHtml(example({ title: 'صيانة <b>مباني</b> & "أسوار"' }), plain);
+    const html = feedHtml(example({ title: 'صيانة <b>مباني</b> & "أسوار"' }), inA);
     expect(html).not.toContain('<b>مباني</b>');
     expect(shownText(html)).toContain('صيانة <b>مباني</b> & "أسوار"');
   });
 
   it('never reads braces in an API value as a slot (RV14-01)', () => {
-    const shown = shownText(feedHtml(example({ city: 'مدينة {{title}}', entity: 'جهة {{{font}}} {{missing}}' }), plain));
-    expect(shown).toContain('مدينة {{title}}');
-    expect(shown).toContain('جهة {{{font}}} {{missing}}');
-    expect(shown.split('توريد أجهزة كمبيوتر ومستلزماتها')).toHaveLength(2);
+    const shown = shownText(feedHtml(example({ city: 'مدينة {{hook}}', title: 'توريد {{{head}}} {{missing}}' }), inA));
+    expect(shown).toContain('مدينة {{hook}}');
+    expect(shown).toContain('توريد {{{head}}} {{missing}}');
+  });
+});
+
+describe('CNT-15 a paid tender looks the same, with no subscriber wording', () => {
+  it.each(DESIGNS)('design %s: the hook, city and deadline, no lock and no "مشترك"', (design) => {
+    for (const html of [feedHtml(paidExample(), { image: null, design }), storyHtml(paidExample(), { image: null, design })]) {
+      const shown = shownText(html);
+      expect(shown).toContain('توريد أجهزة كمبيوتر ومستلزماتها');
+      expect(shown).not.toMatch(/مشترك|🔒/);
+      expect(numbers(html)).toEqual(['10']);
+    }
+  });
+
+  it('refuses a paid tender that came with a hidden field (ADR-007)', () => {
+    expect(() => feedHtml(paidExample({ deposit: egp(50000) }), inA)).toThrow(HiddenFieldsError);
+    expect(() => storyHtml(paidExample({ entity: 'جهة' }), inA)).toThrow(HiddenFieldsError);
   });
 });
 
 describe('CNT-03 the image', () => {
   it('shows the placeholder while there is no sector image, with the "صورة توضيحية" label', () => {
-    const html = feedHtml(example(), plain);
+    const html = feedHtml(example(), inA);
     expect(html).toContain('class="placeholder"');
     expect(shownText(html)).toContain('صورة توضيحية');
   });
@@ -118,13 +130,13 @@ describe('CNT-03 the image', () => {
   it('embeds the sector image when given one', () => {
     const file = path.join(os.tmpdir(), `cnt03-${process.pid}.png`);
     writeFileSync(file, Buffer.from('89504e470d0a1a0a', 'hex'));
-    const html = feedHtml(example(), { entityNameMode: 'real', image: file });
+    const html = feedHtml(example(), { image: file, design: 'b' });
     expect(html).toContain('<img src="data:image/png;base64,iVBORw0KGgo=" alt="">');
     expect(html).not.toContain('class="placeholder"');
   });
 });
 
-describe('CNT-03 rendering', () => {
+describe('CNT-15 rendering every design', () => {
   let renderer: Renderer;
   beforeAll(async () => {
     renderer = await createRenderer();
@@ -133,61 +145,64 @@ describe('CNT-03 rendering', () => {
     await renderer?.close();
   });
 
-  it('renders a 1080×1350 PNG', async () => {
-    const { png, titleLines } = await renderer.render(feedHtml(example(), plain));
-    expect(size(png)).toEqual({ width: 1080, height: 1350 });
-    expect(titleLines).toBeGreaterThanOrEqual(1);
-    expect(titleLines).toBeLessThanOrEqual(2);
-  });
-
-  it('keeps a long title to two lines at most', async () => {
-    const { titleLines } = await renderer.render(feedHtml(example({ title: LONG_TITLE }), plain));
-    expect(titleLines).toBe(2);
-  });
-
-  it('keeps a short title on one line', async () => {
-    const { titleLines } = await renderer.render(feedHtml(example({ title: 'توريد أدوات مكتبية' }), plain));
-    expect(titleLines).toBe(1);
-  });
+  it.each(DESIGNS)('design %s: the post at 1080×1350 and the story at 1080×1920, a long title and a long city kept whole', async (design) => {
+    for (const t of [example(), example({ title: LONG_TITLE, city: LONG_CITY }), paidExample({ city: null })]) {
+      const post = await renderer.render(feedHtml(t, { image: null, design }));
+      expect(size(post.png)).toEqual(FEED_SIZE);
+      expect(post.titleLines).toBeGreaterThanOrEqual(1);
+      expect(post.titleLines).toBeLessThanOrEqual(3);
+      const story = await renderer.render(storyHtml(t, { image: null, design }), STORY_SIZE);
+      expect(size(story.png)).toEqual(STORY_SIZE);
+      expect(story.titleLines).toBeLessThanOrEqual(3);
+    }
+  }, 60_000);
 
   it('refuses a post whose text cannot be shown whole, and still renders the next one (RV14-03, RV14-07)', async () => {
-    await expect(renderer.render(feedHtml(example({ title: 'ك'.repeat(400) }), plain))).rejects.toThrow(RenderError);
+    await expect(renderer.render(feedHtml(example({ title: 'ك'.repeat(400) }), inA))).rejects.toThrow(RenderError);
+    await expect(renderer.render(storyHtml(example({ title: 'ك'.repeat(400) }), inA), STORY_SIZE)).rejects.toThrow(RenderError);
     await expect(renderer.render('<html><body></body></html>')).rejects.toThrow(/fitPost/);
-    const { png } = await renderer.render(feedHtml(example(), plain));
-    expect(size(png)).toEqual({ width: 1080, height: 1350 });
+    const { png } = await renderer.render(feedHtml(example(), inA));
+    expect(size(png)).toEqual(FEED_SIZE);
   });
 });
 
-// Runs in the page: the title's lines counted from the text's own boxes, apart from fitPost().
+// Runs in the page: the hook's lines counted from the text's own boxes, apart from fitPost(); and the words of the hook
+// and the values that are split over two lines, from each word's own boxes (RV63-04).
 const MEASURE = `(() => {
-  const title = document.querySelector('.title');
+  const hook = document.querySelector('.hook');
   const range = document.createRange();
-  range.selectNodeContents(title);
+  range.selectNodeContents(hook);
   const tops = new Set([...range.getClientRects()].map((r) => Math.round(r.top / 10)));
-  const inside = (el) => el.scrollWidth <= el.clientWidth + 1;
-  return {
-    lines: tops.size,
-    title: title.textContent,
-    sub: document.querySelector('.sub').textContent,
-    whole: [...document.querySelectorAll('.badge, .sub, .card .v')].every(inside),
-    values: [...document.querySelectorAll('.card .v')].map((v) => v.textContent),
-  };
+  const values = [...document.querySelectorAll('.v')].filter((v) => v.offsetParent);
+  const split = [];
+  for (const el of [hook, ...values]) {
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      for (const m of node.textContent.matchAll(/\\S+/g)) {
+        const word = document.createRange();
+        word.setStart(node, m.index);
+        word.setEnd(node, m.index + m[0].length);
+        if (new Set([...word.getClientRects()].map((r) => Math.round(r.top / 10))).size > 1) split.push(m[0]);
+      }
+    }
+  }
+  return { lines: tops.size, hook: hook.textContent, values: values.map((v) => v.textContent), split };
 })()`;
 
-async function fitted(browser: Browser, html: string) {
-  const page = await browser.newPage({ viewport: { width: 1080, height: 1350 } });
+async function fitted(browser: Browser, html: string, viewport = FEED_SIZE) {
+  const page = await browser.newPage({ viewport });
   try {
     await page.setContent(html);
     await page.evaluate('document.fonts.ready.then(() => true)');
     const fit = (await page.evaluate('fitPost()')) as { titleLines: number; problems: string[] };
-    const seen = (await page.evaluate(MEASURE)) as { lines: number; title: string; sub: string; whole: boolean; values: string[] };
+    const seen = (await page.evaluate(MEASURE)) as { lines: number; hook: string; values: string[]; split: string[] };
     return { fit, seen };
   } finally {
     await page.close();
   }
 }
 
-describe('CNT-03 fitting the text', () => {
+describe('CNT-15 fitting the hook', () => {
   let browser: Browser;
   beforeAll(async () => {
     browser = await chromium.launch();
@@ -196,125 +211,42 @@ describe('CNT-03 fitting the text', () => {
     await browser?.close();
   });
 
-  it('counts the title lines right and cuts a long title only between whole words (RV14-02, RV14-07)', async () => {
-    const title = `${LONG_TITLE} رقم 1250 لسنة 2026 بقيمة 3,500,000`;
-    const { fit, seen } = await fitted(browser, feedHtml(example({ title }), plain));
-    expect(fit).toEqual({ titleLines: 2, problems: [] });
-    expect(seen.lines).toBe(2);
-    expect(seen.title.endsWith(' …')).toBe(true);
-    expect(title.startsWith(`${seen.title.slice(0, -2)} `)).toBe(true);
-  });
-
-  it('cuts a long sub-line and a long type only between whole words, inside their boxes', async () => {
-    const t = example({
-      entity: 'الهيئة العامة لتعاونيات البناء والإسكان بمحافظة الإسكندرية فرع 12 قطاع 7',
-      type: 'مناقصة عامة محلية بنظام المظروفين الفني والمالي',
-    });
-    const { fit, seen } = await fitted(browser, feedHtml(t, plain));
+  it.each(DESIGNS)('design %s: counts the hook lines right and cuts a long one only between whole words (RV14-02, RV14-07)', async (design) => {
+    const title = `${LONG_TITLE} رقم 1250 لسنة 2026 بقيمة 3,500,000 ${LONG_TITLE}`;
+    const { fit, seen } = await fitted(browser, feedHtml(example({ title }), { image: null, design }));
     expect(fit.problems).toEqual([]);
-    expect(seen.whole).toBe(true);
-    expect(feedText(t, 'real').sub.startsWith(seen.sub.replace(/ …$/, ''))).toBe(true);
+    expect(seen.lines).toBe(fit.titleLines);
+    expect(seen.hook.endsWith(' …')).toBe(true);
+    expect(title.startsWith(`${seen.hook.slice(0, -2)} `)).toBe(true);
   });
 
-  it('shows a long amount and a long city whole in their cards (RV14-04)', async () => {
-    const t = example({ city: 'مدينة السادس من أكتوبر الجديدة', deposit: egp(123456789012.75) });
-    const { fit, seen } = await fitted(browser, feedHtml(t, plain));
+  it.each(DESIGNS)('design %s: never splits a long word or number over two lines in the post or its story (RV63-04)', async (design) => {
+    const word = 'والاستشاراتالهندسيةوالتصميمات';
+    const title = `توريد ${word} رقم 12345678901234567890 لمبنى الإدارة`;
+    for (const [html, size] of [[feedHtml(example({ title }), { image: null, design }), FEED_SIZE], [storyHtml(example({ title }), { image: null, design }), STORY_SIZE]] as const) {
+      const { fit, seen } = await fitted(browser, html, size);
+      expect(seen.split).toEqual([]);
+      // Shown whole, or refused: never cut inside it.
+      if (fit.problems.length === 0) expect(seen.hook).toContain(word);
+    }
+    // One word too wide for any size is refused, not broken.
+    const { fit, seen } = await fitted(browser, feedHtml(example({ title: 'ك'.repeat(60) }), { image: null, design }));
+    expect(fit.problems).toContain('the title does not fit');
+    expect(seen.split).toEqual([]);
+  });
+
+  it.each(DESIGNS)("design %s: refuses a site's address too long for its line rather than let it leave the post (RV63-04, second read)", async (design) => {
+    const long = example({ public_url: `https://${'tenders'.repeat(24)}.example.com/s/184233` });
+    for (const [html, size] of [[feedHtml(long, { image: null, design }), FEED_SIZE], [storyHtml(long, { image: null, design }), STORY_SIZE]] as const) {
+      const { fit } = await fitted(browser, html, size);
+      expect(fit.problems).toContain("the post's parts do not fit its page");
+    }
+  });
+
+  it.each(DESIGNS)('design %s: shows a long city and the deadline whole (RV14-04)', async (design) => {
+    const { fit, seen } = await fitted(browser, feedHtml(example({ city: LONG_CITY }), { image: null, design }));
     expect(fit.problems).toEqual([]);
-    expect(seen.whole).toBe(true);
-    expect(seen.values).toEqual(['مدينة السادس من أكتوبر الجديدة', '10 ديسمبر 2026', '123,456,789,012.75 ج.م']);
-  });
-});
-
-/** The contract's example as a paid tender: the site sends no entity, deposit, booklet or details (ADR-007) */
-const paidExample = (over: Partial<Tender> = {}) =>
-  example({ details: null, entity: null, deposit: null, document_price: null, access: 'paid', ...over });
-
-describe('CNT-07 the teaser design', () => {
-  it('shows the type, title, sector, city and deadline, the lock badge, and a locked card in place of the deposit', () => {
-    expect(feedText(paidExample(), 'real')).toEqual({
-      badge: 'مناقصة عامة',
-      title: 'توريد أجهزة كمبيوتر ومستلزماتها',
-      sub: 'أجهزة حاسب وبرمجيات',
-      cards: [
-        { label: 'المحافظة', value: 'القاهرة' },
-        { label: 'آخر موعد · الخميس', value: '10 ديسمبر 2026' },
-        { label: 'التأمين والكراسة', value: 'للمشتركين', locked: true },
-      ],
-      lock: true,
-      site: 'tenderegypt.com',
-      whatsapp: '01211117218',
-    });
-  });
-
-  it('the page shows no entity (not even the generic one), no amount, and the lock badge and card', () => {
-    const html = feedHtml(paidExample(), { entityNameMode: 'generic', image: null });
-    const shown = shownText(html);
-    expect(shown).not.toContain(GENERIC_ENTITY);
-    expect(shown.match(/\d[\d,.]*\d|\d/g)).toEqual(['10', '2026', WHATSAPP_NUMBER]);
-    expect(html).toContain('<span class="lock">');
-    expect(html).toContain('<div class="card locked">');
-    expect(shown).toContain(`${LOCKED_CARD.label} ${LOCKED_CARD.value}`);
-    // A free post has neither.
-    expect(feedHtml(example(), plain)).not.toMatch(/class="lock"|card locked/);
-  });
-
-  it('refuses a paid tender that came with a hidden field (ADR-007)', () => {
-    expect(() => feedHtml(paidExample({ deposit: egp(50000) }), plain)).toThrow(HiddenFieldsError);
-  });
-
-  it('renders whole, with a long city, at 1080×1350', async () => {
-    const renderer = await createRenderer();
-    try {
-      const { png } = await renderer.render(feedHtml(paidExample({ city: 'مدينة السادس من أكتوبر الجديدة' }), plain));
-      expect(size(png)).toEqual({ width: 1080, height: 1350 });
-    } finally {
-      await renderer.close();
-    }
-  }, 60_000);
-});
-
-describe('EXT-01 the story design (ADR-051)', () => {
-  it('shows the same API values as the post, the site and the WhatsApp number, and no number of its own', () => {
-    const shown = shownText(storyHtml(example(), plain));
-    for (const value of ['مناقصة عامة', 'توريد أجهزة كمبيوتر ومستلزماتها', 'الهيئة القومية للأنفاق', 'القاهرة', '10 ديسمبر 2026', 'tenderegypt.com', WHATSAPP_NUMBER]) {
-      expect(shown).toContain(value);
-    }
-    const numbers = (html: string) => shownText(html).match(/\d[\d,.]*\d|\d/g);
-    expect(numbers(storyHtml(example(), plain))).toEqual(numbers(feedHtml(example(), plain)));
-  });
-
-  it('the teaser story shows the lock and the locked card, and no entity or amount', () => {
-    const html = storyHtml(paidExample(), { entityNameMode: 'generic', image: null });
-    const shown = shownText(html);
-    expect(shown).not.toContain(GENERIC_ENTITY);
-    expect(shown.match(/\d[\d,.]*\d|\d/g)).toEqual(['10', '2026', WHATSAPP_NUMBER]);
-    expect(html).toContain('<span class="lock">');
-    expect(html).toContain('<div class="card locked">');
-    expect(() => storyHtml(paidExample({ deposit: egp(50000) }), plain)).toThrow(HiddenFieldsError);
-  });
-
-  describe('rendered', () => {
-    let renderer: Renderer;
-    beforeAll(async () => {
-      renderer = await createRenderer();
-    }, 60_000);
-    afterAll(async () => {
-      await renderer?.close();
-    });
-
-    it('renders a 1080×1920 PNG, a long title kept to three lines', async () => {
-      const { png, titleLines } = await renderer.render(storyHtml(example({ title: LONG_TITLE }), plain), STORY_SIZE);
-      expect(size(png)).toEqual(STORY_SIZE);
-      expect(titleLines).toBeLessThanOrEqual(3);
-    });
-
-    it('renders the teaser whole, with a long city', async () => {
-      const { png } = await renderer.render(storyHtml(paidExample({ city: 'مدينة السادس من أكتوبر الجديدة' }), plain), STORY_SIZE);
-      expect(size(png)).toEqual(STORY_SIZE);
-    });
-
-    it('refuses a story whose text cannot be shown whole', async () => {
-      await expect(renderer.render(storyHtml(example({ title: 'ك'.repeat(400) }), plain), STORY_SIZE)).rejects.toThrow(RenderError);
-    });
+    expect(seen.values).toContain(LONG_CITY);
+    expect(seen.split).toEqual([]);
   });
 });

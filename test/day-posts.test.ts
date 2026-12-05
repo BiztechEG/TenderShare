@@ -8,10 +8,10 @@ import { type Db, openDatabase, runSchemaSteps } from '../src/engine/db/database
 import { ENGINE_SCHEMA } from '../src/engine/db/steps.ts';
 import type { Logger } from '../src/engine/logger.ts';
 import { adminActions } from '../src/engine/posts/actions.ts';
-import { createPosts, PostRefused, type Posts, type ReadyPost } from '../src/engine/posts/posts.ts';
+import { createPosts, type Post, PostRefused, type Posts, type ReadyPost } from '../src/engine/posts/posts.ts';
 import { actionsByKind } from '../src/tenders/archive-post.ts';
 import type { Platform } from '../src/engine/platforms.ts';
-import { buildAltText, buildCaption, buildDigestCaption, followLine, SUBSCRIBE_LINE, trackedUrl } from '../src/tenders/content/caption.ts';
+import { buildAltText, buildCaption, buildDigestCaption, captionFor, followLine, TEASER_CTA, trackedUrl } from '../src/tenders/content/caption.ts';
 import { createDayPosts, DIGEST_KIND } from '../src/tenders/day-posts.ts';
 import { TENDERS_SCHEMA } from '../src/tenders/db/steps.ts';
 import { TENDER_KINDS } from '../src/tenders/kinds.ts';
@@ -258,9 +258,10 @@ describe('CNT-10 the day posts', () => {
       facebook: on('facebook').feed,
       instagram: on('instagram').feed,
       linkedin: on('linkedin').feed,
-      whatsapp: on('whatsapp').feed,
+      whatsapp: on('whatsapp').whatsapp,
     });
-    expect(first!.captions.facebook).toContain('5,000');
+    // CNT-15: the deposit is left for the site.
+    expect(first!.captions.facebook).not.toContain('5,000');
     // A post gets captions only for the platforms it goes to.
     expect(Object.keys(second!.captions)).toEqual(['telegram', 'facebook', 'instagram']);
   });
@@ -403,7 +404,8 @@ describe('CNT-10 swap and new image', () => {
   it('names the tender for the admin', async () => {
     const { day, posts } = setup();
     await day.prepare();
-    expect(day.actions.describe!(posts.list()[0]!)).toBe('مناقصة 101 · قطاع تجريبي: مناقصة تجريبية 101 · 🖼️ صورة من المكتبة: OpenAI مقفول (مفيش مفتاح أو الحد اليومي صفر)');
+    // With the design it took (CNT-15): the day's first post takes the first.
+    expect(day.actions.describe!(posts.list()[0]!)).toBe('مناقصة 101 · قطاع تجريبي: مناقصة تجريبية 101 · 🎨 تصميم A · 🖼️ صورة من المكتبة: OpenAI مقفول (مفيش مفتاح أو الحد اليومي صفر)');
   });
 });
 
@@ -435,11 +437,88 @@ describe('CNT-10 review batch 20', () => {
   it("new image is drawn from the record the post's captions came from, not a later fetch (RV20-03)", async () => {
     const { day, posts, admin, db, pages } = setup();
     await day.prepare();
-    db.prepare('UPDATE tenders SET record = ? WHERE id = 101').run(JSON.stringify({ ...FIVE[0]!, deposit: { amount: 7777, currency: 'جنيه' } }));
+    db.prepare('UPDATE tenders SET record = ? WHERE id = 101').run(JSON.stringify({ ...FIVE[0]!, title: 'عنوان أحدث', deadline: '2027-03-09' }));
     const first = posts.list()[0]!;
     await admin.regenerate(first.id, 1);
-    expect(pages.at(-1)).toContain('5,000 جنيه');
-    expect(pages.at(-1)).not.toContain('7,777');
+    expect(pages.at(-1)).toContain('مناقصة تجريبية 101');
+    expect(pages.at(-1)).not.toContain('عنوان أحدث');
+    expect(pages.at(-1)).not.toContain('مارس');
+  });
+
+  it("CNT-15 a new image and a swap keep the post's design, and the next post still takes the next one (ADR-060)", async () => {
+    const { day, posts, admin, pages } = setup();
+    await day.prepare();
+    const [first, second, third] = posts.list();
+    expect([first, second, third].map((p) => day.actions.headline!(p!)!.tags.find((t) => t.text.startsWith('🎨'))!.text)).toEqual(['🎨 تصميم A', '🎨 تصميم B', '🎨 تصميم C']);
+    await admin.regenerate(first!.id, 1);
+    expect(pages.at(-2)).toContain('Design A,');
+    expect(day.actions.describe!(posts.get(first!.id)!)).toContain(' · 🎨 تصميم A');
+    await admin.swap(second!.id, 1);
+    expect(posts.get(second!.id)!.items).toEqual([{ kind: 'tender', id: '104' }]);
+    expect(pages.at(-2)).toContain('Design B,');
+    expect(day.actions.describe!(posts.get(second!.id)!)).toContain(' · 🎨 تصميم B');
+  });
+
+  /** Each post's design as the board names it */
+  const designsOf = (day: ReturnType<typeof setup>['day'], list: readonly Post[]) => list.map((p) => day.actions.headline!(p)!.tags.find((t) => t.text.startsWith('🎨'))?.text ?? null);
+
+  it("CNT-15 a day's first post takes the design after the day before's first, so each platform and hour has every design (RV63-03)", async () => {
+    const shown = [];
+    for (const [date, before] of [['2026-11-27', '2026-11-26'], ['2026-11-28', '2026-11-27'], ['2026-11-29', '2026-11-28']] as const) {
+      const { day, posts } = setup({ day: date, tenders: FIVE.map((t) => ({ ...t, published_on: before })) });
+      await day.prepare();
+      shown.push(designsOf(day, posts.list()));
+    }
+    expect(shown).toEqual([
+      ['🎨 تصميم A', '🎨 تصميم B', '🎨 تصميم C'],
+      ['🎨 تصميم B', '🎨 تصميم C', '🎨 تصميم A'],
+      ['🎨 تصميم C', '🎨 تصميم A', '🎨 تصميم B'],
+    ]);
+  });
+
+  it("CNT-15 a slot whose time has passed keeps its place's design: the later posts take theirs (RV63-03)", async () => {
+    const { day, posts } = setup({ at: '12:00' });
+    await day.prepare();
+    expect(designsOf(day, posts.list())).toEqual(['🎨 تصميم B', '🎨 تصميم C']);
+  });
+
+  it('CNT-15 a design is taken only with its saved post: a day refused records none, and its retry the same (RV63-01)', async () => {
+    let creates = 0;
+    const { day, posts, db } = setup({
+      wrapPosts: (p) =>
+        ({
+          ...p,
+          create: (ready: ReadyPost) => {
+            if (++creates === 2) throw new PostRefused('مرفوض للتجربة');
+            return p.create(ready, 'idea');
+          },
+        }) as Posts,
+    });
+    const taken = () => db.prepare('SELECT design, post_id FROM post_designs WHERE turn = 1 ORDER BY rowid').all();
+    await expect(day.prepare()).rejects.toThrow('مرفوض للتجربة');
+    expect(taken()).toEqual([]);
+    await day.prepare();
+    const list = posts.list();
+    expect(taken()).toEqual(list.map((p, i) => ({ design: 'abc'[i], post_id: p.id })));
+  });
+
+  it("CNT-15 the admin's own image keeps the post's design: a swap after it takes the same and moves no turn (RV63-02)", async () => {
+    const { day, posts, pages, db, dataDir, restart } = setup();
+    await day.prepare();
+    const second = posts.list()[1]!;
+    const own = path.join(dataDir, 'own.png');
+    writeFileSync(own, 'png');
+    posts.replaceContent(second.id, 1, { image: own }, 'board', 'own image');
+    // The admin's own image is no design: the board names none.
+    expect(designsOf(day, [posts.get(second.id)!])).toEqual([null]);
+    const turns = () => db.prepare('SELECT COUNT(*) AS n FROM post_designs WHERE turn = 1').get();
+    expect(turns()).toEqual({ n: 3 });
+    // After a restart too, the swap takes the post's design B.
+    const again = restart();
+    await adminActions(posts, again.actions, 'board').swap(second.id, 2);
+    expect(pages.at(-2)).toContain('Design B,');
+    expect(designsOf(day, [posts.get(second.id)!])).toEqual(['🎨 تصميم B']);
+    expect(turns()).toEqual({ n: 3 });
   });
 
   it('new image takes another image of the sector even when each one is in a post today (RV20-04)', async () => {
@@ -533,9 +612,10 @@ describe('CNT-10 review batch 20', () => {
   it("the image shows the stored tender's numbers and dates, as the API sent them (ADR-003, RV20-07)", async () => {
     const { day, pages } = setup();
     await day.prepare();
-    expect(pages[0]).toContain('5,000 جنيه');
-    expect(pages[0]).toContain('15 ديسمبر 2026');
+    // The post shows only the hook, the city and the deadline (CNT-15): no deposit.
+    expect(pages[0]).toContain('الثلاثاء 15 ديسمبر');
     expect(pages[0]).toContain('مناقصة تجريبية 101');
+    expect(pages[0]).not.toContain('5,000');
   });
 });
 
@@ -555,19 +635,20 @@ describe('CNT-07 paid teasers in the day posts', () => {
     expect(logged).toContain("Today's posts made: 3 (1 paid)");
   });
 
-  it("a teaser's captions and image show none of the entity, deposit, booklet or details, and call to subscribe", async () => {
+  it("a teaser's captions and image show none of the entity, deposit, booklet or details, and no subscriber wording (CNT-15)", async () => {
     const { day, posts, pages } = setup({ tenders: [...FIVE, ...PAID] });
     await day.prepare();
     const teaser = posts.list()[2]!;
     expect(teaser.captions.facebook).toBe(buildCaption({ ...PAID[0]!, public_url: trackedUrl(PAID[0]!.public_url, 'facebook') }, 'real').feed);
     for (const caption of Object.values(teaser.captions)) {
-      expect(caption).toContain(SUBSCRIBE_LINE);
+      expect(caption).toContain(TEASER_CTA);
+      expect(caption).not.toMatch(/مشترك|اشترك/);
       expect(caption).not.toContain('جهة');
       expect(caption).not.toContain('💰');
     }
     // Each post renders its image, then its story (EXT-01): the teaser's are the 5th and 6th pages.
     for (const page of pages.slice(4, 6)) {
-      expect(page).toContain('للمشتركين');
+      expect(page).not.toMatch(/مشترك/);
       expect(page).toContain('مناقصة تجريبية 201');
       expect(page).not.toContain('جهة');
     }
@@ -619,7 +700,7 @@ describe('CNT-07 paid teasers in the day posts', () => {
     expect(await admin.swap(teaser!.id, 1)).toBe(`البوست ${teaser!.id} اتبدّل`);
     const swapped = posts.get(teaser!.id)!;
     expect(swapped).toMatchObject({ kind: 'paid', items: [{ kind: 'tender', id: '202' }] });
-    expect(swapped.captions.telegram).toContain(SUBSCRIBE_LINE);
+    expect(swapped.captions.telegram).toContain(TEASER_CTA);
     // No free tender is left: the free post is not given the paid one.
     await expect(admin.swap(first!.id, 1)).rejects.toThrow(new PostRefused(`مفيش بديل تاني للبوست ${first!.id}`));
     expect(posts.get(first!.id)!.items).toEqual(first!.items);
@@ -629,8 +710,8 @@ describe('CNT-07 paid teasers in the day posts', () => {
     const { day, posts } = setup({ tenders: [...FIVE, ...PAID] });
     await day.prepare();
     const [free, , teaser] = posts.list();
-    expect(day.actions.describe!(teaser!)).toBe('🔒 مدفوعة · مناقصة 201 · قطاع تجريبي: مناقصة تجريبية 201 · 🖼️ صورة من المكتبة: OpenAI مقفول (مفيش مفتاح أو الحد اليومي صفر)');
-    expect(day.actions.describe!(free!)).toBe('مناقصة 101 · قطاع تجريبي: مناقصة تجريبية 101 · 🖼️ صورة من المكتبة: OpenAI مقفول (مفيش مفتاح أو الحد اليومي صفر)');
+    expect(day.actions.describe!(teaser!)).toBe('🔒 مدفوعة · مناقصة 201 · قطاع تجريبي: مناقصة تجريبية 201 · 🎨 تصميم C · 🖼️ صورة من المكتبة: OpenAI مقفول (مفيش مفتاح أو الحد اليومي صفر)');
+    expect(day.actions.describe!(free!)).toBe('مناقصة 101 · قطاع تجريبي: مناقصة تجريبية 101 · 🎨 تصميم A · 🖼️ صورة من المكتبة: OpenAI مقفول (مفيش مفتاح أو الحد اليومي صفر)');
   });
 
   it('FIX-07: gives the board free or paid, the number, the sector and the city as tags over the title', async () => {
@@ -640,7 +721,7 @@ describe('CNT-07 paid teasers in the day posts', () => {
     const note = { text: '🖼️ صورة من المكتبة: OpenAI مقفول (مفيش مفتاح أو الحد اليومي صفر)' };
     expect(day.actions.headline!(teaser!)).toEqual({
       title: 'مناقصة تجريبية 201',
-      tags: [{ text: '🔒 مدفوعة', strong: true }, { text: 'مناقصة 201' }, { text: 'قطاع تجريبي' }, { text: 'القاهرة' }, note],
+      tags: [{ text: '🔒 مدفوعة', strong: true }, { text: 'مناقصة 201' }, { text: 'قطاع تجريبي' }, { text: 'القاهرة' }, { text: '🎨 تصميم C' }, note],
     });
     expect(day.actions.headline!(free!)!.tags.slice(0, 2)).toEqual([{ text: 'مجانية' }, { text: 'مناقصة 101' }]);
   });
@@ -716,7 +797,7 @@ describe('CNT-09 generated images in the day posts', () => {
     // The post shows the generated image; the library is not used.
     expect(pages.at(-1)).toContain(`data:image/jpeg;base64,${readFileSync(files[2]!).toString('base64')}`);
     expect(db.prepare('SELECT COUNT(*) AS n FROM image_usage').get()).toEqual({ n: 0 });
-    expect(day.actions.describe!(posts.list()[0]!)).toBe('مناقصة 101 · قطاع تجريبي: مناقصة تجريبية 101');
+    expect(day.actions.describe!(posts.list()[0]!)).toBe('مناقصة 101 · قطاع تجريبي: مناقصة تجريبية 101 · 🎨 تصميم A');
   });
 
   it("takes library images once the day's cap is reached, and the board says so", async () => {
@@ -725,7 +806,7 @@ describe('CNT-09 generated images in the day posts', () => {
     await day.prepare();
     expect(prompts).toHaveLength(2);
     expect(shown(db)).toMatchObject([{ fallback: null }, { fallback: null }, { library_image: 'general/1.jpg', generated_image: null, fallback: 'cap' }]);
-    expect(day.actions.describe!(posts.list()[2]!)).toBe('مناقصة 103 · قطاع تجريبي: مناقصة تجريبية 103 · 🖼️ صورة من المكتبة: صور النهارده من OpenAI خلصت');
+    expect(day.actions.describe!(posts.list()[2]!)).toBe('مناقصة 103 · قطاع تجريبي: مناقصة تجريبية 103 · 🎨 تصميم C · 🖼️ صورة من المكتبة: صور النهارده من OpenAI خلصت');
   });
 
   it('takes a library image when the API fails, and leaves the API alone for 10 minutes so no post waits on it again', async () => {
@@ -828,7 +909,8 @@ describe('EXT-01 stories with the day posts (ADR-051, ADR-052)', () => {
     expect(sizes).toEqual(['feed', 'story', 'feed', 'story', 'feed', 'story']);
     const first = posts.list()[0]!;
     const { library_image } = db.prepare('SELECT library_image FROM rendered_images WHERE file = ?').get(first.image) as { library_image: string };
-    const options = { entityNameMode: 'real' as const, image: path.join(libraryDir, library_image) };
+    // CNT-15: the first tender post takes the first design.
+    const options = { entityNameMode: 'real' as const, image: path.join(libraryDir, library_image), design: 'a' as const };
     expect(pages.slice(0, 2)).toEqual([feedHtml(FIVE[0]!, options), storyHtml(FIVE[0]!, options)]);
     expect(posts.list().map((p) => p.storyImage)).toEqual([101, 102, 103].map((id) => path.join(dataDir, 'images', DAY, `${id}-story.png`)));
     expect(readFileSync(first.storyImage!, 'utf8')).toBe('png 1');
@@ -911,7 +993,7 @@ describe('EXT-03 the platform in the post links', () => {
     for (const [platform, caption] of Object.entries(first!.captions)) {
       const links = caption!.split('\n').filter((line) => line.startsWith('https://'));
       expect(links, platform).toEqual([`${url}?s=${platform}`]);
-      expect(caption!.split(`${url}?s=${platform}`).join(url)).toBe(platform === 'telegram' ? buildCaption(FIVE[0]!, 'real').telegram : buildCaption(FIVE[0]!, 'real').feed);
+      expect(caption!.split(`${url}?s=${platform}`).join(url)).toBe(captionFor(buildCaption(FIVE[0]!, 'real'), platform as Platform));
     }
   });
 });
@@ -921,7 +1003,7 @@ describe('FIX-01 no post is offered with a caption over its platforms limits', (
   const titleFor = (base: Tender, platform: Platform, length: number): string => {
     const size = (n: number) => {
       const caption = buildCaption({ ...base, title: 'ا'.repeat(n), public_url: trackedUrl(base.public_url, platform) }, 'real');
-      return (platform === 'telegram' ? caption.telegram : caption.feed).length;
+      return captionFor(caption, platform).length;
     };
     const title = 'ا'.repeat(1 + (length - size(1)) / (size(2) - size(1)));
     expect(size(title.length)).toBe(length);
@@ -1133,7 +1215,7 @@ describe('CNT-11 the line asking to follow the other platforms, in the day posts
   it('CNT-11 the line counts in the limits (FIX-01): a tender whose WhatsApp caption fits only without it is passed over', async () => {
     const line = followLine('whatsapp', FOLLOW)!;
     const base = FIVE[0]!;
-    const size = (title: string) => buildCaption({ ...base, title, public_url: trackedUrl(base.public_url, 'whatsapp') }, 'real').feed.length;
+    const size = (title: string) => buildCaption({ ...base, title, public_url: trackedUrl(base.public_url, 'whatsapp') }, 'real').whatsapp.length;
     const title = `${base.title} ${'ب'.repeat(1024 - size(base.title) - line.length - 1)}`;
     expect(size(title) + line.length + 1).toBe(1025);
     const tenders = FIVE.map((t) => (t.id === 101 ? { ...t, title } : t));

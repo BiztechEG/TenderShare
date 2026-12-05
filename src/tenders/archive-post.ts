@@ -7,9 +7,10 @@ import { PLATFORMS } from '../engine/platforms.ts';
 import type { IdeaActions } from '../engine/posts/actions.ts';
 import { type Post, PostRefused, type Posts } from '../engine/posts/posts.ts';
 import type { Job } from '../engine/schedule/scheduler.ts';
-import { amount, buildArchiveAltText, buildArchiveCaption, followLine, longDate } from './content/caption.ts';
+import { amount, buildArchiveAltText, buildArchiveCaption, captionFor, followLine, longDate } from './content/caption.ts';
 import { inCairo } from './dates.ts';
 import { archiveHtml, archiveStoryHtml } from './render/archive.ts';
+import { createDesigns, type Design, DESIGN_NAMES, type Designs } from './render/designs.ts';
 import { createRenderer, type Renderer, STORY_SIZE } from './render/feed.ts';
 import { type FetchFn, getArchive, SiteError } from './site/client.ts';
 import { type Archive, ContractError } from './site/contract.ts';
@@ -33,6 +34,8 @@ export interface ArchivePostOptions {
   fetchFn?: FetchFn;
   timeoutMs?: number;
   now?: () => Date;
+  /** Each post's design (CNT-15, ADR-060); the three in turn by default */
+  designs?: Designs;
 }
 
 /** What one check came to; `outside` and `done` asked nothing */
@@ -67,7 +70,7 @@ const EVERY_MINUTES = 30;
  * end of the day; a day gets one archive post at most, whatever comes of it.
  */
 export function createArchivePost(options: ArchivePostOptions): ArchivePost {
-  const { db, posts, log, alert, dataDir, siteApiUrl, secret, rules, onPosted, renderer = createRenderer, fetchFn = fetch, timeoutMs = REQUEST_TIMEOUT_MS, now = () => new Date() } = options;
+  const { db, posts, log, alert, dataDir, siteApiUrl, secret, rules, onPosted, renderer = createRenderer, fetchFn = fetch, timeoutMs = REQUEST_TIMEOUT_MS, now = () => new Date(), designs = createDesigns(db, 'rotate', now) } = options;
   const stopping = new AbortController();
   const decided = db.prepare('SELECT 1 FROM archives WHERE day = ?');
   const write = db.prepare(`INSERT INTO archives (day, outcome, tender_count, record, post_id, reason, at)
@@ -87,13 +90,15 @@ export function createArchivePost(options: ArchivePostOptions): ArchivePost {
 
   /** The post's id, or null when every archive platform was switched off while it was made (RV48-03) */
   async function post(day: string, time: string, archive: Archive): Promise<number | null> {
+    // Each archive post takes the next design (CNT-15, ADR-060).
+    const design = designs.next('archive');
     const browser = await renderer();
     let png: Buffer;
     let storyPng: Buffer;
     try {
-      ({ png } = await browser.render(archiveHtml(archive)));
+      ({ png } = await browser.render(archiveHtml(archive, design)));
       // Its story: the same design laid out tall (EXT-01, ADR-051).
-      ({ png: storyPng } = await browser.render(archiveStoryHtml(archive), STORY_SIZE));
+      ({ png: storyPng } = await browser.render(archiveStoryHtml(archive, design), STORY_SIZE));
     } finally {
       await browser.close();
     }
@@ -111,7 +116,7 @@ export function createArchivePost(options: ArchivePostOptions): ArchivePost {
     try {
       writeFileSync(file, png);
       writeFileSync(story, storyPng);
-      id = save(day, time, archive, file, story);
+      id = save(day, time, archive, file, story, design);
     } catch (err) {
       drop();
       throw err;
@@ -120,7 +125,7 @@ export function createArchivePost(options: ArchivePostOptions): ArchivePost {
     return id;
   }
 
-  function save(day: string, time: string, archive: Archive, file: string, story: string): number | null {
+  function save(day: string, time: string, archive: Archive, file: string, story: string, design: Design): number | null {
     const platforms = onPlatforms();
     if (platforms.length === 0) return null;
     return db.transaction(() => {
@@ -131,7 +136,7 @@ export function createArchivePost(options: ArchivePostOptions): ArchivePost {
           captions: Object.fromEntries(
             platforms.map((p) => {
               const caption = buildArchiveCaption(archive, followLine(p, options.follow));
-              return [p, p === 'telegram' ? caption.telegram : caption.feed];
+              return [p, captionFor(caption, p)];
             }),
           ),
           image: file,
@@ -144,6 +149,7 @@ export function createArchivePost(options: ArchivePostOptions): ArchivePost {
         'idea',
       );
       write.run({ day, outcome: 'posted', tender_count: archive.tender_count, record: JSON.stringify(archive), post_id: id, reason: null, at: now().toISOString() });
+      designs.record(file, design, 'archive', true, id);
       return id;
     })();
   }
@@ -266,13 +272,17 @@ export function createArchivePost(options: ArchivePostOptions): ArchivePost {
     actions: {
       describe(post) {
         const archive = archiveOf(post);
-        return archive ? `أرشيف يوم ${longDate(archive.date)} · ${amount(archive.tender_count)} مناقصة` : `بوست الأرشيف ${post.id}`;
+        const design = designs.of(post.image);
+        return archive ? `أرشيف يوم ${longDate(archive.date)} · ${amount(archive.tender_count)} مناقصة${design ? ` · 🎨 ${DESIGN_NAMES[design]}` : ''}` : `بوست الأرشيف ${post.id}`;
       },
       headline(post) {
         const archive = archiveOf(post);
-        return archive ? { title: `أرشيف يوم ${longDate(archive.date)}`, tags: [{ text: 'الأرشيف' }, { text: `${amount(archive.tender_count)} مناقصة` }] } : null;
+        const design = designs.of(post.image);
+        return archive
+          ? { title: `أرشيف يوم ${longDate(archive.date)}`, tags: [{ text: 'الأرشيف' }, { text: `${amount(archive.tender_count)} مناقصة` }, ...(design ? [{ text: `🎨 ${DESIGN_NAMES[design]}` }] : [])] }
+          : null;
       },
-      // The archive post is the day's numbers in a fixed design: nothing to swap it for, no other image (ADR-008).
+      // The archive post is the day's numbers in the design it took: nothing to swap it for, no other image (ADR-008).
       swap: async () => {
         throw new PostRefused('بوست الأرشيف مينفعش يتبدّل');
       },

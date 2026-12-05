@@ -111,6 +111,7 @@ A review of the first day's posts (S12): the archive post's link is the site's l
 #### Log
 - 2026-12-01 [created] From the review of the first day's posts (S12); deferred by the supervisor
 - 2026-12-04 [note] The supervisor asks for every post's link to be short (S18, ADR-058): the tender links already are (`/s/<id>?s=<platform>`), the archive's is the long one, so this card comes with CNT-15
+- 2026-12-05 [note] Review batch 63 (RV63-07): CNT-15 ships without it, as its criterion says; this card stays its own, a short archive link in both sites (old first) and the caption using it, in the queue after CNT-15
 
 ## EXT-06 · Clicks through the API, in both sites
 > status: todo | priority: P3 | layer: core | size: M | phase: 6 | depends: EXT-02, EXT-03

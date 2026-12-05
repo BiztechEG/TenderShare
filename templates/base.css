@@ -1,0 +1,35 @@
+/*
+  Shared by every post template (CNT-15, ADR-060): the brand's colours, the font's use and the marks fit.js reads.
+  Each template adds its own design. A post is 1080×1350; its story, the same template with the "story" class, 1080×1920.
+  In a story the top 250 and the bottom 270 pixels hold no text: Instagram and Facebook draw their own bars there.
+*/
+:root { --orange: #F55601; --navy: #1F2A44; --ink: #121A2E; --beige: #F6EFE4; --muted: #5B6478; }
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { width: 1080px; height: 100vh; overflow: hidden; }
+body { font-family: 'Cairo', sans-serif; color: var(--navy); position: relative; }
+
+.ico { display: inline-block; width: 1em; height: 1em; flex-shrink: 0; }
+.ico svg { width: 100%; height: 100%; display: block; }
+.logo img { display: block; width: auto; }
+.logo-pill { background: #fff; border-radius: 999px; padding: 16px 30px; display: inline-flex; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18); }
+.wordmark { font-size: 44px; font-weight: 900; line-height: 1; color: var(--navy); white-space: nowrap; }
+.wordmark span { color: var(--orange); }
+
+/* Text wraps only between words; a word wider than its line is made smaller by fit.js, or the post is refused (RV63-04). */
+.hook { font-weight: 900; line-height: 1.28; }
+.one { white-space: nowrap; overflow: hidden; max-width: 100%; }
+.v { white-space: nowrap; }
+.v.wrap { white-space: normal; }
+.site { direction: ltr; unicode-bidi: isolate; }
+
+.photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.photo .placeholder { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: rgba(255, 255, 255, 0.2); font-size: 120px; font-weight: 900; background: linear-gradient(135deg, #2B3A5C 0%, var(--navy) 55%, #14203A 100%); }
+.photo .label { position: absolute; left: 24px; background: rgba(31, 42, 68, 0.72); color: #fff; font-size: 22px; font-weight: 600; padding: 6px 18px 9px; border-radius: 999px; z-index: 1; }
+
+/* A tender with no city shows only its deadline. */
+.no-city .city { display: none; }
+
+/* The archive's sectors: each name whole; the last chip counts the rest. */
+.secs { display: flex; flex-wrap: wrap; gap: 16px; }
+.secs .v { max-width: 100%; }
+.secs .more { background: var(--orange); color: #fff; border-color: var(--orange); }
