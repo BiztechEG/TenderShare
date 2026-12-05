@@ -1,0 +1,15 @@
+Batch 68 (normal): card EXT-06, the clicks through GET /api/social/clicks in both sites; ADR-063 (and ADR-003, ADR-011, ADR-037, ADR-056).
+Diff: tools/review/logs/batch-68.diff = this repo's `git diff main...EXT-06-clicks-api` plus two commits in OTHER repositories
+(read only, never edit or switch their branch): the old Laravel 9 site `git -C I:/wamp64/www/Laravel6 show 00c7a1e` and the
+new Laravel site `git -C F:/Biztech/Projects/Tender/TenderEgypt show 28b7523e`.
+Here: src/tenders/site/contract.ts (readClicksAnswer), client.ts (getClicks), contract-check.ts (the clicks block, clicksRange),
+contract-check-cli.ts, src/tenders/weekly-report.ts (clicks lines, a site failure), src/main.ts; spec docs/specs/api-contract.md.
+Sites: app/Http/Controllers/Api/SocialClicksController.php and routes/api.php in each; context there: SocialTendersController
+(the sector rules the clicks must match) and the social_clicks migration.
+Look for: the two sites answering the same clicks differently (sector text, null sector, sort order, Cairo day bounds, the 92-day
+limit, 422 cases, meta); a contract rule the reader in contract.ts misses or a correct answer it refuses; wrong sums or a lost
+row in the report (free/paid, bots, sector order, a null sector); the report held back by a site failure; contract:check
+failing on counts or passing a sector mismatch; anything written by the endpoint.
+Tests: test/contract-check.test.ts, test/weekly-report.test.ts ("EXT-06"), the sites' SocialClicksApiTest.php. Look for tests
+that would pass without the code.
+Skip docs wording. Never open .env or .env.testing. Run no builds or tests.

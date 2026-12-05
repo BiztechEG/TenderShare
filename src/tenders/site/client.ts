@@ -1,4 +1,4 @@
-import { type ArchiveAnswer, ContractError, readArchiveAnswer, readTendersAnswer, type TendersAnswer } from './contract.ts';
+import { type ArchiveAnswer, type ClicksAnswer, ContractError, readArchiveAnswer, readClicksAnswer, readTendersAnswer, type TendersAnswer } from './contract.ts';
 import type { Tender } from './tender.ts';
 
 export type FetchFn = (url: string, init: RequestInit) => Promise<Response>;
@@ -37,6 +37,12 @@ export interface ArchiveRequest extends SiteRequest {
   date: string;
 }
 
+export interface ClicksRequest extends SiteRequest {
+  /** The first and the last Cairo day, YYYY-MM-DD, both included */
+  from: string;
+  to: string;
+}
+
 /**
  * Asks `GET /api/social/tenders` (docs/specs/api-contract.md) and returns the answer once it meets the contract.
  * Throws SiteError when there is no usable answer, ContractError when the answer breaks the contract.
@@ -52,6 +58,13 @@ export async function getTenders(request: TendersRequest): Promise<TendersAnswer
 export async function getArchive(request: ArchiveRequest): Promise<ArchiveAnswer | null> {
   const body = await ask(request, `/api/social/archive?${new URLSearchParams({ date: request.date })}`, true);
   return body === NOT_FOUND ? null : readArchiveAnswer(body, request.date);
+}
+
+/** Asks `GET /api/social/clicks` for the clicks recorded from `from` to `to` (EXT-06, ADR-063). */
+export async function getClicks(request: ClicksRequest): Promise<ClicksAnswer> {
+  const { from, to } = request;
+  const body = await ask(request, `/api/social/clicks?${new URLSearchParams({ from, to })}`, false);
+  return readClicksAnswer(body, { from, to });
 }
 
 const NOT_FOUND = Symbol('not found');

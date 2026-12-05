@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { ConfigError, loadCheckConfig } from '../../config.ts';
 import { addDays, inCairo, isDay } from '../dates.ts';
-import { formatReport, runContractCheck } from './contract-check.ts';
+import { clicksRange, formatReport, runContractCheck } from './contract-check.ts';
 
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const envFile = path.join(rootDir, '.env');
@@ -40,5 +40,5 @@ for (const day of [since, ...dates]) {
 }
 
 const report = await runContractCheck({ config: config!, since, dates, today, fetchFn: fetch, timeoutMs: 30_000 });
-console.log(formatReport(report, { since, dates, config: config! }));
+console.log(formatReport(report, { since, dates, clicks: clicksRange(since, today), config: config! }));
 process.exit(report.ok ? 0 : 1);

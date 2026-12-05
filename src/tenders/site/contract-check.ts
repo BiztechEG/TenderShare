@@ -1,13 +1,22 @@
 // `npm run contract:check` (SRC-03): asks the legacy and the new system the same questions and reports every
 // difference. Read only: it sends GET requests and writes nothing.
 import type { CheckConfig } from '../../config.ts';
-import { unknownSectors } from '../content/sector-names.ts';
-import { type FetchFn, getArchive, getTenders } from './client.ts';
-import { compareArchives, compareTenders } from './compare.ts';
-import type { ArchiveAnswer, TendersAnswer } from './contract.ts';
+import { sectorKey, unknownSectors } from '../content/sector-names.ts';
+import { addDays } from '../dates.ts';
+import { type FetchFn, getArchive, getClicks, getTenders } from './client.ts';
+import { BOOKS, compareArchives, compareTenders, COMPUTERS } from './compare.ts';
+import type { ArchiveAnswer, ClicksAnswer, TendersAnswer } from './contract.ts';
 import type { Tender } from './tender.ts';
 
 export const CHECK_LIMIT = 200;
+/** The clicks are asked from `since` to today, at most this many days back (the sites refuse more than 92) */
+export const CLICK_DAYS = 92;
+
+/** The clicks' range the check asks: `since` to today, cut to the last CLICK_DAYS days */
+export function clicksRange(since: string, today: string): { from: string; to: string } {
+  const earliest = addDays(today, -(CLICK_DAYS - 1));
+  return { from: since < earliest ? earliest : since > today ? today : since, to: today };
+}
 
 export interface CheckOptions {
   config: CheckConfig;
@@ -95,6 +104,38 @@ export async function runContractCheck(options: CheckOptions): Promise<CheckRepo
       if (both.legacy === null && both.new === null) notes.push(`${what}: neither system has it yet (404)`);
     }
     archives.push({ date, both });
+  }
+
+  // The clicks (EXT-06, ADR-063): each system counts only the clicks it recorded, so the counts may differ and are
+  // shown; a break of the contract, or a tender both answer with different sectors, is a difference.
+  const range = clicksRange(since, today);
+  const what = `clicks ${range.from} to ${range.to}`;
+  const clicks: Partial<Record<System, ClicksAnswer>> = {};
+  for (const system of SYSTEMS) {
+    const answer = await ask(system, what, () => getClicks({ ...site(system), ...range }));
+    if (!answer) continue;
+    clicks[system] = answered(system, what, scrub.value(answer));
+    for (const name of unknownSectors(answer.rows.map((r) => r.sector))) differences.push(unknown(system, what, name));
+    const sum = (key: 'clicks' | 'bots') => answer.rows.reduce((total, r) => total + r[key], 0);
+    notes.push(`${system} ${what}: ${sum('clicks')} by visitors and ${sum('bots')} by bots on ${new Set(answer.rows.map((r) => r.id)).size} tenders (each system counts only its own)`);
+  }
+  if (clicks.legacy && clicks.new) {
+    const sectors = new Map(clicks.legacy.rows.map((r) => [r.id, r.sector]));
+    const differs = new Set<number>();
+    for (const row of clicks.new.rows) {
+      if (!sectors.has(row.id) || differs.has(row.id)) continue;
+      const legacy = sectors.get(row.id) ?? null;
+      // A sector under its current or its corrected name is the same sector (CNT-12).
+      const [old, now] = [sectorKey(legacy) ?? legacy, sectorKey(row.sector) ?? row.sector];
+      if (old === now) continue;
+      differs.add(row.id);
+      // The import's two sector moves (ADR-011); a click row has no category, so the sectors alone are matched.
+      if (now === COMPUTERS && (old === BOOKS || old === null)) {
+        allowed.push(`${what}: tender ${row.id}'s sector, ${JSON.stringify(legacy)} on legacy and "${COMPUTERS}" on new (ADR-011)`);
+      } else {
+        differences.push(`${what}: tender ${row.id}'s "sector" is ${JSON.stringify(legacy)} on legacy and ${JSON.stringify(row.sector)} on new`);
+      }
+    }
   }
 
   // Each system's own pages: its links opened on CHECK_<SYSTEM>_SITE_URL when set, since both systems send the
@@ -230,7 +271,7 @@ function describe(err: unknown): string {
 }
 
 /** The report as printed */
-export function formatReport(report: CheckReport, asked: { since: string; dates: string[]; config: CheckConfig }): string {
+export function formatReport(report: CheckReport, asked: { since: string; dates: string[]; clicks: { from: string; to: string }; config: CheckConfig }): string {
   const section = (title: string, lines: string[]) => (lines.length === 0 ? [] : ['', `${title} (${lines.length}):`, ...lines.map((l) => `- ${l}`)]);
   const verdict = report.ok
     ? 'The two systems answer the same.'
@@ -239,7 +280,7 @@ export function formatReport(report: CheckReport, asked: { since: string; dates:
       : `Not everything could be checked: ${report.unchecked.length} left.`;
   return [
     `Contract check: legacy ${asked.config.legacy.url}, new ${asked.config.new.url}`,
-    `Asked: tenders since ${asked.since} (free and paid, limit ${CHECK_LIMIT}); archive ${asked.dates.join(', ')}`,
+    `Asked: tenders since ${asked.since} (free and paid, limit ${CHECK_LIMIT}); archive ${asked.dates.join(', ')}; clicks ${asked.clicks.from} to ${asked.clicks.to}`,
     ...section('Differences', report.differences),
     ...section('Not checked', report.unchecked),
     ...section('Allowed by ADR-011', report.allowed),

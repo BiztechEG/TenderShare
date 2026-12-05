@@ -3,10 +3,10 @@ import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { describe, expect, it } from 'vitest';
 import type { CheckConfig } from '../src/config.ts';
-import { type FetchFn, getArchive, SiteError } from '../src/tenders/site/client.ts';
+import { type FetchFn, getArchive, getClicks, SiteError } from '../src/tenders/site/client.ts';
 import { BOOKS, compareArchives, compareTenders, COMPUTERS, COPIER, UNCATEGORIZED } from '../src/tenders/site/compare.ts';
-import { formatReport, runContractCheck } from '../src/tenders/site/contract-check.ts';
-import { type Archive, ContractError, readArchiveAnswer } from '../src/tenders/site/contract.ts';
+import { clicksRange, formatReport, runContractCheck } from '../src/tenders/site/contract-check.ts';
+import { type Archive, type ClickRow, ContractError, readArchiveAnswer, readClicksAnswer } from '../src/tenders/site/contract.ts';
 import { addDays, inCairo } from '../src/tenders/dates.ts';
 import type { Tender } from '../src/tenders/site/tender.ts';
 import { tender } from './fixtures/tenders.ts';
@@ -201,6 +201,63 @@ describe('SRC-03 comparing the archives', () => {
   });
 });
 
+describe('EXT-06 the clicks answer', () => {
+  const range = { from: '2026-11-29', to: '2026-12-05' };
+  const good = (tenders: unknown[]) => ({ data: { ...range, tenders }, meta: meta('legacy') });
+  const row = (over: Record<string, unknown> = {}) => ({ id: 7, sector: 'إدارة المرافق', platform: 'facebook', access: 'free', clicks: 2, bots: 1, ...over });
+
+  it('reads a good answer, an empty one too', () => {
+    const rows = [row(), row({ access: 'paid', bots: 0 }), row({ platform: 'telegram', clicks: 0 }), row({ id: 30, sector: null }), row({ id: 30, platform: 'whatsapp', sector: null })];
+    expect(readClicksAnswer(good(rows), range)).toEqual({ rows, meta: meta('legacy') });
+    expect(readClicksAnswer(good([]), range)).toEqual({ rows: [], meta: meta('legacy') });
+  });
+
+  it.each([
+    ['another range', { data: { from: '2026-11-28', to: '2026-12-05', tenders: [] }, meta: meta('legacy') }, /"from" is "2026-11-28", not the day asked/],
+    ['an extra key in data', { data: { ...range, tenders: [], total: 1 }, meta: meta('legacy') }, /"total" is not in the contract/],
+    ['an extra key in a row', good([row({ title: 'x' })]), /"title" is not in the contract/],
+    ['an unknown platform', good([row({ platform: 'x' })]), /"platform" is "x"/],
+    ['another access', good([row({ access: 'all' })]), /"access" is "all"/],
+    ['a negative count', good([row({ clicks: -1 })]), /"clicks" is not a whole number of 0 or more/],
+    ['a fraction count', good([row({ bots: 0.5 })]), /"bots" is not a whole number/],
+    ['a row with no click', good([row({ clicks: 0, bots: 0 })]), /counts no click/],
+    ['a sector with two spaces', good([row({ sector: 'إدارة  المرافق' })]), /repeated spaces/],
+    ['a row listed twice', good([row(), row()]), /out of order or listed twice/],
+    ['rows out of order', good([row({ id: 30 }), row({ id: 7 })]), /out of order/],
+    ['platforms out of order', good([row({ platform: 'telegram' }), row()]), /out of order/],
+    ['a tender with two sectors (RV68-01)', good([row(), row({ platform: 'telegram', sector: 'التشييد والبناء' })]), /tender 7 .*"sector" is "التشييد والبناء", not "إدارة المرافق" as in its row before/],
+    ['a tender with a sector and none (RV68-01)', good([row(), row({ platform: 'telegram', sector: null })]), /"sector" is null, not "إدارة المرافق" as in its row before/],
+    ['a wrong meta', { data: { ...range, tenders: [] }, meta: { system: 'x', generated_at: '2026-11-27T10:00:00Z' } }, /system/],
+  ])('EXT-06: refuses %s', (_, body, problem) => {
+    expect(() => readClicksAnswer(body, range)).toThrow(problem);
+  });
+
+  it('EXT-06: asks GET /api/social/clicks with the range and the secret, and refuses a 422', async () => {
+    const seen: string[] = [];
+    const ask = (status: number) =>
+      getClicks({
+        baseUrl: 'http://s.test',
+        secret: 'k',
+        timeoutMs: 1000,
+        ...range,
+        fetchFn: async (url, init) => {
+          seen.push(`${init.method ?? 'GET'} ${url} ${(init.headers as Record<string, string>).Authorization}`);
+          return status === 200 ? Response.json(good([row()])) : new Response('{}', { status });
+        },
+      });
+    expect((await ask(200)).rows).toEqual([row()]);
+    expect(seen).toEqual(['GET http://s.test/api/social/clicks?from=2026-11-29&to=2026-12-05 Bearer k']);
+    await expect(ask(422)).rejects.toThrow(SiteError);
+    await expect(ask(404)).rejects.toThrow(SiteError);
+  });
+
+  it('EXT-06: the check asks from since to today, at most the 92 days the sites take', () => {
+    expect(clicksRange('2026-11-25', '2026-11-27')).toEqual({ from: '2026-11-25', to: '2026-11-27' });
+    expect(clicksRange('2026-01-01', '2026-12-05')).toEqual({ from: addDays('2026-12-05', -91), to: '2026-12-05' });
+    expect(clicksRange('2026-12-09', '2026-12-05')).toEqual({ from: '2026-12-05', to: '2026-12-05' });
+  });
+});
+
 describe('SRC-03 the check over both systems', () => {
   const LEGACY_KEY = 'legacy-key-1234567890-long-enough';
   const NEW_KEY = 'new-key-0987654321';
@@ -217,6 +274,8 @@ describe('SRC-03 the check over both systems', () => {
     paid?: Tender[];
     archive?: Archive | null;
     system?: string;
+    /** The clicks rows it answers (EXT-06), or a status it refuses with */
+    clicks?: ClickRow[] | number;
   }
   /** Both systems faked on their addresses, and the pages; every request must be a GET */
   function fake(sites: Record<'legacy' | 'new', Site>, pages: Record<string, () => Response> = pagesOk): { fetchFn: FetchFn; seen: string[] } {
@@ -236,6 +295,10 @@ describe('SRC-03 the check over both systems', () => {
       if (u.pathname === '/api/social/tenders') {
         const access = u.searchParams.get('access') as 'free' | 'paid';
         return Response.json({ data: site[access] ?? [], meta: m });
+      }
+      if (u.pathname === '/api/social/clicks') {
+        if (typeof site.clicks === 'number') return new Response('{}', { status: site.clicks });
+        return Response.json({ data: { from: u.searchParams.get('from'), to: u.searchParams.get('to'), tenders: site.clicks ?? [] }, meta: m });
       }
       if (site.archive === null) return new Response('{}', { status: 404 });
       return Response.json({ data: site.archive ?? day, meta: m });
@@ -333,7 +396,7 @@ describe('SRC-03 the check over both systems', () => {
     expect(report.unchecked).toEqual([
       "both systems' links to tender 11 open the same address (https://example.test/s/11), so the new system's page was not seen: set CHECK_NEW_SITE_URL",
     ]);
-    expect(formatReport(report, { since: '2026-11-25', dates: ['2026-11-26'], config })).toContain('Not everything could be checked: 1 left.');
+    expect(formatReport(report, { since: '2026-11-25', dates: ['2026-11-26'], clicks: { from: '2026-11-25', to: '2026-11-27' }, config })).toContain('Not everything could be checked: 1 left.');
   });
 
   it('does not pass when no tender was sent by both systems, so no tender link was opened (RV15-06)', async () => {
@@ -348,7 +411,7 @@ describe('SRC-03 the check over both systems', () => {
     const report = await run(fake({ legacy: { free: [t1, copier] }, new: { free: [t1, { ...copier, sector: COMPUTERS }] } }).fetchFn);
     expect(report.ok).toBe(true);
     expect(report.allowed).toHaveLength(1);
-    const text = formatReport(report, { since: '2026-11-25', dates: ['2026-11-26'], config });
+    const text = formatReport(report, { since: '2026-11-25', dates: ['2026-11-26'], clicks: { from: '2026-11-25', to: '2026-11-27' }, config });
     expect(text).toContain('Allowed by ADR-011 (1):');
     expect(text).toContain('The two systems answer the same.');
   });
@@ -360,7 +423,7 @@ describe('SRC-03 the check over both systems', () => {
     };
     const errors = await run(failing);
     for (const report of [echoed, errors]) {
-      const text = formatReport(report, { since: '2026-11-25', dates: ['2026-11-26'], config });
+      const text = formatReport(report, { since: '2026-11-25', dates: ['2026-11-26'], clicks: { from: '2026-11-25', to: '2026-11-27' }, config });
       expect(text).toContain('[the secret]');
       expect(text).not.toContain(LEGACY_KEY);
       expect(text).not.toContain(NEW_KEY);
@@ -394,6 +457,40 @@ describe('SRC-03 the check over both systems', () => {
       expect.stringMatching(/^new archive 2026-11-26: sector "قطاع جديد" is not one the program knows/),
     ]);
   });
+
+  const row = (id: number, sector: string | null, over: Partial<ClickRow> = {}): ClickRow => ({ id, sector, platform: 'facebook', access: 'free', clicks: 3, bots: 1, ...over });
+
+  it('EXT-06: asks both systems for the clicks from since to today, and shows their counts without comparing them', async () => {
+    const { fetchFn, seen } = fake({ legacy: { free: [t1], clicks: [row(11, KNOWN), row(12, KNOWN, { platform: 'telegram' })] }, new: { free: [t1], clicks: [row(11, KNOWN, { clicks: 1, bots: 0 })] } });
+    const report = await run(fetchFn);
+    expect(report).toMatchObject({ ok: true, differences: [] });
+    for (const host of ['legacy.test', 'new.test']) expect(seen).toContain(`http://${host}/api/social/clicks?from=2026-11-25&to=2026-11-27`);
+    expect(report.notes).toContain('legacy clicks 2026-11-25 to 2026-11-27: 6 by visitors and 2 by bots on 2 tenders (each system counts only its own)');
+    expect(report.notes).toContain('new clicks 2026-11-25 to 2026-11-27: 1 by visitors and 0 by bots on 1 tenders (each system counts only its own)');
+  });
+
+  it('EXT-06: a tender both systems answer with different sectors is a difference; a former name or the ADR-011 moves are not', async () => {
+    const report = await run(
+      fake({
+        legacy: { free: [t1], clicks: [row(11, KNOWN), row(12, 'التشييد و البناء'), row(13, BOOKS), row(14, null), row(15, KNOWN), row(15, KNOWN, { platform: 'telegram' })] },
+        new: { free: [t1], clicks: [row(11, 'كتب وأدوات مكتبية'), row(12, KNOWN), row(13, COMPUTERS), row(14, COMPUTERS), row(15, null), row(15, null, { platform: 'telegram' })] },
+      }).fetchFn,
+    );
+    expect(report.differences).toEqual([
+      `clicks 2026-11-25 to 2026-11-27: tender 11's "sector" is "${KNOWN}" on legacy and "كتب وأدوات مكتبية" on new`,
+      `clicks 2026-11-25 to 2026-11-27: tender 15's "sector" is "${KNOWN}" on legacy and null on new`,
+    ]);
+    expect(report.allowed.filter((a) => a.startsWith('clicks'))).toHaveLength(2);
+  });
+
+  it('EXT-06: a system that refuses the clicks or breaks their contract, or an unknown sector, fails the check', async () => {
+    const refused = await run(fake({ legacy: { free: [t1], clicks: 404 }, new: { free: [t1] } }).fetchFn);
+    expect(refused.differences).toEqual([expect.stringMatching(/^legacy clicks 2026-11-25 to 2026-11-27: /)]);
+    const broken = await run(fake({ legacy: { free: [t1] }, new: { free: [t1], clicks: [row(12, KNOWN), row(11, KNOWN)] } }).fetchFn);
+    expect(broken.differences).toEqual([expect.stringMatching(/^new clicks 2026-11-25 to 2026-11-27: .*out of order/)]);
+    const odd = await run(fake({ legacy: { free: [t1], clicks: [row(11, 'قطاع جديد')] }, new: { free: [t1] } }).fetchFn);
+    expect(odd.differences).toEqual([expect.stringMatching(/^legacy clicks 2026-11-25 to 2026-11-27: sector "قطاع جديد" is not one the program knows/)]);
+  });
 });
 
 describe('SRC-03 the command', () => {
@@ -421,6 +518,9 @@ describe('SRC-03 the command', () => {
       const c = inCairo(new Date());
       const m = { system, generated_at: `${c.day}T${String(c.hour).padStart(2, '0')}:${String(c.minute).padStart(2, '0')}:00${offset || '+02:00'}` };
       res.setHeader('content-type', 'application/json');
+      if (u.pathname.endsWith('/clicks')) {
+        return res.end(JSON.stringify({ data: { from: u.searchParams.get('from'), to: u.searchParams.get('to'), tenders: [] }, meta: m }));
+      }
       if (u.pathname.endsWith('/tenders')) {
         const free = u.searchParams.get('access') === 'free';
         const t = tender({ id: 21, sector: KNOWN, title: 'مناقصة الأمر', published_on: addDays(today, -1), deadline: addDays(today, 20), public_url: 'https://tenderegypt.test/s/21' });
