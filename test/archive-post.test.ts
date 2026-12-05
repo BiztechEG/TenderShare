@@ -33,6 +33,7 @@ const ARCHIVE: Archive = {
     { name: 'كتب وأدوات مكتبية', count: 41 },
     { name: 'سيارات', count: 9 },
   ],
+  sector_count: 21,
   public_url: `https://www.tenderegypt.test/archive/${DAY}`,
 };
 
@@ -149,7 +150,7 @@ describe('ENV-06 the archive on a restored copy', () => {
 describe('CNT-08 CNT-15 the archive caption (ADR-025, ADR-058)', () => {
   it('is the list: the count as opportunities, the date, the top 3 sectors, a count of the rest, a question and the link', () => {
     const caption = buildArchiveCaption(ARCHIVE);
-    const before = ['📋 1,237 فرصة جديدة النهارده', '📅 الخميس 26 نوفمبر 2026', 'أكتر القطاعات:', '• المقاولات: 412', '• إدارة المرافق: 203', '• أجهزة طبية: 97', '• وقطاعين كمان'];
+    const before = ['📋 1,237 فرصة جديدة النهارده', '📅 الخميس 26 نوفمبر 2026', 'أكتر القطاعات:', '• المقاولات: 412', '• إدارة المرافق: 203', '• أجهزة طبية: 97', '• و18 قطاع تاني'];
     const after = [ARCHIVE_CTA, ARCHIVE.public_url, WHATSAPP_LINE];
     const hashtags = '#مناقصات_مصر #أرشيف_المناقصات #مناقصات';
     expect(caption.telegram).toBe([...before, ...after].join('\n'));
@@ -165,7 +166,7 @@ describe('CNT-08 CNT-15 the archive caption (ADR-025, ADR-058)', () => {
   });
 
   it('leaves the sectors out, with their heading, when the answer has none', () => {
-    const caption = buildArchiveCaption({ ...ARCHIVE, sectors: [] });
+    const caption = buildArchiveCaption({ ...ARCHIVE, sectors: [], sector_count: 0 });
     expect(caption.telegram.split('\n')).toEqual(['📋 1,237 فرصة جديدة النهارده', '📅 الخميس 26 نوفمبر 2026', ARCHIVE_CTA, ARCHIVE.public_url, WHATSAPP_LINE]);
   });
 
@@ -190,6 +191,22 @@ describe('CNT-08 CNT-15 the archive caption (ADR-025, ADR-058)', () => {
   ])('CNT-15 counts %i sectors after the top ones as %s', (count, words) => {
     expect(otherSectors(count)).toBe(words);
   });
+
+  it.each([
+    [21, '• و18 قطاع تاني'],
+    [6, '• و3 قطاعات تانية'],
+    [5, '• وقطاعين كمان'],
+    [4, '• وقطاع تاني'],
+  ])('SRC-09 counts the rest from the day\'s %i sectors, not from the 5 sent', (count, line) => {
+    expect(buildArchiveCaption({ ...ARCHIVE, sector_count: count }).telegram.split('\n')[6]).toBe(line);
+  });
+
+  it('SRC-09 says nothing of the rest when the day has 3 sectors or fewer', () => {
+    const three = { ...ARCHIVE, sectors: ARCHIVE.sectors.slice(0, 3), sector_count: 3 };
+    expect(buildArchiveCaption(three).telegram.split('\n').slice(3, 7)).toEqual(['• المقاولات: 412', '• إدارة المرافق: 203', '• أجهزة طبية: 97', ARCHIVE_CTA]);
+    const two = { ...ARCHIVE, sectors: ARCHIVE.sectors.slice(0, 2), sector_count: 2 };
+    expect(buildArchiveCaption(two).telegram).not.toMatch(/قطاع (تاني|كمان)|قطاعات تانية/);
+  });
 });
 
 describe('CNT-08 CNT-15 the archive design', () => {
@@ -199,23 +216,29 @@ describe('CNT-08 CNT-15 the archive design', () => {
       count: '1,237',
       label: 'فرصة جديدة النهارده',
       sectors: ['المقاولات', 'إدارة المرافق', 'أجهزة طبية'],
-      more: 'وقطاعين كمان',
+      more: 'و18 قطاع تاني',
       site: 'www.tenderegypt.test',
     });
   });
 
   it.each(DESIGNS)('design %s, post and story: every number from the endpoint, no other sector named, no WhatsApp number', (design) => {
     for (const html of [archiveHtml(ARCHIVE, design), archiveStoryHtml(ARCHIVE, design)]) {
-      for (const value of ['الخميس 26 نوفمبر 2026', '1,237', 'فرصة جديدة النهارده', 'المقاولات', 'وقطاعين كمان', 'www.tenderegypt.test']) expect(html).toContain(value);
+      for (const value of ['الخميس 26 نوفمبر 2026', '1,237', 'فرصة جديدة النهارده', 'المقاولات', 'و18 قطاع تاني', 'www.tenderegypt.test']) expect(html).toContain(value);
       expect(html).not.toContain('كتب وأدوات مكتبية');
       const shown = html
         .replace(/<style>[\s\S]*?<\/style>|<script>[\s\S]*?<\/script>|<[^>]+>/g, ' ')
         .match(/[\d,]+/g)!
         .filter((n) => /\d/.test(n));
-      expect(new Set(shown)).toEqual(new Set(['26', '2026', '1,237']));
+      expect(new Set(shown)).toEqual(new Set(['26', '2026', '1,237', '18']));
       expect(html).not.toContain(WHATSAPP_NUMBER);
       expect(html).not.toMatch(/مناقصة|جاهز/);
     }
+  });
+
+  it('SRC-09 counts the rest from the day\'s sectors, and shows none at 3 or fewer', () => {
+    expect(archiveText({ ...ARCHIVE, sector_count: 4 }).more).toBe('وقطاع تاني');
+    expect(archiveText({ ...ARCHIVE, sectors: ARCHIVE.sectors.slice(0, 3), sector_count: 3 }).more).toBeNull();
+    expect(archiveText({ ...ARCHIVE, sectors: [], sector_count: 0 }).more).toBeNull();
   });
 
   it("escapes a sector's name, and reads braces in it as text, not as a slot", () => {
@@ -239,7 +262,7 @@ describe('CNT-08 CNT-15 the archive design', () => {
 
     // The renderer refuses a post whose text does not fit (RenderError), so a PNG means every name was fitted.
     it.each(DESIGNS)('design %s: a whole post and story, a long sector name and a one-word one fitted rather than refused (RV22-03, EXT-01)', async (design) => {
-      for (const archive of [ARCHIVE, long, word, { ...ARCHIVE, sectors: [] }]) {
+      for (const archive of [ARCHIVE, long, word, { ...ARCHIVE, sectors: [], sector_count: 0 }]) {
         expect(size((await renderer.render(archiveHtml(archive, design))).png)).toEqual({ width: 1080, height: 1350 });
         expect(size((await renderer.render(archiveStoryHtml(archive, design), STORY_SIZE)).png)).toEqual(STORY_SIZE);
       }
@@ -325,7 +348,7 @@ describe('CNT-08 asking for the archive', () => {
   });
 
   it('makes no post when the archive has fewer tenders than ARCHIVE_MIN_TENDERS, and asks no more that day', async () => {
-    const { archive, posts, rows, at, requests } = setup({ answers: [{ ...ARCHIVE, tender_count: 49, sectors: [{ name: 'المقاولات', count: 30 }] }] });
+    const { archive, posts, rows, at, requests } = setup({ answers: [{ ...ARCHIVE, tender_count: 49, sectors: [{ name: 'المقاولات', count: 30 }], sector_count: 1 }] });
     expect(await archive.check()).toEqual({ outcome: 'too_few' });
     expect(posts.list()).toEqual([]);
     expect(rows()).toEqual([{ day: DAY, outcome: 'too_few', tender_count: 49, post_id: null, reason: null }]);
@@ -335,7 +358,7 @@ describe('CNT-08 asking for the archive', () => {
   });
 
   it('posts a day with exactly ARCHIVE_MIN_TENDERS tenders', async () => {
-    const { archive } = setup({ answers: [{ ...ARCHIVE, tender_count: 50, sectors: [{ name: 'المقاولات', count: 50 }] }] });
+    const { archive } = setup({ answers: [{ ...ARCHIVE, tender_count: 50, sectors: [{ name: 'المقاولات', count: 50 }], sector_count: 1 }] });
     expect(await archive.check()).toMatchObject({ outcome: 'posted' });
   });
 

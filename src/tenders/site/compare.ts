@@ -81,7 +81,8 @@ function importAllowance(old: Tender, now: Tender, differ: string[]): string | n
 
 /**
  * Compares a day's archive on both systems; `null` is no archive yet (404). `public_url` is each system's own page and
- * is not compared here (it is opened instead). Up to LAST_AFFECTED_DAY the sector counts may move as ADR-011 allows.
+ * is not compared here (it is opened instead). Up to LAST_AFFECTED_DAY the sector counts, and the number of sectors by
+ * one, may move as ADR-011 allows.
  */
 export function compareArchives(date: string, legacy: Archive | null, next: Archive | null): Comparison {
   const differences: string[] = [];
@@ -93,6 +94,13 @@ export function compareArchives(date: string, legacy: Archive | null, next: Arch
   }
   if (legacy.tender_count !== next.tender_count) {
     differences.push(`${at}: "tender_count" is ${legacy.tender_count} on legacy, ${next.tender_count} on new`);
+  }
+  // ADR-011's moves can empty office supplies on the new system and add computers to it: one sector fewer or more.
+  const sectorGap = next.sector_count - legacy.sector_count;
+  if (sectorGap !== 0) {
+    const text = `${at}: "sector_count" is ${legacy.sector_count} on legacy, ${next.sector_count} on new`;
+    if (date <= LAST_AFFECTED_DAY && Math.abs(sectorGap) === 1) allowed.push(`${text} (ADR-011, up to ${LAST_AFFECTED_DAY})`);
+    else differences.push(text);
   }
   const listed = (sectors: Archive['sectors']) => sectors.map((s) => `${s.name} ${s.count}`).join(', ');
   if (date > LAST_AFFECTED_DAY) {

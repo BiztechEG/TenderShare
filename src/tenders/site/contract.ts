@@ -115,6 +115,8 @@ export interface Archive {
   tender_count: number;
   /** The five biggest sectors at most, biggest first */
   sectors: { name: string; count: number }[];
+  /** How many sectors have at least one of the day's tenders, counted like `sectors` (SRC-09) */
+  sector_count: number;
   public_url: string;
 }
 
@@ -136,7 +138,7 @@ export function readArchiveAnswer(body: unknown, date: string): ArchiveAnswer {
   if (!isObject(data)) {
     problem('"data" is not an object');
   } else {
-    exactKeys(data, ['date', 'tender_count', 'sectors', 'public_url'], '"data"', problem);
+    exactKeys(data, ['date', 'tender_count', 'sectors', 'sector_count', 'public_url'], '"data"', problem);
     if (data.date !== date) problem(`"date" is ${shown(data.date)}, not the day asked (${date})`);
     const total = data.tender_count;
     if (!Number.isInteger(total) || (total as number) < 0) problem('"tender_count" is not a whole number of 0 or more');
@@ -165,6 +167,16 @@ export function readArchiveAnswer(body: unknown, date: string): ArchiveAnswer {
         before = sector;
       }
       if (Number.isInteger(total) && sum > (total as number)) problem(`the sectors count ${sum} tenders, more than "tender_count" (${total})`);
+    }
+    // Every sector counted has a tender, and a list shorter than five is every sector there is (SRC-09).
+    const many = data.sector_count;
+    if (!Number.isInteger(many) || (many as number) < 0) {
+      problem('"sector_count" is not a whole number of 0 or more');
+    } else if (Array.isArray(data.sectors)) {
+      const listed = data.sectors.length;
+      if ((many as number) < listed) problem(`"sector_count" is ${many}, fewer than the ${listed} sectors listed`);
+      else if (listed < 5 && many !== listed) problem(`"sector_count" is ${many}, but "sectors" lists all ${listed} there are`);
+      if (Number.isInteger(total) && (many as number) > (total as number)) problem(`"sector_count" is ${many}, more than "tender_count" (${total})`);
     }
     if (!isHttpUrlText(data.public_url)) problem('"public_url" is not an http(s) address');
   }

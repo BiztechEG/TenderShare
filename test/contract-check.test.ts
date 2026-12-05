@@ -19,6 +19,7 @@ const archive = (date: string, sectors: [string, number][], over: Partial<Archiv
   date,
   tender_count: 300,
   sectors: sectors.map(([name, count]) => ({ name, count })),
+  sector_count: sectors.length,
   public_url: `https://example.test/archive/${date}`,
   ...over,
 });
@@ -45,8 +46,18 @@ describe('SRC-03 the archive answer', () => {
     ['a sector listed twice next to itself', archive('2026-11-26', [['أ', 10], ['أ', 5]]), /lists "أ" again/],
     ['a sector listed twice apart', archive('2026-11-26', [['أ', 10], ['ب', 7], ['أ', 5]]), /lists "أ" again/],
     ['a negative total', archive('2026-11-26', [], { tender_count: -1 }), /"tender_count"/],
+    ['no sector count (SRC-09)', (({ sector_count: _, ...rest }) => rest)(archive('2026-11-26', [])), /"sector_count" is missing/],
+    ['a fraction sector count (SRC-09)', archive('2026-11-26', [], { sector_count: 0.5 }), /"sector_count" is not a whole number/],
+    ['a sector count below the list (SRC-09)', archive('2026-11-26', [['أ', 3], ['ب', 2]], { sector_count: 1 }), /fewer than the 2 sectors listed/],
+    ['a sector count above a short list (SRC-09)', archive('2026-11-26', [['أ', 3], ['ب', 2]], { sector_count: 7 }), /lists all 2 there are/],
+    ['more sectors than tenders (SRC-09)', archive('2026-11-26', [['أ', 3], ['ب', 2], ['ت', 1], ['ث', 1], ['ج', 1]], { tender_count: 9, sector_count: 10 }), /more than "tender_count"/],
   ])('refuses %s (RV15-05, RV15-08)', (_, data, problem) => {
     expect(() => readArchiveAnswer(body(data), '2026-11-26')).toThrow(problem);
+  });
+
+  it('SRC-09 reads a day with more sectors than the five sent', () => {
+    const a = archive('2026-11-26', [['أ', 50], ['ب', 40], ['ت', 30], ['ث', 20], ['ج', 10]], { sector_count: 21 });
+    expect(readArchiveAnswer(body(a), '2026-11-26').archive.sector_count).toBe(21);
   });
 
   it('refuses a wrong meta', () => {
@@ -155,6 +166,25 @@ describe('SRC-03 comparing the archives', () => {
     expect(compareArchives('2026-10-17', archive('2026-10-17', top(30, 40)), archive('2026-10-17', top(29, 41))).differences).toHaveLength(1);
     expect(compareArchives('2026-10-17', archive('2026-10-17', []), archive('2026-10-17', [], { tender_count: 301 })).differences).toEqual([
       'archive 2026-10-17: "tender_count" is 300 on legacy, 301 on new',
+    ]);
+  });
+
+  it('SRC-09 after 2026-10-16 needs the same number of sectors', () => {
+    const day = '2026-10-17';
+    expect(compareArchives(day, archive(day, top(30, 40), { sector_count: 21 }), archive(day, top(30, 40), { sector_count: 22 })).differences).toEqual([
+      'archive 2026-10-17: "sector_count" is 21 on legacy, 22 on new',
+    ]);
+  });
+
+  it('SRC-09 up to 2026-10-16 lets the number of sectors differ by one only (ADR-011)', () => {
+    const day = '2026-10-16';
+    for (const gap of [-1, 1]) {
+      const result = compareArchives(day, archive(day, top(30, 40), { sector_count: 21 }), archive(day, top(30, 40), { sector_count: 21 + gap }));
+      expect(result.differences).toEqual([]);
+      expect(result.allowed).toEqual([`archive 2026-10-16: "sector_count" is 21 on legacy, ${21 + gap} on new (ADR-011, up to 2026-10-16)`]);
+    }
+    expect(compareArchives(day, archive(day, top(30, 40), { sector_count: 21 }), archive(day, top(30, 40), { sector_count: 23 })).differences).toEqual([
+      'archive 2026-10-16: "sector_count" is 21 on legacy, 23 on new',
     ]);
   });
 

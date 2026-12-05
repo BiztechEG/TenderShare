@@ -176,18 +176,22 @@ Assumptions, waiting for the supervisor:
 - 2026-11-27 [approved] The supervisor merged pull request #11
 
 ## SRC-09 · The archive endpoint sends the day's sector count
-> status: todo | priority: P3 | layer: core | size: M | phase: 6 | depends: SRC-05, SRC-06, CNT-15
+> status: review | priority: P3 | layer: core | size: M | phase: 6 | depends: SRC-05, SRC-06, CNT-15
 
 A change in both sites, the old one first (ADR-003). Split out of CNT-15 by the supervisor on 2026-12-04 (S18): the archive post names its top 3 sectors and gives only a count of the rest, but the endpoint sends only the top 5, so CNT-15 counts the rest from those (at most "وقطاعين كمان").
 
-- [ ] [specs/api-contract.md](../../specs/api-contract.md) adds `sector_count`: the number of sectors with at least one of the day's tenders (free and paid, counted like `sectors`), a whole number, at least the number of `sectors` sent
-- [ ] The old site (`I:\wamp64\www\Laravel6`) sends it, with its feature test
-- [ ] Then the new site (`F:\Biztech\Projects\Tender\TenderEgypt`) sends the same, in its OpenAPI file, with its test
-- [ ] The contract check (SRC-03) compares it, and both systems answer the same for a sample day
-- [ ] The program's archive check requires it; the archive post, its caption and its alt text count the rest as `sector_count − 3` ("و18 قطاع تاني"); nothing when it is 3 or less
-- [ ] Tests for each rule
+- [x] [specs/api-contract.md](../../specs/api-contract.md) adds `sector_count`: the number of sectors with at least one of the day's tenders (free and paid, counted like `sectors`), a whole number, at least the number of `sectors` sent
+- [x] The old site (`I:\wamp64\www\Laravel6`) sends it, with its feature test
+- [x] Then the new site (`F:\Biztech\Projects\Tender\TenderEgypt`) sends the same, in its OpenAPI file, with its test
+- [ ] The contract check (SRC-03) compares it, and both systems answer the same for a sample day (the comparison is built and tested; the live sample day waits on the two sites' deploy)
+- [x] The program's archive check requires it; the archive post, its caption and its alt text count the rest as `sector_count − 3` ("و18 قطاع تاني"); nothing when it is 3 or less
+- [x] Tests for each rule
 
 Assumption: a tender without a sector is not counted as a sector, as in `sectors` today.
 
 #### Log
 - 2026-12-04 [created] From the supervisor's answer on CNT-15's archive count: a new field in the API rather than the count from the top 5
+- 2026-12-05 [start] Branch `SRC-09-archive-sector-count` in the worktree `../TenderShare-SRC-09`
+- 2026-12-05 [note] Up to 2026-10-16 the two systems may differ by one sector in `sector_count`: ADR-011's moves can empty office supplies on the new site and add computers to it. The contract check allows exactly a gap of one on those days, as it already allows their sector counts to move
+- 2026-12-05 [note] The program reads the live old site (`SITE_API_URL`) and now refuses an archive answer without `sector_count`: after the merge, restart the live program only once the old site's change is deployed, or the day's archive post fails its check (the admin is told) until it is
+- 2026-12-05 [done] Both sites send `sector_count` = every sector the day's tenders fall in, merged as `sectors` is (`count($sectors)` before the top five are cut): old site `app/Http/Controllers/Api/SocialArchiveController.php` and `tests/Feature/SocialArchiveApiTest.php` (12 pass); new site the same controller, `tests/Feature/Api/SocialArchiveApiTest.php` (14 pass) and `TenderEGApi.openapi.yaml`; both on fresh local `ts_src09_*_testing` databases. TenderShare: `src/tenders/site/contract.ts` requires it (a whole number, not below the sectors listed, equal to them when fewer than five, not above `tender_count`); `src/tenders/site/compare.ts` compares it (a gap of one allowed up to 2026-10-16, ADR-011); the caption, the image (`src/tenders/render/archive.ts`) and the alt text count the rest from it, the alt text also counting the names it leaves out for length; `docs/specs/api-contract.md`. Test: `npx vitest run test/archive-post.test.ts test/caption.test.ts test/contract-check.test.ts`, `node tools/checks/run-checks.mjs`; in each site `php vendor/bin/phpunit` on the archive test file. Site commits, not pushed: old `b957099` (branch `002-gcs-tender-sync`), new `1ef540bc` (`main`); after the deploy, `npm run contract:check -- --since YYYY-MM-DD --date YYYY-MM-DD`

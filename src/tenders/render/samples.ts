@@ -54,6 +54,7 @@ const archive: Archive = {
     { name: 'الأدوية والمستلزمات الطبية', count: 17 },
     { name: 'النظافة وشئون البيئة', count: 9 },
   ],
+  sector_count: 18,
   public_url: 'https://tenderegypt.com/archive/2026-11-26',
 };
 
