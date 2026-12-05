@@ -23,7 +23,8 @@ import { createGeneratedImages, openAiImages } from './tenders/render/generated-
 import { programCaptions } from './tenders/content/ai-captions.ts';
 import { libraryWarning } from './tenders/render/sector-images.ts';
 import { createLessonPost, LESSON_KIND, type LessonPost } from './tenders/lesson-post.ts';
-import { createDailyFetch, FETCH_JOB, lastFetchNote } from './tenders/site/daily-fetch.ts';
+import { getClicks } from './tenders/site/client.ts';
+import { createDailyFetch, FETCH_JOB, lastFetchNote, REQUEST_TIMEOUT_MS } from './tenders/site/daily-fetch.ts';
 import { createWeeklyReport } from './tenders/weekly-report.ts';
 
 // Every time in the program is Cairo time; set before any Date is made.
@@ -208,7 +209,14 @@ const archive = archivePost!;
 program.scheduler.add(archive.job);
 void archive.check().catch((err: unknown) => log.error(`Today's archive could not be checked: ${err instanceof Error ? err.message : String(err)}`));
 // Last week's report to the admin's chats (EXT-02, ADR-056): Sunday at 10:00, and now if one is due and not sent.
-const weeklyReport = createWeeklyReport({ db: program.db, posts: program.posts, log, tell: program.tell });
+const weeklyReport = createWeeklyReport({
+  db: program.db,
+  posts: program.posts,
+  log,
+  tell: program.tell,
+  // The week's clicks from the site (EXT-06, ADR-063), never from its database.
+  clicks: ({ from, until }) => getClicks({ baseUrl: config.siteApiUrl, secret: config.socialApiSecret, timeoutMs: REQUEST_TIMEOUT_MS, fetchFn: fetch, from, to: until }),
+});
 program.scheduler.add(weeklyReport.job);
 void weeklyReport.check().catch((err: unknown) => log.error(`The weekly report could not be checked: ${err instanceof Error ? err.message : String(err)}`));
 // The weekly educational post (EXT-04, ADR-057): on the hour on its weekday, and now if the program starts on it.

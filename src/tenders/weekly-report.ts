@@ -9,6 +9,7 @@ import { sectorKey } from './content/sector-names.ts';
 import { addDays, inCairo } from './dates.ts';
 import { DIGEST_KIND, TENDER_ITEM } from './day-posts.ts';
 import { LESSON_KIND } from './lesson-post.ts';
+import type { ClicksAnswer } from './site/contract.ts';
 
 export interface WeeklyReportOptions {
   db: Db;
@@ -16,6 +17,8 @@ export interface WeeklyReportOptions {
   log: Logger;
   /** Sends the admin the report (the bot's chats, or the log); false when no chat got it, so it is sent again */
   tell: (text: string) => Promise<boolean>;
+  /** The site's clicks over the week's days, both included (`GET /api/social/clicks`, EXT-06); throws when it cannot */
+  clicks: (week: { from: string; until: string }) => Promise<ClicksAnswer>;
   now?: () => Date;
 }
 
@@ -36,7 +39,9 @@ const REPORT_HOUR = 10;
 const NO_SECTOR = 'من غير قطاع';
 /** A feed post's kind in the per-platform line, in this order; another kind is named as it is */
 const KIND_NAMES: Readonly<Record<string, string>> = { free: 'مجانية', paid: 'مدفوعة', [DIGEST_KIND]: 'ملخص', [ARCHIVE_KIND]: 'أرشيف', [LESSON_KIND]: 'تعليمي' };
-export const CLICKS_LINE = 'الكليكات: لسه مش بتتعد في التقرير، هتتضاف لما الموقع يبعتها.';
+/** The report's clicks when the site did not answer them (ADR-063): the report still goes out */
+export const NO_CLICKS_LINE = 'الكليكات: الموقع ماردّش عليها الأسبوع ده، فمش في التقرير (التفاصيل في اللوج).';
+const SYSTEM_NAMES: Readonly<Record<ClicksAnswer['meta']['system'], string>> = { legacy: 'الموقع القديم', new: 'الموقع الجديد' };
 
 /** The week the latest report is about, by Cairo dates: its Sunday (the report's day) and the seven days before it */
 export function reportWeek(instant: Date): { sunday: string; from: string; until: string } {
@@ -59,9 +64,15 @@ export function cairoMidnight(day: string): Date {
 
 /**
  * The week's report (EXT-02, ADR-056): per platform, the posts that went out there (feed posts by kind, stories
- * apart); per sector, the tender posts that went out anywhere, each once; and the clicks line until EXT-06.
+ * apart); per sector, the tender posts that went out anywhere, each once; then the week's clicks from the site, or a
+ * line that it did not answer (`clicks` null) (EXT-06, ADR-063).
  */
-export function buildReport(week: { from: string; until: string }, published: readonly { post: Post; target: Target }[], sectorOf: (tenderId: string) => string | null): string {
+export function buildReport(
+  week: { from: string; until: string },
+  published: readonly { post: Post; target: Target }[],
+  sectorOf: (tenderId: string) => string | null,
+  clicks: ClicksAnswer | null,
+): string {
   const lines = [`📊 تقرير الأسبوع: من ${longDate(week.from)} لحد ${longDate(week.until)}`, ''];
   if (published.length === 0) {
     lines.push('مفيش ولا بوست اتنشر الأسبوع ده.');
@@ -92,14 +103,47 @@ export function buildReport(week: { from: string; until: string }, published: re
         const sector = sectorOf(tender.id) ?? NO_SECTOR;
         bySector.set(sector, (bySector.get(sector) ?? 0) + 1);
       }
-      // The most first; equal counts by name, the posts with no sector last.
-      const sorted = [...bySector].sort(([a, m], [b, n]) => (a === NO_SECTOR ? 1 : b === NO_SECTOR ? -1 : n - m || (a < b ? -1 : a > b ? 1 : 0)));
       lines.push('', `بوستات المناقصات حسب القطاع (${tenderPosts.size}، كل بوست مرة واحدة):`);
-      for (const [sector, count] of sorted) lines.push(`• ${sector}: ${count}`);
+      for (const [sector, count] of bySectorOrder(bySector)) lines.push(`• ${sector}: ${count}`);
     }
   }
-  lines.push('', CLICKS_LINE);
+  lines.push('', ...(clicks === null ? [NO_CLICKS_LINE] : clicksLines(clicks)));
   return lines.join('\n');
+}
+
+/**
+ * The week's clicks (ADR-063): the visitors' clicks per platform (free and paid apart) and per sector, then the bots'
+ * opens on one line, not counted; the system that answered is named, since each counts only its own clicks.
+ */
+function clicksLines(answer: ClicksAnswer): string[] {
+  const people = answer.rows.filter((r) => r.clicks > 0);
+  const total = people.reduce((sum, r) => sum + r.clicks, 0);
+  const bots = answer.rows.reduce((sum, r) => sum + r.bots, 0);
+  const lines = [`الكليكات على لينكات المناقصات (من ${SYSTEM_NAMES[answer.meta.system]}): ${total === 0 ? 'مفيش ولا كليك الأسبوع ده.' : total}`];
+  if (total > 0) {
+    for (const platform of PLATFORMS) {
+      const here = people.filter((r) => r.platform === platform);
+      const count = (access: 'free' | 'paid') => here.filter((r) => r.access === access).reduce((sum, r) => sum + r.clicks, 0);
+      const [free, paid] = [count('free'), count('paid')];
+      const parts = [free > 0 ? `مجانية ${free}` : '', paid > 0 ? `مدفوعة ${paid}` : ''].filter(Boolean).join('، ');
+      lines.push(`• ${PLATFORM_NAMES[platform]}: ${free + paid === 0 ? 'مفيش' : `${free + paid} (${parts})`}`);
+    }
+    const bySector = new Map<string, number>();
+    for (const row of people) {
+      const name = text(row.sector);
+      const sector = sectorKey(name) ?? name ?? NO_SECTOR;
+      bySector.set(sector, (bySector.get(sector) ?? 0) + row.clicks);
+    }
+    lines.push('', 'الكليكات حسب القطاع:');
+    for (const [sector, count] of bySectorOrder(bySector)) lines.push(`• ${sector}: ${count}`);
+  }
+  if (bots > 0) lines.push(`وفتحات بوتات معاينة اللينك (مش محسوبة فوق): ${bots}`);
+  return lines;
+}
+
+/** The most first; equal counts by name, the ones with no sector last */
+function bySectorOrder(bySector: ReadonlyMap<string, number>): [string, number][] {
+  return [...bySector].sort(([a, m], [b, n]) => (a === NO_SECTOR ? 1 : b === NO_SECTOR ? -1 : n - m || (a < b ? -1 : a > b ? 1 : 0)));
 }
 
 /**
@@ -107,7 +151,7 @@ export function buildReport(week: { from: string; until: string }, published: re
  * program was off or Telegram did not take it; each week once, starting with the first Sunday after the first start.
  */
 export function createWeeklyReport(options: WeeklyReportOptions): WeeklyReport {
-  const { db, posts, log, tell, now = () => new Date() } = options;
+  const { db, posts, log, tell, clicks, now = () => new Date() } = options;
   const sent = db.prepare('SELECT 1 FROM weekly_reports WHERE week = ?');
   const anyWeek = db.prepare('SELECT 1 FROM weekly_reports LIMIT 1');
   const record = db.prepare('INSERT INTO weekly_reports (week, outcome, at) VALUES (?, ?, ?)');
@@ -128,7 +172,12 @@ export function createWeeklyReport(options: WeeklyReportOptions): WeeklyReport {
       return 'done';
     }
     const published = posts.publishedBetween(cairoMidnight(week.from), cairoMidnight(week.sunday));
-    const report = buildReport(week, published, sectorOf);
+    // The site not answering the clicks does not hold the report back (ADR-063).
+    const weekClicks = await clicks(week).catch((err: unknown) => {
+      log.warn(`The weekly report for ${week.from} to ${week.until} goes without clicks: the site did not answer them (${err instanceof Error ? err.message : String(err)})`);
+      return null;
+    });
+    const report = buildReport(week, published, sectorOf, weekClicks);
     if (!(await tell(report))) {
       log.warn(`The weekly report for ${week.from} to ${week.until} reached no Telegram chat; trying again within the hour`);
       return 'failed';

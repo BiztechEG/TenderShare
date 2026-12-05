@@ -9,7 +9,8 @@ import type { Platform } from '../src/engine/platforms.ts';
 import { createPosts, type Posts } from '../src/engine/posts/posts.ts';
 import { TENDERS_SCHEMA } from '../src/tenders/db/steps.ts';
 import { TENDER_KINDS } from '../src/tenders/kinds.ts';
-import { buildReport, CLICKS_LINE, cairoMidnight, createWeeklyReport, reportWeek, WEEKLY_REPORT_PATTERN } from '../src/tenders/weekly-report.ts';
+import type { ClickRow, ClicksAnswer } from '../src/tenders/site/contract.ts';
+import { buildReport, cairoMidnight, createWeeklyReport, NO_CLICKS_LINE, reportWeek, WEEKLY_REPORT_PATTERN } from '../src/tenders/weekly-report.ts';
 
 // main sets Cairo; the posts' local times assume it, as in the program.
 let savedTz: string | undefined;
@@ -41,6 +42,9 @@ function setup(start: string) {
   const log: Logger = { info: (m) => logs.push(`info ${m}`), warn: (m) => logs.push(`warn ${m}`), error: (m) => logs.push(`error ${m}`) };
   const told: string[] = [];
   let reached = true;
+  /** What the site answers for the clicks (EXT-06): rows from a system, or an error it throws */
+  let clicks: { rows: ClickRow[]; system?: ClicksAnswer['meta']['system'] } | Error = { rows: [] };
+  const weeksAsked: { from: string; until: string }[] = [];
   const report = createWeeklyReport({
     db,
     posts,
@@ -49,13 +53,23 @@ function setup(start: string) {
       told.push(text);
       return reached;
     },
+    clicks: async (week) => {
+      weeksAsked.push(week);
+      if (clicks instanceof Error) throw clicks;
+      return { rows: clicks.rows, meta: { system: clicks.system ?? 'legacy', generated_at: '2026-12-06T10:00:00+02:00' } };
+    },
     now: () => clock,
   });
   const tender = (id: number, sector: string | null) =>
     db
       .prepare('INSERT INTO tenders (id, access, published_on, deadline, record, first_fetched_at, last_fetched_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
       .run(id, 'free', '2026-11-29', '2026-12-20', JSON.stringify({ id, sector }), '2026-11-29T07:00:00Z', '2026-11-29T07:00:00Z');
-  return { db, posts, at, report, told, logs, tender, unreachable: () => (reached = false), reachable: () => (reached = true) };
+  return { db, posts, at, report, told, logs, tender, weeksAsked, siteClicks: (answer: typeof clicks) => (clicks = answer), unreachable: () => (reached = false), reachable: () => (reached = true) };
+}
+
+/** A clicks row as the site answers it (EXT-06) */
+function click(id: number, sector: string | null, platform: ClickRow['platform'], access: ClickRow['access'], clicks: number, bots: number): ClickRow {
+  return { id, sector, platform, access, clicks, bots };
 }
 
 /** Makes a post, approves it before its time and sends every target at it (stories a minute later) */
@@ -94,8 +108,17 @@ describe('EXT-02 weekly report: which week', () => {
 });
 
 describe('EXT-02 weekly report: what it says', () => {
-  it('EXT-02: posts per platform by kind with stories apart, tender posts per sector each once, and the clicks line', async () => {
-    const { posts, at, tender, report, told } = setup('2026-11-29T06:00');
+  it('EXT-02, EXT-06: posts per platform by kind with stories apart, tender posts per sector each once, then the clicks', async () => {
+    const { posts, at, tender, report, told, weeksAsked, siteClicks } = setup('2026-11-29T06:00');
+    siteClicks({
+      rows: [
+        click(1, 'المقاولات العامة و التوريدات', 'facebook', 'free', 5, 2),
+        click(1, 'المقاولات العامة و التوريدات', 'telegram', 'free', 3, 0),
+        click(3, 'أجهزة حاسب وبرمجيات', 'telegram', 'paid', 4, 1),
+        click(4, null, 'whatsapp', 'free', 1, 0),
+        click(9, 'المقاولات العامة والتوريدات', 'facebook', 'paid', 0, 3),
+      ],
+    });
     tender(1, 'المقاولات العامة و التوريدات');
     tender(2, 'المقاولات العامة والتوريدات');
     tender(3, 'أجهزة حاسب وبرمجيات');
@@ -126,9 +149,41 @@ describe('EXT-02 weekly report: what it says', () => {
         '• أجهزة حاسب وبرمجيات: 1',
         '• من غير قطاع: 1',
         '',
-        CLICKS_LINE,
+        'الكليكات على لينكات المناقصات (من الموقع القديم): 13',
+        '• تليجرام: 7 (مجانية 3، مدفوعة 4)',
+        '• فيسبوك: 5 (مجانية 5)',
+        '• إنستجرام: مفيش',
+        '• لينكدإن: مفيش',
+        '• واتساب: 1 (مجانية 1)',
+        '',
+        'الكليكات حسب القطاع:',
+        '• المقاولات العامة والتوريدات: 8',
+        '• أجهزة حاسب وبرمجيات: 4',
+        '• من غير قطاع: 1',
+        'وفتحات بوتات معاينة اللينك (مش محسوبة فوق): 6',
       ].join('\n'),
     ]);
+    expect(weeksAsked).toEqual([{ from: '2026-11-29', until: '2026-12-05', sunday: '2026-12-06' }]);
+  });
+
+  it('EXT-06: a week without clicks says so and names the system; the bots still show', () => {
+    const week = { from: '2026-11-29', until: '2026-12-05' };
+    const answer = (rows: ClickRow[]): ClicksAnswer => ({ rows, meta: { system: 'new', generated_at: '2026-12-06T10:00:00+02:00' } });
+    expect(buildReport(week, [], () => null, answer([])).split('\n').slice(-1)).toEqual(['الكليكات على لينكات المناقصات (من الموقع الجديد): مفيش ولا كليك الأسبوع ده.']);
+    expect(buildReport(week, [], () => null, answer([click(5, null, 'instagram', 'free', 0, 2)])).split('\n').slice(-2)).toEqual([
+      'الكليكات على لينكات المناقصات (من الموقع الجديد): مفيش ولا كليك الأسبوع ده.',
+      'وفتحات بوتات معاينة اللينك (مش محسوبة فوق): 2',
+    ]);
+  });
+
+  it('EXT-06: the site not answering the clicks does not hold the report back; it says so and logs why', async () => {
+    const { at, report, told, logs, siteClicks } = setup('2026-12-01T12:00');
+    siteClicks(new Error('The site did not answer in time'));
+    await report.check();
+    at('2026-12-06T10:00');
+    expect(await report.check()).toBe('sent');
+    expect(told[0]!.split('\n').slice(-1)).toEqual([NO_CLICKS_LINE]);
+    expect(logs).toContain('warn The weekly report for 2026-11-29 to 2026-12-05 goes without clicks: the site did not answer them (The site did not answer in time)');
   });
 
   it('EXT-04: an educational post is counted by its platforms as تعليمي, never in the sectors', async () => {
@@ -145,8 +200,8 @@ describe('EXT-02 weekly report: what it says', () => {
   });
 
   it('EXT-02: a week with nothing published still gets its report', () => {
-    expect(buildReport({ from: '2026-11-29', until: '2026-12-05' }, [], () => null)).toBe(
-      ['📊 تقرير الأسبوع: من الأحد 29 نوفمبر 2026 لحد السبت 5 ديسمبر 2026', '', 'مفيش ولا بوست اتنشر الأسبوع ده.', '', CLICKS_LINE].join('\n'),
+    expect(buildReport({ from: '2026-11-29', until: '2026-12-05' }, [], () => null, null)).toBe(
+      ['📊 تقرير الأسبوع: من الأحد 29 نوفمبر 2026 لحد السبت 5 ديسمبر 2026', '', 'مفيش ولا بوست اتنشر الأسبوع ده.', '', NO_CLICKS_LINE].join('\n'),
     );
   });
 });

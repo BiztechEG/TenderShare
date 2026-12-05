@@ -172,6 +172,83 @@ export function readArchiveAnswer(body: unknown, date: string): ArchiveAnswer {
   return { archive: data as unknown as Archive, meta: body.meta as TendersAnswer['meta'] };
 }
 
+/** The platforms a post link names in `s` (ADR-036), the only ones the sites record */
+export const CLICK_PLATFORMS = ['telegram', 'facebook', 'instagram', 'linkedin', 'whatsapp'] as const;
+
+/** One tender's clicks on one platform with one access, over the range asked (`GET /api/social/clicks`, ADR-063) */
+export interface ClickRow {
+  id: number;
+  /** The tender's sector now; null when it has none or is gone */
+  sector: string | null;
+  platform: (typeof CLICK_PLATFORMS)[number];
+  /** As recorded at the click */
+  access: Tender['access'];
+  /** The visitors' clicks */
+  clicks: number;
+  /** The link-preview bots' and crawlers' opens */
+  bots: number;
+}
+
+export interface ClicksAnswer {
+  rows: ClickRow[];
+  meta: TendersAnswer['meta'];
+}
+
+/**
+ * Checks `GET /api/social/clicks`'s answer for `from` to `to` against docs/specs/api-contract.md (ADR-063); throws
+ * ContractError. Every row must be whole: a count is a report's number, so nothing is left out quietly.
+ */
+export function readClicksAnswer(body: unknown, range: { from: string; to: string }): ClicksAnswer {
+  const problems: string[] = [];
+  const problem = (text: string) => {
+    if (problems.length < MAX_PROBLEMS) problems.push(text);
+  };
+  if (!isObject(body)) throw new ContractError(['the answer is not a JSON object']);
+  exactKeys(body, ['data', 'meta'], 'the answer', problem);
+  checkMeta(body.meta, problem);
+  const data = body.data;
+  const rows: ClickRow[] = [];
+  if (!isObject(data)) {
+    problem('"data" is not an object');
+  } else {
+    exactKeys(data, ['from', 'to', 'tenders'], '"data"', problem);
+    if (data.from !== range.from) problem(`"from" is ${shown(data.from)}, not the day asked (${range.from})`);
+    if (data.to !== range.to) problem(`"to" is ${shown(data.to)}, not the day asked (${range.to})`);
+    if (!Array.isArray(data.tenders)) problem('"tenders" is not a list');
+    let before: ClickRow | undefined;
+    for (const [i, row] of (Array.isArray(data.tenders) ? data.tenders : []).entries()) {
+      const at = isObject(row) && isId(row.id) ? `row of tender ${row.id} at place ${i + 1}` : `row at place ${i + 1}`;
+      if (!isObject(row)) {
+        problem(`${at} is not an object`);
+        continue;
+      }
+      const own = problems.length;
+      exactKeys(row, ['id', 'sector', 'platform', 'access', 'clicks', 'bots'], at, problem);
+      if (!isId(row.id)) problem(`${at}: "id" is not a whole number above 0`);
+      checkLine(row.sector, 'sector', true, (text) => problem(`${at}: ${text}`));
+      if (!CLICK_PLATFORMS.includes(row.platform as ClickRow['platform'])) problem(`${at}: "platform" is ${shown(row.platform)}, not one of ${CLICK_PLATFORMS.join(', ')}`);
+      if (row.access !== 'free' && row.access !== 'paid') problem(`${at}: "access" is ${shown(row.access)}, not "free" or "paid"`);
+      for (const key of ['clicks', 'bots'] as const) {
+        if (!Number.isInteger(row[key]) || (row[key] as number) < 0) problem(`${at}: "${key}" is not a whole number of 0 or more`);
+      }
+      if (problems.length > own) continue;
+      const clicks = row as unknown as ClickRow;
+      if (clicks.clicks + clicks.bots === 0) problem(`${at} counts no click`);
+      // By id, then platform, then access, each once.
+      if (before && !(sortKey(before) < sortKey(clicks))) problem(`${at} is out of order or listed twice: by id, then platform, then access`);
+      before = clicks;
+      rows.push(clicks);
+    }
+  }
+  if (problems.length > 0) throw new ContractError(problems);
+  return { rows, meta: body.meta as TendersAnswer['meta'] };
+}
+
+/** A row's place in the answer's order, comparable as a text: the id padded, then platform and access */
+function sortKey(row: ClickRow): string {
+  return `${String(row.id).padStart(16, '0')} ${row.platform} ${row.access}`;
+}
+
 function isHttpUrlText(value: unknown): boolean {
   if (typeof value !== 'string') return false;
   try {
