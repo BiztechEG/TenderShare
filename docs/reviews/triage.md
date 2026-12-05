@@ -76,6 +76,7 @@
 | 68 | EXT-06 (branch `EXT-06-clicks-api`, PR #69, commit `6ba4c7f`; old site `00c7a1e`, new site `28b7523e`) | Codex (default model), on the second account (`CODEX_HOME=~/.codex-work`: the first one's 5-hour limit was used up) | triaged: 1 accepted and fixed |
 | 69 | SRC-09 (branch `SRC-09-archive-sector-count`, PR #70, commit `e398272`; old site `b957099`, new site `1ef540bc`) | Codex (default model), on the first account (default `CODEX_HOME`) | triaged: 3 accepted and fixed |
 | 70 | CNT-18 (branch `CNT-18-design-clicks`, PR #71, commit `38ade47`) | Codex (default model), on the first account (default `CODEX_HOME`) | triaged: 2 accepted and fixed |
+| 71 | EXT-05 (branch `EXT-05-archive-short-link`, PR #72, commit `c0671df`; old site `0372045`, new site `4adbdf32`) | Codex (default model), on the second account (`~/.codex-work`; the first had 2% left) | triaged: 2 accepted and fixed, 1 accepted in part |
 
 <!-- One section per batch:
 
@@ -849,3 +850,11 @@ The batch ran twice at 01:00 by mistake, once from the live folder and once from
 |---|---|---|
 | RV70-01 | accepted and fixed | True: a Telegram click on a digest tender was dropped before the digest line when the tender's own post did not go out on Telegram, while ADR-064 gives every such click on one line. The Telegram clicks of a compared post's tender that was in the week's digest now go on the digest line whatever the post's platforms; the platform rule applies to the looks only. Test: a Facebook post whose tender was in the digest (RV70-01), failing before the fix |
 | RV70-02 | accepted and fixed | True: no test had a week whose only look is the whole AI image, and 5 / 2 needs no rounding. Test: three full images with 5 clicks show "1.7 للبوست" (RV70-02) |
+
+## Batch 71: EXT-05, a short, tracked link for the archive post
+
+| Finding | Verdict | What was done |
+|---|---|---|
+| RV71-01 | accepted in part and fixed | True: `contract:check` passed a short link `/s/a/<date>` answered with a page at that same address, and took `/ar/archive/2026` as a day's slug. Now the short link must send on to a day's archive page, and a lone number after `archive` is not a slug. Test: a legacy short link answered in place and a new one sent to `/ar/archive/2026` are both differences (RV71-01), failing before the fix. Rejected part: checking the old page's day from its content; the old slug carries no reliable date, and which archive a day sends to (the lowest id) is covered by the old site's own tests |
+| RV71-02 | accepted and fixed | True: the old site took `/s/a/2026-13-01` as a day without an archive and sent it to the list, where the new one answers 404. The old `shortArchive` now answers 404 for a date no calendar has (`checkdate`), before any query. Test in the old site: `2026-13-01`, `2026-02-30`, `2027-02-29`, `2026-11-00` give 404 and record no click (failing before the fix) |
+| RV71-03 | accepted and fixed | True: no test ran the migration on a table already holding tender clicks. Both sites now have `SocialClicksArchiveMigrationTest`: with a tender click and an archive click, `down()` drops only the archive row and the column, keeps the tender row as it was, `tender_id` and `access` NOT NULL and the `tender_id` index; `up()` brings the column back nullable with the row unchanged; a second `up()` changes nothing |

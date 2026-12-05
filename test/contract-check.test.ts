@@ -597,6 +597,20 @@ describe('SRC-03 the check over both systems', () => {
     expect(otherDay.differences).toEqual(['new archive 2026-11-26: its link http://new-site.test/s/a/2026-11-26 is sent on to http://new-site.test/ar/archive/2026/11/25']);
   });
 
+  it("EXT-05, RV71-01: a short archive link answered without being sent on, or sent to a year's page, fails", async () => {
+    const short = archive('2026-11-26', [[KNOWN, 74]], { public_url: 'https://example.test/s/a/2026-11-26' });
+    const report = await run(fake({ legacy: { free: [t1], archive: short }, new: { free: [t1], archive: short } }, {
+      ...pagesOk,
+      'http://legacy-site.test/s/a/2026-11-26': html('<h1>Not found</h1>'),
+      'http://new-site.test/s/a/2026-11-26': moved('/ar/archive/2026'),
+      'http://new-site.test/ar/archive/2026': html('<h1>الأرشيف</h1>'),
+    }).fetchFn);
+    expect(report.differences).toEqual([
+      "legacy archive 2026-11-26: its link http://legacy-site.test/s/a/2026-11-26 is not sent on to the day's archive page",
+      'new archive 2026-11-26: its link http://new-site.test/s/a/2026-11-26 is sent on to http://new-site.test/ar/archive/2026',
+    ]);
+  });
+
   it('EXT-06: a tender both systems answer with different sectors is a difference; a former name or the ADR-011 moves are not', async () => {
     const report = await run(
       fake({

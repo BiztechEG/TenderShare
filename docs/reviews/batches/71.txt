@@ -1,0 +1,15 @@
+Batch 71 (normal): card EXT-05, a short, tracked link for the archive post in both sites, its clicks counted and reported (ADR-065 new; ADR-003, ADR-036, ADR-037, ADR-063).
+Diff: tools/review/logs/batch-71.diff = this repo's `git diff main...EXT-05-archive-short-link` plus two commits in OTHER repositories
+(read only, never edit or switch their branch): the old Laravel site `git -C I:/wamp64/www/Laravel6 show 0372045` and the
+new Laravel site `git -C F:/Biztech/Projects/Tender/TenderEgypt show 4adbdf32`.
+Here: src/tenders/archive-post.ts, src/tenders/site/contract.ts (readClicksAnswer, readArchiveClicks), src/tenders/site/contract-check.ts
+(archives difference, openPage, isDayPage), src/tenders/weekly-report.ts (archiveLine, the bots line); spec docs/specs/api-contract.md.
+Sites: routes/web.php + HomeController (old), LegacyLinkResolver + LegacyLinkController + SocialClickRecorder (new), each site's
+SocialArchiveController, SocialClicksController and social_clicks migration; the new site's TenderEGApi.openapi.yaml.
+Look for: the two sites answering /s/a/<date> or `archives` differently (no `s`, an unknown platform, bots, a day with two archives
+or none, a bad date, the range by clicked_at); a click recorded without a redirect or the reverse; tender rows and archive rows
+mixed in `tenders` or `archives`; a migration that fails on live data or whose down() loses more than it must; a contract rule
+the reader misses or a correct answer it refuses; contract:check accepting a wrong landing page or refusing a right one;
+the report counting archive clicks or bots twice or not at all. Tests: test/archive-post.test.ts, test/weekly-report.test.ts,
+test/contract-check.test.ts ("EXT-05"), the sites' SocialClicks*/SocialArchive* tests. Look for tests that pass without the code.
+Skip docs wording. Never open .env or .env.testing. Run no builds or tests.

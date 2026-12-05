@@ -234,8 +234,12 @@ async function openPage(url: string, page: { id: number; title: string } | { dat
   const end = new URL(landed);
   if ('date' in page) {
     const asked = new URL(url).pathname;
+    // The short link always sends on: a page answered at /s/a/<date> itself is not the day's archive (RV71-01).
+    if (asked.replace(/\/$/, '').endsWith(`/s/a/${page.date}`)) {
+      if (isDayPage(end.pathname, page.date)) return done(null, `opens the day's archive page ${landed}`);
+      return done(end.pathname === asked ? "is not sent on to the day's archive page" : `is sent on to ${landed}`);
+    }
     if (end.pathname === asked) return done(null);
-    if (asked.replace(/\/$/, '').endsWith(`/s/a/${page.date}`) && isDayPage(end.pathname, page.date)) return done(null, `opens the day's archive page ${landed}`);
     return done(`is sent on to ${landed}`);
   }
   const tender = page;
@@ -251,13 +255,13 @@ async function openPage(url: string, page: { id: number; title: string } | { dat
   return headings.some((h) => h.includes(tender.title)) ? { ok: true, note: "opens the tender's page" } : { ok: false, problem: "has the tender's title in neither its <title> nor an <h1>" };
 }
 
-/** A day's archive page: `archive` then one slug, or then the date's year, month and day (EXT-05) */
+/** A day's archive page: `archive` then one slug (not a number), or then the date's year, month and day (EXT-05, RV71-01) */
 function isDayPage(pathname: string, date: string): boolean {
   const parts = pathname.split('/').filter((p) => p !== '');
   if (!parts.includes('archive')) return false;
   const rest = parts.slice(parts.lastIndexOf('archive') + 1);
   if (rest.length === 3 && rest.every((p) => /^\d+$/.test(p))) return rest.join('-') === date;
-  return rest.length === 1;
+  return rest.length === 1 && !/^\d+$/.test(rest[0]!);
 }
 
 /** HTML text as read: the common entities decoded, spaces collapsed */
