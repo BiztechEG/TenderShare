@@ -205,8 +205,19 @@ export interface ClickRow {
   bots: number;
 }
 
+/** One archive day's clicks on one platform (`archives`, EXT-05, ADR-065): its post's short link `/s/a/<date>` */
+export interface ArchiveClickRow {
+  /** The archive's day, YYYY-MM-DD */
+  date: string;
+  platform: (typeof CLICK_PLATFORMS)[number];
+  clicks: number;
+  bots: number;
+}
+
 export interface ClicksAnswer {
   rows: ClickRow[];
+  /** The archive post's clicks; null when the site does not send them yet (ADR-065: a site not updated is still read) */
+  archives: ArchiveClickRow[] | null;
   meta: TendersAnswer['meta'];
 }
 
@@ -224,10 +235,11 @@ export function readClicksAnswer(body: unknown, range: { from: string; to: strin
   checkMeta(body.meta, problem);
   const data = body.data;
   const rows: ClickRow[] = [];
+  let archives: ArchiveClickRow[] | null = null;
   if (!isObject(data)) {
     problem('"data" is not an object');
   } else {
-    exactKeys(data, ['from', 'to', 'tenders'], '"data"', problem);
+    exactKeys(data, 'archives' in data ? ['from', 'to', 'tenders', 'archives'] : ['from', 'to', 'tenders'], '"data"', problem);
     if (data.from !== range.from) problem(`"from" is ${shown(data.from)}, not the day asked (${range.from})`);
     if (data.to !== range.to) problem(`"to" is ${shown(data.to)}, not the day asked (${range.to})`);
     if (!Array.isArray(data.tenders)) problem('"tenders" is not a list');
@@ -259,9 +271,46 @@ export function readClicksAnswer(body: unknown, range: { from: string; to: strin
       before = clicks;
       rows.push(clicks);
     }
+    if ('archives' in data) archives = readArchiveClicks(data.archives, problem);
   }
   if (problems.length > 0) throw new ContractError(problems);
-  return { rows, meta: body.meta as TendersAnswer['meta'] };
+  return { rows, archives, meta: body.meta as TendersAnswer['meta'] };
+}
+
+/** `archives` (EXT-05, ADR-065): whole rows, by date then platform, each pair once */
+function readArchiveClicks(list: unknown, problem: (text: string) => void): ArchiveClickRow[] {
+  const rows: ArchiveClickRow[] = [];
+  if (!Array.isArray(list)) {
+    problem('"archives" is not a list');
+    return rows;
+  }
+  let before: ArchiveClickRow | undefined;
+  let found = 0;
+  const own = (text: string) => {
+    found += 1;
+    problem(text);
+  };
+  for (const [i, row] of list.entries()) {
+    const at = isObject(row) && isDate(row.date) ? `archive row of ${row.date} at place ${i + 1}` : `archive row at place ${i + 1}`;
+    if (!isObject(row)) {
+      problem(`${at} is not an object`);
+      continue;
+    }
+    found = 0;
+    exactKeys(row, ['date', 'platform', 'clicks', 'bots'], at, own);
+    if (!isDate(row.date)) own(`${at}: "date" is not a YYYY-MM-DD date`);
+    if (!CLICK_PLATFORMS.includes(row.platform as ArchiveClickRow['platform'])) own(`${at}: "platform" is ${shown(row.platform)}, not one of ${CLICK_PLATFORMS.join(', ')}`);
+    for (const key of ['clicks', 'bots'] as const) {
+      if (!Number.isInteger(row[key]) || (row[key] as number) < 0) own(`${at}: "${key}" is not a whole number of 0 or more`);
+    }
+    if (found > 0) continue;
+    const clicks = row as unknown as ArchiveClickRow;
+    if (clicks.clicks + clicks.bots === 0) problem(`${at} counts no click`);
+    if (before && !(`${before.date} ${before.platform}` < `${clicks.date} ${clicks.platform}`)) problem(`${at} is out of order or listed twice: by date, then platform`);
+    before = clicks;
+    rows.push(clicks);
+  }
+  return rows;
 }
 
 /** A row's place in the answer's order, comparable as a text: the id padded, then platform and access */

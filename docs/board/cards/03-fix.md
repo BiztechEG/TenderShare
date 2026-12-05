@@ -79,10 +79,12 @@ Moved from EXT-03 (2026-11-29, the supervisor's choice). In the new system `/s/{
 - [ ] The `social_clicks` migration is run on the new system's server (the supervisor)
 - [ ] A test click with `?s=telegram` on the new system adds one row to its `social_clicks` and lands on the tender with `utm_source=telegram`
 - [ ] The same click on both systems gives the same row (platform, free or paid, bot mark)
+- [ ] The website ships FE-42: `/s/a/<YYYY-MM-DD>?s=<platform>` asks `api/legacy/resolve?type=archive&date=…` the same way and answers a 302 to the day's archive with `data.query`; a test click on the new system adds one archive row and lands on that day's page (EXT-05, ADR-065)
 
 #### Log
 - 2026-11-29 [created] Moved from EXT-03: the new system's backend records clicks, its website does not pass them on yet
 - 2026-11-29 [blocked] Waits on the website developer to ship FE-40
+- 2026-12-05 [note] EXT-05 adds FE-42 (the archive's short link `/s/a/<date>`) for the same developer, followed here (the supervisor's choice, ADR-065)
 
 ## FIX-05 · A site answer that is not JSON says what came instead
 > status: done | priority: P2 | layer: core | size: S | phase: 4 | depends: SRC-04

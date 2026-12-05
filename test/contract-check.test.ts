@@ -6,7 +6,7 @@ import type { CheckConfig } from '../src/config.ts';
 import { type FetchFn, getArchive, getClicks, SiteError } from '../src/tenders/site/client.ts';
 import { BOOKS, compareArchives, compareTenders, COMPUTERS, COPIER, UNCATEGORIZED } from '../src/tenders/site/compare.ts';
 import { clicksRange, formatReport, runContractCheck } from '../src/tenders/site/contract-check.ts';
-import { type Archive, type ClickRow, ContractError, readArchiveAnswer, readClicksAnswer } from '../src/tenders/site/contract.ts';
+import { type Archive, type ArchiveClickRow, type ClickRow, ContractError, readArchiveAnswer, readClicksAnswer } from '../src/tenders/site/contract.ts';
 import { addDays, inCairo } from '../src/tenders/dates.ts';
 import type { Tender } from '../src/tenders/site/tender.ts';
 import { tender } from './fixtures/tenders.ts';
@@ -266,8 +266,36 @@ describe('EXT-06 the clicks answer', () => {
 
   it('reads a good answer, an empty one too', () => {
     const rows = [row(), row({ access: 'paid', bots: 0 }), row({ platform: 'telegram', clicks: 0 }), row({ id: 30, sector: null }), row({ id: 30, platform: 'whatsapp', sector: null })];
-    expect(readClicksAnswer(good(rows), range)).toEqual({ rows, meta: meta('legacy') });
-    expect(readClicksAnswer(good([]), range)).toEqual({ rows: [], meta: meta('legacy') });
+    expect(readClicksAnswer(good(rows), range)).toEqual({ rows, archives: null, meta: meta('legacy') });
+    expect(readClicksAnswer(good([]), range)).toEqual({ rows: [], archives: null, meta: meta('legacy') });
+  });
+
+  const withArchives = (archives: unknown) => ({ data: { ...range, tenders: [row()], archives }, meta: meta('legacy') });
+  const day = (over: Record<string, unknown> = {}) => ({ date: '2026-12-01', platform: 'facebook', clicks: 2, bots: 1, ...over });
+
+  it("EXT-05: reads the archive link's clicks, and an answer without them (a site not updated) as null", () => {
+    const archives = [day({ date: '2026-11-30', platform: 'whatsapp' }), day(), day({ platform: 'telegram', clicks: 0 })];
+    expect(readClicksAnswer(withArchives(archives), range)).toEqual({ rows: [row()], archives, meta: meta('legacy') });
+    expect(readClicksAnswer(withArchives([]), range).archives).toEqual([]);
+    expect(readClicksAnswer(good([row()]), range).archives).toBeNull();
+  });
+
+  it.each([
+    ['not a list', null, /"archives" is not a list/],
+    ['a row that is not an object', [1], /archive row at place 1 is not an object/],
+    ['an extra key', [day({ sector: 'x' })], /"sector" is not in the contract/],
+    ['a missing key', [(({ bots: _, ...rest }) => rest)(day())], /"bots" is missing/],
+    ['a bad date', [day({ date: '2026-12-1' })], /"date" is not a YYYY-MM-DD date/],
+    ['an impossible date', [day({ date: '2026-02-30' })], /"date" is not a YYYY-MM-DD date/],
+    ['an unknown platform', [day({ platform: 'x' })], /"platform" is "x"/],
+    ['a negative count', [day({ clicks: -1 })], /"clicks" is not a whole number of 0 or more/],
+    ['a fraction count', [day({ bots: 1.5 })], /"bots" is not a whole number/],
+    ['a row with no click', [day({ clicks: 0, bots: 0 })], /counts no click/],
+    ['a row listed twice', [day(), day()], /out of order or listed twice/],
+    ['days out of order', [day(), day({ date: '2026-11-30' })], /out of order/],
+    ['platforms out of order', [day({ platform: 'telegram' }), day()], /out of order/],
+  ])('EXT-05: refuses archives with %s', (_, archives, problem) => {
+    expect(() => readClicksAnswer(withArchives(archives), range)).toThrow(problem);
   });
 
   it.each([
@@ -334,6 +362,8 @@ describe('SRC-03 the check over both systems', () => {
     system?: string;
     /** The clicks rows it answers (EXT-06), or a status it refuses with */
     clicks?: ClickRow[] | number;
+    /** Its archive clicks rows (EXT-05), or null for an answer without them */
+    archiveClicks?: ArchiveClickRow[] | null;
   }
   /** Both systems faked on their addresses, and the pages; every request must be a GET */
   function fake(sites: Record<'legacy' | 'new', Site>, pages: Record<string, () => Response> = pagesOk): { fetchFn: FetchFn; seen: string[] } {
@@ -356,7 +386,8 @@ describe('SRC-03 the check over both systems', () => {
       }
       if (u.pathname === '/api/social/clicks') {
         if (typeof site.clicks === 'number') return new Response('{}', { status: site.clicks });
-        return Response.json({ data: { from: u.searchParams.get('from'), to: u.searchParams.get('to'), tenders: site.clicks ?? [] }, meta: m });
+        const archives = site.archiveClicks === null ? {} : { archives: site.archiveClicks ?? [] };
+        return Response.json({ data: { from: u.searchParams.get('from'), to: u.searchParams.get('to'), tenders: site.clicks ?? [], ...archives }, meta: m });
       }
       if (site.archive === null) return new Response('{}', { status: 404 });
       return Response.json({ data: site.archive ?? day, meta: m });
@@ -527,6 +558,59 @@ describe('SRC-03 the check over both systems', () => {
     expect(report.notes).toContain('new clicks 2026-11-25 to 2026-11-27: 1 by visitors and 0 by bots on 1 tenders (each system counts only its own)');
   });
 
+  it("EXT-05: shows each system's archive link clicks, and an answer without them is a difference", async () => {
+    const archiveClicks: ArchiveClickRow[] = [
+      { date: '2026-11-25', platform: 'telegram', clicks: 4, bots: 1 },
+      { date: '2026-11-26', platform: 'facebook', clicks: 2, bots: 0 },
+    ];
+    const report = await run(fake({ legacy: { free: [t1], archiveClicks }, new: { free: [t1] } }).fetchFn);
+    expect(report).toMatchObject({ ok: true, differences: [] });
+    expect(report.notes).toContain('legacy clicks 2026-11-25 to 2026-11-27: 6 by visitors and 1 by bots on the archive links of 2 days');
+    expect(report.notes).toContain('new clicks 2026-11-25 to 2026-11-27: 0 by visitors and 0 by bots on the archive links of 0 days');
+    const old = await run(fake({ legacy: { free: [t1] }, new: { free: [t1], archiveClicks: null } }).fetchFn);
+    expect(old.differences).toEqual(['new clicks 2026-11-25 to 2026-11-27: "archives" is missing in "data" (ADR-065)']);
+  });
+
+  it("EXT-05: an archive's short link /s/a/<date> may send on to that day's archive page, not to the list or a login", async () => {
+    const short = archive('2026-11-26', [[KNOWN, 74]], { public_url: 'https://example.test/s/a/2026-11-26' });
+    const open = (legacy: string, fresh: string) =>
+      run(fake({ legacy: { free: [t1], archive: short }, new: { free: [t1], archive: short } }, {
+        ...pagesOk,
+        'http://legacy-site.test/s/a/2026-11-26': moved(legacy),
+        'http://new-site.test/s/a/2026-11-26': moved(fresh),
+        'http://legacy-site.test/archive/%D8%A3%D8%B1%D8%B4%D9%8A%D9%81': html('<h1>الأرشيف</h1>'),
+        'http://new-site.test/ar/archive/2026/11/26': html('<h1>الأرشيف</h1>'),
+        'http://new-site.test/ar/archive/2026/11/25': html('<h1>الأرشيف</h1>'),
+        'http://legacy-site.test/archive': html('<h1>كل الأرشيف</h1>'),
+        'http://new-site.test/login': html('<h1>دخول</h1>'),
+      }).fetchFn);
+    const good = await open('/archive/%D8%A3%D8%B1%D8%B4%D9%8A%D9%81', '/ar/archive/2026/11/26');
+    expect(good).toMatchObject({ ok: true, differences: [] });
+    expect(good.notes).toContain("legacy archive 2026-11-26: its link http://legacy-site.test/s/a/2026-11-26 opens the day's archive page http://legacy-site.test/archive/%D8%A3%D8%B1%D8%B4%D9%8A%D9%81");
+    expect(good.notes).toContain("new archive 2026-11-26: its link http://new-site.test/s/a/2026-11-26 opens the day's archive page http://new-site.test/ar/archive/2026/11/26");
+    const bad = await open('/archive', '/login');
+    expect(bad.differences).toEqual([
+      'legacy archive 2026-11-26: its link http://legacy-site.test/s/a/2026-11-26 is sent on to http://legacy-site.test/archive',
+      'new archive 2026-11-26: its link http://new-site.test/s/a/2026-11-26 is sent on to http://new-site.test/login',
+    ]);
+    const otherDay = await open('/archive/%D8%A3%D8%B1%D8%B4%D9%8A%D9%81', '/ar/archive/2026/11/25');
+    expect(otherDay.differences).toEqual(['new archive 2026-11-26: its link http://new-site.test/s/a/2026-11-26 is sent on to http://new-site.test/ar/archive/2026/11/25']);
+  });
+
+  it("EXT-05, RV71-01: a short archive link answered without being sent on, or sent to a year's page, fails", async () => {
+    const short = archive('2026-11-26', [[KNOWN, 74]], { public_url: 'https://example.test/s/a/2026-11-26' });
+    const report = await run(fake({ legacy: { free: [t1], archive: short }, new: { free: [t1], archive: short } }, {
+      ...pagesOk,
+      'http://legacy-site.test/s/a/2026-11-26': html('<h1>Not found</h1>'),
+      'http://new-site.test/s/a/2026-11-26': moved('/ar/archive/2026'),
+      'http://new-site.test/ar/archive/2026': html('<h1>الأرشيف</h1>'),
+    }).fetchFn);
+    expect(report.differences).toEqual([
+      "legacy archive 2026-11-26: its link http://legacy-site.test/s/a/2026-11-26 is not sent on to the day's archive page",
+      'new archive 2026-11-26: its link http://new-site.test/s/a/2026-11-26 is sent on to http://new-site.test/ar/archive/2026',
+    ]);
+  });
+
   it('EXT-06: a tender both systems answer with different sectors is a difference; a former name or the ADR-011 moves are not', async () => {
     const report = await run(
       fake({
@@ -577,7 +661,7 @@ describe('SRC-03 the command', () => {
       const m = { system, generated_at: `${c.day}T${String(c.hour).padStart(2, '0')}:${String(c.minute).padStart(2, '0')}:00${offset || '+02:00'}` };
       res.setHeader('content-type', 'application/json');
       if (u.pathname.endsWith('/clicks')) {
-        return res.end(JSON.stringify({ data: { from: u.searchParams.get('from'), to: u.searchParams.get('to'), tenders: [] }, meta: m }));
+        return res.end(JSON.stringify({ data: { from: u.searchParams.get('from'), to: u.searchParams.get('to'), tenders: [], archives: [] }, meta: m }));
       }
       if (u.pathname.endsWith('/tenders')) {
         const free = u.searchParams.get('access') === 'free';

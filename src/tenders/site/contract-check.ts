@@ -118,6 +118,13 @@ export async function runContractCheck(options: CheckOptions): Promise<CheckRepo
     for (const name of unknownSectors(answer.rows.map((r) => r.sector))) differences.push(unknown(system, what, name));
     const sum = (key: 'clicks' | 'bots') => answer.rows.reduce((total, r) => total + r[key], 0);
     notes.push(`${system} ${what}: ${sum('clicks')} by visitors and ${sum('bots')} by bots on ${new Set(answer.rows.map((r) => r.id)).size} tenders (each system counts only its own)`);
+    // The archive link's clicks (EXT-05, ADR-065): TenderShare still reads an answer without them, the check does not.
+    if (answer.archives === null) {
+      differences.push(`${system} ${what}: "archives" is missing in "data" (ADR-065)`);
+    } else {
+      const of = (key: 'clicks' | 'bots') => answer.archives!.reduce((total, r) => total + r[key], 0);
+      notes.push(`${system} ${what}: ${of('clicks')} by visitors and ${of('bots')} by bots on the archive links of ${new Set(answer.archives.map((r) => r.date)).size} days`);
+    }
   }
   if (clicks.legacy && clicks.new) {
     const sectors = new Map(clicks.legacy.rows.map((r) => [r.id, r.sector]));
@@ -172,7 +179,7 @@ export async function runContractCheck(options: CheckOptions): Promise<CheckRepo
       const archive = both[system]?.archive;
       if (!archive) continue;
       const url = onSite(system, archive.public_url);
-      const seen = await openPage(url, null, fetchFn, timeoutMs);
+      const seen = await openPage(url, { date }, fetchFn, timeoutMs);
       if (!seen.ok) differences.push(`${system} archive ${date}: its link ${url} ${seen.problem}`);
       else notes.push(`${system} archive ${date}: its link ${url} ${seen.note}`);
     }
@@ -197,9 +204,11 @@ const MAX_REDIRECTS = 10;
  *   tender back to the home page) and its title is in the page's <title> or an <h1>, not just anywhere (RV15-02).
  *   The old site's tender page asks a visitor to log in: a redirect through that tender's page to /login on the same
  *   site is that page as a visitor sees it (ADR-021);
- * - an archive's: an HTML page at the same path, not sent elsewhere (a login or home page).
+ * - an archive's: an HTML page at the same path, not sent elsewhere (a login or home page); its short link `/s/a/<date>`
+ *   (EXT-05, ADR-065) is sent on to a day's archive page: `…/archive/<slug>` (the old site), or
+ *   `…/archive/<yyyy>/<mm>/<dd>` of that date (the new one), not the archive list.
  */
-async function openPage(url: string, tender: { id: number; title: string } | null, fetchFn: FetchFn, timeoutMs: number): Promise<Seen> {
+async function openPage(url: string, page: { id: number; title: string } | { date: string }, fetchFn: FetchFn, timeoutMs: number): Promise<Seen> {
   const hops = [url];
   const signal = AbortSignal.timeout(timeoutMs);
   let response: Response;
@@ -223,7 +232,17 @@ async function openPage(url: string, tender: { id: number; title: string } | nul
   if (response.status !== 200) return done(`answers ${response.status}`);
   if (!(response.headers.get('content-type') ?? '').includes('text/html')) return done('is not an HTML page');
   const end = new URL(landed);
-  if (tender === null) return done(end.pathname === new URL(url).pathname ? null : `is sent on to ${landed}`);
+  if ('date' in page) {
+    const asked = new URL(url).pathname;
+    // The short link always sends on: a page answered at /s/a/<date> itself is not the day's archive (RV71-01).
+    if (asked.replace(/\/$/, '').endsWith(`/s/a/${page.date}`)) {
+      if (isDayPage(end.pathname, page.date)) return done(null, `opens the day's archive page ${landed}`);
+      return done(end.pathname === asked ? "is not sent on to the day's archive page" : `is sent on to ${landed}`);
+    }
+    if (end.pathname === asked) return done(null);
+    return done(`is sent on to ${landed}`);
+  }
+  const tender = page;
   const isTenderPage = (address: string) => new URL(address).pathname.split('/').includes(String(tender.id));
   if (!isTenderPage(landed)) {
     // Through the tender's own page (not just the short link asked), then to the same site's login page.
@@ -234,6 +253,15 @@ async function openPage(url: string, tender: { id: number; title: string } | nul
   const text = await response.text().catch(() => '');
   const headings = [...text.matchAll(/<(title|h1)\b[^>]*>([\s\S]*?)<\/\1>/gi)].map((m) => decode(m[2]!.replace(/<[^>]+>/g, ' ')));
   return headings.some((h) => h.includes(tender.title)) ? { ok: true, note: "opens the tender's page" } : { ok: false, problem: "has the tender's title in neither its <title> nor an <h1>" };
+}
+
+/** A day's archive page: `archive` then one slug (not a number), or then the date's year, month and day (EXT-05, RV71-01) */
+function isDayPage(pathname: string, date: string): boolean {
+  const parts = pathname.split('/').filter((p) => p !== '');
+  if (!parts.includes('archive')) return false;
+  const rest = parts.slice(parts.lastIndexOf('archive') + 1);
+  if (rest.length === 3 && rest.every((p) => /^\d+$/.test(p))) return rest.join('-') === date;
+  return rest.length === 1 && !/^\d+$/.test(rest[0]!);
 }
 
 /** HTML text as read: the common entities decoded, spaces collapsed */
