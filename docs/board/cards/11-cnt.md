@@ -369,21 +369,24 @@ Assumption: the default is `scene`, as it keeps the numbers exact; to confirm wi
 - 2026-12-05 [approved] the supervisor, merge of PR #67 on GitHub; running live since the 13:41 restart
 
 ## CNT-17 · The caption's mode as a setting: written by AI, or the templates
-> status: todo | priority: P2 | layer: core | size: M | phase: 6 | depends: CNT-15
+> status: review | priority: P2 | layer: core | size: M | phase: 6 | depends: CNT-15
 
 The supervisor on 2026-12-04 (S18): the caption written by AI too, as a setting (ADR-059).
 
-- [ ] `CAPTION_MODE`: `ai` (an AI writes the caption from the post's API values and the approved style of CNT-15) or `template` (the current builders)
-- [ ] AI off or failing: the template caption, and the board says so
-- [ ] The program, not the AI, adds the link, the WhatsApp line, the follow line (CNT-11) and the hashtags, and checks each platform's caption length
-- [ ] Every platform's caption, Telegram's without hashtags; the alt text stays the program's (CNT-14)
-- [ ] Tests per mode and for the fallback (CNT-17)
+- [x] `CAPTION_MODE`: `ai` (an AI writes the caption from the post's API values and the approved style of CNT-15) or `template` (the current builders)
+- [x] AI off or failing: the template caption, and the board says so
+- [x] The program, not the AI, adds the link, the WhatsApp line, the follow line (CNT-11) and the hashtags, and checks each platform's caption length
+- [x] Every platform's caption, Telegram's without hashtags; the alt text stays the program's (CNT-14)
+- [x] Tests per mode and for the fallback (CNT-17)
 
 Assumption: the same OpenAI key as the images (`OPENAI_API_KEY`), a text model chosen when the card starts and recorded in an ADR.
 
 #### Log
 - 2026-12-04 [created] From the supervisor's conversation (S18)
 - 2026-12-04 [decision] ADR-059: the caption's mode is a setting; the templates are the fallback
+- 2026-12-05 [decision] ADR-062: `gpt-6.1-terra` through the Responses API, at most 30 asks a day; tender posts only; the AI writes the opening lines; a wrong deadline, a number not in the values, a link or subscriber wording, or an over-long caption gives the template caption; `template` by default
+- 2026-12-05 [start] In the worktree ../TenderShare-CNT-17 on branch CNT-17-caption-mode (the live folder stays on main)
+- 2026-12-05 [done] `CAPTION_MODE` (`template` default, `ai`), `OPENAI_CAPTION_MODEL` and `OPENAI_CAPTIONS_PER_DAY` in config.ts and .env.example; `src/tenders/content/ai-captions.ts` (new: the Responses API client, the facts and instructions, the checks, one ask per tender kept in `caption_openings`, schema step 12); caption.ts: `openingLines` (the template's opening, the paid teaser's merged in) and `buildCaption(..., opening)`; day-posts.ts asks after the image, checks each platform's length with the AI lines, and shows the caption note on the board and in the bot; main.ts wires it; overview.md updated. Tests: ai-captions (new), caption, day-posts, config, daily-fetch. Test: `npm test`; to see it live, `CAPTION_MODE=ai` in `.env` with the key, restart before the 07:00 posts, and the board marks each post "⚠️ كابشن AI" or the template and why
 
 ## CNT-18 · Compare the designs by their clicks
 > status: todo | priority: P3 | layer: core | size: S | phase: 6 | depends: CNT-15, EXT-06

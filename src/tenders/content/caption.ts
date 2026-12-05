@@ -86,55 +86,43 @@ const MONTHS = ['يناير', 'فبراير', 'مارس', 'أبريل', 'ماي�
  * Writes a tender's caption with the approved template (CNT-02), or a paid tender's teaser (CNT-07). A line with no
  * value is dropped, or only its part of the line; nothing is written as "غير محدد". Every number and date is the
  * API's value, only formatted. `follow` is the platform's line asking to follow the others (CNT-11), before the hashtags.
+ * `opening` is the AI's in place of the template's (CNT-17, ADR-062): the rest is the program's all the same.
  */
-export function buildCaption(tender: Tender, entityNameMode: EntityNameMode, follow: string | null = null): Caption {
-  if (tender.access === 'paid') return buildTeaser(tender, follow);
-  const type = text(tender.type);
-  const sector = text(tender.sector);
-  const entity = (entityNameMode === 'real' ? text(tender.entity) : null) ?? GENERIC_ENTITY;
-  const title = text(tender.title)?.replace(/[.،\s]+$/u, '');
-  const city = text(tender.city);
-  const wording = wordingOf(sector);
-
-  // The first line names where too, so a search for a city finds it (CNT-14, ADR-053); the city's own line went.
-  const header = known([type, sector, city], ' | ');
-
+export function buildCaption(tender: Tender, entityNameMode: EntityNameMode, follow: string | null = null, opening: readonly string[] | null = null): Caption {
+  const paid = tender.access === 'paid';
   // Shorter (CNT-15, ADR-058): the deposit and the booklet's price are left for the site, and a question invites a comment.
   return composed(
-    [header && `⚡ ${header}`, title && `${type ?? GENERIC_TYPE} من ${entity} ${forTitle(title)}.`, `📅 متاحة لحد: ${longDate(tender.deadline)}`, wording?.audience],
+    opening ?? openingLines(tender, entityNameMode),
     tenderQuestion(tender),
-    [CTA_LINE, tender.public_url, WHATSAPP_LINE, follow],
-    wording?.hashtag,
-    city,
+    [paid ? TEASER_CTA : CTA_LINE, tender.public_url, WHATSAPP_LINE, follow],
+    wordingOf(text(tender.sector))?.hashtag,
+    text(tender.city),
   );
+}
+
+/**
+ * A tender's caption opening by the template, before its question and its call (CNT-02, CNT-15): the type, sector and
+ * city, a sentence with the title, the deadline and who it is for. A paid tender's teaser (ADR-007, ADR-024) has only the
+ * fields the site sends for it, with no subscriber wording (ADR-058); one that came with a hidden field filled is
+ * refused, though the contract check already refuses such an answer.
+ */
+export function openingLines(tender: Tender, entityNameMode: EntityNameMode): string[] {
+  const paid = tender.access === 'paid';
+  if (paid) refuseHiddenFields(tender);
+  const type = text(tender.type);
+  const sector = text(tender.sector);
+  const title = text(tender.title)?.replace(/[.،\s]+$/u, '');
+  const city = text(tender.city);
+  // The first line names where too, so a search for a city finds it (CNT-14, ADR-053); the city's own line went.
+  const header = known([type, sector, city], ' | ');
+  const entity = (entityNameMode === 'real' ? text(tender.entity) : null) ?? GENERIC_ENTITY;
+  const sentence = title && (paid ? `${TEASER_OPENING}: ${title}.` : `${type ?? GENERIC_TYPE} من ${entity} ${forTitle(title)}.`);
+  return [header && `⚡ ${header}`, sentence, `📅 متاحة لحد: ${longDate(tender.deadline)}`, wordingOf(sector)?.audience].filter((line): line is string => Boolean(line));
 }
 
 /** The tender's call to comment (CNT-15) */
 export function tenderQuestion(tender: Tender): string {
   return TENDER_QUESTIONS[tender.id % TENDER_QUESTIONS.length]!;
-}
-
-/**
- * A paid tender's teaser (ADR-007, ADR-024): only the fields the site sends for it, and the call to its details, with
- * no subscriber wording (CNT-15, ADR-058). One that came with a hidden field filled is refused, though the contract
- * check already refuses such an answer.
- */
-function buildTeaser(tender: Tender, follow: string | null): Caption {
-  refuseHiddenFields(tender);
-  const type = text(tender.type);
-  const sector = text(tender.sector);
-  const title = text(tender.title)?.replace(/[.،\s]+$/u, '');
-  const city = text(tender.city);
-  const wording = wordingOf(sector);
-  const header = known([type, sector, city], ' | ');
-
-  return composed(
-    [header && `⚡ ${header}`, title && `${TEASER_OPENING}: ${title}.`, `📅 متاحة لحد: ${longDate(tender.deadline)}`, wording?.audience],
-    tenderQuestion(tender),
-    [TEASER_CTA, tender.public_url, WHATSAPP_LINE, follow],
-    wording?.hashtag,
-    city,
-  );
 }
 
 /**
@@ -228,7 +216,7 @@ type Line = string | null | undefined;
  * are taken (CNT-15), the hashtag line at the end but on Telegram (CNT-02). A tender's city has its own hashtag after
  * the sector's (CNT-14).
  */
-function composed(before: Line[], question: string, after: Line[], hashtag: string | undefined, city: string | null = null): Caption {
+function composed(before: readonly Line[], question: string, after: Line[], hashtag: string | undefined, city: string | null = null): Caption {
   const hashtags = [HASHTAG_FIRST, hashtag && `#${hashtag}`, city && cityHashtag(city), HASHTAG_LAST].filter(Boolean).join(' ');
   const lines = (...parts: Line[]) => parts.filter((line): line is string => Boolean(line)).join('\n');
   return { feed: lines(...before, question, ...after, hashtags), whatsapp: lines(...before, ...after, hashtags), telegram: lines(...before, ...after) };

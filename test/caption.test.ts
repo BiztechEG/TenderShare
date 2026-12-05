@@ -17,6 +17,7 @@ import {
   GENERIC_ENTITY,
   HiddenFieldsError,
   longDate,
+  openingLines,
   TEASER_CTA,
   TENDER_QUESTIONS,
   tenderQuestion,
@@ -565,5 +566,42 @@ describe('CNT-14 the city hashtag (ADR-053)', () => {
     const archive = buildArchiveCaption({ date: '2026-12-01', tender_count: 12, sectors: [], public_url: 'https://tenderegypt.com/ar/archive/2026-12-01' });
     expect(lines(archive.feed).at(-1)).toBe('#مناقصات_مصر #أرشيف_المناقصات #مناقصات');
     expect(buildDigestCaption([example()])).not.toContain('#');
+  });
+});
+
+/** One platform's follow link, for CNT-17 */
+const FOLLOW_ONE: Follow = {
+  telegram: { url: 'https://t.me/TenderEgyptEG', name: '@TenderEgyptEG' },
+  facebook: { url: null, name: null },
+  instagram: { url: null, name: null },
+  linkedin: { url: null, name: null },
+  whatsapp: { url: null, name: null },
+};
+
+describe('CNT-17 a caption opened by the AI (ADR-062)', () => {
+  const OPENING = ['💻 فرصة لشركات الكمبيوتر في القاهرة', 'الهيئة القومية للأنفاق محتاجة أجهزة كمبيوتر ومستلزماتها', '📅 آخر ميعاد: الخميس 10 ديسمبر 2026'];
+
+  it('CNT-17 the template opening is the caption up to its question, as before', () => {
+    const template = lines(buildCaption(example(), 'real').feed);
+    expect(openingLines(example(), 'real')).toEqual(template.slice(0, 4));
+    expect(openingLines(paidExample(), 'real')).toEqual(lines(buildCaption(paidExample(), 'real').feed).slice(0, 4));
+  });
+
+  it("CNT-17 the AI lines replace the opening only: the question, the call, the link, WhatsApp, the follow line and the hashtags stay the program's", () => {
+    const line = followLine('facebook', FOLLOW_ONE)!;
+    const template = buildCaption(example(), 'real', line);
+    const ai = buildCaption(example(), 'real', line, OPENING);
+    expect(lines(ai.feed)).toEqual([...OPENING, ...lines(template.feed).slice(4)]);
+    expect(lines(ai.whatsapp)).toEqual([...OPENING, ...lines(template.whatsapp).slice(4)]);
+    // Telegram's has no hashtag line, as the template's.
+    expect(lines(ai.telegram)).toEqual([...OPENING, ...lines(template.telegram).slice(4)]);
+    expect(ai.telegram).not.toContain('#');
+  });
+
+  it('CNT-17 a paid teaser opened by the AI keeps the teaser call', () => {
+    const ai = buildCaption(paidExample(), 'real', null, OPENING);
+    expect(lines(ai.feed).slice(0, 3)).toEqual(OPENING);
+    expect(ai.feed).toContain(TEASER_CTA);
+    expect(ai.feed).not.toContain(CTA_LINE);
   });
 });
