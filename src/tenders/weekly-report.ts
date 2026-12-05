@@ -10,7 +10,7 @@ import { addDays, inCairo } from './dates.ts';
 import { DIGEST_KIND, DIGEST_TIME, TENDER_ITEM } from './day-posts.ts';
 import { LESSON_KIND } from './lesson-post.ts';
 import { DESIGN_NAMES, DESIGNS, type Design } from './render/designs.ts';
-import type { ClicksAnswer } from './site/contract.ts';
+import type { ArchiveClickRow, ClicksAnswer } from './site/contract.ts';
 
 export interface WeeklyReportOptions {
   db: Db;
@@ -41,6 +41,7 @@ const NO_SECTOR = 'من غير قطاع';
 /** A feed post's kind in the per-platform line, in this order; another kind is named as it is */
 const KIND_NAMES: Readonly<Record<string, string>> = { free: 'مجانية', paid: 'مدفوعة', [DIGEST_KIND]: 'ملخص', [ARCHIVE_KIND]: 'أرشيف', [LESSON_KIND]: 'تعليمي' };
 /** The report's clicks when the site did not answer them (ADR-063): the report still goes out */
+export const ARCHIVE_CLICKS = 'الكليكات على لينك الأرشيف';
 export const NO_CLICKS_LINE = 'الكليكات: الموقع ماردّش عليها الأسبوع ده، فمش في التقرير (التفاصيل في اللوج).';
 const SYSTEM_NAMES: Readonly<Record<ClicksAnswer['meta']['system'], string>> = { legacy: 'الموقع القديم', new: 'الموقع الجديد' };
 
@@ -159,13 +160,15 @@ function lookLines(published: readonly { post: Post; target: Target }[], lookOf:
 }
 
 /**
- * The week's clicks (ADR-063): the visitors' clicks per platform (free and paid apart) and per sector, then the bots'
- * opens on one line, not counted; the system that answered is named, since each counts only its own clicks.
+ * The week's clicks (ADR-063): the visitors' clicks per platform (free and paid apart) and per sector, then the archive
+ * link's on their own line when the site sends them (EXT-05, ADR-065), then the bots' opens of both on one line, not
+ * counted; the system that answered is named, since each counts only its own clicks.
  */
 function clicksLines(answer: ClicksAnswer, looks: readonly string[]): string[] {
   const people = answer.rows.filter((r) => r.clicks > 0);
   const total = people.reduce((sum, r) => sum + r.clicks, 0);
-  const bots = answer.rows.reduce((sum, r) => sum + r.bots, 0);
+  const archives = answer.archives ?? [];
+  const bots = [...answer.rows, ...archives].reduce((sum, r) => sum + r.bots, 0);
   const lines = [`الكليكات على لينكات المناقصات (من ${SYSTEM_NAMES[answer.meta.system]}): ${total === 0 ? 'مفيش ولا كليك الأسبوع ده.' : total}`];
   if (total > 0) {
     for (const platform of PLATFORMS) {
@@ -185,8 +188,19 @@ function clicksLines(answer: ClicksAnswer, looks: readonly string[]): string[] {
     for (const [sector, count] of bySectorOrder(bySector)) lines.push(`• ${sector}: ${count}`);
   }
   lines.push(...looks);
+  if (answer.archives) lines.push('', archiveLine(answer.archives));
   if (bots > 0) lines.push(`وفتحات بوتات معاينة اللينك (مش محسوبة فوق): ${bots}`);
   return lines;
+}
+
+/** The visitors' clicks on the archive post's link, per platform (EXT-05, ADR-065) */
+function archiveLine(rows: readonly ArchiveClickRow[]): string {
+  const total = rows.reduce((sum, r) => sum + r.clicks, 0);
+  if (total === 0) return `${ARCHIVE_CLICKS}: مفيش ولا كليك الأسبوع ده.`;
+  const parts = PLATFORMS.map((p) => [p, rows.filter((r) => r.platform === p).reduce((sum, r) => sum + r.clicks, 0)] as const)
+    .filter(([, count]) => count > 0)
+    .map(([p, count]) => `${PLATFORM_NAMES[p]} ${count}`);
+  return `${ARCHIVE_CLICKS}: ${total} (${parts.join('، ')})`;
 }
 
 /** The most first; equal counts by name, the ones with no sector last */

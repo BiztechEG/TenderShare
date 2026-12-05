@@ -9,8 +9,8 @@ import type { Platform } from '../src/engine/platforms.ts';
 import { createPosts, type Post, type Posts, type Target } from '../src/engine/posts/posts.ts';
 import { TENDERS_SCHEMA } from '../src/tenders/db/steps.ts';
 import { TENDER_KINDS } from '../src/tenders/kinds.ts';
-import type { ClickRow, ClicksAnswer } from '../src/tenders/site/contract.ts';
-import { buildReport, cairoMidnight, createWeeklyReport, NO_CLICKS_LINE, reportWeek, WEEKLY_REPORT_PATTERN } from '../src/tenders/weekly-report.ts';
+import type { ArchiveClickRow, ClickRow, ClicksAnswer } from '../src/tenders/site/contract.ts';
+import { ARCHIVE_CLICKS, buildReport, cairoMidnight, createWeeklyReport, NO_CLICKS_LINE, reportWeek, WEEKLY_REPORT_PATTERN } from '../src/tenders/weekly-report.ts';
 
 // main sets Cairo; the posts' local times assume it, as in the program.
 let savedTz: string | undefined;
@@ -43,7 +43,7 @@ function setup(start: string) {
   const told: string[] = [];
   let reached = true;
   /** What the site answers for the clicks (EXT-06): rows from a system, or an error it throws */
-  let clicks: { rows: ClickRow[]; system?: ClicksAnswer['meta']['system'] } | Error = { rows: [] };
+  let clicks: { rows: ClickRow[]; archives?: ArchiveClickRow[]; system?: ClicksAnswer['meta']['system'] } | Error = { rows: [] };
   const weeksAsked: { from: string; until: string }[] = [];
   const report = createWeeklyReport({
     db,
@@ -56,7 +56,7 @@ function setup(start: string) {
     clicks: async (week) => {
       weeksAsked.push(week);
       if (clicks instanceof Error) throw clicks;
-      return { rows: clicks.rows, meta: { system: clicks.system ?? 'legacy', generated_at: '2026-12-06T10:00:00+02:00' } };
+      return { rows: clicks.rows, archives: clicks.archives ?? null, meta: { system: clicks.system ?? 'legacy', generated_at: '2026-12-06T10:00:00+02:00' } };
     },
     now: () => clock,
   });
@@ -168,12 +168,38 @@ describe('EXT-02 weekly report: what it says', () => {
 
   it('EXT-06: a week without clicks says so and names the system; the bots still show', () => {
     const week = { from: '2026-11-29', until: '2026-12-05' };
-    const answer = (rows: ClickRow[]): ClicksAnswer => ({ rows, meta: { system: 'new', generated_at: '2026-12-06T10:00:00+02:00' } });
+    const answer = (rows: ClickRow[]): ClicksAnswer => ({ rows, archives: null, meta: { system: 'new', generated_at: '2026-12-06T10:00:00+02:00' } });
     expect(buildReport(week, [], () => null, () => 'other', answer([])).split('\n').slice(-1)).toEqual(['الكليكات على لينكات المناقصات (من الموقع الجديد): مفيش ولا كليك الأسبوع ده.']);
     expect(buildReport(week, [], () => null, () => 'other', answer([click(5, null, 'instagram', 'free', 0, 2)])).split('\n').slice(-2)).toEqual([
       'الكليكات على لينكات المناقصات (من الموقع الجديد): مفيش ولا كليك الأسبوع ده.',
       'وفتحات بوتات معاينة اللينك (مش محسوبة فوق): 2',
     ]);
+  });
+
+  it("EXT-05: the archive link's clicks per platform on their own line, its bots on the bots' line; none is said; a site without them shows no line", () => {
+    const week = { from: '2026-11-29', until: '2026-12-05' };
+    const answer = (rows: ClickRow[], archives: ArchiveClickRow[] | null): ClicksAnswer => ({ rows, archives, meta: { system: 'legacy', generated_at: '2026-12-06T10:00:00+02:00' } });
+    const archives: ArchiveClickRow[] = [
+      { date: '2026-11-30', platform: 'telegram', clicks: 4, bots: 1 },
+      { date: '2026-11-30', platform: 'whatsapp', clicks: 0, bots: 2 },
+      { date: '2026-12-01', platform: 'facebook', clicks: 2, bots: 0 },
+      { date: '2026-12-01', platform: 'telegram', clicks: 3, bots: 0 },
+    ];
+    expect(buildReport(week, [], () => null, () => 'other', answer([click(5, 'النقل', 'facebook', 'free', 1, 1)], archives)).split('\n').slice(-7)).toEqual([
+      '• واتساب: مفيش',
+      '',
+      'الكليكات حسب القطاع:',
+      '• النقل: 1',
+      '',
+      `${ARCHIVE_CLICKS}: 9 (تليجرام 7، فيسبوك 2)`,
+      'وفتحات بوتات معاينة اللينك (مش محسوبة فوق): 4',
+    ]);
+    expect(buildReport(week, [], () => null, () => 'other', answer([], [])).split('\n').slice(-3)).toEqual([
+      'الكليكات على لينكات المناقصات (من الموقع القديم): مفيش ولا كليك الأسبوع ده.',
+      '',
+      `${ARCHIVE_CLICKS}: مفيش ولا كليك الأسبوع ده.`,
+    ]);
+    expect(buildReport(week, [], () => null, () => 'other', answer([], null))).not.toContain(ARCHIVE_CLICKS);
   });
 
   it('EXT-06: the site not answering the clicks does not hold the report back; it says so and logs why', async () => {
@@ -345,7 +371,7 @@ describe('CNT-18 weekly report: the clicks per design', () => {
     target: { platform, format: 'feed' } as unknown as Target,
   });
   const week = { from: '2026-11-29', until: '2026-12-05' };
-  const answered = (rows: ClickRow[]): ClicksAnswer => ({ rows, meta: { system: 'legacy', generated_at: '2026-12-06T10:00:00+02:00' } });
+  const answered = (rows: ClickRow[]): ClicksAnswer => ({ rows, archives: null, meta: { system: 'legacy', generated_at: '2026-12-06T10:00:00+02:00' } });
   const HEADER = 'الكليكات حسب شكل البوست (بوستات المناقصات اللي اتنشرت الأسبوع ده، وكليكاتها في الأسبوع):';
 
   it('RV70-01: a digest tender whose post did not go out on Telegram still has its Telegram clicks on the digest line', () => {
@@ -364,7 +390,7 @@ describe('CNT-18 weekly report: the clicks per design', () => {
   it('CNT-18: a week with posts of a design and no clicks still shows them, with none per post', () => {
     const post = (id: number, image: string) => ({ id, kind: 'free', image, items: [{ kind: 'tender', id: String(id) }] }) as unknown as Post;
     const target = { platform: 'facebook', format: 'feed' } as unknown as Target;
-    const answer: ClicksAnswer = { rows: [], meta: { system: 'legacy', generated_at: '2026-12-06T10:00:00+02:00' } };
+    const answer: ClicksAnswer = { rows: [], archives: null, meta: { system: 'legacy', generated_at: '2026-12-06T10:00:00+02:00' } };
     const text = buildReport({ from: '2026-11-29', until: '2026-12-05' }, [{ post: post(1, 'x.png'), target }], () => null, () => 'b', answer);
     expect(text.split('\n').slice(-3)).toEqual(['', 'الكليكات حسب شكل البوست (بوستات المناقصات اللي اتنشرت الأسبوع ده، وكليكاتها في الأسبوع):', '• تصميم B: 1 بوست، 0 كليك (0 للبوست)']);
   });

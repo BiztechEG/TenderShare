@@ -7,10 +7,11 @@ import { BACKUP_COPY_KEY } from '../src/engine/db/backup.ts';
 import { type Db, openDatabase, runSchemaSteps } from '../src/engine/db/database.ts';
 import { ENGINE_SCHEMA } from '../src/engine/db/steps.ts';
 import type { Logger } from '../src/engine/logger.ts';
+import type { Platform } from '../src/engine/platforms.ts';
 import { adminActions } from '../src/engine/posts/actions.ts';
 import { createPosts, type Post, PostRefused, type Posts, type ReadyPost } from '../src/engine/posts/posts.ts';
 import { actionsByKind, ARCHIVE_PATTERN, createArchivePost } from '../src/tenders/archive-post.ts';
-import { ARCHIVE_CTA, ARCHIVE_QUESTION, buildArchiveAltText, buildArchiveCaption, captionFor, followLine, opportunities, otherSectors, WHATSAPP_LINE } from '../src/tenders/content/caption.ts';
+import { ARCHIVE_CTA, ARCHIVE_QUESTION, buildArchiveAltText, buildArchiveCaption, captionFor, followLine, opportunities, otherSectors, trackedUrl, WHATSAPP_LINE } from '../src/tenders/content/caption.ts';
 import { TENDERS_SCHEMA } from '../src/tenders/db/steps.ts';
 import { TENDER_KINDS } from '../src/tenders/kinds.ts';
 import { archiveHtml, archiveStoryHtml, archiveText } from '../src/tenders/render/archive.ts';
@@ -34,8 +35,10 @@ const ARCHIVE: Archive = {
     { name: 'سيارات', count: 9 },
   ],
   sector_count: 21,
-  public_url: `https://www.tenderegypt.test/archive/${DAY}`,
+  public_url: `https://www.tenderegypt.test/s/a/${DAY}`,
 };
+/** The archive caption a platform's post carries: the short link with its platform (EXT-05, ADR-065) */
+const on = (platform: Platform, follow: string | null = null) => buildArchiveCaption({ ...ARCHIVE, public_url: trackedUrl(ARCHIVE.public_url, platform) }, follow);
 
 let savedTz: string | undefined;
 beforeAll(() => {
@@ -299,12 +302,11 @@ describe('CNT-08 asking for the archive', () => {
     const result = await archive.check();
     expect(result).toEqual({ outcome: 'posted', postId: 1 });
     const [post] = posts.list();
-    const caption = buildArchiveCaption(ARCHIVE);
     expect(post).toMatchObject({
       kind: 'archive',
       endsAt: `${DAY}T23:59`,
       revision: 1,
-      captions: { telegram: caption.telegram, facebook: caption.feed, whatsapp: caption.whatsapp },
+      captions: { telegram: on('telegram').telegram, facebook: on('facebook').feed, whatsapp: on('whatsapp').whatsapp },
       items: [{ kind: 'archive_day', id: DAY }],
     });
     // Facebook takes its story a minute after the post (EXT-01, ADR-051).
@@ -326,7 +328,17 @@ describe('CNT-08 asking for the archive', () => {
     const { archive, posts, pages } = setup();
     await archive.check();
     expect(pages).toEqual([archiveHtml(ARCHIVE, 'a'), archiveStoryHtml(ARCHIVE, 'a')]);
-    expect(posts.list()[0]!.captions.telegram).toBe(buildArchiveCaption(ARCHIVE).telegram);
+    expect(posts.list()[0]!.captions.telegram).toBe(on('telegram').telegram);
+  });
+
+  it("EXT-05 each platform's caption links the archive's short link with its platform, so the site counts the click", async () => {
+    const { archive, posts } = setup();
+    await archive.check();
+    const { captions } = posts.list()[0]!;
+    for (const platform of RULES.platforms) {
+      expect(captions[platform], platform).toContain(`https://www.tenderegypt.test/s/a/${DAY}?s=${platform}`);
+      expect(captions[platform]!.match(/https:\/\/www\.tenderegypt\.test\/s\/a\/[^\s]*/g), platform).toHaveLength(1);
+    }
   });
 
   it('is published once approved, before any time comes, and dropped when not approved by the end of the day', async () => {
@@ -640,7 +652,7 @@ describe('CNT-11 the line asking to follow the other platforms, in the archive p
     await archive.check();
     const { captions } = posts.list()[0]!;
     for (const platform of RULES.platforms) {
-      expect(captions[platform], platform).toBe(captionFor(buildArchiveCaption(ARCHIVE, followLine(platform, FOLLOW)), platform));
+      expect(captions[platform], platform).toBe(captionFor(on(platform, followLine(platform, FOLLOW)), platform));
     }
     expect(captions.telegram!.split('\n').at(-1)).toBe('تابعنا كمان على: فيسبوك https://www.facebook.com/TenderEgypt');
     expect(captions.instagram!.split('\n').at(-2)).toBe('تابعنا كمان على: تليجرام @TenderEgyptEG | فيسبوك www.facebook.com/TenderEgypt');
@@ -655,10 +667,12 @@ describe('CNT-11 the line asking to follow the other platforms, in the archive p
       whatsapp: { url: null, name: null },
     };
     const line = followLine('telegram', FOLLOW)!;
-    const base = buildArchiveCaption(ARCHIVE).telegram.length;
+    // Telegram's caption carries the link with ?s=telegram (EXT-05).
+    const tracked = (a: Archive) => ({ ...a, public_url: trackedUrl(a.public_url, 'telegram') });
+    const base = on('telegram').telegram.length;
     const long: Archive = { ...ARCHIVE, sectors: [{ name: `المقاولات${'ا'.repeat(1024 - base - line.length)}`, count: 412 }, ...ARCHIVE.sectors.slice(1)] };
-    expect(buildArchiveCaption(long).telegram.length).toBe(1024 - line.length);
-    expect(buildArchiveCaption(long, line).telegram.length).toBe(1025);
+    expect(buildArchiveCaption(tracked(long)).telegram.length).toBe(1024 - line.length);
+    expect(buildArchiveCaption(tracked(long), line).telegram.length).toBe(1025);
     const { archive, posts, rows, logged } = setup({ answers: [long], follow: FOLLOW, rules: { ...RULES, platforms: ['telegram', 'facebook'] } });
     expect(await archive.check()).toEqual({ outcome: 'failed' });
     expect(posts.list()).toEqual([]);

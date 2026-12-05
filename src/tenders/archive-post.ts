@@ -7,7 +7,7 @@ import { PLATFORMS } from '../engine/platforms.ts';
 import type { IdeaActions } from '../engine/posts/actions.ts';
 import { type Post, PostRefused, type Posts } from '../engine/posts/posts.ts';
 import type { Job } from '../engine/schedule/scheduler.ts';
-import { amount, buildArchiveAltText, buildArchiveCaption, captionFor, followLine, longDate } from './content/caption.ts';
+import { amount, buildArchiveAltText, buildArchiveCaption, captionFor, followLine, longDate, trackedUrl } from './content/caption.ts';
 import { inCairo } from './dates.ts';
 import { archiveHtml, archiveStoryHtml } from './render/archive.ts';
 import { createDesigns, type Design, DESIGN_NAMES, type Designs } from './render/designs.ts';
@@ -135,7 +135,8 @@ export function createArchivePost(options: ArchivePostOptions): ArchivePost {
           endsAt: `${day}T23:59`,
           captions: Object.fromEntries(
             platforms.map((p) => {
-              const caption = buildArchiveCaption(archive, followLine(p, options.follow));
+              // The short link with its platform, so the site counts the click (EXT-05, ADR-065).
+              const caption = buildArchiveCaption({ ...archive, public_url: trackedUrl(archive.public_url, p) }, followLine(p, options.follow));
               return [p, captionFor(caption, p)];
             }),
           ),

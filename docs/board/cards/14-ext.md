@@ -102,17 +102,22 @@ The supervisor's choices on 2026-12-04 (S17): Claude drafts the library and the 
 - 2026-12-05 [approved] the supervisor, merge of PR #65 after the triage of batch 64
 
 ## EXT-05 · A short, tracked link for the archive post
-> status: todo | priority: P3 | layer: core | size: M | phase: 6 | depends: EXT-03, CNT-08
+> status: review | priority: P3 | layer: core | size: M | phase: 6 | depends: EXT-03, CNT-08
 
 A review of the first day's posts (S12): the archive post's link is the site's long, percent-encoded archive address, without `?s=`, so its clicks are not counted. Deferred by the supervisor on 2026-12-01.
 
-- [ ] Both site systems answer a short archive link (like `/s/a/<date>?s=<platform>`) the same way: the click recorded in `social_clicks`, then on to the day's archive page
-- [ ] The archive post's caption uses it, with its platform
+- [x] Both site systems answer a short archive link (like `/s/a/<date>?s=<platform>`) the same way: the click recorded in `social_clicks`, then on to the day's archive page
+- [x] The archive post's caption uses it, with its platform
+- [x] `GET /api/social/clicks` answers the archive's clicks per day and platform in both sites, and the weekly report shows them (the supervisor, 2026-12-05, ADR-065)
+- [ ] Assumption: the new system's website answers `/s/a/<date>` once FE-42 ships (FIX-04)
 
 #### Log
 - 2026-12-01 [created] From the review of the first day's posts (S12); deferred by the supervisor
 - 2026-12-04 [note] The supervisor asks for every post's link to be short (S18, ADR-058): the tender links already are (`/s/<id>?s=<platform>`), the archive's is the long one, so this card comes with CNT-15
 - 2026-12-05 [note] Review batch 63 (RV63-07): CNT-15 ships without it, as its criterion says; this card stays its own, a short archive link in both sites (old first) and the caption using it, in the queue after CNT-15
+- 2026-12-05 [start] Branch `EXT-05-archive-short-link` (worktree `../TenderShare-EXT-05`)
+- 2026-12-05 [decision] ADR-065: the archive API's `public_url` becomes `/s/a/<YYYY-MM-DD>` in both sites; its clicks recorded in `social_clicks` (`archive_date`), answered by `GET /api/social/clicks` as `archives` and shown in the weekly report; the new website's part is FE-42, followed on FIX-04
+- 2026-12-05 [done] The archive's `public_url` is the short `/s/a/<date>` in both sites, its clicks recorded and counted; each platform's archive caption carries it with `?s=<platform>`; the weekly report adds the archive link's clicks per platform and counts their bots; `contract:check` reads `archives` (a site without it is a difference) and follows `/s/a/<date>` to the day's page. Files: `src/tenders/archive-post.ts`, `src/tenders/site/contract.ts`, `src/tenders/site/contract-check.ts`, `src/tenders/weekly-report.ts`, their tests, `docs/specs/api-contract.md`, `docs/architecture/overview.md`, ADR-065; the old site (`routes/web.php`, `HomeController`, `SocialArchiveController`, `SocialClicksController`, a migration, tests) and the new one (`LegacyLinkResolver`, `LegacyLinkController`, `SocialClickRecorder`, `SocialArchiveController`, `SocialClicksController`, `archiveShortUrl`, a migration, tests, the OpenAPI file, FE-42 in the front-end plan). Test: `npx vitest run test/archive-post.test.ts test/weekly-report.test.ts test/contract-check.test.ts`; the old site `php vendor/bin/phpunit --filter "SocialClicks|SocialArchive"`, the new one `php vendor/bin/phpunit --filter "SocialClicks|SocialArchive|SocialTenders|LegacyLinkResolve"` (fresh MySQL test databases); after deploying, `npm run contract:check -- --since <date> --date <date>`
 
 ## EXT-06 · Clicks through the API, in both sites
 > status: done | priority: P3 | layer: core | size: M | phase: 6 | depends: EXT-02, EXT-03
