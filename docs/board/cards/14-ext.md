@@ -115,7 +115,7 @@ A review of the first day's posts (S12): the archive post's link is the site's l
 - 2026-12-05 [note] Review batch 63 (RV63-07): CNT-15 ships without it, as its criterion says; this card stays its own, a short archive link in both sites (old first) and the caption using it, in the queue after CNT-15
 
 ## EXT-06 · Clicks through the API, in both sites
-> status: review | priority: P3 | layer: core | size: M | phase: 6 | depends: EXT-02, EXT-03
+> status: done | priority: P3 | layer: core | size: M | phase: 6 | depends: EXT-02, EXT-03
 
 A change in both sites, the old one first (ADR-003). Split out of EXT-02 by the supervisor on 2026-12-04 (S16).
 
@@ -133,3 +133,4 @@ A change in both sites, the old one first (ADR-003). Split out of EXT-02 by the 
 - 2026-12-05 [issue] The local MySQL hung on `migrate:fresh` dropping `tenderegypt_testing`'s tables (an InnoDB dictionary lock between the purge thread and the drop, after an unclean stop); the site tests ran on fresh `ts_ext06_legacy_testing` and `ts_ext06_new_testing` databases instead
 - 2026-12-05 [done] Both sites answer `GET /api/social/clicks?from&to` (old site first): rows per tender, platform and access with `clicks` and `bots`, the tender's sector or `null`, sorted, read only, a range of at most 92 days. TenderShare reads it (`getClicks`, `readClicksAnswer`), the weekly report shows the people's clicks per platform (free and paid apart) and per sector, the bots on one line and the system that answered, and still goes out without clicks when the site does not answer; `contract:check` asks both for the clicks and fails only on a contract break, an unknown sector or different sectors (ADR-011 allowed). Files: `src/tenders/site/contract.ts`, `client.ts`, `contract-check.ts`, `contract-check-cli.ts`, `src/tenders/weekly-report.ts`, `src/main.ts`, `test/contract-check.test.ts`, `test/weekly-report.test.ts`, `docs/specs/api-contract.md`, `docs/architecture/overview.md`, ADR-063; old site `app/Http/Controllers/Api/SocialClicksController.php`, `routes/api.php`, `tests/Feature/SocialClicksApiTest.php`; new site the same plus `tests/Feature/Api/SocialClicksApiTest.php` and `TenderEGApi.openapi.yaml`. Test: `npm test` (1096 pass); old site `phpunit --filter "SocialClicks|SocialArchive|SocialTenders"` (37 pass), new site the same (44 pass); after both sites deploy, `npm run contract:check -- --since YYYY-MM-DD --date YYYY-MM-DD` shows the clicks of each system
 - 2026-12-05 [fix] RV68-01: the clicks reader refuses an answer that gives one tender two sectors (`src/tenders/site/contract.ts`, test "RV68-01", the contract's `sector` note)
+- 2026-12-05 [approved] The supervisor approved the merge of PR #69 after review batch 68
