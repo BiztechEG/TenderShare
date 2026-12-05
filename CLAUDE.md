@@ -9,6 +9,7 @@
 - **No work outside the board.** A new request is recorded in `docs/requirements.md` with an ID first, then gets its card (`/devflow:request`). Work found while doing a card becomes its own card (`/devflow:card`), not a hidden extra.
 - **Decisions are recorded the moment they are made** as an ADR in `docs/adr/` (`/devflow:decision`). Never rewrite an accepted ADR: supersede it with a new one.
 - **Independent review:** finished work goes to the reviewer set in `.project/config.json` (`/devflow:review`). The reviewer only reads; Claude triages the findings in `docs/reviews/triage.md` and applies the accepted fixes.
+- **Effort follows the task:** invoke `devflow:deep` first for a hard task (design, a hidden bug, security, migration, a large refactor) and `devflow:quick` first for a small one (a wording edit, a rename, a short question).
 
 ## Roles
 
