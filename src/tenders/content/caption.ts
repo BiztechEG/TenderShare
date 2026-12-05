@@ -174,11 +174,11 @@ export function archiveCount(archive: Archive): string {
 /**
  * The day's archive post caption (CNT-08, ADR-025, CNT-15): the count and the date, the top sectors by name and only a
  * count for the rest, a question, the call and the link; every number and the date from the archive endpoint. The
- * rest's count is of the sectors the endpoint sent. `follow` as buildCaption's.
+ * rest's count is of all the day's sectors (`sector_count`, SRC-09). `follow` as buildCaption's.
  */
 export function buildArchiveCaption(archive: Archive, follow: string | null = null): Caption {
   const sectors = archive.sectors.slice(0, ARCHIVE_SECTORS);
-  const more = otherSectors(archive.sectors.length - ARCHIVE_SECTORS);
+  const more = otherSectors(archive.sector_count - sectors.length);
   return composed(
     [
       `📋 ${archiveCount(archive)}`,
@@ -276,21 +276,35 @@ export function buildAltText(tender: Tender, entityNameMode: EntityNameMode): st
 }
 
 /**
- * The archive post's alt text (CNT-14, ADR-053, CNT-15): its day, count and biggest sectors, from the archive endpoint. Longer
- * than ALT_TEXT_MAX, its last sectors are left out, never the day, the count or the site's name (RV59-02).
+ * The archive post's alt text (CNT-14, ADR-053, CNT-15): its day, count and biggest sectors, then a count of the rest
+ * (SRC-09), from the archive endpoint. Longer than ALT_TEXT_MAX, its last sectors are left out and counted with the rest,
+ * never the day, the count or the site's name (RV59-02); with every name left out, the day's sectors are only counted.
  */
 export function buildArchiveAltText(archive: Archive): string {
   const sectors = archive.sectors.slice(0, ARCHIVE_SECTORS).map((s) => `${s.name} (${amount(s.count)})`);
-  const write = (named: string[]) =>
-    [`قائمة ${longDate(archive.date)}: ${archiveCount(archive)}`, named.length > 0 ? `أكتر القطاعات: ${named.join('، ')}` : null, ALT_TEXT_END]
+  const write = (named: string[]) => {
+    const more = otherSectors(archive.sector_count - named.length);
+    const listed = [...named, ...(more ? [more] : [])].join('، ');
+    // With no name left, the day's sectors are still counted (RV69-03).
+    const sectorsPart = named.length > 0 ? `أكتر القطاعات: ${listed}` : inSectors(archive.sector_count);
+    return [`قائمة ${longDate(archive.date)}: ${archiveCount(archive)}`, sectorsPart, ALT_TEXT_END]
       .filter((part): part is string => Boolean(part))
       .join('. ');
+  };
   let alt = write(sectors);
   while (alt.length > ALT_TEXT_MAX && sectors.length > 0) {
     sectors.pop();
     alt = write(sectors);
   }
   return alt;
+}
+
+/** "في 21 قطاع", as Arabic counts; null for none */
+function inSectors(count: number): string | null {
+  if (count <= 0) return null;
+  if (count === 1) return 'في قطاع واحد';
+  if (count === 2) return 'في قطاعين';
+  return count <= 10 ? `في ${amount(count)} قطاعات` : `في ${amount(count)} قطاع`;
 }
 
 /**

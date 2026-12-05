@@ -5,7 +5,7 @@ import { brandSlots, escapeHtml, fillTemplate, pageClasses } from './feed.ts';
 
 /**
  * What the day's list post shows (CNT-08, CNT-15): the count and the date from the archive endpoint, formatted as the
- * caption does, its top sectors by name, and how many of the sectors the endpoint sent are left out.
+ * caption does, its top sectors by name, and how many of the day's sectors are left out (`sector_count`, SRC-09).
  */
 export interface ArchiveText {
   date: string;
@@ -25,12 +25,11 @@ export function archiveText(archive: Archive): ArchiveText {
     count: amount(archive.tender_count),
     label: `${opportunities(archive.tender_count)} النهارده`,
     sectors: archive.sectors.slice(0, ARCHIVE_SECTORS).map((s) => s.name),
-    more: otherSectors(archive.sectors.length - ARCHIVE_SECTORS),
+    more: otherSectors(archive.sector_count - Math.min(archive.sectors.length, ARCHIVE_SECTORS)),
     site: new URL(archive.public_url).host,
   };
 }
 
-/** The sectors after the top ones, as a count only: وقطاع تاني, وقطاعين كمان, و5 قطاعات تانية, و18 قطاع تاني */
 /** The design's archive template filled for one day, ready to render with the feed's renderer (CNT-08) */
 export function archiveHtml(archive: Archive, design: Design): string {
   return archiveTemplateHtml(false, archive, design);

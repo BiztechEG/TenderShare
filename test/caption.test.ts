@@ -435,7 +435,7 @@ describe('CNT-11 the line asking to follow the other platforms', () => {
     const line = followLine('telegram', FOLLOW)!;
     const teaser = buildCaption(paidExample(), 'real', line);
     expect(lines(teaser.telegram).slice(-2)).toEqual([WHATSAPP_LINE, line]);
-    const archive = buildArchiveCaption({ date: '2026-12-01', tender_count: 1237, sectors: [], public_url: 'https://tenderegypt.com/ar/archive/2026-12-01' }, line);
+    const archive = buildArchiveCaption({ date: '2026-12-01', tender_count: 1237, sectors: [], sector_count: 0, public_url: 'https://tenderegypt.com/ar/archive/2026-12-01' }, line);
     expect(lines(archive.telegram).slice(-2)).toEqual([WHATSAPP_LINE, line]);
     expect(lines(archive.feed).at(-2)).toBe(line);
     const digest = buildDigestCaption([example()], line);
@@ -515,7 +515,7 @@ describe('CNT-14 the alt text of a post (ADR-053)', () => {
     expect(buildAltText(t, 'real').match(/[0-9٠-٩]+/g)).toEqual(['57357', '25', '٦', '3', '2027']);
   });
 
-  it('CNT-14 CNT-15 the archive post: its date, count as opportunities and biggest sectors', () => {
+  it('CNT-14 CNT-15 SRC-09 the archive post: its date, count as opportunities, biggest sectors and a count of the rest', () => {
     const archive = {
       date: '2026-12-01',
       tender_count: 1237,
@@ -525,27 +525,35 @@ describe('CNT-14 the alt text of a post (ADR-053)', () => {
         { name: 'أجهزة حاسب وبرمجيات', count: 95 },
         { name: 'أثاث', count: 40 },
       ],
+      sector_count: 4,
       public_url: 'https://tenderegypt.com/ar/archive/2026-12-01',
     };
     expect(buildArchiveAltText(archive)).toBe(
-      'قائمة الثلاثاء 1 ديسمبر 2026: 1,237 فرصة جديدة النهارده. أكتر القطاعات: مقاولات (310)، أجهزة طبية (120)، أجهزة حاسب وبرمجيات (95). مناقصات مصر',
+      'قائمة الثلاثاء 1 ديسمبر 2026: 1,237 فرصة جديدة النهارده. أكتر القطاعات: مقاولات (310)، أجهزة طبية (120)، أجهزة حاسب وبرمجيات (95)، وقطاع تاني. مناقصات مصر',
     );
-    expect(buildArchiveAltText({ ...archive, sectors: [] })).toBe('قائمة الثلاثاء 1 ديسمبر 2026: 1,237 فرصة جديدة النهارده. مناقصات مصر');
+    expect(buildArchiveAltText({ ...archive, sector_count: 21 })).toContain('أجهزة حاسب وبرمجيات (95)، و18 قطاع تاني. مناقصات مصر');
+    expect(buildArchiveAltText({ ...archive, sectors: archive.sectors.slice(0, 3), sector_count: 3 })).toContain('(95). مناقصات مصر');
+    expect(buildArchiveAltText({ ...archive, sectors: [], sector_count: 0 })).toBe('قائمة الثلاثاء 1 ديسمبر 2026: 1,237 فرصة جديدة النهارده. مناقصات مصر');
   });
 
-  it(`CNT-14 RV59-02 the archive post with long sector names leaves its last sectors out, never the end`, () => {
+  it(`CNT-14 RV59-02 SRC-09 the archive post with long sector names leaves its last sectors out, counted with the rest, never the end`, () => {
     const name = (n: number) => `قطاع ${n} ${'ك'.repeat(140)}`;
     const archive = {
       date: '2026-12-01',
       tender_count: 1237,
       sectors: [1, 2, 3].map((n) => ({ name: name(n), count: n })),
+      sector_count: 3,
       public_url: 'https://tenderegypt.com/ar/archive/2026-12-01',
     };
     const alt = buildArchiveAltText(archive);
     expect(alt.length).toBeLessThanOrEqual(ALT_TEXT_MAX);
-    expect(alt).toBe(`قائمة الثلاثاء 1 ديسمبر 2026: 1,237 فرصة جديدة النهارده. أكتر القطاعات: ${name(1)} (1)، ${name(2)} (2). مناقصات مصر`);
-    const huge = buildArchiveAltText({ ...archive, sectors: [{ name: 'ك'.repeat(500), count: 1 }] });
-    expect(huge).toBe('قائمة الثلاثاء 1 ديسمبر 2026: 1,237 فرصة جديدة النهارده. مناقصات مصر');
+    expect(alt).toBe(`قائمة الثلاثاء 1 ديسمبر 2026: 1,237 فرصة جديدة النهارده. أكتر القطاعات: ${name(1)} (1)، وقطاعين كمان. مناقصات مصر`);
+    // With every name left out, the day's sectors are still counted (RV69-03).
+    const huge = (sector_count: number) => buildArchiveAltText({ ...archive, sectors: [{ name: 'ك'.repeat(500), count: 1 }], sector_count });
+    expect(huge(1)).toBe('قائمة الثلاثاء 1 ديسمبر 2026: 1,237 فرصة جديدة النهارده. في قطاع واحد. مناقصات مصر');
+    expect(huge(2)).toContain('النهارده. في قطاعين. مناقصات مصر');
+    expect(huge(7)).toContain('النهارده. في 7 قطاعات. مناقصات مصر');
+    expect(huge(21)).toBe('قائمة الثلاثاء 1 ديسمبر 2026: 1,237 فرصة جديدة النهارده. في 21 قطاع. مناقصات مصر');
   });
 });
 
@@ -563,7 +571,7 @@ describe('CNT-14 the city hashtag (ADR-053)', () => {
   });
 
   it('CNT-14 the archive and digest captions do not change', () => {
-    const archive = buildArchiveCaption({ date: '2026-12-01', tender_count: 12, sectors: [], public_url: 'https://tenderegypt.com/ar/archive/2026-12-01' });
+    const archive = buildArchiveCaption({ date: '2026-12-01', tender_count: 12, sectors: [], sector_count: 0, public_url: 'https://tenderegypt.com/ar/archive/2026-12-01' });
     expect(lines(archive.feed).at(-1)).toBe('#مناقصات_مصر #أرشيف_المناقصات #مناقصات');
     expect(buildDigestCaption([example()])).not.toContain('#');
   });
