@@ -369,7 +369,7 @@ Assumption: the default is `scene`, as it keeps the numbers exact; to confirm wi
 - 2026-12-05 [approved] the supervisor, merge of PR #67 on GitHub; running live since the 13:41 restart
 
 ## CNT-17 · The caption's mode as a setting: written by AI, or the templates
-> status: review | priority: P2 | layer: core | size: M | phase: 6 | depends: CNT-15
+> status: done | priority: P2 | layer: core | size: M | phase: 6 | depends: CNT-15
 
 The supervisor on 2026-12-04 (S18): the caption written by AI too, as a setting (ADR-059).
 
@@ -393,6 +393,7 @@ Assumption: the same OpenAI key as the images (`OPENAI_API_KEY`), a text model c
 - 2026-12-05 [fix] RV66-11, RV66-12, RV66-13: the ask after the times and platforms are re-checked; the AI mark kept after a restart in template mode; the board names the failed check
 - 2026-12-05 [note] Re-review batch 67 of the fixes (Codex, second account): 6 findings, all accepted and fixed
 - 2026-12-05 [fix] RV67-01 to RV67-06: a swap's AI lines fit every open platform; switches and times read again before each ask; a day of a month must be a value's as written; a value's own domain-like word (ASP.NET) passes; 1,500 is 1500; main's captions reader is `programCaptions`, tested in both modes
+- 2026-12-05 [approved] the supervisor, merge of PR #68 on GitHub after review batches 66 and 67; `CAPTION_MODE` stays `template` until set to `ai`
 
 ## CNT-18 · Compare the designs by their clicks
 > status: todo | priority: P3 | layer: core | size: S | phase: 6 | depends: CNT-15, EXT-06
