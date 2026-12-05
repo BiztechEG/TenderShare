@@ -13,6 +13,8 @@ import {
   createAiCaptions,
   OPENING_MAX_CHARS,
   openAiText,
+  type OpenAiTextOptions,
+  programCaptions,
   type TextApi,
   TextApiError,
 } from '../src/tenders/content/ai-captions.ts';
@@ -132,7 +134,7 @@ describe('CNT-17 the checks on the AI opening (ADR-062)', () => {
   it('CNT-17: refuses a deadline not written as given, and a number not in the values (ADR-003)', () => {
     expect(problem(GOOD.replace(DEADLINE, 'الثلاثاء 16 ديسمبر 2026'))).toBe(`it does not write the deadline as given (${DEADLINE})`);
     expect(problem(GOOD.replace(DEADLINE, '15/12/2026'))).toMatch(/deadline/);
-    expect(problem(`${GOOD}\nالتأمين 12,345 جنيه`)).toBe("it has a number that is not in the tender's values (12,345)");
+    expect(problem(`${GOOD}\nالتأمين 12,345 جنيه`)).toBe("it has a number that is not in the tender's values (12345)");
     expect(problem(`${GOOD}\nرقم 98765`)).toBe("it has a number that is not in the tender's values (98765)");
     // Arabic-Indic digits are read as the numbers they are: ٥٠٠ is the title's 500, ٧٠٠ is not.
     expect(problem(GOOD.replace('500', '٥٠٠'))).toBeNull();
@@ -173,7 +175,7 @@ describe('CNT-17 the checks on the AI opening (ADR-062)', () => {
   });
 
   it('RV66-03: refuses another date beside the deadline: a month or a weekday no value has, or a date in digits', () => {
-    expect(problem(`آخر ميعاد 15 يناير 2026 بدل ${DEADLINE}`)).toBe('it has a date that is not the deadline (يناير)');
+    expect(problem(`آخر ميعاد 15 يناير 2026 بدل ${DEADLINE}`)).toBe('it has a date that is not the deadline (يناير, 15 يناير 2026)');
     expect(problem(`${GOOD}\nوالفتح يوم الخميس`)).toBe('it has a date that is not the deadline (الخميس)');
     expect(problem(`${GOOD}\nوالفتح 15/12`)).toBe('it has a date that is not the deadline (15/12)');
     expect(failed(`${GOOD}\nوالفتح 15-12-2026`)).toBe('date');
@@ -181,13 +183,39 @@ describe('CNT-17 the checks on the AI opening (ADR-062)', () => {
     expect(problem(`${GOOD}\nيعني يوم الثلاثاء في ديسمبر`)).toBeNull();
     const numbered = tender({ id: 5, type: 'ممارسة عامة', title: 'مناقصة رقم 15/2026 لتوريد أسمنت', deadline: '2026-12-15' });
     expect(problem(`ممارسة عامة: مناقصة رقم 15/2026\n📅 ${DEADLINE}`, numbered)).toBeNull();
-    expect(problem(`ممارسة عامة\n📅 ${DEADLINE}\nوالفتح 3 مارس`, numbered)).toBe('it has a date that is not the deadline (مارس)');
+    expect(problem(`ممارسة عامة\n📅 ${DEADLINE}\nوالفتح 3 مارس`, numbered)).toBe('it has a date that is not the deadline (مارس, 3 مارس)');
+  });
+
+  it('RV67-03: refuses a day of a month no value has as written, though its number and its month are each in the values', () => {
+    const october = tender({ id: 8, title: 'توريد 500 طن أسمنت', city: '6 أكتوبر', deadline: '2026-12-15' });
+    const good = `🏗️ فرصة في 6 أكتوبر\nتوريد 500 طن أسمنت\n📅 آخر ميعاد: ${DEADLINE}`;
+    expect(problem(good, october)).toBeNull();
+    expect(problem(`${good}\nيعني ١٥ ديسمبر`, october)).toBeNull();
+    expect(problem(`آخر موعد 6 ديسمبر 2026 بدل ${DEADLINE}\n6 أكتوبر`, october)).toBe('it has a date that is not the deadline (6 ديسمبر 2026)');
+    expect(failed(`${good}\nالثلاثاء 6 ديسمبر`, october)).toBe('date');
+    expect(failed(`${good}\n15 ديسمبر 2025`, october)).toBe('date');
   });
 
   it('RV66-04: refuses a bare domain of any kind, not only .com', () => {
     for (const link of ['t.me/tenderegypt', 'tenderegypt.org', 'bit.ly/x1', 'Example.NET']) {
       expect(problem(`${GOOD}\n${link}`)).toBe('it has a link, a hashtag or a mention');
     }
+  });
+
+  it('RV67-04: a domain-like word the values have, like ASP.NET in the title, is no link; one they do not have still is', () => {
+    const asp = tender({ id: 9, title: 'تطوير تطبيقات ASP.NET', deadline: '2026-12-15' });
+    expect(problem(`تطوير تطبيقات ASP.NET\n📅 ${DEADLINE}`, asp)).toBeNull();
+    expect(problem(`تطوير تطبيقات asp.net\n📅 ${DEADLINE}`, asp)).toBeNull();
+    expect(problem(`تطوير تطبيقات ASP.NET على tenderegypt.org\n📅 ${DEADLINE}`, asp)).toBe('it has a link, a hashtag or a mention');
+    expect(problem(`تطوير تطبيقات https://ASP.NET\n📅 ${DEADLINE}`, asp)).toBe('it has a link, a hashtag or a mention');
+  });
+
+  it('RV67-05: a number is compared by its value: 1500, 1,500 and ١٬٥٠٠ are one number; 15,00 is no 1500', () => {
+    const tons = tender({ id: 10, title: 'توريد 1500 طن أسمنت', deadline: '2026-12-15' });
+    for (const n of ['1500', '1,500', '١٬٥٠٠', '١٥٠٠']) expect(problem(`توريد ${n} طن أسمنت\n📅 ${DEADLINE}`, tons), n).toBeNull();
+    const grouped = tender({ id: 11, title: 'توريد 1,500 طن أسمنت', deadline: '2026-12-15' });
+    expect(problem(`توريد 1500 طن أسمنت\n📅 ${DEADLINE}`, grouped)).toBeNull();
+    expect(problem(`توريد 15,00 طن أسمنت\n📅 ${DEADLINE}`, tons)).toBe("it has a number that is not in the tender's values (15,00)");
   });
 
   it("RV66-05: refuses a phone number even when the tender's title has it, and a call to phone", () => {
@@ -344,6 +372,25 @@ describe('CNT-17 each tender caption opening from the AI (ADR-062)', () => {
     expect(off.of(7)).toEqual({ fallback: 'off', why: null });
     expect(await captions.write(T, fits)).toEqual({ lines: GOOD.split('\n') });
     expect(asked).toHaveLength(1);
+  });
+
+  it("RV67-06: the program makes its captions reader in either mode, so the AI's lines are still known; it asks the API only with ai and a key", async () => {
+    const { db, captions } = setup();
+    await captions.write(T, fits);
+    const made: string[] = [];
+    const api = (options: OpenAiTextOptions): TextApi => {
+      made.push(options.model);
+      return { write: async () => GOOD };
+    };
+    const log: Logger = { info() {}, warn() {}, error() {} };
+    const settings = { apiKey: KEY, model: 'gpt-6.1-terra', perDay: 30 };
+    const template = programCaptions({ captionMode: 'template', captions: settings, entityNameMode: 'real' }, db, log, api);
+    expect(template.written(7)).toEqual(GOOD.split('\n'));
+    expect(await template.write(tender({ id: 12, deadline: '2026-12-15' }), fits)).toEqual({ fallback: 'off', why: null });
+    expect(programCaptions({ captionMode: 'ai', captions: null, entityNameMode: 'real' }, db, log, api).written(7)).toEqual(GOOD.split('\n'));
+    expect(made).toEqual([]);
+    programCaptions({ captionMode: 'ai', captions: settings, entityNameMode: 'real' }, db, log, api);
+    expect(made).toEqual(['gpt-6.1-terra']);
   });
 
   it('RV66-13: a refused opening keeps the check it failed', async () => {

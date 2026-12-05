@@ -285,14 +285,14 @@ export function createDayPosts(options: DayPostsOptions): DayPosts {
   };
 
   /**
-   * Each post's AI caption opening, with `ai`, for the platforms it is still to go to (CNT-17, RV66-11): asked once the
-   * post is sure to be offered; over a limit, the template's stands. One with no platform left is not asked.
+   * Each post's AI caption opening, with `ai` (CNT-17): asked once the post is sure to be offered; over a limit, the
+   * template's stands. Just before each ask (an ask may take a minute: RV67-02), `platforms` gives, from the switches
+   * then, the platforms whose captions must fit; none left: no ask (RV66-11).
    */
-  const askCaptions = async (wanted: { tender: Tender; platforms: readonly Platform[] }[]) => {
+  const askCaptions = async (wanted: { tender: Tender; platforms: (on: ReturnType<Posts['platformSwitches']>) => readonly Platform[] }[]) => {
     if (captionMode !== 'ai') return;
-    const on = posts.platformSwitches();
     for (const { tender, platforms } of wanted) {
-      const still = platforms.filter((p) => on[p].on);
+      const still = platforms(posts.platformSwitches());
       if (still.length > 0) await captions.write(tender, (lines) => tooLong(tender, still, lines));
     }
   };
@@ -396,8 +396,8 @@ export function createDayPosts(options: DayPostsOptions): DayPosts {
     }
 
     // The AI's caption is asked only for a post still to be offered, on the times still open and the platforms still on
-    // (CNT-17, RV66-11); over a limit, the template's stands.
-    await askCaptions(made.map((m) => ({ tender: m.tender, platforms: m.targets.filter((t) => open(t.at)).map((t) => t.platform) })));
+    // when it is asked (CNT-17, RV66-11, RV67-02); over a limit, the template's stands.
+    await askCaptions(made.map((m) => ({ tender: m.tender, platforms: (on) => m.targets.filter((t) => open(t.at) && on[t.platform].on).map((t) => t.platform) })));
     // A time whose approval closed while the images were made is dropped now, not refused with the whole day (RV20-02);
     // so is a platform switched off meanwhile (RV48-02).
     const timely = made.map((m) => ({ ...m, targets: m.targets.filter((t) => open(t.at)) })).filter((m) => m.targets.length > 0);
@@ -580,7 +580,9 @@ export function createDayPosts(options: DayPostsOptions): DayPosts {
             await browser.close();
           }
           if (!next) return null;
-          await askCaptions([{ tender: next.tender, platforms: open }]);
+          // A switched-off platform's target stays in the post, and its caption is checked when the post is saved: every
+          // open platform's must fit (RV67-01). None on: no ask.
+          await askCaptions([{ tender: next.tender, platforms: (on) => (open.some((p) => on[p].on) ? open : []) }]);
           given.add(next.tender.id);
           unshown.delete(next.tender.id);
           if (old !== null) markSwapped.run(old, post.id, now().toISOString());

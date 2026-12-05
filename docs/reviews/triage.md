@@ -72,6 +72,7 @@
 | 64 | EXT-04 (branch `EXT-04-educational-posts`, PR #65) | Codex (default model) | triaged: 5 accepted and fixed |
 | 65 | CNT-16 (branch `CNT-16-image-mode`, commit `d84ba48`) | Codex (default model) | triaged: 4 accepted and fixed (RV65-01 by the supervisor's decision, ADR-061) |
 | 66 | CNT-17 (branch `CNT-17-caption-mode`, PR #68, commit `79280cd`) | Codex (default model), on the second account (`CODEX_HOME=~/.codex-work`: the first one's 5-hour limit was used up) | triaged: 13 accepted and fixed |
+| 67 | CNT-17, re-review of batch 66's fixes (`git diff 79280cd 636210a`) | Codex (default model), on the second account (`CODEX_HOME=~/.codex-work`) | triaged: 6 accepted and fixed |
 
 <!-- One section per batch:
 
@@ -813,3 +814,14 @@ The batch ran twice at 01:00 by mistake, once from the live folder and once from
 | RV66-11 | accepted and fixed | True: the ask came inside `nextRendered`, before the day's re-check of open times and switched-on platforms. The asks now come after all the images, for each post's times still open and platforms still on (none left: no ask), and in a swap for its open platforms. Test: the platforms switched off while the images are made (RV66-11) |
 | RV66-12 | accepted and fixed | True: main made no captions reader with `CAPTION_MODE=template`, so an AI post's mark disappeared. main now always makes it (with no API outside `ai`), and the AI mark follows the lines the AI wrote for the tender (`written`), whatever the mode or the last row; the template's reasons are shown only with `ai`. Test: a restart in template mode (RV66-12) |
 | RV66-13 | accepted and fixed | True: every refusal showed one note. `checkOpening` now names the check (`OPENING_CHECK_NOTES`), kept in `caption_openings.failed_check`, and the board and the bot add it: "كابشن الـ AI ماعداش الفحص (فيه رابط أو هاشتاج أو منشن)". Tests: the check names, a refused row, and the board's note for a number and a link (RV66-13) |
+
+## Batch 67: CNT-17, re-review of batch 66's fixes
+
+| Finding | Verdict | What was done |
+|---|---|---|
+| RV67-01 | accepted and fixed | True: a swap checked the AI lines only on the platforms switched on, while the engine checks every open feed target when it saves, so lines over a switched-off platform's limit refused the whole swap. A swap now checks them on every platform the post holds open (the ask still needs one on). Test: WhatsApp switched off, lines over its limit only: the swap takes the template, `long` (RV67-01) |
+| RV67-02 | accepted and fixed | True: the switches and the open times were read once before the asks, each of which may take a minute. Each post's platforms are now read again, switches and times, just before its ask. Test: platforms switched off, and the clock passing 14:00, while 101 is asked: 102 is not asked (RV67-02) |
+| RV67-03 | accepted and fixed | True: a day and a month each in the values (the city "6 أكتوبر", the deadline's ديسمبر) passed as "6 ديسمبر". Each day of a month written whole (with its weekday and year when written) must now be one a value has as written. Test (RV67-03) |
+| RV67-04 | accepted and fixed | True: the domain check refused a value's own word, like ASP.NET in a title. A bare domain a value has (case aside) is the value's word; any other is still a link, and a scheme, www, # or @ always are. Test (RV67-04) |
+| RV67-05 | accepted and fixed | True: 1500 and 1,500 were compared as text. A number grouped in thousands (1,500, ١٬٥٠٠) is read without its commas; 15,00 or 500,15 stay numbers of their own. Test (RV67-05) |
+| RV67-06 | accepted and fixed | True: the test restarted with the same reader object, so it would pass if main stopped making one in `template`. main's wiring is now `programCaptions` (ai-captions.ts), tested in both modes, and the restart test makes its reader with it on the new connection (RV67-06, RV66-12) |

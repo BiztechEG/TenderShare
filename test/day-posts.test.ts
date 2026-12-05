@@ -7,11 +7,12 @@ import { BACKUP_COPY_KEY } from '../src/engine/db/backup.ts';
 import { type Db, openDatabase, runSchemaSteps } from '../src/engine/db/database.ts';
 import { ENGINE_SCHEMA } from '../src/engine/db/steps.ts';
 import type { Logger } from '../src/engine/logger.ts';
+import { captionOver } from '../src/engine/caption-limits.ts';
 import { adminActions } from '../src/engine/posts/actions.ts';
 import { createPosts, type Post, PostRefused, type Posts, type ReadyPost } from '../src/engine/posts/posts.ts';
 import { actionsByKind } from '../src/tenders/archive-post.ts';
 import type { Platform } from '../src/engine/platforms.ts';
-import { AI_CAPTION_NOTE, type AiCaptions, CAPTION_FALLBACK_NOTES, createAiCaptions, OPENING_CHECK_NOTES, type TextApi, TextApiError } from '../src/tenders/content/ai-captions.ts';
+import { AI_CAPTION_NOTE, type AiCaptions, CAPTION_FALLBACK_NOTES, createAiCaptions, OPENING_CHECK_NOTES, programCaptions, type TextApi, TextApiError } from '../src/tenders/content/ai-captions.ts';
 import { buildAltText, buildCaption, buildDigestCaption, captionFor, followLine, TEASER_CTA, trackedUrl } from '../src/tenders/content/caption.ts';
 import { createDayPosts, DIGEST_KIND, FALLBACK_NOTES, MODE_NOTES } from '../src/tenders/day-posts.ts';
 import { TENDERS_SCHEMA } from '../src/tenders/db/steps.ts';
@@ -146,10 +147,10 @@ function setup(options: SetupOptions = {}) {
   const libraryDir = library(options.images ?? ['1.jpg', '2.jpg', '3.jpg']);
   const generated = options.generated?.(db, dataDir, log, () => clock);
   const captions = options.captioned?.(db, log, () => clock);
-  const make = (on: Db, given: Posts, captionMode = options.captionMode) =>
+  const make = (on: Db, given: Posts, captionMode = options.captionMode, reader = captions) =>
     createDayPosts({ db: on, posts: given, log, dataDir, rules: options.rules ?? RULES, libraryDir, renderer, now: () => clock, ...(generated ? { images: generated } : {}), ...(options.imageMode ? { imageMode: options.imageMode } : {}),
       ...(captionMode ? { captionMode } : {}),
-      ...(captions ? { captions } : {}),
+      ...(reader ? { captions: reader } : {}),
     });
   const day = make(db, options.wrapPosts ? options.wrapPosts(posts) : posts);
   /** Each post's tender and its feed targets; the stories are tested on their own (EXT-01) */
@@ -173,11 +174,14 @@ function setup(options: SetupOptions = {}) {
     sizes,
     libraryDir,
     admin: adminActions(posts, day.actions, 'board'),
-    /** The program started again: a new connection to the same database, and nothing kept in memory; maybe in another caption mode */
-    restart: (captionMode = options.captionMode) => {
+    /**
+     * The program started again: a new connection to the same database, and nothing kept in memory; maybe in another
+     * caption mode, with its own captions reader made on the new connection
+     */
+    restart: (captionMode = options.captionMode, captioned?: (db: Db, log: Logger) => AiCaptions) => {
       const again = openDatabase(dataDir);
       cleanup.push(() => again.close());
-      return make(again, createPosts(again, { kinds: TENDER_KINDS, now: () => clock }), captionMode);
+      return make(again, createPosts(again, { kinds: TENDER_KINDS, now: () => clock }), captionMode, captioned ? captioned(again, log) : captions);
     },
     at: (time: string) => {
       clock = new Date(`${today}T${time}`);
@@ -1544,11 +1548,71 @@ describe('CNT-17 the caption mode in the day posts (ADR-059, ADR-062)', () => {
     const { api } = fakeText((id) => (id === 102 ? [...aiLines(id), 'التأمين 4000 جنيه'] : aiLines(id)));
     const { day, posts, restart } = setup({ captionMode: 'ai', captioned: captionedBy(api) });
     await day.prepare();
-    const later = restart('template');
+    // The reader is made again as the program makes it, on the new connection, with the key still set (RV67-06).
+    const settings = { captionMode: 'template', captions: { apiKey: 'sk-test', model: 'gpt-6.1-terra', perDay: 30 }, entityNameMode: 'real' } as const;
+    const later = restart('template', (db, log) => programCaptions(settings, db, log, () => api));
     const [first, second] = posts.list();
     expect(later.actions.describe!(first!).endsWith(` · ${AI_CAPTION_NOTE}`)).toBe(true);
     expect(later.actions.headline!(first!)!.tags.at(-1)).toEqual({ text: AI_CAPTION_NOTE, strong: true });
     expect(day.actions.describe!(second!)).toContain(CAPTION_FALLBACK_NOTES.rejected);
     expect(later.actions.describe!(second!)).not.toContain('كابشن');
+  });
+
+  it('RV67-02: the switches and the times are read again before each ask: a post closed while an earlier one was asked is not asked', async () => {
+    let switchOff = () => {};
+    const { api, asked } = fakeText((id) => {
+      if (id === 101) switchOff();
+      return aiLines(id);
+    });
+    const { day, posts, made } = setup({ captionMode: 'ai', captioned: captionedBy(api) });
+    switchOff = () => {
+      for (const p of ['telegram', 'facebook', 'instagram'] as const) posts.setPlatformSwitch(p, false);
+    };
+    await day.prepare();
+    expect(asked).toEqual([101]);
+    expect(made().map((m) => m.tender)).toEqual([101]);
+
+    // While 101 is asked the clock passes 14:00: the 10:00 and 14:30 posts' approvals close, the 20:00 one's is open.
+    let late = () => {};
+    const timed = fakeText((id) => {
+      if (id === 101) late();
+      return aiLines(id);
+    });
+    const other = setup({ captionMode: 'ai', captioned: captionedBy(timed.api) });
+    late = () => other.at('14:10');
+    await other.day.prepare();
+    expect(timed.asked).toEqual([101, 103]);
+    expect(other.made().map((m) => m.tender)).toEqual([103]);
+  });
+
+  it("RV67-01: a swap's AI caption must fit every platform the post still holds open, one switched off too: else the template's", async () => {
+    // Only the Telegram follow link is set, padded so the WhatsApp template captions of 101 and 104 fit, at the limit.
+    const followWith = (n: number): Config['follow'] => ({
+      telegram: { url: `https://t.me/${'a'.repeat(n)}`, name: '@TenderEgyptEG' },
+      facebook: { url: null, name: null },
+      instagram: { url: null, name: null },
+      linkedin: { url: null, name: null },
+      whatsapp: { url: null, name: null },
+    });
+    const t = FIVE[3]!;
+    const follow = followWith(1024 - Math.max(...[FIVE[0]!, t].map((x) => expected(x, 'whatsapp', null, followWith(0)).length)));
+    const longer = [...aiLines(104), 'ا'.repeat(300)];
+    expect(captionOver('whatsapp', expected(t, 'whatsapp', longer, follow), true)).not.toBeNull();
+    const { api, asked } = fakeText((id) => (id === 104 ? longer : aiLines(id)));
+    const { day, posts, admin } = setup({ captionMode: 'ai', captioned: captionedBy(api), rules: { ...RULES, follow } });
+    await day.prepare();
+    const post = posts.list().find((p) => p.targets.some((target) => target.platform === 'whatsapp'))!;
+    // The lines fit every platform of the post but WhatsApp.
+    for (const p of new Set(post.targets.map((target) => target.platform))) {
+      if (p !== 'whatsapp') expect(captionOver(p, expected(t, p, longer, follow), true), p).toBeNull();
+    }
+    posts.setPlatformSwitch('whatsapp', false);
+    await admin.swap(post.id, 1);
+    expect(asked).toEqual([101, 102, 103, 104]);
+    const swapped = posts.get(post.id)!;
+    expect(swapped.items[0]!.id).toBe('104');
+    expect(swapped.captions.whatsapp).toBe(expected(t, 'whatsapp', null, follow));
+    expect(swapped.captions.telegram).toBe(expected(t, 'telegram', null, follow));
+    expect(day.actions.describe!(swapped).endsWith(` · ✍️ ${CAPTION_FALLBACK_NOTES.long}`)).toBe(true);
   });
 });

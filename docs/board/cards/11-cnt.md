@@ -391,6 +391,8 @@ Assumption: the same OpenAI key as the images (`OPENAI_API_KEY`), a text model c
 - 2026-12-05 [fix] RV66-01, RV66-07, RV66-08, RV66-09: any ask is final and recorded before it is sent; lines asked with other facts or entity mode give the template (`changed`); off comes before a stored opening (`caption_openings.input`, `failed_check`)
 - 2026-12-05 [fix] RV66-02 to RV66-06, RV66-10: whole numbers, no other date, any domain, phone numbers and calls, subscriber wording without diacritics or hamza; a malformed answer is a text API error
 - 2026-12-05 [fix] RV66-11, RV66-12, RV66-13: the ask after the times and platforms are re-checked; the AI mark kept after a restart in template mode; the board names the failed check
+- 2026-12-05 [note] Re-review batch 67 of the fixes (Codex, second account): 6 findings, all accepted and fixed
+- 2026-12-05 [fix] RV67-01 to RV67-06: a swap's AI lines fit every open platform; switches and times read again before each ask; a day of a month must be a value's as written; a value's own domain-like word (ASP.NET) passes; 1,500 is 1500; main's captions reader is `programCaptions`, tested in both modes
 
 ## CNT-18 · Compare the designs by their clicks
 > status: todo | priority: P3 | layer: core | size: S | phase: 6 | depends: CNT-15, EXT-06

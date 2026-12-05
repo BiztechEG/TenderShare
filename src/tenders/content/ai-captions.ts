@@ -1,4 +1,4 @@
-import type { EntityNameMode } from '../../config.ts';
+import type { Config, EntityNameMode } from '../../config.ts';
 import type { Db } from '../../engine/db/database.ts';
 import type { Logger } from '../../engine/logger.ts';
 import { inCairo } from '../dates.ts';
@@ -173,9 +173,12 @@ function western(value: string): string {
     .replace(/٫/gu, '.')
     .replace(/٬/gu, ',');
 }
-/** Whole numbers, with their decimal point and thousands commas: 500.15 is not 500 and 15 (RV66-02) */
+/**
+ * Whole numbers, with their decimal point and thousands commas: 500.15 is not 500 and 15 (RV66-02); a number grouped
+ * in thousands is read without its commas, so 1,500 and ١٬٥٠٠ are 1500 (RV67-05), but 500,15 stays a number of its own
+ */
 function numbersIn(value: string): string[] {
-  return western(value).match(/[0-9]+(?:[.,][0-9]+)*/g) ?? [];
+  return (western(value).match(/[0-9]+(?:[.,][0-9]+)*/g) ?? []).map((n) => (/^[0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]+)?$/.test(n) ? n.replaceAll(',', '') : n));
 }
 /** Dates in digits, like 15/12 or 15-12-2026 */
 function digitDatesIn(value: string): string[] {
@@ -190,13 +193,29 @@ function wordsIn(value: string, pattern: string): string[] {
   return [...plain(value).matchAll(new RegExp(`(?<!\\p{L})[وبلف]?(${pattern})(?!\\p{L})`, 'gu'))].map((m) => m[1]!);
 }
 // Months (with their Egyptian spellings) and weekdays, read plain: a date other than the deadline (RV66-03).
-const DATE_WORDS = 'يناير|فبراير|مارس|ابريل|مايو|يونيو|يونيه|يوليو|يوليه|اغسطس|سبتمبر|اكتوبر|نوفمبر|ديسمبر|الاحد|الاثنين|الاتنين|الثلاثاء|التلات|الاربعاء|الاربع|الخميس|الجمعة|الجمعه|السبت';
+const MONTHS = 'يناير|فبراير|مارس|ابريل|مايو|يونيو|يونيه|يوليو|يوليه|اغسطس|سبتمبر|اكتوبر|نوفمبر|ديسمبر';
+const WEEKDAYS = 'الاحد|الاثنين|الاتنين|الثلاثاء|التلات|الاربعاء|الاربع|الخميس|الجمعة|الجمعه|السبت';
+const DATE_WORDS = `${MONTHS}|${WEEKDAYS}`;
+/**
+ * Each day of a month written whole, read plain with Western digits and single spaces: its weekday before it and its
+ * year after it when written. Each must be one a value has as written, so "6 ديسمبر" is not passed because the city is
+ * "6 أكتوبر" and the deadline says ديسمبر (RV67-03).
+ */
+function datePhrasesIn(value: string): string[] {
+  const phrase = new RegExp(`(?:(?:${WEEKDAYS})\\s+)?[0-9]+\\s+(?:${MONTHS})(?:\\s+[0-9]{4})?(?![\\p{L}0-9])`, 'gu');
+  return [...plain(western(value)).matchAll(phrase)].map((m) => m[0].replace(/\s+/g, ' '));
+}
 const SUBSCRIBER_WORDS = '\\p{L}*(?:مشترك|اشترا?ك)\\p{L}*';
 const PHONE_WORDS = 'تليفون|تلفون|موبايل|هاتف|واتس\\p{L}*|اتصل\\p{L}*|كلمنا|كلمونا';
 /** An Egyptian mobile number, its digits maybe spaced: refused even when a value has it (RV66-05) */
 const MOBILE = /(?:\+|00)?(?:20)?\s?0?1[0125](?:[\s-]?[0-9]){8}/u;
-/** A link, a bare domain of any kind (t.me, .org, bit.ly), a hashtag or a mention (RV66-04) */
-const LINK = /https?:|www\.|[a-z0-9-]+\.[a-z]{2,}(?![a-z])|[#@]/iu;
+/** A link with its scheme or www, a hashtag or a mention: refused even when a value has it */
+const LINK = /https?:|www\.|[#@]/iu;
+/**
+ * A bare domain of any kind (t.me, .org, bit.ly: RV66-04); one a value has itself, like the title's ASP.NET, is the
+ * value's own word, not a link the AI added (RV67-04)
+ */
+const DOMAIN = /[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}(?![a-z])/giu;
 
 /**
  * The AI's opening as lines, or why it is refused and which check refused it (ADR-062): the deadline must be written
@@ -215,8 +234,10 @@ export function checkOpening(written: string, tender: Tender, entityNameMode: En
   if (all.length > OPENING_MAX_CHARS) return refuse('chars', `it has ${all.length} characters, over ${OPENING_MAX_CHARS}`);
   const deadline = longDate(tender.deadline);
   if (!all.includes(deadline)) return refuse('deadline', `it does not write the deadline as given (${deadline})`);
-  if (LINK.test(all)) return refuse('link', 'it has a link, a hashtag or a mention');
   const given = facts(tender, entityNameMode).flatMap(([, value]) => (value === null ? [] : [value]));
+  const givenLower = given.map((value) => value.toLowerCase());
+  const domains = (all.match(DOMAIN) ?? []).filter((domain) => !givenLower.some((value) => value.includes(domain.toLowerCase())));
+  if (LINK.test(all) || domains.length > 0) return refuse('link', 'it has a link, a hashtag or a mention');
   // A word a value has itself is no problem: a title may say "مشترك" (joint), or be about phones.
   const novel = (pattern: string) => {
     const known = new Set(given.flatMap((value) => wordsIn(value, pattern)));
@@ -226,7 +247,12 @@ export function checkOpening(written: string, tender: Tender, entityNameMode: En
   if (novel(SUBSCRIBER_WORDS).length > 0) return refuse('subscribers', 'it speaks of subscribers');
   if (/\*\*|^[-*]\s|^`/mu.test(all)) return refuse('markdown', 'it is written in markdown');
   const givenDates = given.flatMap(digitDatesIn);
-  const otherDates = [...novel(DATE_WORDS), ...digitDatesIn(all).filter((date) => !givenDates.includes(date))];
+  const givenPlain = given.map((value) => plain(western(value)).replace(/\s+/g, ' '));
+  const otherDates = [
+    ...novel(DATE_WORDS),
+    ...digitDatesIn(all).filter((date) => !givenDates.includes(date)),
+    ...datePhrasesIn(all).filter((date) => !givenPlain.some((value) => value.includes(date))),
+  ];
   if (otherDates.length > 0) return refuse('date', `it has a date that is not the deadline (${[...new Set(otherDates)].join(', ')})`);
   const allowed = new Set(given.flatMap(numbersIn));
   const stray = numbersIn(all).filter((n) => !allowed.has(n));
@@ -373,4 +399,18 @@ export function createAiCaptions(options: AiCaptionsOptions): AiCaptions {
       return answer(id, checked);
     },
   };
+}
+
+/**
+ * The captions reader the program makes (RV66-12, RV67-06): in either mode, so a post the AI wrote is still marked to
+ * be read after a switch to the template; it asks the API only with `ai` and a key (none, or a cap of 0: no `captions`).
+ */
+export function programCaptions(
+  config: Pick<Config, 'captionMode' | 'captions' | 'entityNameMode'>,
+  db: Db,
+  log: Logger,
+  api: (options: OpenAiTextOptions) => TextApi = openAiText,
+): AiCaptions {
+  const ai = config.captionMode === 'ai' ? config.captions : null;
+  return createAiCaptions({ db, log, api: ai && api(ai), model: ai?.model ?? '', perDay: ai?.perDay ?? 0, entityNameMode: config.entityNameMode });
 }

@@ -20,7 +20,7 @@ import { TENDER_KINDS } from './tenders/kinds.ts';
 import { LIBRARY_DIR } from './tenders/render/check-images.ts';
 import { createDesigns } from './tenders/render/designs.ts';
 import { createGeneratedImages, openAiImages } from './tenders/render/generated-images.ts';
-import { createAiCaptions, openAiText } from './tenders/content/ai-captions.ts';
+import { programCaptions } from './tenders/content/ai-captions.ts';
 import { libraryWarning } from './tenders/render/sector-images.ts';
 import { createLessonPost, LESSON_KIND, type LessonPost } from './tenders/lesson-post.ts';
 import { createDailyFetch, FETCH_JOB, lastFetchNote } from './tenders/site/daily-fetch.ts';
@@ -82,9 +82,8 @@ try {
       // Each post's design: POST_DESIGN's, or the three in turn (CNT-15, ADR-060).
       const designs = createDesigns(db, config.postDesign);
       // The captions' opening from OpenAI with CAPTION_MODE=ai (CNT-17, ADR-062); without a key, the template's. Made in
-      // either mode, so the board still marks a post the AI wrote after a switch to the template (RV66-12).
-      const ai = config.captionMode === 'ai' ? config.captions : null;
-      const captions = createAiCaptions({ db, log, api: ai && openAiText(ai), model: ai?.model ?? '', perDay: ai?.perDay ?? 0, entityNameMode: config.entityNameMode });
+      // either mode, so the board still marks a post the AI wrote after a switch to the template (RV66-12, RV67-06).
+      const captions = programCaptions(config, db, log);
       dayPosts = createDayPosts({ db, posts, log, dataDir: config.dataDir, rules: config, designs, imageMode: config.imageMode, captionMode: config.captionMode, captions, ...(images ? { images } : {}) });
       // The archive post (CNT-08) alerts and offers through the program, which exists before its first check.
       archivePost = createArchivePost({
