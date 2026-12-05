@@ -17,6 +17,9 @@
  *   node tools/board/build-board.mjs            build once, print the next card
  *   node tools/board/build-board.mjs --watch    rebuild on every change under docs/
  *   node tools/board/build-board.mjs --check    validate only, exit 1 on warnings
+ *   node tools/board/build-board.mjs --json     print the next card, the queue and every card as
+ *                                               JSON (writes nothing); add --merged-only to count
+ *                                               only `done` cards as delivered
  *   node tools/board/build-board.mjs --hook     Claude Code PostToolUse hook (reads the
  *                                               tool JSON on stdin; rebuilds only for board inputs)
  *   node tools/board/build-board.mjs --stop     Claude Code Stop hook (rebuilds; reports
@@ -96,6 +99,8 @@ const ACTIONABLE = new Set(['todo', 'in-progress']);
 // Work that has been handed over no longer holds up the cards that depend on it
 // (a phase gate needs `done`; see plan()).
 const DELIVERED = new Set(['review', 'uat', 'done']);
+// --merged-only: only `done` delivers, so a card starts only on work already approved and merged.
+const MERGED_ONLY = process.argv.slice(2).includes('--merged-only');
 const HAS_CLIENT = CONFIG.modules.has('client');
 const RISK_REQUIRED = CONFIG.modules.has('regulated');
 // Statuses that belong to the client module, and what they mean without it.
@@ -602,7 +607,7 @@ function plan(model) {
 
   // A gate opens its phase only when done; review or uat is not enough.
   const gateIds = new Set(phases.flatMap((p) => p.gate));
-  const delivered = (d) => (gateIds.has(d) ? byId.get(d).status === 'done' : DELIVERED.has(byId.get(d).status));
+  const delivered = (d) => (gateIds.has(d) || MERGED_ONLY ? byId.get(d).status === 'done' : DELIVERED.has(byId.get(d).status));
 
   for (const t of tasks) {
     const pi = phaseIndex.get(t.phase) ?? 99;
@@ -891,6 +896,14 @@ if (args.has('--hook')) {
   await hook();
 } else if (args.has('--stop')) {
   stopHook();
+} else if (args.has('--json')) {
+  // For scripts (the autopilot): stdout is only this JSON; the page is not written.
+  const { data, p } = build({ write: false });
+  const cards = data.tasks.map((t) => ({
+    id: t.id, title: t.title, section: t.section, status: t.status, priority: t.priority, size: t.size, phase: t.phase,
+    depends: t.depends, waitingOn: t.waitingOn, ready: t.ready, seq: t.seq,
+  }));
+  process.stdout.write(`${JSON.stringify({ next: p.next, queue: p.queue, current: p.current, mergedOnly: MERGED_ONLY, cards, warnings: data.warnings }, null, 2)}\n`);
 } else if (args.has('--check')) {
   const r = build({ write: false });
   report(r, { wrote: false });

@@ -1,12 +1,14 @@
 #!/usr/bin/env node
 /**
  * Runs the checks a card must pass before its pull request is opened and before it is merged
- * (docs/testing.md §4): the commands in .project/config.json → delivery.checks, in order, from the
+ * (docs/testing.md §4): first the context budget (CLAUDE.md and NEXT.md against .project/config.json → context,
+ * context-budget.mjs); then the commands in .project/config.json → delivery.checks, in order, from the
  * project root, stopping at the first failure; then, when delivery.coverage is set, the minimum line
  * coverage read from the Cobertura reports written during this run.
  *
- *   node tools/checks/run-checks.mjs          run them; exit 1 if one fails, 2 if the config is wrong
- *   node tools/checks/run-checks.mjs --list   print the checks without running them
+ *   node tools/checks/run-checks.mjs            run them; exit 1 if one fails, 2 if the config is wrong
+ *   node tools/checks/run-checks.mjs --list     print the checks without running them
+ *   node tools/checks/run-checks.mjs --context  the context budget only (exit 1 above a hard limit)
  *
  * Node 18+, no packages.
  */
@@ -14,10 +16,24 @@ import { readFileSync, readdirSync, statSync, existsSync } from 'node:fs';
 import { join, dirname, resolve, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
+import { checkProject } from './context-budget.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const CONFIG = join(ROOT, '.project', 'config.json');
 const bad = (msg) => { console.log(`✕ ${msg}`); process.exit(2); };
+
+// Context budget: the files sent with every request (CLAUDE.md and its imports) and NEXT.md. Over the budget is a
+// warning; over the hard limit fails, since every request of every session pays for it.
+const contextCheck = () => {
+  let failed = false;
+  for (const r of checkProject(ROOT)) {
+    console.log(`${{ ok: 'PASS', warn: 'WARN', fail: 'FAIL' }[r.level]}  context budget: ${r.text}`);
+    if (r.level === 'fail') failed = true;
+  }
+  if (failed) console.log('\nContext over the hard limit: move state to NEXT.md, history to docs/history/ and command lists to docs/ (/devflow:slim does it without losing a line).');
+  return !failed;
+};
+if (process.argv.includes('--context')) process.exit(contextCheck() ? 0 : 1);
 
 let config;
 try { config = JSON.parse(readFileSync(CONFIG, 'utf8')); } catch (e) { bad(`cannot read .project/config.json: ${e.message}`); }
@@ -29,6 +45,7 @@ const cov = delivery.coverage ?? null;
 if (cov !== null && !(Number.isFinite(cov.min) && cov.min > 0 && cov.min <= 100)) bad('delivery.coverage.min must be a percent from 1 to 100, or delivery.coverage null.');
 
 if (process.argv.includes('--list')) {
+  console.log('first: the context budget (--context)');
   delivery.checks.forEach((c, i) => console.log(`${i + 1}. ${c}`));
   if (cov) console.log(`coverage: at least ${cov.min}% (${cov.file ?? 'coverage.cobertura.xml'} under ${cov.report ?? 'not set'})`);
   process.exit(0);
@@ -56,6 +73,7 @@ const started = Date.now();
 const secs = (t) => `${((Date.now() - t) / 1000).toFixed(1)}s`;
 const tail = (text, n = 40) => text.trimEnd().split('\n').slice(-n).map((l) => `    ${l}`).join('\n');
 
+if (!contextCheck()) process.exit(1);
 for (const command of delivery.checks) {
   const t = Date.now();
   const r = spawnSync(command, { cwd: ROOT, shell: true, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });

@@ -75,6 +75,18 @@ A card is done when:
 - **Start:** read `NEXT.md`, build the board, continue the card in progress or take the next card.
 - **End:** `/devflow:handoff`: `NEXT.md` is rewritten (not appended) with where we stopped, what is uncommitted, what is waiting on whom, and the next step. History lives in card logs, Git and `CHANGELOG.md`, not in `NEXT.md`.
 
+<!-- devflow:sessions -->
+**Keeping usage down** (every request carries `CLAUDE.md` and the whole conversation so far):
+
+- One card, one session. After `/devflow:handoff`, `/clear` or start a new session instead of carrying on (Claude reminds you when a card is finished; only you can type `/clear`).
+- Routine work (board upkeep, small fixes, docs) runs well on Sonnet (`/model sonnet`); keep the larger model for design and hard bugs.
+- Few sessions at once: each one spends from the same limits.
+- `CLAUDE.md` holds rules, not state: under 200 lines / 15 KB, no `@imports`. `node tools/checks/run-checks.mjs --context` measures it with `NEXT.md`; `/devflow:slim` shrinks them without losing a line.
+- Machine settings that help on every project (subagents on Sonnet, an earlier auto-compact, unused plugins off, medium effort by default): `/devflow:machine-setup`.
+- Effort follows the task: Claude invokes `devflow:deep` (`xhigh` for one turn) before hard work and `devflow:quick` (`low`) before a small edit.
+- Something looks wrong (settings, old kit tools, a skipped hand-off, board warnings): `/devflow:doctor` names the fix.
+<!-- /devflow:sessions -->
+
 ## 9. Keeping docs small
 
 - One fact lives in one place; other files link to it.
