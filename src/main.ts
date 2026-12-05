@@ -80,7 +80,7 @@ try {
       const images = config.images && createGeneratedImages({ db, dataDir: config.dataDir, log, api: openAiImages(config.images), perDay: config.images.perDay });
       // Each post's design: POST_DESIGN's, or the three in turn (CNT-15, ADR-060).
       const designs = createDesigns(db, config.postDesign);
-      dayPosts = createDayPosts({ db, posts, log, dataDir: config.dataDir, rules: config, designs, ...(images ? { images } : {}) });
+      dayPosts = createDayPosts({ db, posts, log, dataDir: config.dataDir, rules: config, designs, imageMode: config.imageMode, ...(images ? { images } : {}) });
       // The archive post (CNT-08) alerts and offers through the program, which exists before its first check.
       archivePost = createArchivePost({
         db,

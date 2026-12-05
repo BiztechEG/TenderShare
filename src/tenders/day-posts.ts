@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import type { Config } from '../config.ts';
+import type { Config, ImageMode } from '../config.ts';
 import { CAPTION_LIMITS, captionOver } from '../engine/caption-limits.ts';
 import type { Db } from '../engine/db/database.ts';
 import type { Logger } from '../engine/logger.ts';
@@ -13,7 +13,7 @@ import { addDays, inCairo } from './dates.ts';
 import { APPROVAL_CLOSES_BEFORE_MINUTES } from './kinds.ts';
 import { LIBRARY_DIR } from './render/check-images.ts';
 import { createDesigns, type Design, DESIGN_NAMES, type Designs } from './render/designs.ts';
-import { createRenderer, feedHtml, RenderError, type Renderer, STORY_SIZE, storyHtml } from './render/feed.ts';
+import { createRenderer, feedHtml, fullHtml, RenderError, type Renderer, STORY_SIZE, storyHtml } from './render/feed.ts';
 import { type Fallback, type GeneratedImages, NO_GENERATED_IMAGES } from './render/generated-images.ts';
 import { chooseSectorImage, readImageLibrary, recordImageUse } from './render/sector-images.ts';
 import { fetchDone } from './site/daily-fetch.ts';
@@ -35,6 +35,8 @@ export interface DayPostsOptions {
   now?: () => Date;
   /** Each post's design (CNT-15, ADR-060); the three in turn by default */
   designs?: Designs;
+  /** What makes a post's image (CNT-16, ADR-059); the AI's scene under the design's text by default */
+  imageMode?: ImageMode;
 }
 
 /** What a post's image shows: a generated image, or a library one and why (ADR-026) */
@@ -45,6 +47,8 @@ interface Picture {
   library: string | null;
   generated: string | null;
   fallback: Fallback | null;
+  /** What made it (CNT-16): the AI all of it, the AI's scene, or the template with a library image */
+  mode: ImageMode;
 }
 
 /** The board's and the bot's note on a post whose image came from the library (ADR-026) */
@@ -52,6 +56,13 @@ export const FALLBACK_NOTES: Record<Fallback, string> = {
   off: 'صورة من المكتبة: OpenAI مقفول (مفيش مفتاح أو الحد اليومي صفر)',
   cap: 'صورة من المكتبة: صور النهارده من OpenAI خلصت',
   failed: 'صورة من المكتبة: OpenAI ماردش بصورة',
+};
+
+/** The board's and the bot's note on what made a post's image (CNT-16, ADR-059); an AI-written one is checked first */
+export const MODE_NOTES: Record<ImageMode, string> = {
+  full: '⚠️ الصورة كلها AI: راجع الكلام والأرقام اللي عليها قبل الموافقة',
+  scene: '🤖 مشهد AI',
+  template: '🖼️ القالب بصورة من المكتبة',
 };
 
 export interface DayPosts {
@@ -92,10 +103,12 @@ interface Rendered {
   file: string;
   /** Its story's image (EXT-01, ADR-051) */
   story: string;
+  /** The AI's whole image (CNT-16): no design is recorded for it (ADR-061) */
+  full: boolean;
 }
 
 export function createDayPosts(options: DayPostsOptions): DayPosts {
-  const { db, posts, log, dataDir, rules, libraryDir = LIBRARY_DIR, images = NO_GENERATED_IMAGES, renderer = createRenderer, now = () => new Date(), designs = createDesigns(db, 'rotate', now) } = options;
+  const { db, posts, log, dataDir, rules, libraryDir = LIBRARY_DIR, images = NO_GENERATED_IMAGES, renderer = createRenderer, now = () => new Date(), designs = createDesigns(db, 'rotate', now), imageMode = 'scene' } = options;
 
   const prepared = db.prepare('SELECT 1 FROM prepared_days WHERE day = ?');
   const markPrepared = db.prepare('INSERT INTO prepared_days (day, prepared_at, post_count) VALUES (?, ?, ?)');
@@ -105,9 +118,9 @@ export function createDayPosts(options: DayPostsOptions): DayPosts {
   const one = db.prepare('SELECT record FROM tenders WHERE id = ?');
   const swappedOut = db.prepare('SELECT tender_id FROM swapped_out');
   const markSwapped = db.prepare('INSERT OR IGNORE INTO swapped_out (tender_id, post_id, swapped_at) VALUES (?, ?, ?)');
-  const saveRendered = db.prepare(`INSERT INTO rendered_images (file, tender_id, record, library_image, generated_image, fallback, rendered_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?)`);
-  const renderedAs = db.prepare('SELECT record, library_image, fallback FROM rendered_images WHERE file = ?');
+  const saveRendered = db.prepare(`INSERT INTO rendered_images (file, tender_id, record, library_image, generated_image, fallback, image_mode, rendered_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)`);
+  const renderedAs = db.prepare('SELECT record, library_image, fallback, image_mode FROM rendered_images WHERE file = ?');
 
   // A tender a swap has given, until it is in its post: two swaps at once never give the same one (RV20-01).
   const given = new Set<number>();
@@ -156,13 +169,25 @@ export function createDayPosts(options: DayPostsOptions): DayPosts {
 
   /**
    * New PNGs of the tender's post and its story with this picture (the story is the post's design laid out tall: EXT-01,
-   * ADR-051), in the look's design (CNT-15); never overwrites one an older revision shows. Only once both are made are
-   * the library image's use, the record it was drawn from and its design saved (RV20-05).
+   * ADR-051), in the look's design (CNT-15), or the AI's whole image in its frame (CNT-16), which does without a design
+   * (ADR-061) and falls back to it with a library image when it does not load (RV65-02); never overwrites one an older
+   * revision shows. Only once both are made are the library image's use, the record it was drawn from, what made it
+   * and its design saved (RV20-05).
    */
-  const render = async (browser: Renderer, tender: Tender, day: string, picture: Picture, look: Look): Promise<{ file: string; story: string }> => {
+  const render = async (browser: Renderer, tender: Tender, day: string, picture: Picture, look: Look): Promise<{ file: string; story: string; full: boolean }> => {
     const options = { image: picture.file, design: look.design };
-    const { png } = await browser.render(feedHtml(tender, options));
-    const { png: storyPng } = await browser.render(storyHtml(tender, options), STORY_SIZE);
+    const full = picture.mode === 'full' ? picture.file! : null;
+    let png: Buffer;
+    let storyPng: Buffer;
+    try {
+      png = (await browser.render(full ? fullHtml(full, false) : feedHtml(tender, options))).png;
+      storyPng = (await browser.render(full ? fullHtml(full, true) : storyHtml(tender, options), STORY_SIZE)).png;
+    } catch (err) {
+      if (!full || !(err instanceof RenderError)) throw err;
+      log.warn(`Tender ${tender.id}: the AI's whole image could not be shown, so the design with a library image is used: ${err.message}`);
+      unshown.delete(tender.id);
+      return render(browser, tender, day, fromLibrary(libraryImage(tender), 'failed'), look);
+    }
     const dir = path.join(dataDir, 'images', day);
     mkdirSync(dir, { recursive: true });
     let file = path.join(dir, `${tender.id}.png`);
@@ -171,15 +196,18 @@ export function createDayPosts(options: DayPostsOptions): DayPosts {
     writeFileSync(file, png);
     writeFileSync(story, storyPng);
     db.transaction(() => {
-      saveRendered.run(file, tender.id, JSON.stringify(tender), picture.library, picture.generated, picture.fallback, now().toISOString());
+      saveRendered.run(file, tender.id, JSON.stringify(tender), picture.library, picture.generated, picture.fallback, picture.mode, now().toISOString());
       if (picture.library !== null) recordImageUse(db, picture.library, tender.id, now());
-      designs.record(file, look.design, 'tender', false, look.post);
+      if (!full) designs.record(file, look.design, 'tender', false, look.post);
     })();
-    return { file, story };
+    return { file, story, full: full !== null };
   };
   const libraryImage = (tender: Tender, shown: string | null = null) => chooseSectorImage(db, readImageLibrary(libraryDir).library, tender.sector, shown);
-  const fromLibrary = (image: string | null, fallback: Fallback): Picture => ({ file: image && path.join(libraryDir, image), library: image, generated: null, fallback });
-  const ownImage = (file: string): Picture => ({ file, library: null, generated: file, fallback: null });
+  /** The template with a library image: by the setting (no fallback), or in place of the AI's image, and why */
+  const fromLibrary = (image: string | null, fallback: Fallback | null): Picture => ({ file: image && path.join(libraryDir, image), library: image, generated: null, fallback, mode: 'template' });
+  const ownImage = (file: string): Picture => ({ file, library: null, generated: file, fallback: null, mode: imageMode });
+  /** The image API is asked: the setting is not `template`, and the API is ready (CNT-16) */
+  const asks = () => imageMode !== 'template' && images.ready();
   // A generated image whose post was not saved (the day's posts failed after it was made, or the post image could not
   // be made from it), by tender: the tender's next post image uses it rather than pay for another (RV23-01).
   const unshown = new Map<number, string>();
@@ -187,12 +215,16 @@ export function createDayPosts(options: DayPostsOptions): DayPosts {
   const generated = async (tender: Tender, day: string): Promise<{ file: string } | { fallback: Fallback }> => {
     const kept = unshown.get(tender.id);
     if (kept !== undefined && existsSync(kept)) return { file: kept };
-    const made = await images.make(tender, day);
+    const made = await images.make(tender, day, imageMode === 'full' ? 'full' : 'scene');
     if ('file' in made) unshown.set(tender.id, made.file);
     return made;
   };
-  /** The tender's own image from the image API (CNT-09), else a library image and why (ADR-026) */
+  /**
+   * The tender's own image from the image API (CNT-09), its scene or with `full` its whole post (CNT-16), else a library
+   * image and why (ADR-026); with `template`, a library image and the API never asked
+   */
   const picture = async (tender: Tender, day: string): Promise<Picture> => {
+    if (imageMode === 'template') return fromLibrary(libraryImage(tender), null);
     const made = await generated(tender, day);
     return 'file' in made ? ownImage(made.file) : fromLibrary(libraryImage(tender), made.fallback);
   };
@@ -223,8 +255,9 @@ export function createDayPosts(options: DayPostsOptions): DayPosts {
           passed.add(tender.id);
           continue;
         }
-        // No image is asked of the API for a post that cannot show its text (ADR-026): its fit, and its story's, is tried first.
-        if (images.ready()) {
+        // No image is asked of the API for a post that cannot show its text (ADR-026): its fit, and its story's, is tried
+        // first. A whole AI image needs it too: the template is its fallback.
+        if (asks()) {
           await browser.render(feedHtml(tender, { image: null, design: look.design }));
           await browser.render(storyHtml(tender, { image: null, design: look.design }), STORY_SIZE);
         }
@@ -359,7 +392,11 @@ export function createDayPosts(options: DayPostsOptions): DayPosts {
 
     // All of the day's posts, their designs and the mark that it is done, or none of them (RV63-01).
     db.transaction(() => {
-      ready.forEach((post, i) => designs.record(post.image, kept[i]!.design, 'tender', true, posts.create(post, 'idea')));
+      // A whole AI image takes no design: its post is a look of its own (ADR-061).
+      ready.forEach((post, i) => {
+        const id = posts.create(post, 'idea');
+        if (!kept[i]!.full) designs.record(post.image, kept[i]!.design, 'tender', true, id);
+      });
       if (digest) posts.create(digest, 'idea');
       markPrepared.run(day, now().toISOString(), ready.length + (digest ? 1 : 0));
     })();
@@ -397,6 +434,16 @@ export function createDayPosts(options: DayPostsOptions): DayPosts {
   const dayOf = (post: Post) => post.targets[0]?.at.slice(0, 10) ?? inCairo(now()).day;
   /** A swap or a new image keeps the post's design, after the admin's own image too (RV63-02); a post made before CNT-15 takes the next one */
   const lookOf = (post: Post): Look => ({ design: designs.ofPost(post) ?? designs.next('tender'), post: post.id });
+  /**
+   * The board's and the bot's note on what made the post's image (CNT-16): the template in place of the AI's image and
+   * why (ADR-026), else its mode; null for an image made before CNT-16 from the AI
+   */
+  const imageNote = (post: Post): { text: string; strong?: boolean } | null => {
+    const row = renderedAs.get(post.image) as { fallback: Fallback | null; image_mode: ImageMode | null } | undefined;
+    if (row?.fallback) return { text: `🖼️ ${FALLBACK_NOTES[row.fallback]}` };
+    if (!row?.image_mode) return null;
+    return row.image_mode === 'full' ? { text: MODE_NOTES.full, strong: true } : { text: MODE_NOTES[row.image_mode] };
+  };
   /** The board's and the bot's name of the post's design; null for a post made before CNT-15 */
   const designName = (post: Post): string | null => {
     const design = designs.of(post.image);
@@ -421,21 +468,21 @@ export function createDayPosts(options: DayPostsOptions): DayPosts {
         const paid = post.kind === 'paid' ? '🔒 مدفوعة · ' : '';
         const design = designName(post);
         const line = `${tender ? `${paid}مناقصة ${tender.id} · ${tender.sector ?? 'من غير قطاع'}: ${tender.title}` : `${paid}بوست ${post.id}`}${design ? ` · 🎨 ${design}` : ''}`;
-        // A library image in place of a generated one is named, with why (ADR-026).
-        const fallback = (renderedAs.get(post.image) as { fallback: Fallback | null } | undefined)?.fallback;
-        return fallback ? `${line} · 🖼️ ${FALLBACK_NOTES[fallback]}` : line;
+        // What made the image (CNT-16), and a library image in place of a generated one with why (ADR-026).
+        const note = imageNote(post);
+        return note ? `${line} · ${note.text}` : line;
       },
       // The same, apart for the board (FIX-07): free or paid, the number, the sector and the city over the title.
       headline(post) {
         const tender = tenderOf(post);
         if (!tender) return null;
-        const fallback = (renderedAs.get(post.image) as { fallback: Fallback | null } | undefined)?.fallback;
+        const note = imageNote(post);
         const tags = [
           post.kind === 'paid' ? { text: '🔒 مدفوعة', strong: true } : { text: 'مجانية' },
           { text: `مناقصة ${tender.id}` },
           ...[tender.sector, tender.city].filter((t): t is string => Boolean(t)).map((text) => ({ text })),
           ...[designName(post)].filter((t): t is string => Boolean(t)).map((name) => ({ text: `🎨 ${name}` })),
-          ...(fallback ? [{ text: `🖼️ ${FALLBACK_NOTES[fallback]}` }] : []),
+          ...(note ? [note] : []),
         ];
         return { title: tender.title, tags };
       },
@@ -449,14 +496,14 @@ export function createDayPosts(options: DayPostsOptions): DayPosts {
           const day = dayOf(post);
           // A new image is paid for only once the browser is open, so none is lost when it cannot be (RV23-02); one
           // made and left unshown is used by the next ask (RV23-01). With no API to ask, the picture costs nothing and
-          // is chosen first: with no other library image, no browser is opened.
+          // is chosen first: with no other library image, no browser is opened. With `template` the API is never asked.
           const choose = async (): Promise<Picture | null> => {
-            const made = await generated(tender, day);
+            const made = imageMode === 'template' ? { fallback: null } : await generated(tender, day);
             if ('file' in made) return ownImage(made.file);
             const image = libraryImage(tender, drawn.library_image);
             return image === null || image === drawn.library_image ? null : fromLibrary(image, made.fallback);
           };
-          const free = !images.ready() && !unshown.has(tender.id);
+          const free = !asks() && !unshown.has(tender.id);
           const chosen = free ? await choose() : undefined;
           if (chosen === null) return null;
           const browser = await renderer();

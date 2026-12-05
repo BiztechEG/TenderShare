@@ -343,21 +343,28 @@ Assumption: the call to comment is an invitation the admin answers by hand for n
 - 2026-12-05 [fix] Review batch 63: a tender post's design is taken only in the transaction that saves the post, with its `post_id`, so a day refused or stopped moves no turn (RV63-01); a post keeps its design after the admin's own image, through its last recorded design (`ofPost`), and a swap after it takes the same (RV63-02); with `rotate` a day's tender posts take the designs by their place in the day from a first that moves on each day, so LinkedIn's and WhatsApp's one post and each hour get every design over three days (RV63-03, `ofSlot`); text breaks only between words, a word too wide is made smaller or the post refused, and an archive's sector name is cut with "…" (RV63-04, RV22-03); the educational caption asks a question on Facebook, Instagram and LinkedIn (RV63-05); the "full-details" lesson no longer says "المشترك" and a test checks every lesson's caption and image (RV63-06). A second report of the same batch: a site address too long for its line refuses the post rather than leave it (RV63-04, second report); the archive's short link stays EXT-05's (RV63-07). Tests in `test/designs.test.ts`, `test/day-posts.test.ts`, `test/feed.test.ts`, `test/lesson-post.test.ts`; checks pass
 
 ## CNT-16 · The post image's mode as a setting: all AI, AI scene, or the template
-> status: todo | priority: P2 | layer: core | size: M | phase: 6 | depends: CNT-15
+> status: review | priority: P2 | layer: core | size: M | phase: 6 | depends: CNT-15
 
 The supervisor on 2026-12-04 (S18): since the image is already made with AI (CNT-09), it could make the whole image, the current system staying for when AI is off or unavailable; a setting, so it can be changed if the AI writes something wrong, as the admin reviews every post anyway (ADR-059).
 
-- [ ] `IMAGE_MODE`: `full` (the AI makes the whole image, its text included, from the post's API values), `scene` (the AI makes the scene, the template writes the text), `template` (the template with a library image)
-- [ ] AI off, failing or over `OPENAI_IMAGES_PER_DAY`: the template with a library image, and the board says so (ADR-026)
-- [ ] The board shows which mode made each image, so the admin checks an AI-written image's text before approving
-- [ ] Feed and story; the story's own size and safe areas
-- [ ] Tests per mode and for each fallback (CNT-16)
+- [x] `IMAGE_MODE`: `full` (the AI makes the whole image, its text included, from the post's API values), `scene` (the AI makes the scene, the template writes the text), `template` (the template with a library image)
+- [x] AI off, failing or over `OPENAI_IMAGES_PER_DAY`: the template with a library image, and the board says so (ADR-026)
+- [x] The board shows which mode made each image, so the admin checks an AI-written image's text before approving
+- [x] Feed and story; the story's own size and safe areas
+- [x] Tests per mode and for each fallback (CNT-16)
 
 Assumption: the default is `scene`, as it keeps the numbers exact; to confirm with the samples.
 
 #### Log
 - 2026-12-04 [created] From the supervisor's conversation (S18)
 - 2026-12-04 [decision] ADR-059: the image and the caption modes are settings; an AI-written text is checked by the admin's review; the templates are the fallback
+- 2026-12-05 [start] In the worktree ../TenderShare-CNT-16 on branch CNT-16-image-mode, on top of CNT-15 (the live folder stays on main)
+- 2026-12-05 [note] Full mode: one 1024×1536 portrait serves both sizes; the post cuts it to 4:5, the story shows it whole on navy; the prompt keeps the text an eighth of the height from the top and bottom and leaves the top-right corner empty for the program's logo. Its texts are the design's own (the title cut at a word to 90 characters, the city, the deadline, the site); the entity, deposit and booklet are never sent. The design is still fit-checked before an image is paid for, as it is the fallback
+- 2026-12-05 [note] Scene posts now say "🤖 مشهد AI" on the board and in the bot, so every image names what made it; a full image's tag is shown strong, as its text must be read before approving
+- 2026-12-05 [done] `IMAGE_MODE` (full, scene default, template) in config.ts and .env.example; full prompt and portrait size in generated-images.ts, `templates/full.html` and `fullHtml` in feed.ts; day-posts.ts picks by mode, falls back to the template, saves `rendered_images.image_mode` (schema step 11) and shows the mode notes; overview.md updated. Tests: config, generated-images, feed, day-posts (5 new mode tests), daily-fetch; 1003 pass. To test: set `IMAGE_MODE=template` and run a day (no OpenAI call, "🖼️ القالب بصورة من المكتبة" on the board); `IMAGE_MODE=full` with a key makes `<id>-full.jpg` and shows "⚠️ الصورة كلها AI…"
+- 2026-12-05 [note] Paid sample of full mode (2 images, about $0.10, `data/samples/full/`): the AI wrote every Arabic text right, but the feed's crop cut the site and a long title's deadline, as the AI did not keep the eighth from the edges; found again by review batch 65 (RV65-04)
+- 2026-12-05 [decision] ADR-061: a whole AI image records no design A, B or C; the board shows only its AI note; CNT-18 compares it as a look of its own (RV65-01)
+- 2026-12-05 [fix] Review batch 65: a full image is shown whole, never cut, in the post and in the story's safe area, the logo on its top-right corner (RV65-04); one that does not load gives the post its design with a library image, `failed`, in the day's posts and on new image, not passing the tender over (RV65-02); older images take their mode from what they show in step 11 (RV65-03); no design recorded for a full image (RV65-01, ADR-061). Files: `templates/full.html`, `src/tenders/day-posts.ts`, `src/tenders/db/steps.ts`, `test/day-posts.test.ts`, `test/feed.test.ts`. Test: `npx vitest run test/day-posts.test.ts test/feed.test.ts`; the samples `data/samples/full/*-v2*.png`
 
 ## CNT-17 · The caption's mode as a setting: written by AI, or the templates
 > status: todo | priority: P2 | layer: core | size: M | phase: 6 | depends: CNT-15
@@ -381,7 +388,7 @@ Assumption: the same OpenAI key as the images (`OPENAI_API_KEY`), a text model c
 
 The supervisor on 2026-12-04 (S18): the three directions are taken in turn and the best is found by the clicks on the posts' short links (ADR-060).
 
-- [ ] Each published post's design is known by its tender (CNT-15 records it)
+- [ ] Each published post's design is known by its tender (CNT-15 records it); one with the AI's whole image counts as a look of its own (ADR-061)
 - [ ] The weekly report (EXT-02) shows the clicks per design over the week, from EXT-06's clicks per tender, with the number of posts of each, so a design with fewer posts is not judged by its total
 - [ ] Tests (CNT-18)
 
@@ -390,3 +397,4 @@ Assumption: a few weeks of posts are needed before a difference means something;
 #### Log
 - 2026-12-04 [created] From the supervisor's conversation (S18)
 - 2026-12-04 [decision] ADR-060: the designs are compared by link clicks from EXT-06
+- 2026-12-05 [decision] ADR-061: a post with the AI's whole image has no design; it is compared as a look of its own, from `rendered_images.image_mode`

@@ -6,8 +6,13 @@ import { type Db, openDatabase, runSchemaSteps } from '../src/engine/db/database
 import { ENGINE_SCHEMA } from '../src/engine/db/steps.ts';
 import type { Logger } from '../src/engine/logger.ts';
 import { TENDERS_SCHEMA } from '../src/tenders/db/steps.ts';
+import { HiddenFieldsError } from '../src/tenders/content/caption.ts';
 import {
   createGeneratedImages,
+  cutAtWord,
+  FULL_HOOK_MAX,
+  FULL_IMAGE_SIZE,
+  fullImagePrompt,
   IMAGE_STYLE,
   type ImageApi,
   ImageApiError,
@@ -77,6 +82,46 @@ function fakeOpenAi(answer: () => Response | Promise<Response>) {
 }
 const imageAnswer = (image: Buffer = JPG) => new Response(JSON.stringify({ data: [{ b64_json: image.toString('base64') }] }), { status: 200 });
 
+describe('CNT-16 the whole image prompt (ADR-059)', () => {
+  const example = tender({
+    id: 7,
+    title: 'توريد 500 طن أسمنت',
+    category: 'مواد بناء',
+    sector: 'المقاولات',
+    city: 'أسيوط',
+    deadline: '2026-12-15',
+    entity: 'الهيئة العامة للأبنية',
+    public_url: 'https://www.tenderegypt.test/s/7',
+  });
+
+  it("CNT-16: asks for the post's text exactly as the design shows it, from the API's values, its numbers included", () => {
+    const prompt = fullImagePrompt(example);
+    expect(prompt).toContain('«توريد 500 طن أسمنت»');
+    expect(prompt).toContain('«المحافظة: أسيوط»');
+    expect(prompt).toContain('«آخر موعد: الثلاثاء 15 ديسمبر»');
+    expect(prompt).toContain('«www.tenderegypt.test»');
+    // The scene is described without the numbers, for its meaning only.
+    expect(prompt).toContain('(in Arabic, for its meaning: توريد طن أسمنت، مواد بناء، المقاولات)');
+    expect(prompt).toContain('Write no other word, letter or number.');
+    expect(prompt).toContain('leave the top-right corner empty');
+  });
+
+  it("CNT-16: never carries the entity, the deposit, the booklet's price or the details; a city left out is not asked for", () => {
+    const prompt = fullImagePrompt({ ...example, city: null, deposit: { amount: 12345, currency: 'جنيه' }, document_price: { amount: 678, currency: 'جنيه' }, details: 'تفاصيل سرية' });
+    for (const hidden of ['الهيئة العامة للأبنية', '12,345', '12345', '678', 'تفاصيل سرية', 'المحافظة']) expect(prompt).not.toContain(hidden);
+  });
+
+  it('CNT-16: cuts a long title at a word, and refuses a paid teaser that came with a field only subscribers see', () => {
+    const long = 'توريد وتركيب وتشغيل وصيانة محطة معالجة مياه الصرف الصحي بقرية الرياينة مركز أبو تيج محافظة أسيوط شاملة الأعمال المدنية';
+    const hook = /«([^»]+)»/u.exec(fullImagePrompt({ ...example, title: long }).split('large and bold: ')[1]!)![1]!;
+    expect(hook.length).toBeLessThanOrEqual(FULL_HOOK_MAX);
+    expect(hook.endsWith('…')).toBe(true);
+    expect(long.startsWith(hook.slice(0, -1))).toBe(true);
+    expect(cutAtWord('قصير', 10)).toBe('قصير');
+    expect(() => fullImagePrompt(paidTender({ id: 8, deposit: { amount: 1, currency: 'جنيه' } }))).toThrow(HiddenFieldsError);
+  });
+});
+
 describe('CNT-09 the OpenAI image API', () => {
   it('asks for one landscape JPEG with the model and quality, the key only in the Authorization header', async () => {
     const { requests, fetchFn } = fakeOpenAi(() => imageAnswer());
@@ -89,6 +134,12 @@ describe('CNT-09 the OpenAI image API', () => {
     expect(new Headers(init.headers).get('Authorization')).toBe(`Bearer ${KEY}`);
     expect(JSON.parse(init.body as string)).toEqual({ model: 'gpt-image-2', prompt: 'a prompt', size: '1536x1024', quality: 'medium', n: 1, output_format: 'jpeg' });
     expect(init.body as string).not.toContain(KEY);
+  });
+
+  it('CNT-16: asks for a portrait image when given its size', async () => {
+    const { requests, fetchFn } = fakeOpenAi(() => imageAnswer());
+    await openAiImages({ apiKey: KEY, model: 'gpt-image-2', quality: 'medium', fetchFn }).generate('a prompt', FULL_IMAGE_SIZE);
+    expect(JSON.parse(requests[0]!.init.body as string)).toMatchObject({ size: '1024x1536' });
   });
 
   it('refuses an answer that is an error, has no image, or is not an image; never repeating the key', async () => {
@@ -161,6 +212,17 @@ describe('CNT-09 the daily cap and the fallback (ADR-026)', () => {
       { day: '2026-11-28', tender_id: 7 },
       { day: '2026-11-28', tender_id: 7 },
     ]);
+  });
+
+  it("CNT-16: makes a whole post's image from its own prompt, portrait, in a file of its own; it counts in the same cap", async () => {
+    const asked: [string, string | undefined][] = [];
+    const { images, dataDir, db } = setup({ api: { generate: async (prompt, size) => (asked.push([prompt, size]), JPG) }, perDay: 2 });
+    const t = tender({ id: 7 });
+    expect(await images.make(t, '2026-11-28', 'full')).toEqual({ file: path.join(dataDir, 'images', '2026-11-28', 'generated', '7-full.jpg') });
+    expect(await images.make(t, '2026-11-28')).toEqual({ file: path.join(dataDir, 'images', '2026-11-28', 'generated', '7.jpg') });
+    expect(asked).toEqual([[fullImagePrompt(t), FULL_IMAGE_SIZE], [imagePrompt(t), undefined]]);
+    expect(await images.make(t, '2026-11-28', 'full')).toEqual({ fallback: 'cap' });
+    expect(db.prepare('SELECT COUNT(*) AS n FROM generated_images').get()).toEqual({ n: 2 });
   });
 
   it('is off without a key', async () => {

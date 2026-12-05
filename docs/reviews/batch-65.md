@@ -1,0 +1,18 @@
+# مراجعة: الدفعة 65
+
+المراجعة بالقراءة فقط للـ diff والكود والاختبارات؛ من غير تعديل ملفات أو تشغيل builds أو tests.
+
+| # | الخطورة | المكان | الملاحظة | الدليل | الاقتراح |
+|---|---|---|---|---|---|
+| RV65-01 | متوسطة | `src/tenders/day-posts.ts:177,189`؛ `src/tenders/render/generated-images.ts:81,228` | وضع `full` بيتجاهل التصميم A/B/C، لكن بيسجّل التصميم المختار ويعرضه على البورد. مثلًا `POST_DESIGN=B` مش بيطلب تصميم التقويم من AI. ده بيخالف ADR-060، وبيخلّي مقارنة clicks حسب التصميم في CNT-18 مبنية على تصنيف مش مطابق للصورة. | `fullImagePrompt(tender: Tender)` مش بياخد design؛ العرض بيستدعي `fullHtml(full, false)`، وبعده بيتسجل `designs.record(file, look.design, 'tender', false, look.post)`. والقالب نفسه بيقول: `"the same for every design"`. | مرّر اتجاه التصميم للـ prompt واحتفظ بيه في swap وnew image. اختبر إن A/B/C بتنتج تعليمات مختلفة فعلًا، وإن التصميم المسجل مطابق لها. |
+| RV65-02 | متوسطة | `src/tenders/render/generated-images.ts:166`؛ `templates/full.html:30`؛ `src/tenders/day-posts.ts:254–257` | صورة AI تالفة لكن بادئة بـ JPEG/PNG/WebP header بتعدّي فحص الـ API، وبعدها المتصفح بيرفضها. في التحضير وswap، المناقصة بتتخطى بدل fallback للقالب؛ وفي new image الخطأ بيطلع من العملية. ده مسار فشل مش متغطّي بالـ fallback المطلوب في ADR-059. | فحص الاستجابة هو `if (extension(image) === null)`؛ القالب بيرجع `"the AI's image did not load"`؛ ومع `RenderError` بيتنفذ `passed.add(tender.id)`. | عند فشل تحميل الصورة المولدة، ارجع لنفس المناقصة بقالب وصورة مكتبة، وسجّل `fallback: 'failed'`. أضف integration test لصورة فيها header صحيح ومحتوى تالف، يشمل التحضير وnew image. |
+| RV65-03 | منخفضة | `src/tenders/db/steps.ts:160–164`؛ `src/tenders/day-posts.ts:426–428` | بعد الترقية، صور AI القديمة بتفضل من غير mode على البورد، حتى لو بوستاتها لسه مستنية الموافقة. الـ migration بيترك `image_mode` بقيمة `NULL`، والعرض بيخفي الملاحظة، رغم إن `generated_image` الموجود يحدد إنها `scene`. معيار الكارت بيطلب إظهار mode لكل صورة. | الـ migration بيضيف العمود فقط: `ALTER TABLE rendered_images ADD COLUMN image_mode TEXT`؛ والعرض: `if (!row?.image_mode) return null;`. | استنتج mode للسجلات القديمة من `generated_image` أو اعمل backfill. اختبر الترقية من step 10 بسجلات صور موجودة، وتأكد من حفظها وظهور mode بعد الترقية. |
+| RV65-04 | منخفضة | `test/feed.test.ts:168–173`؛ `docs/board/cards/11-cnt.md:353,364` | اختبار الـ full story بيتأكد من حجم ملف PNG فقط، مش من عرض الصورة كاملة أو الـ safe areas. حذف قواعد تموضع الـ story يفضل ينجّح فحص الحجم لأن الـ viewport نفسه ثابت. وخطوات الاختبار اليدوي في الكارت مش بتطلب فحص الـ safe areas، فالمعيار ده ناقص التغطية المطلوبة في `docs/testing.md` §2. | الـ assertion هو `expect(size((await renderer.render(fullHtml(image, true), STORY_SIZE)).png)).toEqual(STORY_SIZE)`؛ بينما المعيار: `"Feed and story; the story's own size and safe areas"`. | أضف فحص geometry للـ frame والـ logo وتحويل حدود النص المحددة في الـ prompt إلى إحداثيات الـ story، وخطوة يدوية واضحة لمراجعة النص الفعلي في عينة AI. |
+
+## ما يبدو سليمًا
+
+- `IMAGE_MODE` افتراضيه `scene`، والقيم غير المدعومة مرفوضة.
+- النص المطلوب كتابته في الصورة بياخد العنوان والمدينة والتاريخ والموقع من قيم الـ API؛ والحقول المخفية للـ paid teaser بتترفض.
+- حالات غياب المفتاح وفشل طلب الـ API والوصول للحد اليومي ليها fallback واختبارات واضحة.
+- الـ full feed والـ story بيستخدموا طلب AI واحد، محسوب مرة واحدة في الحد اليومي.
+- الـ diff مافيهوش تعديل داخل `src/engine` يضيف imports خارج حدوده.
