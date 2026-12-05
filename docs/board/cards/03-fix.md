@@ -245,7 +245,7 @@ The supervisor chose a reload inside the same attempt (ADR-055).
 - 2026-12-04 [approved] the supervisor, in the session; merged as pull request #63 (squash)
 
 ## FIX-12 · The program tests that start main time out under load
-> status: todo | priority: P3 | layer: infra | size: S | phase: 6 | depends: FIX-08
+> status: review | priority: P3 | layer: infra | size: S | phase: 6 | depends: FIX-08
 
 Seen several times since FIX-08 (last on 2026-12-05): under the full `run-checks.mjs` load, `test/program.test.ts`
 fails now and then with Vitest's "Test timed out in 5000ms" on "a database that cannot be opened" (FIX-08) or "a
@@ -254,11 +254,13 @@ DATA_DIR that is a file" (RV11-02), and passes when run alone. Likely cause: bot
 machine fails the test before main has answered. A flaky check hides real failures and costs a rerun before each pull
 request.
 
-- [ ] The cause is confirmed (a slow run reproduced, or the time main takes measured under the full suite's load)
-- [ ] Each test that starts main has a time limit above the spawn's own, or the spawn is made so a slow start cannot
+- [x] The cause is confirmed (a slow run reproduced, or the time main takes measured under the full suite's load)
+- [x] Each test that starts main has a time limit above the spawn's own, or the spawn is made so a slow start cannot
   fail the test; no other test's limit is raised
-- [ ] Main still has to answer: a main that hangs fails the test with a clear reason, not a silent wait
-- [ ] `run-checks.mjs` passes several times in a row with no timeout in `test/program.test.ts`
+- [x] Main still has to answer: a main that hangs fails the test with a clear reason, not a silent wait
+- [x] `run-checks.mjs` passes several times in a row with no timeout in `test/program.test.ts`
 
 #### Log
 - 2026-12-05 [created] From NEXT.md: `test/program.test.ts` times out now and then under `run-checks.mjs` (5 s) and passes alone
+- 2026-12-05 [start] In a worktree from `main` `4acefb6`, branch `FIX-12-main-test-timeout`
+- 2026-12-05 [done] Cause confirmed: the two tests take about 1 s alone and 3 to 4 s under the full suite against Vitest's 5 s, and with every core busy (24 busy loops on 12 cores) both failed with "Test timed out in 5000ms" (main took 14 to 17 s). `test/program.test.ts`: `MAIN_LIMIT_MS` (30 s) for main's spawn, the ENV-05 describe's own limit 10 s above it, and `exited()`, which fails a child killed at its limit with that limit and its stderr named (test "FIX-12"). After it, the same load passes (about 12 s each) and `run-checks.mjs` passed three times in a row. Test: `npx vitest run test/program.test.ts -t "ENV-05 main logs"`
