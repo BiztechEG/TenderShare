@@ -1,0 +1,11 @@
+Batch 70 (small): card CNT-18, the weekly report compares the designs by their clicks (ADR-060, ADR-061, ADR-063, ADR-064 new).
+Diff: tools/review/logs/batch-70.diff = `git diff main...CNT-18-design-clicks` (commit 38ade47).
+Code: src/tenders/weekly-report.ts (`Look`, `lookLines`, `lookOf` in createWeeklyReport, `buildReport`'s new `lookOf` argument).
+Context to read, not changed: src/tenders/render/designs.ts (post_designs), src/tenders/day-posts.ts (rendered_images.image_mode,
+the digest's tenders), src/tenders/db/steps.ts (steps 10, 11), src/engine/posts/posts.ts (publishedBetween).
+Look for: a post counted under the wrong look (full image, fallback image, a new image or swap, the admin's own image, stories);
+a click counted twice or for the wrong post (a tender in two posts, a platform the post did not go out on, a post published over
+two weeks); the Telegram digest rule of ADR-064 applied too widely or too narrowly; the clicks per post rounding; the section
+shown or hidden in the wrong cases; anything in the report that changed for weeks with no designs.
+Tests: test/weekly-report.test.ts ("CNT-18"). Look for tests that would pass without the code.
+Skip docs wording. Never open .env. Run no builds or tests.

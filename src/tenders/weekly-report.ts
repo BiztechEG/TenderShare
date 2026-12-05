@@ -142,9 +142,10 @@ function lookLines(published: readonly { post: Post; target: Target }[], lookOf:
     const sum = byLook.get(look) ?? { posts: 0, clicks: 0 };
     sum.posts += 1;
     for (const row of answer.rows) {
-      if (String(row.id) !== tender || !platforms.has(row.platform)) continue;
+      if (String(row.id) !== tender) continue;
+      // The digest's tender: its Telegram clicks go on the digest's line, whether or not the post went out there (RV70-01).
       if (row.platform === 'telegram' && inDigest.has(tender)) digestClicks += row.clicks;
-      else sum.clicks += row.clicks;
+      else if (platforms.has(row.platform)) sum.clicks += row.clicks;
     }
     byLook.set(look, sum);
   }

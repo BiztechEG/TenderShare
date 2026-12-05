@@ -339,6 +339,28 @@ describe('CNT-18 weekly report: the clicks per design', () => {
     expect(told[1]!.split('\n').slice(-1)).toEqual([NO_CLICKS_LINE]);
   });
 
+  /** A tender post as buildReport takes it, published on one platform */
+  const sent = (id: number, image: string, platform = 'facebook', kind = 'free', tenderId = id) => ({
+    post: { id, kind, image, items: [{ kind: 'tender', id: String(tenderId) }] } as unknown as Post,
+    target: { platform, format: 'feed' } as unknown as Target,
+  });
+  const week = { from: '2026-11-29', until: '2026-12-05' };
+  const answered = (rows: ClickRow[]): ClicksAnswer => ({ rows, meta: { system: 'legacy', generated_at: '2026-12-06T10:00:00+02:00' } });
+  const HEADER = 'الكليكات حسب شكل البوست (بوستات المناقصات اللي اتنشرت الأسبوع ده، وكليكاتها في الأسبوع):';
+
+  it('RV70-01: a digest tender whose post did not go out on Telegram still has its Telegram clicks on the digest line', () => {
+    const published = [sent(1, 'a1.png', 'facebook'), sent(2, '', 'telegram', 'digest', 1)];
+    const rows = [click(1, null, 'facebook', 'free', 2, 0), click(1, null, 'telegram', 'free', 3, 0)];
+    const text = buildReport(week, published, () => null, (image) => (image === 'a1.png' ? 'a' : 'other'), answered(rows));
+    expect(text.split('\n').slice(-3)).toEqual([HEADER, '• تصميم A: 1 بوست، 2 كليك (2 للبوست)', 'وكليكات تليجرام على مناقصات كانت كمان في ملخص 09:00 (مش محسوبة للتصميمات): 3']);
+  });
+
+  it('RV70-02: a week whose only look is the whole AI image shows it; clicks per post are rounded to one decimal', () => {
+    const published = [sent(1, 'f1.png'), sent(2, 'f2.png'), sent(3, 'f3.png')];
+    const rows = [click(1, null, 'facebook', 'free', 3, 0), click(2, null, 'facebook', 'free', 2, 0)];
+    expect(buildReport(week, published, () => null, () => 'full', answered(rows)).split('\n').slice(-2)).toEqual([HEADER, '• صورة AI كاملة: 3 بوست، 5 كليك (1.7 للبوست)']);
+  });
+
   it('CNT-18: a week with posts of a design and no clicks still shows them, with none per post', () => {
     const post = (id: number, image: string) => ({ id, kind: 'free', image, items: [{ kind: 'tender', id: String(id) }] }) as unknown as Post;
     const target = { platform: 'facebook', format: 'feed' } as unknown as Target;

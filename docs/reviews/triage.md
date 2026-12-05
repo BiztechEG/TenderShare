@@ -75,6 +75,7 @@
 | 67 | CNT-17, re-review of batch 66's fixes (`git diff 79280cd 636210a`) | Codex (default model), on the second account (`CODEX_HOME=~/.codex-work`) | triaged: 6 accepted and fixed |
 | 68 | EXT-06 (branch `EXT-06-clicks-api`, PR #69, commit `6ba4c7f`; old site `00c7a1e`, new site `28b7523e`) | Codex (default model), on the second account (`CODEX_HOME=~/.codex-work`: the first one's 5-hour limit was used up) | triaged: 1 accepted and fixed |
 | 69 | SRC-09 (branch `SRC-09-archive-sector-count`, PR #70, commit `e398272`; old site `b957099`, new site `1ef540bc`) | Codex (default model), on the first account (default `CODEX_HOME`) | triaged: 3 accepted and fixed |
+| 70 | CNT-18 (branch `CNT-18-design-clicks`, PR #71, commit `38ade47`) | Codex (default model), on the first account (default `CODEX_HOME`) | triaged: 2 accepted and fixed |
 
 <!-- One section per batch:
 
@@ -841,3 +842,10 @@ The batch ran twice at 01:00 by mistake, once from the live folder and once from
 | RV69-01 | accepted and fixed | True: any gap of one sector was allowed up to 2026-10-16, even when both systems listed office supplies and computers, so neither could have vanished or appeared. A gap is now allowed only when the lists allow ADR-011's moves: one fewer when the new system no longer lists office supplies (and the legacy one may have it and the new one computers), one more when the legacy one does not list computers (and the new one may have it); a list shorter than five is every sector. Tests: both directions allowed, the same lists refused, a short legacy list without office supplies refused (RV69-01) |
 | RV69-02 | accepted and fixed | True: the reader checked the listed sectors' sum and `sector_count` against `tender_count` apart, so 21 sectors with the five listed taking all 50 tenders passed. It now refuses `sum + (sector_count − listed) > tender_count` (each sector not listed has a tender); this replaces the weaker `sector_count > tender_count` check, which it covers. Tests: 0 tenders left, one sector too many, and the exact edge read (RV69-02) |
 | RV69-03 | accepted and fixed | True: with every name left out of the alt text for length, the count of the day's sectors went with them. The alt text now says "في 21 قطاع" (قطاع واحد، قطاعين، 3–10 قطاعات) in their place. Test: names too long for 1, 2, 7 and 21 sectors (RV69-03) |
+
+## Batch 70: CNT-18, the designs compared by their clicks in the weekly report
+
+| Finding | Verdict | What was done |
+|---|---|---|
+| RV70-01 | accepted and fixed | True: a Telegram click on a digest tender was dropped before the digest line when the tender's own post did not go out on Telegram, while ADR-064 gives every such click on one line. The Telegram clicks of a compared post's tender that was in the week's digest now go on the digest line whatever the post's platforms; the platform rule applies to the looks only. Test: a Facebook post whose tender was in the digest (RV70-01), failing before the fix |
+| RV70-02 | accepted and fixed | True: no test had a week whose only look is the whole AI image, and 5 / 2 needs no rounding. Test: three full images with 5 clicks show "1.7 للبوست" (RV70-02) |
