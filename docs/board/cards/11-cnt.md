@@ -362,6 +362,9 @@ Assumption: the default is `scene`, as it keeps the numbers exact; to confirm wi
 - 2026-12-05 [note] Full mode: one 1024×1536 portrait serves both sizes; the post cuts it to 4:5, the story shows it whole on navy; the prompt keeps the text an eighth of the height from the top and bottom and leaves the top-right corner empty for the program's logo. Its texts are the design's own (the title cut at a word to 90 characters, the city, the deadline, the site); the entity, deposit and booklet are never sent. The design is still fit-checked before an image is paid for, as it is the fallback
 - 2026-12-05 [note] Scene posts now say "🤖 مشهد AI" on the board and in the bot, so every image names what made it; a full image's tag is shown strong, as its text must be read before approving
 - 2026-12-05 [done] `IMAGE_MODE` (full, scene default, template) in config.ts and .env.example; full prompt and portrait size in generated-images.ts, `templates/full.html` and `fullHtml` in feed.ts; day-posts.ts picks by mode, falls back to the template, saves `rendered_images.image_mode` (schema step 11) and shows the mode notes; overview.md updated. Tests: config, generated-images, feed, day-posts (5 new mode tests), daily-fetch; 1003 pass. To test: set `IMAGE_MODE=template` and run a day (no OpenAI call, "🖼️ القالب بصورة من المكتبة" on the board); `IMAGE_MODE=full` with a key makes `<id>-full.jpg` and shows "⚠️ الصورة كلها AI…"
+- 2026-12-05 [note] Paid sample of full mode (2 images, about $0.10, `data/samples/full/`): the AI wrote every Arabic text right, but the feed's crop cut the site and a long title's deadline, as the AI did not keep the eighth from the edges; found again by review batch 65 (RV65-04)
+- 2026-12-05 [decision] ADR-061: a whole AI image records no design A, B or C; the board shows only its AI note; CNT-18 compares it as a look of its own (RV65-01)
+- 2026-12-05 [fix] Review batch 65: a full image is shown whole, never cut, in the post and in the story's safe area, the logo on its top-right corner (RV65-04); one that does not load gives the post its design with a library image, `failed`, in the day's posts and on new image, not passing the tender over (RV65-02); older images take their mode from what they show in step 11 (RV65-03); no design recorded for a full image (RV65-01, ADR-061). Files: `templates/full.html`, `src/tenders/day-posts.ts`, `src/tenders/db/steps.ts`, `test/day-posts.test.ts`, `test/feed.test.ts`. Test: `npx vitest run test/day-posts.test.ts test/feed.test.ts`; the samples `data/samples/full/*-v2*.png`
 
 ## CNT-17 · The caption's mode as a setting: written by AI, or the templates
 > status: todo | priority: P2 | layer: core | size: M | phase: 6 | depends: CNT-15
@@ -385,7 +388,7 @@ Assumption: the same OpenAI key as the images (`OPENAI_API_KEY`), a text model c
 
 The supervisor on 2026-12-04 (S18): the three directions are taken in turn and the best is found by the clicks on the posts' short links (ADR-060).
 
-- [ ] Each published post's design is known by its tender (CNT-15 records it)
+- [ ] Each published post's design is known by its tender (CNT-15 records it); one with the AI's whole image counts as a look of its own (ADR-061)
 - [ ] The weekly report (EXT-02) shows the clicks per design over the week, from EXT-06's clicks per tender, with the number of posts of each, so a design with fewer posts is not judged by its total
 - [ ] Tests (CNT-18)
 
@@ -394,3 +397,4 @@ Assumption: a few weeks of posts are needed before a difference means something;
 #### Log
 - 2026-12-04 [created] From the supervisor's conversation (S18)
 - 2026-12-04 [decision] ADR-060: the designs are compared by link clicks from EXT-06
+- 2026-12-05 [decision] ADR-061: a post with the AI's whole image has no design; it is compared as a look of its own, from `rendered_images.image_mode`

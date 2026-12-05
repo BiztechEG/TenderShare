@@ -945,8 +945,8 @@ describe('CNT-16 the image mode (ADR-059)', () => {
     expect(pages[3]).toContain('class="story"');
     expect(pages[2]).toContain(`data:image/jpeg;base64,${readFileSync(files[0]!).toString('base64')}`);
     expect(db.prepare('SELECT COUNT(*) AS n FROM image_usage').get()).toEqual({ n: 0 });
-    // The admin is told to check the AI's words and numbers before approving.
-    expect(day.actions.describe!(posts.list()[0]!)).toBe(`مناقصة 101 · قطاع تجريبي: مناقصة تجريبية 101 · 🎨 تصميم A · ${MODE_NOTES.full}`);
+    // The admin is told to check the AI's words and numbers before approving; no design A, B or C (RV65-01).
+    expect(day.actions.describe!(posts.list()[0]!)).toBe(`مناقصة 101 · قطاع تجريبي: مناقصة تجريبية 101 · ${MODE_NOTES.full}`);
     expect(day.actions.headline!(posts.list()[0]!)!.tags.at(-1)).toEqual({ text: MODE_NOTES.full, strong: true });
   });
 
@@ -990,6 +990,60 @@ describe('CNT-16 the image mode (ADR-059)', () => {
     await day.prepare();
     expect(made().map((m) => m.tender)).toEqual([102, 103, 104]);
     expect(prompts).toHaveLength(3);
+  });
+
+  it('CNT-16 RV65-01: a whole AI image is its own look: no design A, B or C is recorded or shown for it', async () => {
+    const { api } = fakeApi();
+    const { day, posts, db, admin } = setup({ generated: generatedBy(api), imageMode: 'full' });
+    const recorded = () => db.prepare('SELECT COUNT(*) AS n FROM post_designs').get();
+    await day.prepare();
+    expect(recorded()).toEqual({ n: 0 });
+    const first = posts.list()[0]!;
+    expect(day.actions.headline!(first)!.tags.some((t) => t.text.startsWith('🎨'))).toBe(false);
+    await admin.regenerate(first.id, first.revision);
+    expect(recorded()).toEqual({ n: 0 });
+    expect(day.actions.describe!(posts.get(first.id)!)).toBe(`مناقصة 101 · قطاع تجريبي: مناقصة تجريبية 101 · ${MODE_NOTES.full}`);
+  });
+
+  it('CNT-16 RV65-02: a whole AI image that does not load gives its tender the design with a library image, made and on "new image"', async () => {
+    const { api, prompts } = fakeApi();
+    let broken = true;
+    const render: Renderer['render'] = async (html) => {
+      if (broken && frame(html)) throw new RenderError("The post cannot show its text: the AI's image did not load");
+      return { png: Buffer.from('png'), titleLines: 2 };
+    };
+    const { day, posts, db, admin, made } = setup({ generated: generatedBy(api), imageMode: 'full', render });
+    await day.prepare();
+    // Not passed over: the template is the whole image's fallback (ADR-059).
+    expect(made().map((m) => m.tender)).toEqual([101, 102, 103]);
+    expect(shown(db)).toMatchObject([1, 2, 3].map(() => ({ library_image: expect.any(String), generated_image: null, fallback: 'failed', image_mode: 'template' })));
+    const first = posts.list()[0]!;
+    expect(day.actions.describe!(first)).toBe(`مناقصة 101 · قطاع تجريبي: مناقصة تجريبية 101 · 🎨 تصميم A · 🖼️ ${FALLBACK_NOTES.failed}`);
+    // "New image" asks for a new whole image, not the broken one again; it does not load either.
+    await admin.regenerate(first.id, first.revision);
+    expect(prompts).toHaveLength(4);
+    expect(shown(db).at(-1)).toMatchObject({ tender_id: 101, fallback: 'failed', image_mode: 'template' });
+    // Once one loads, the post shows it.
+    broken = false;
+    await admin.regenerate(first.id, posts.get(first.id)!.revision);
+    expect(prompts).toHaveLength(5);
+    expect(shown(db).at(-1)).toMatchObject({ tender_id: 101, fallback: null, image_mode: 'full' });
+  });
+
+  it('CNT-16 RV65-03: an image made before CNT-16 takes its mode from what it shows: the AI scene, or the template', () => {
+    const older = openDatabase(tempDir('older'));
+    cleanup.push(() => older.close());
+    runSchemaSteps(older, [ENGINE_SCHEMA, { ...TENDERS_SCHEMA, steps: TENDERS_SCHEMA.steps.filter((s) => s.step < 11) }]);
+    const add = older.prepare("INSERT INTO rendered_images (file, tender_id, record, library_image, generated_image, fallback, rendered_at) VALUES (?, 1, '{}', ?, ?, ?, 'a')");
+    add.run('scene.png', null, 'generated/1.jpg', null);
+    add.run('library.png', 'general/1.jpg', null, null);
+    add.run('capped.png', 'general/2.jpg', null, 'cap');
+    runSchemaSteps(older, [ENGINE_SCHEMA, TENDERS_SCHEMA]);
+    expect(older.prepare('SELECT file, image_mode FROM rendered_images ORDER BY rowid').all()).toEqual([
+      { file: 'scene.png', image_mode: 'scene' },
+      { file: 'library.png', image_mode: 'template' },
+      { file: 'capped.png', image_mode: 'template' },
+    ]);
   });
 });
 

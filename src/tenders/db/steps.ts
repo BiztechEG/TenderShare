@@ -159,9 +159,10 @@ export const TENDERS_SCHEMA: SchemaOwner = {
       step: 11,
       name: 'rendered_images.image_mode',
       // What made each post image (CNT-16, ADR-059): `full` (all of it by the image API), `scene` (the API's scene under
-      // the design's text) or `template` (the design with a library image, by the setting or as the fallback). Null for
-      // an image made before CNT-16.
-      sql: `ALTER TABLE rendered_images ADD COLUMN image_mode TEXT CHECK (image_mode IN ('full', 'scene', 'template'));`,
+      // the design's text) or `template` (the design with a library image, by the setting or as the fallback). An image
+      // made before CNT-16 takes it from what it shows: the AI's scene, else a library image (RV65-03).
+      sql: `ALTER TABLE rendered_images ADD COLUMN image_mode TEXT CHECK (image_mode IN ('full', 'scene', 'template'));
+      UPDATE rendered_images SET image_mode = CASE WHEN generated_image IS NOT NULL THEN 'scene' ELSE 'template' END;`,
     },
   ],
 };

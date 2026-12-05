@@ -1,0 +1,6 @@
+Batch 65: card CNT-16 (docs/board/cards/11-cnt.md), the post image's mode as a setting (IMAGE_MODE: full, scene, template); decision ADR-059.
+Diff: tools/review/logs/batch-65.diff = git diff 2bb4da4 d84ba48 (branch CNT-16-image-mode; CNT-15 under it was reviewed in batch 63).
+Code: src/config.ts (IMAGE_MODE), src/tenders/render/generated-images.ts (the full image's prompt from the post's API values), src/tenders/day-posts.ts (the mode taken, its fallbacks, the board's note), src/tenders/render/feed.ts, templates/full.html, src/tenders/db/steps.ts (rendered_images.image_mode), src/main.ts. Read ADR-003, ADR-026, ADR-059.
+Look for: a number, date or name in the full image's prompt not from the API; a fallback to the template missing when the AI is off, fails, or is over OPENAI_IMAGES_PER_DAY; the daily count wrong for a full image with its story; the board not showing which mode made an image; a swap or new image changing the mode or design; a story made at the wrong size or outside its safe areas; a schema step that breaks an existing database; the engine importing outside src/engine (ADR-017).
+Tests: test/generated-images.test.ts, test/day-posts.test.ts, test/feed.test.ts, test/config.test.ts (names with "CNT-16"). Look for tests that would pass without the change.
+Run no builds or tests. Do not open .env or data/.

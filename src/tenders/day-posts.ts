@@ -103,6 +103,8 @@ interface Rendered {
   file: string;
   /** Its story's image (EXT-01, ADR-051) */
   story: string;
+  /** The AI's whole image (CNT-16): no design is recorded for it (ADR-061) */
+  full: boolean;
 }
 
 export function createDayPosts(options: DayPostsOptions): DayPosts {
@@ -167,15 +169,25 @@ export function createDayPosts(options: DayPostsOptions): DayPosts {
 
   /**
    * New PNGs of the tender's post and its story with this picture (the story is the post's design laid out tall: EXT-01,
-   * ADR-051), in the look's design (CNT-15), or the AI's whole image in its frame (CNT-16); never overwrites one an
-   * older revision shows. Only once both are made are the library image's use, the record it was drawn from, what made
-   * it and its design saved (RV20-05).
+   * ADR-051), in the look's design (CNT-15), or the AI's whole image in its frame (CNT-16), which does without a design
+   * (ADR-061) and falls back to it with a library image when it does not load (RV65-02); never overwrites one an older
+   * revision shows. Only once both are made are the library image's use, the record it was drawn from, what made it
+   * and its design saved (RV20-05).
    */
-  const render = async (browser: Renderer, tender: Tender, day: string, picture: Picture, look: Look): Promise<{ file: string; story: string }> => {
+  const render = async (browser: Renderer, tender: Tender, day: string, picture: Picture, look: Look): Promise<{ file: string; story: string; full: boolean }> => {
     const options = { image: picture.file, design: look.design };
     const full = picture.mode === 'full' ? picture.file! : null;
-    const { png } = await browser.render(full ? fullHtml(full, false) : feedHtml(tender, options));
-    const { png: storyPng } = await browser.render(full ? fullHtml(full, true) : storyHtml(tender, options), STORY_SIZE);
+    let png: Buffer;
+    let storyPng: Buffer;
+    try {
+      png = (await browser.render(full ? fullHtml(full, false) : feedHtml(tender, options))).png;
+      storyPng = (await browser.render(full ? fullHtml(full, true) : storyHtml(tender, options), STORY_SIZE)).png;
+    } catch (err) {
+      if (!full || !(err instanceof RenderError)) throw err;
+      log.warn(`Tender ${tender.id}: the AI's whole image could not be shown, so the design with a library image is used: ${err.message}`);
+      unshown.delete(tender.id);
+      return render(browser, tender, day, fromLibrary(libraryImage(tender), 'failed'), look);
+    }
     const dir = path.join(dataDir, 'images', day);
     mkdirSync(dir, { recursive: true });
     let file = path.join(dir, `${tender.id}.png`);
@@ -186,9 +198,9 @@ export function createDayPosts(options: DayPostsOptions): DayPosts {
     db.transaction(() => {
       saveRendered.run(file, tender.id, JSON.stringify(tender), picture.library, picture.generated, picture.fallback, picture.mode, now().toISOString());
       if (picture.library !== null) recordImageUse(db, picture.library, tender.id, now());
-      designs.record(file, look.design, 'tender', false, look.post);
+      if (!full) designs.record(file, look.design, 'tender', false, look.post);
     })();
-    return { file, story };
+    return { file, story, full: full !== null };
   };
   const libraryImage = (tender: Tender, shown: string | null = null) => chooseSectorImage(db, readImageLibrary(libraryDir).library, tender.sector, shown);
   /** The template with a library image: by the setting (no fallback), or in place of the AI's image, and why */
@@ -380,7 +392,11 @@ export function createDayPosts(options: DayPostsOptions): DayPosts {
 
     // All of the day's posts, their designs and the mark that it is done, or none of them (RV63-01).
     db.transaction(() => {
-      ready.forEach((post, i) => designs.record(post.image, kept[i]!.design, 'tender', true, posts.create(post, 'idea')));
+      // A whole AI image takes no design: its post is a look of its own (ADR-061).
+      ready.forEach((post, i) => {
+        const id = posts.create(post, 'idea');
+        if (!kept[i]!.full) designs.record(post.image, kept[i]!.design, 'tender', true, id);
+      });
       if (digest) posts.create(digest, 'idea');
       markPrepared.run(day, now().toISOString(), ready.length + (digest ? 1 : 0));
     })();

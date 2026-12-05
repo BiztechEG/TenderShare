@@ -70,6 +70,7 @@
 | 62 | FIX-11 (branch `FIX-11-whatsapp-reload`, commit `50cb6a8`) | Codex (default model) | triaged: 1 accepted and fixed |
 | 63 | CNT-15 and SRC-09's split (branch `CNT-15-new-post-designs`, commit `c52e224`) | Codex (default model), run twice | triaged: 7 accepted and fixed, 1 accepted in part |
 | 64 | EXT-04 (branch `EXT-04-educational-posts`, PR #65) | Codex (default model) | triaged: 5 accepted and fixed |
+| 65 | CNT-16 (branch `CNT-16-image-mode`, commit `d84ba48`) | Codex (default model) | triaged: 4 accepted and fixed (RV65-01 by the supervisor's decision, ADR-061) |
 
 <!-- One section per batch:
 
@@ -784,3 +785,12 @@ The batch ran twice at 01:00 by mistake, once from the live folder and once from
 | RV64-03 | accepted and fixed | True: a weekday the program was stopped all day had no row, so the week was never recorded missed, as ADR-057 says. Each check, unless the program runs from a copy, records missed every weekday before today since the latest row with no row or recorded post in its week; nothing before the first row. Tests: the next day, and three weeks after a longer stop (RV64-03) |
 | RV64-04 | accepted and fixed | True: ADR-057 names Telegram, Facebook and Instagram only, so LinkedIn's and WhatsApp's limits stay as ADR-039 set them, but the setting took any platform whose limit fit. `EDUCATION_PLATFORMS` now refuses any other platform, whatever the limits; the old test that read LinkedIn's limit with it is replaced. Test in `test/config.test.ts` (RV64-04) |
 | RV64-05 | accepted and fixed | True: `EDUCATION_PLATFORMS=,,,` read as an empty list, so the posts stopped silently as with `none`. A value that names no platform and is not `none` is now a settings problem. Test (RV64-05) |
+
+## Batch 65: CNT-16, the post image's mode
+
+| Finding | Verdict | What was done |
+|---|---|---|
+| RV65-01 | accepted and fixed (supervisor decision) | True: the full prompt names no design, so every full image has one layout, yet the post recorded its place's design and the board showed "🎨 تصميم A", which would skew CNT-18. The supervisor chose to keep the full image a look of its own (ADR-061): no `post_designs` row and no design on the board for it; its fallback still takes the post's design. Tests: the full test's board line, and a new test over the day's posts and a new image (RV65-01) |
+| RV65-02 | accepted and fixed | True: an image that passed the API's byte check but does not load made `fitPost` refuse the frame, and the tender was passed over (or the new image failed) instead of falling back, against ADR-059. `render` now takes the template with a library image and `failed` when the full frame cannot be shown, drops the broken image so the next ask makes a new one, and logs why. Tests: the day's posts and two new images with a frame that does not load, and the real renderer refusing a JPEG's start and end with nothing whole between (RV65-02) |
+| RV65-03 | accepted and fixed | True: step 11 left older images null, so they had no note. Step 11 (not yet on main) now also sets `scene` where a generated image is shown and `template` otherwise. Test: a database at step 10 with three older images, upgraded (RV65-03) |
+| RV65-04 | accepted and fixed | True, and the paid sample showed worse: `object-fit: cover` cut the AI's site address, and a long title's deadline, as the AI did not keep the eighth from the edges the prompt asks. `full.html` now shows the image whole on navy at the post's full height, in the story within its safe area (250 from the top, 300 from the bottom, as the designs keep), the logo on the image's top-right corner. Test: Chromium measures the image (2:3, top to bottom of the area, centred) and the logo in both sizes (RV65-04); the two samples rendered again in `data/samples/full/*-v2*.png` |

@@ -9,6 +9,9 @@ import { createRenderer, FEED_SIZE, feedHtml, feedText, fullHtml, RenderError, t
 import type { Tender } from '../src/tenders/site/tender.ts';
 import { tender } from './fixtures/tenders.ts';
 
+/** A 2×3 portrait PNG, as the image API's 1024×1536 is (CNT-16) */
+const PORTRAIT_PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAIAAAADCAIAAAA2iEnWAAAAEElEQVR4nGMQUHAAIgYUCgAahQKhfGljhgAAAABJRU5ErkJggg==';
+
 const egp = (amount: number) => ({ amount, currency: 'ج.م' });
 
 const example = (over: Partial<Tender> = {}) =>
@@ -165,10 +168,9 @@ describe('CNT-15 rendering every design', () => {
     expect(size(png)).toEqual(FEED_SIZE);
   });
 
-  it("CNT-16: the AI's whole portrait image in its frame, cut to the post and whole in the story; refused when it does not load", async () => {
+  it("CNT-16: the AI's whole portrait image in its frame, in the post and in the story; refused when it does not load", async () => {
     const image = path.join(os.tmpdir(), `tendershare-full-${process.pid}.png`);
-    // A 2×3 portrait PNG, as the image API's 1024×1536 is.
-    writeFileSync(image, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAADCAIAAAA2iEnWAAAAEElEQVR4nGMQUHAAIgYUCgAahQKhfGljhgAAAABJRU5ErkJggg==', 'base64'));
+    writeFileSync(image, Buffer.from(PORTRAIT_PNG, 'base64'));
     expect(size((await renderer.render(fullHtml(image, false))).png)).toEqual(FEED_SIZE);
     expect(size((await renderer.render(fullHtml(image, true), STORY_SIZE)).png)).toEqual(STORY_SIZE);
     const broken = path.join(os.tmpdir(), `tendershare-broken-${process.pid}.png`);
@@ -176,6 +178,45 @@ describe('CNT-15 rendering every design', () => {
     await expect(renderer.render(fullHtml(broken, false))).rejects.toThrow("the AI's image did not load");
     rmSync(image);
     rmSync(broken);
+  });
+
+  it("CNT-16 RV65-02: refuses an image the API's check passed, a JPEG's start and end with nothing whole between", async () => {
+    const corrupt = path.join(os.tmpdir(), `tendershare-corrupt-${process.pid}.jpg`);
+    writeFileSync(corrupt, Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.from('not a picture'.repeat(20)), Buffer.from([0xff, 0xd9])]));
+    await expect(renderer.render(fullHtml(corrupt, false))).rejects.toThrow(RenderError);
+    rmSync(corrupt);
+  });
+
+  it("CNT-16 RV65-04: shows the AI's image whole, never cut: the whole post's height, and the story's safe area; the logo on its top-right corner", async () => {
+    const image = path.join(os.tmpdir(), `tendershare-geometry-${process.pid}.png`);
+    writeFileSync(image, Buffer.from(PORTRAIT_PNG, 'base64'));
+    const browser = await chromium.launch();
+    try {
+      // The story's top 250 and bottom 300 pixels lie under the platforms' bars, as in the designs (EXT-01).
+      for (const [story, size, top, bottom] of [[false, FEED_SIZE, 0, FEED_SIZE.height], [true, STORY_SIZE, 250, STORY_SIZE.height - 300]] as const) {
+        const page = await browser.newPage({ viewport: size });
+        await page.setContent(fullHtml(image, story), { waitUntil: 'load' });
+        const box = (await page.evaluate(`(() => {
+          const r = (s) => { const b = document.querySelector(s).getBoundingClientRect(); return { left: b.left, top: b.top, right: b.right, bottom: b.bottom }; };
+          return { image: r('.frame img'), logo: r('.logo') };
+        })()`)) as Record<'image' | 'logo', { left: number; top: number; right: number; bottom: number }>;
+        await page.close();
+        const { image: shown, logo } = box;
+        // Its own 2:3, top to bottom of the area, in the middle: nothing of it is outside the page.
+        expect([shown.top, shown.bottom]).toEqual([top, bottom]);
+        expect((shown.right - shown.left) / (shown.bottom - shown.top)).toBeCloseTo(2 / 3, 2);
+        expect(shown.left).toBeGreaterThan(0);
+        expect(shown.left + shown.right).toBeCloseTo(size.width, 0);
+        // The logo in the top-right corner the prompt leaves empty.
+        expect(logo.top).toBeGreaterThan(shown.top);
+        expect(logo.right).toBeLessThan(shown.right);
+        expect(logo.left).toBeGreaterThan((shown.left + shown.right) / 2);
+        expect(logo.bottom).toBeLessThan(shown.top + (shown.bottom - shown.top) / 8);
+      }
+    } finally {
+      await browser.close();
+      rmSync(image);
+    }
   });
 });
 
