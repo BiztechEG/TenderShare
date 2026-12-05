@@ -1,0 +1,6 @@
+Batch 67: re-review of the fixes for batch 66 on card CNT-17 (the caption's mode, CAPTION_MODE ai/template; ADR-059, ADR-062).
+Diff: tools/review/logs/batch-67.diff = git diff 79280cd 636210a (branch CNT-17-caption-mode). Read docs/reviews/batch-66.md and the "Batch 66" section of docs/reviews/triage.md for what each fix claims.
+Code: src/tenders/content/ai-captions.ts (checkOpening and its helpers, openAiText's parsing, createAiCaptions: the reserved ask row, one ask per tender, the 'changed' fallback, off before a stored opening, written()), src/tenders/day-posts.ts (askCaptions after the images, captionNote), src/main.ts, src/tenders/db/steps.ts (step 12, not yet on main).
+Look for: a fix that does not do what the triage says; a new check that refuses a correct caption (a value's own number, date or word, e.g. a title with a domain-like or month-like word, "ممارسة", a deposit with commas); a check still easy to slip past; a tender asked twice (restart, swap, a pause, the cap, a changed input) or an ask not counted; an ask for a post not offered; the AI mark or the note wrong after a restart or a mode change; a regex that is slow or wrong on Arabic text.
+Tests: test/ai-captions.test.ts, test/day-posts.test.ts (names with "RV66-"). Look for tests that would pass without the fix.
+Skip docs wording. Run no builds or tests. Do not open .env or data/.

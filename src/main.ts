@@ -20,6 +20,7 @@ import { TENDER_KINDS } from './tenders/kinds.ts';
 import { LIBRARY_DIR } from './tenders/render/check-images.ts';
 import { createDesigns } from './tenders/render/designs.ts';
 import { createGeneratedImages, openAiImages } from './tenders/render/generated-images.ts';
+import { programCaptions } from './tenders/content/ai-captions.ts';
 import { libraryWarning } from './tenders/render/sector-images.ts';
 import { createLessonPost, LESSON_KIND, type LessonPost } from './tenders/lesson-post.ts';
 import { createDailyFetch, FETCH_JOB, lastFetchNote } from './tenders/site/daily-fetch.ts';
@@ -80,7 +81,10 @@ try {
       const images = config.images && createGeneratedImages({ db, dataDir: config.dataDir, log, api: openAiImages(config.images), perDay: config.images.perDay });
       // Each post's design: POST_DESIGN's, or the three in turn (CNT-15, ADR-060).
       const designs = createDesigns(db, config.postDesign);
-      dayPosts = createDayPosts({ db, posts, log, dataDir: config.dataDir, rules: config, designs, imageMode: config.imageMode, ...(images ? { images } : {}) });
+      // The captions' opening from OpenAI with CAPTION_MODE=ai (CNT-17, ADR-062); without a key, the template's. Made in
+      // either mode, so the board still marks a post the AI wrote after a switch to the template (RV66-12, RV67-06).
+      const captions = programCaptions(config, db, log);
+      dayPosts = createDayPosts({ db, posts, log, dataDir: config.dataDir, rules: config, designs, imageMode: config.imageMode, captionMode: config.captionMode, captions, ...(images ? { images } : {}) });
       // The archive post (CNT-08) alerts and offers through the program, which exists before its first check.
       archivePost = createArchivePost({
         db,
@@ -163,6 +167,8 @@ else log.info(`WhatsApp posts go to channel "${config.whatsapp.channel}" through
 
 if (!config.images) log.warn('OPENAI_API_KEY is not set (or OPENAI_IMAGES_PER_DAY is 0): every post takes a sector library image');
 else log.info(`Post images from OpenAI: ${config.images.model}, ${config.images.quality} quality, at most ${config.images.perDay} a day`);
+if (config.captionMode === 'ai' && !config.captions) log.warn("CAPTION_MODE is ai but OPENAI_API_KEY is not set (or OPENAI_CAPTIONS_PER_DAY is 0): every caption is the template's");
+else if (config.captionMode === 'ai') log.info(`Tender captions written by OpenAI: ${config.captions!.model}, at most ${config.captions!.perDay} a day; the template's when it fails a check`);
 
 // The tender idea's jobs (SRC-04); their alerts go where the program's go (the log, and the bot's chats).
 const alert = program.alert;

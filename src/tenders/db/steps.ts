@@ -164,5 +164,29 @@ export const TENDERS_SCHEMA: SchemaOwner = {
       sql: `ALTER TABLE rendered_images ADD COLUMN image_mode TEXT CHECK (image_mode IN ('full', 'scene', 'template'));
       UPDATE rendered_images SET image_mode = CASE WHEN generated_image IS NOT NULL THEN 'scene' ELSE 'template' END;`,
     },
+    {
+      step: 12,
+      name: 'caption_openings',
+      // Each tender caption's opening with CAPTION_MODE=ai (CNT-17, ADR-062), one row an outcome: the AI's lines (a JSON
+      // array), or the template's and why (a refused one's failed check too). `asked` rows were asked of the text API,
+      // with `input`, and count in the day's cap; a tender has one at most, recorded before it is sent (RV66-08). A
+      // tender's last row is its opening; the board says which wrote its caption.
+      sql: `CREATE TABLE caption_openings (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        tender_id INTEGER NOT NULL,
+        day TEXT NOT NULL,
+        asked INTEGER NOT NULL CHECK (asked IN (0, 1)),
+        opening TEXT,
+        fallback TEXT CHECK (fallback IN ('off', 'cap', 'failed', 'rejected', 'long', 'changed')),
+        reason TEXT,
+        failed_check TEXT,
+        input TEXT,
+        model TEXT,
+        made_at TEXT NOT NULL,
+        CHECK ((opening IS NULL) <> (fallback IS NULL))
+      );
+      CREATE INDEX caption_openings_tender ON caption_openings (tender_id, id);
+      CREATE INDEX caption_openings_day ON caption_openings (day, asked);`,
+    },
   ],
 };

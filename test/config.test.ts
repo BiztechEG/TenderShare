@@ -18,6 +18,7 @@ describe('ENV-01 settings', () => {
       entityNameMode: 'real',
       postDesign: 'rotate',
       imageMode: 'scene',
+      captionMode: 'template',
       postsPerDay: { telegram: 3, facebook: 3, instagram: 3, linkedin: 1, whatsapp: 1 },
       postTimes: {
         telegram: ['10:00', '14:30', '20:00'],
@@ -38,6 +39,7 @@ describe('ENV-01 settings', () => {
       linkedin: null,
       whatsapp: null,
       images: null,
+      captions: null,
       follow: {
         telegram: { url: null, name: null },
         facebook: { url: null, name: null },
@@ -361,6 +363,34 @@ describe('CNT-16 image mode setting (ADR-059)', () => {
 
   it('CNT-16: refuses any other value', () => {
     expect(() => loadConfig({ ...valid, IMAGE_MODE: 'ai' }, root)).toThrow('IMAGE_MODE must be full, scene or template, got "ai"');
+  });
+});
+
+describe('CNT-17 caption mode setting (ADR-059, ADR-062)', () => {
+  const KEY = 'sk-proj-TESTKEY1234567890abcdef';
+
+  it('CNT-17: is the template by default; ai in any case', () => {
+    expect(loadConfig(valid, root).captionMode).toBe('template');
+    expect(loadConfig({ ...valid, CAPTION_MODE: 'AI' }, root).captionMode).toBe('ai');
+    expect(() => loadConfig({ ...valid, CAPTION_MODE: 'full' }, root)).toThrow('CAPTION_MODE must be ai or template, got "full"');
+  });
+
+  it('CNT-17: reads the text model and the daily cap with the same key; gpt-6.1-terra and 30 by default; off without a key or with 0', () => {
+    expect(loadConfig({ ...valid, OPENAI_API_KEY: KEY }, root).captions).toEqual({ apiKey: KEY, model: 'gpt-6.1-terra', perDay: 30 });
+    expect(loadConfig({ ...valid, OPENAI_API_KEY: KEY, OPENAI_CAPTION_MODEL: 'gpt-6-luna', OPENAI_CAPTIONS_PER_DAY: '12' }, root).captions).toEqual({ apiKey: KEY, model: 'gpt-6-luna', perDay: 12 });
+    expect(loadConfig(valid, root).captions).toBeNull();
+    expect(loadConfig({ ...valid, OPENAI_API_KEY: KEY, OPENAI_CAPTIONS_PER_DAY: '0' }, root).captions).toBeNull();
+    // The images' cap of 0 leaves the captions on, and the other way round.
+    expect(loadConfig({ ...valid, OPENAI_API_KEY: KEY, OPENAI_IMAGES_PER_DAY: '0' }, root).captions).not.toBeNull();
+  });
+
+  it('CNT-17: refuses a model name that is not one word and a cap outside 0 to 200', () => {
+    for (const [env, problem] of [
+      [{ OPENAI_CAPTION_MODEL: 'gpt 6' }, 'OPENAI_CAPTION_MODEL must be a model name like gpt-6.1-terra, got "gpt 6"'],
+      [{ OPENAI_CAPTIONS_PER_DAY: '201' }, 'OPENAI_CAPTIONS_PER_DAY must be a whole number from 0 to 200, got "201"'],
+    ] as const) {
+      expect(() => loadConfig({ ...valid, OPENAI_API_KEY: KEY, ...env }, root), JSON.stringify(env)).toThrow(problem);
+    }
   });
 });
 

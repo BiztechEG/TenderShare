@@ -2,15 +2,17 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
-import type { Config, ImageMode } from '../src/config.ts';
+import type { CaptionMode, Config, ImageMode } from '../src/config.ts';
 import { BACKUP_COPY_KEY } from '../src/engine/db/backup.ts';
 import { type Db, openDatabase, runSchemaSteps } from '../src/engine/db/database.ts';
 import { ENGINE_SCHEMA } from '../src/engine/db/steps.ts';
 import type { Logger } from '../src/engine/logger.ts';
+import { captionOver } from '../src/engine/caption-limits.ts';
 import { adminActions } from '../src/engine/posts/actions.ts';
 import { createPosts, type Post, PostRefused, type Posts, type ReadyPost } from '../src/engine/posts/posts.ts';
 import { actionsByKind } from '../src/tenders/archive-post.ts';
 import type { Platform } from '../src/engine/platforms.ts';
+import { AI_CAPTION_NOTE, type AiCaptions, CAPTION_FALLBACK_NOTES, createAiCaptions, OPENING_CHECK_NOTES, programCaptions, type TextApi, TextApiError } from '../src/tenders/content/ai-captions.ts';
 import { buildAltText, buildCaption, buildDigestCaption, captionFor, followLine, TEASER_CTA, trackedUrl } from '../src/tenders/content/caption.ts';
 import { createDayPosts, DIGEST_KIND, FALLBACK_NOTES, MODE_NOTES } from '../src/tenders/day-posts.ts';
 import { TENDERS_SCHEMA } from '../src/tenders/db/steps.ts';
@@ -92,6 +94,10 @@ interface SetupOptions {
   generated?: (db: Db, dataDir: string, log: Logger, now: () => Date) => GeneratedImages;
   /** What makes the post images (CNT-16); the scene by default */
   imageMode?: ImageMode;
+  /** What writes the tender captions (CNT-17); the template by default */
+  captionMode?: CaptionMode;
+  /** The AI's caption openings (CNT-17), made with the test's database, log and clock; none by default */
+  captioned?: (db: Db, log: Logger, now: () => Date) => AiCaptions;
 }
 
 function setup(options: SetupOptions = {}) {
@@ -140,8 +146,12 @@ function setup(options: SetupOptions = {}) {
   const log: Logger = { info: (m) => logged.push(m), warn: (m) => logged.push(m), error: (m) => logged.push(m) };
   const libraryDir = library(options.images ?? ['1.jpg', '2.jpg', '3.jpg']);
   const generated = options.generated?.(db, dataDir, log, () => clock);
-  const make = (on: Db, given: Posts) =>
-    createDayPosts({ db: on, posts: given, log, dataDir, rules: options.rules ?? RULES, libraryDir, renderer, now: () => clock, ...(generated ? { images: generated } : {}), ...(options.imageMode ? { imageMode: options.imageMode } : {}) });
+  const captions = options.captioned?.(db, log, () => clock);
+  const make = (on: Db, given: Posts, captionMode = options.captionMode, reader = captions) =>
+    createDayPosts({ db: on, posts: given, log, dataDir, rules: options.rules ?? RULES, libraryDir, renderer, now: () => clock, ...(generated ? { images: generated } : {}), ...(options.imageMode ? { imageMode: options.imageMode } : {}),
+      ...(captionMode ? { captionMode } : {}),
+      ...(reader ? { captions: reader } : {}),
+    });
   const day = make(db, options.wrapPosts ? options.wrapPosts(posts) : posts);
   /** Each post's tender and its feed targets; the stories are tested on their own (EXT-01) */
   const made = () =>
@@ -164,11 +174,14 @@ function setup(options: SetupOptions = {}) {
     sizes,
     libraryDir,
     admin: adminActions(posts, day.actions, 'board'),
-    /** The program started again: a new connection to the same database, and nothing kept in memory */
-    restart: () => {
+    /**
+     * The program started again: a new connection to the same database, and nothing kept in memory; maybe in another
+     * caption mode, with its own captions reader made on the new connection
+     */
+    restart: (captionMode = options.captionMode, captioned?: (db: Db, log: Logger) => AiCaptions) => {
       const again = openDatabase(dataDir);
       cleanup.push(() => again.close());
-      return make(again, createPosts(again, { kinds: TENDER_KINDS, now: () => clock }));
+      return make(again, createPosts(again, { kinds: TENDER_KINDS, now: () => clock }), captionMode, captioned ? captioned(again, log) : captions);
     },
     at: (time: string) => {
       clock = new Date(`${today}T${time}`);
@@ -1402,5 +1415,204 @@ describe('CNT-14 the alt text of a day post (ADR-053)', () => {
     expect(posts.get(second!.id)!.altText).toBe(buildAltText(FIVE[3]!, 'real'));
     await admin.regenerate(first!.id, 1);
     expect(posts.get(first!.id)!.altText).toBe(buildAltText(FIVE[0]!, 'real'));
+  });
+});
+
+describe('CNT-17 the caption mode in the day posts (ADR-059, ADR-062)', () => {
+  /** The AI's opening for a fixture tender: only its own values, the deadline as the template writes it */
+  const aiLines = (id: number) => ['🚀 فرصة جديدة في القاهرة', `مناقصة عامة لمناقصة تجريبية ${id}`, '📅 آخر موعد: الثلاثاء 15 ديسمبر 2026'];
+  /** A fake text API answering `answer(tender id)`, and the tenders it was asked for */
+  const fakeText = (answer: (id: number) => string[] | Error = aiLines) => {
+    const asked: number[] = [];
+    const api: TextApi = {
+      write: async (_instructions, input) => {
+        const id = Number(/مناقصة تجريبية (\d+)/u.exec(input)![1]);
+        asked.push(id);
+        const answered = answer(id);
+        if (answered instanceof Error) throw answered;
+        return answered.join('\n');
+      },
+    };
+    return { api, asked };
+  };
+  const captionedBy = (api: TextApi | null) => (db: Db, log: Logger, now: () => Date) =>
+    createAiCaptions({ db, log, api, model: 'gpt-6.1-terra', perDay: 30, entityNameMode: 'real', now });
+  const tenderOf = (post: Post) => FIVE.find((t) => t.id === Number(post.items[0]!.id))!;
+  /** The tender's caption on a platform, opened with `opening` (the template's when null) */
+  const expected = (t: Tender, platform: Platform, opening: string[] | null, follow: Config['follow'] | undefined = undefined) =>
+    captionFor(buildCaption({ ...t, public_url: trackedUrl(t.public_url, platform) }, 'real', followLine(platform, follow), opening), platform);
+
+  it("CNT-17 ai: one ask per tender, and every platform's caption opens with its lines; the rest and the alt text stay the program's", async () => {
+    const { api, asked } = fakeText();
+    const { day, posts, admin } = setup({ captionMode: 'ai', captioned: captionedBy(api) });
+    await day.prepare();
+    expect(asked).toEqual([101, 102, 103]);
+    for (const post of posts.list()) {
+      const t = tenderOf(post);
+      expect(Object.keys(post.captions).length).toBeGreaterThan(0);
+      for (const [platform, caption] of Object.entries(post.captions) as [Platform, string][]) {
+        expect(caption, `${t.id} ${platform}`).toBe(expected(t, platform, aiLines(t.id)));
+      }
+      expect(post.altText).toBe(buildAltText(t, 'real'));
+      // The admin is told to read the AI's words and numbers before approving.
+      expect(day.actions.describe!(post).endsWith(` · ${AI_CAPTION_NOTE}`)).toBe(true);
+      expect(day.actions.headline!(post)!.tags.at(-1)).toEqual({ text: AI_CAPTION_NOTE, strong: true });
+    }
+    // "New image" keeps the caption and asks nothing; a swap's new tender gets its own ask.
+    const [first, second] = posts.list();
+    await admin.regenerate(first!.id, 1);
+    expect(posts.get(first!.id)!.captions).toEqual(first!.captions);
+    await admin.swap(second!.id, 1);
+    expect(asked).toEqual([101, 102, 103, 104]);
+    expect(posts.get(second!.id)!.captions.telegram).toBe(expected(FIVE[3]!, 'telegram', aiLines(104)));
+  });
+
+  it('CNT-17 template: never asks, the captions are the template\'s and the board says nothing of the caption', async () => {
+    const { api, asked } = fakeText();
+    const { day, posts } = setup({ captionMode: 'template', captioned: captionedBy(api) });
+    await day.prepare();
+    expect(asked).toEqual([]);
+    for (const post of posts.list()) {
+      for (const [platform, caption] of Object.entries(post.captions) as [Platform, string][]) expect(caption).toBe(expected(tenderOf(post), platform, null));
+      expect(day.actions.describe!(post)).not.toContain('كابشن');
+    }
+  });
+
+  it('CNT-17 RV66-13: failing, refused or off, a post takes the template caption and the board says why, a refused one which check', async () => {
+    const cases: [TextApi | null, string][] = [
+      [fakeText(() => new TextApiError('OpenAI answered 500')).api, CAPTION_FALLBACK_NOTES.failed],
+      // The deposit is not among the values the AI is given (ADR-003): its number sends the caption back.
+      [fakeText((id) => [...aiLines(id), `التأمين ${FIVE.find((t) => t.id === id)!.deposit!.amount} جنيه`]).api, `${CAPTION_FALLBACK_NOTES.rejected} (${OPENING_CHECK_NOTES.number})`],
+      [fakeText((id) => [...aiLines(id), 'تابعنا على t.me/x']).api, `${CAPTION_FALLBACK_NOTES.rejected} (${OPENING_CHECK_NOTES.link})`],
+      [null, CAPTION_FALLBACK_NOTES.off],
+    ];
+    for (const [api, note] of cases) {
+      const { day, posts } = setup({ captionMode: 'ai', captioned: captionedBy(api) });
+      await day.prepare();
+      expect(posts.list()).toHaveLength(3);
+      for (const post of posts.list()) {
+        for (const [platform, caption] of Object.entries(post.captions) as [Platform, string][]) expect(caption, note).toBe(expected(tenderOf(post), platform, null));
+        expect(day.actions.describe!(post).endsWith(` · ✍️ ${note}`), note).toBe(true);
+        expect(day.actions.headline!(post)!.tags.at(-1)).toEqual({ text: `✍️ ${note}` });
+      }
+    }
+    // After a failure the API is left alone: one ask, not three.
+    const failing = fakeText(() => new TextApiError('OpenAI answered 500'));
+    await setup({ captionMode: 'ai', captioned: captionedBy(failing.api) }).day.prepare();
+    expect(failing.asked).toEqual([101]);
+  });
+
+  it("CNT-17 ai: an opening that takes a caption over its platform's limit gives the template's, which fits (FIX-01)", async () => {
+    const followWith = (n: number): Config['follow'] => ({
+      telegram: { url: `https://t.me/${'a'.repeat(n)}`, name: '@TenderEgyptEG' },
+      facebook: { url: null, name: null },
+      instagram: { url: null, name: null },
+      linkedin: { url: null, name: null },
+      whatsapp: { url: null, name: null },
+    });
+    const longer = (id: number) => [...aiLines(id), 'ا'.repeat(300)];
+    const t = FIVE[0]!;
+    // The first post, the only one on WhatsApp, has its template caption there at the limit exactly.
+    const pad = 1024 - expected(t, 'whatsapp', null, followWith(0)).length;
+    const follow = followWith(pad);
+    expect(expected(t, 'whatsapp', null, follow)).toHaveLength(1024);
+    expect(expected(t, 'whatsapp', longer(101), follow).length).toBeGreaterThan(1024);
+    const { api, asked } = fakeText(longer);
+    const { day, posts } = setup({ captionMode: 'ai', captioned: captionedBy(api), rules: { ...RULES, follow } });
+    await day.prepare();
+    expect(asked).toEqual([101, 102, 103]);
+    const [first, second] = posts.list();
+    expect(first!.captions.whatsapp).toBe(expected(t, 'whatsapp', null, follow));
+    expect(first!.captions.telegram).toBe(expected(t, 'telegram', null, follow));
+    expect(day.actions.describe!(first!).endsWith(` · ✍️ ${CAPTION_FALLBACK_NOTES.long}`)).toBe(true);
+    // The others are not on WhatsApp: their AI captions fit.
+    expect(second!.captions.telegram).toBe(expected(FIVE[1]!, 'telegram', longer(102), follow));
+    expect(day.actions.describe!(second!).endsWith(` · ${AI_CAPTION_NOTE}`)).toBe(true);
+  });
+
+  it('RV66-11: the AI is not asked for a post no longer to be offered: its platforms switched off while the images were made', async () => {
+    const { api, asked } = fakeText();
+    let turn = () => {};
+    const { day, posts, made } = setup({ captionMode: 'ai', captioned: captionedBy(api), onRender: () => turn() });
+    turn = () => {
+      for (const p of ['telegram', 'facebook', 'instagram'] as const) posts.setPlatformSwitch(p, false);
+    };
+    await day.prepare();
+    expect(made().map((m) => m.tender)).toEqual([101]);
+    expect(asked).toEqual([101]);
+    expect(posts.list()[0]!.captions.linkedin).toBe(expected(FIVE[0]!, 'linkedin', aiLines(101)));
+  });
+
+  it('RV66-12: after a switch to CAPTION_MODE=template, a post the AI wrote is still marked to be read; a template one says nothing', async () => {
+    // Tender 102's opening is refused: its post has the template caption.
+    const { api } = fakeText((id) => (id === 102 ? [...aiLines(id), 'التأمين 4000 جنيه'] : aiLines(id)));
+    const { day, posts, restart } = setup({ captionMode: 'ai', captioned: captionedBy(api) });
+    await day.prepare();
+    // The reader is made again as the program makes it, on the new connection, with the key still set (RV67-06).
+    const settings = { captionMode: 'template', captions: { apiKey: 'sk-test', model: 'gpt-6.1-terra', perDay: 30 }, entityNameMode: 'real' } as const;
+    const later = restart('template', (db, log) => programCaptions(settings, db, log, () => api));
+    const [first, second] = posts.list();
+    expect(later.actions.describe!(first!).endsWith(` · ${AI_CAPTION_NOTE}`)).toBe(true);
+    expect(later.actions.headline!(first!)!.tags.at(-1)).toEqual({ text: AI_CAPTION_NOTE, strong: true });
+    expect(day.actions.describe!(second!)).toContain(CAPTION_FALLBACK_NOTES.rejected);
+    expect(later.actions.describe!(second!)).not.toContain('كابشن');
+  });
+
+  it('RV67-02: the switches and the times are read again before each ask: a post closed while an earlier one was asked is not asked', async () => {
+    let switchOff = () => {};
+    const { api, asked } = fakeText((id) => {
+      if (id === 101) switchOff();
+      return aiLines(id);
+    });
+    const { day, posts, made } = setup({ captionMode: 'ai', captioned: captionedBy(api) });
+    switchOff = () => {
+      for (const p of ['telegram', 'facebook', 'instagram'] as const) posts.setPlatformSwitch(p, false);
+    };
+    await day.prepare();
+    expect(asked).toEqual([101]);
+    expect(made().map((m) => m.tender)).toEqual([101]);
+
+    // While 101 is asked the clock passes 14:00: the 10:00 and 14:30 posts' approvals close, the 20:00 one's is open.
+    let late = () => {};
+    const timed = fakeText((id) => {
+      if (id === 101) late();
+      return aiLines(id);
+    });
+    const other = setup({ captionMode: 'ai', captioned: captionedBy(timed.api) });
+    late = () => other.at('14:10');
+    await other.day.prepare();
+    expect(timed.asked).toEqual([101, 103]);
+    expect(other.made().map((m) => m.tender)).toEqual([103]);
+  });
+
+  it("RV67-01: a swap's AI caption must fit every platform the post still holds open, one switched off too: else the template's", async () => {
+    // Only the Telegram follow link is set, padded so the WhatsApp template captions of 101 and 104 fit, at the limit.
+    const followWith = (n: number): Config['follow'] => ({
+      telegram: { url: `https://t.me/${'a'.repeat(n)}`, name: '@TenderEgyptEG' },
+      facebook: { url: null, name: null },
+      instagram: { url: null, name: null },
+      linkedin: { url: null, name: null },
+      whatsapp: { url: null, name: null },
+    });
+    const t = FIVE[3]!;
+    const follow = followWith(1024 - Math.max(...[FIVE[0]!, t].map((x) => expected(x, 'whatsapp', null, followWith(0)).length)));
+    const longer = [...aiLines(104), 'ا'.repeat(300)];
+    expect(captionOver('whatsapp', expected(t, 'whatsapp', longer, follow), true)).not.toBeNull();
+    const { api, asked } = fakeText((id) => (id === 104 ? longer : aiLines(id)));
+    const { day, posts, admin } = setup({ captionMode: 'ai', captioned: captionedBy(api), rules: { ...RULES, follow } });
+    await day.prepare();
+    const post = posts.list().find((p) => p.targets.some((target) => target.platform === 'whatsapp'))!;
+    // The lines fit every platform of the post but WhatsApp.
+    for (const p of new Set(post.targets.map((target) => target.platform))) {
+      if (p !== 'whatsapp') expect(captionOver(p, expected(t, p, longer, follow), true), p).toBeNull();
+    }
+    posts.setPlatformSwitch('whatsapp', false);
+    await admin.swap(post.id, 1);
+    expect(asked).toEqual([101, 102, 103, 104]);
+    const swapped = posts.get(post.id)!;
+    expect(swapped.items[0]!.id).toBe('104');
+    expect(swapped.captions.whatsapp).toBe(expected(t, 'whatsapp', null, follow));
+    expect(swapped.captions.telegram).toBe(expected(t, 'telegram', null, follow));
+    expect(day.actions.describe!(swapped).endsWith(` · ✍️ ${CAPTION_FALLBACK_NOTES.long}`)).toBe(true);
   });
 });

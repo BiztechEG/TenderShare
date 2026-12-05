@@ -11,6 +11,9 @@ export type PostDesign = (typeof POST_DESIGNS)[number];
 /** What makes a tender post's image (CNT-16, ADR-059): the AI all of it, the AI the scene under the template's text, or the template with a library image */
 export const IMAGE_MODES = ['full', 'scene', 'template'] as const;
 export type ImageMode = (typeof IMAGE_MODES)[number];
+/** What writes a tender post's caption (CNT-17, ADR-059, ADR-062): the AI its opening, or the template all of it */
+export const CAPTION_MODES = ['ai', 'template'] as const;
+export type CaptionMode = (typeof CAPTION_MODES)[number];
 /** A platform's public link and account name, for the line asking readers to follow it (CNT-11); null when not set */
 export type Follow = Record<Platform, { url: string | null; name: string | null }>;
 
@@ -31,6 +34,7 @@ export interface Config {
   /** The design of the posts' images (CNT-15, ADR-060): `rotate` takes A, B and C in turn; a letter fixes one */
   postDesign: PostDesign;
   imageMode: ImageMode;
+  captionMode: CaptionMode;
   /** Single posts a day per platform (CNT-01) */
   postsPerDay: Record<Platform, number>;
   /** Each platform's post times, "HH:MM" Cairo time, earliest first: the day's first post takes the first (CNT-10) */
@@ -84,6 +88,11 @@ export interface Config {
    * a Cairo day may make. Null when no key is set or the cap is 0: the posts take library images (CNT-04).
    */
   images: { apiKey: string; model: string; quality: ImageQuality; perDay: number } | null;
+  /**
+   * The tender captions' opening from OpenAI's text API with `CAPTION_MODE=ai` (CNT-17, ADR-062): the key, the model and
+   * the asks a Cairo day may make. Null when no key is set or the cap is 0: the captions are the template's.
+   */
+  captions: { apiKey: string; model: string; perDay: number } | null;
   /**
    * Each platform's public link (`FOLLOW_<PLATFORM>`) and account name (`FOLLOW_NAME_<PLATFORM>`), named in every
    * caption of the other platforms (CNT-11); Instagram's captions take the names, since their links do not open.
@@ -139,6 +148,8 @@ export function loadConfig(env: Env, rootDir: string): Config {
   if (!(POST_DESIGNS as readonly string[]).includes(postDesign)) problems.push(`POST_DESIGN must be rotate, A, B or C, got "${value('POST_DESIGN')}"`);
   const imageMode = (value('IMAGE_MODE') ?? 'scene').toLowerCase();
   if (!(IMAGE_MODES as readonly string[]).includes(imageMode)) problems.push(`IMAGE_MODE must be full, scene or template, got "${value('IMAGE_MODE')}"`);
+  const captionMode = (value('CAPTION_MODE') ?? 'template').toLowerCase();
+  if (!(CAPTION_MODES as readonly string[]).includes(captionMode)) problems.push(`CAPTION_MODE must be ai or template, got "${value('CAPTION_MODE')}"`);
 
   const wholeNumber = (name: string, fallback: number, min: number, max: number): number => {
     const text = value(name) ?? String(fallback);
@@ -281,6 +292,9 @@ export function loadConfig(env: Env, rootDir: string): Config {
   const imageQuality = value('OPENAI_IMAGE_QUALITY') ?? 'medium';
   if (!(IMAGE_QUALITIES as readonly string[]).includes(imageQuality)) problems.push(`OPENAI_IMAGE_QUALITY must be one of ${IMAGE_QUALITIES.join(', ')}, got "${imageQuality}"`);
   const imagesPerDay = wholeNumber('OPENAI_IMAGES_PER_DAY', 10, 0, 100);
+  const captionModel = value('OPENAI_CAPTION_MODEL') ?? 'gpt-6.1-terra';
+  if (!/^[\w.-]+$/.test(captionModel)) problems.push(`OPENAI_CAPTION_MODEL must be a model name like gpt-6.1-terra, got "${captionModel}"`);
+  const captionsPerDay = wholeNumber('OPENAI_CAPTIONS_PER_DAY', 30, 0, 200);
 
   // Runtime data (database, browser profiles, logs) must never reach Git: inside the project only data/ is ignored.
   const dataDir = path.resolve(rootDir, value('DATA_DIR') ?? 'data');
@@ -316,6 +330,7 @@ export function loadConfig(env: Env, rootDir: string): Config {
     entityNameMode: entityNameMode as EntityNameMode,
     postDesign: postDesign as PostDesign,
     imageMode: imageMode as ImageMode,
+    captionMode: captionMode as CaptionMode,
     postsPerDay,
     postTimes,
     dailyLimits,
@@ -330,6 +345,7 @@ export function loadConfig(env: Env, rootDir: string): Config {
     linkedin: linkedInPage === undefined ? null : { pageId: linkedInPage },
     whatsapp: whatsAppChannel === undefined ? null : { channel: whatsAppChannel },
     images: openAiKey === undefined || imagesPerDay === 0 ? null : { apiKey: openAiKey, model: imageModel, quality: imageQuality as ImageQuality, perDay: imagesPerDay },
+    captions: openAiKey === undefined || captionsPerDay === 0 ? null : { apiKey: openAiKey, model: captionModel, perDay: captionsPerDay },
     follow,
   };
 }

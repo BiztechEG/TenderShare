@@ -1,12 +1,13 @@
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import type { Config, ImageMode } from '../config.ts';
+import type { CaptionMode, Config, ImageMode } from '../config.ts';
 import { CAPTION_LIMITS, captionOver } from '../engine/caption-limits.ts';
 import type { Db } from '../engine/db/database.ts';
 import type { Logger } from '../engine/logger.ts';
 import { PLATFORMS, type Platform } from '../engine/platforms.ts';
 import type { IdeaActions } from '../engine/posts/actions.ts';
 import type { NewContent, Post, Posts, ReadyPost } from '../engine/posts/posts.ts';
+import { AI_CAPTION_NOTE, type AiCaptions, CAPTION_FALLBACK_NOTES, NO_AI_CAPTIONS, OPENING_CHECK_NOTES } from './content/ai-captions.ts';
 import { buildAltText, buildCaption, buildDigestCaption, captionFor, followLine, HiddenFieldsError, trackedUrl } from './content/caption.ts';
 import { selectTenders, WINDOW_DAYS } from './content/select.ts';
 import { addDays, inCairo } from './dates.ts';
@@ -37,6 +38,10 @@ export interface DayPostsOptions {
   designs?: Designs;
   /** What makes a post's image (CNT-16, ADR-059); the AI's scene under the design's text by default */
   imageMode?: ImageMode;
+  /** What writes a tender post's caption (CNT-17, ADR-062); the template by default */
+  captionMode?: CaptionMode;
+  /** The captions' opening from the text API with `ai` (CNT-17); none by default, so every caption is the template's */
+  captions?: AiCaptions;
 }
 
 /** What a post's image shows: a generated image, or a library one and why (ADR-026) */
@@ -108,7 +113,7 @@ interface Rendered {
 }
 
 export function createDayPosts(options: DayPostsOptions): DayPosts {
-  const { db, posts, log, dataDir, rules, libraryDir = LIBRARY_DIR, images = NO_GENERATED_IMAGES, renderer = createRenderer, now = () => new Date(), designs = createDesigns(db, 'rotate', now), imageMode = 'scene' } = options;
+  const { db, posts, log, dataDir, rules, libraryDir = LIBRARY_DIR, images = NO_GENERATED_IMAGES, renderer = createRenderer, now = () => new Date(), designs = createDesigns(db, 'rotate', now), imageMode = 'scene', captionMode = 'template', captions = NO_AI_CAPTIONS } = options;
 
   const prepared = db.prepare('SELECT 1 FROM prepared_days WHERE day = ?');
   const markPrepared = db.prepare('INSERT INTO prepared_days (day, prepared_at, post_count) VALUES (?, ?, ?)');
@@ -142,24 +147,31 @@ export function createDayPosts(options: DayPostsOptions): DayPosts {
     );
   };
 
+  /** The AI's opening of the tender's caption with `ai` (CNT-17, ADR-062); null for the template's */
+  const aiOpening = (tender: Tender): string[] | null => {
+    if (captionMode !== 'ai') return null;
+    const opening = captions.of(tender.id);
+    return opening && 'lines' in opening ? opening.lines : null;
+  };
+
   /**
    * Each platform's caption, its link marked with the platform so the site counts where clicks come from (EXT-03), with
-   * its line asking to follow the other platforms (CNT-11)
+   * its line asking to follow the other platforms (CNT-11); its opening the AI's when it wrote one (CNT-17), or `opening`
    */
-  const captionsFor = (tender: Tender, platforms: Platform[]): Partial<Record<Platform, string>> =>
+  const captionsFor = (tender: Tender, platforms: Platform[], opening = aiOpening(tender)): Partial<Record<Platform, string>> =>
     Object.fromEntries(
       platforms.map((p) => {
-        const caption = buildCaption({ ...tender, public_url: trackedUrl(tender.public_url, p) }, rules.entityNameMode, followLine(p, rules.follow));
+        const caption = buildCaption({ ...tender, public_url: trackedUrl(tender.public_url, p) }, rules.entityNameMode, followLine(p, rules.follow), opening);
         return [p, captionFor(caption, p)];
       }),
     );
 
   /**
    * Why a caption of the tender's goes over one of these platforms' limits, for the log, or null when all fit (FIX-01).
-   * Its posts all have an image.
+   * Its posts all have an image. The template's by default; `opening` checks the AI's (CNT-17).
    */
-  const tooLong = (tender: Tender, platforms: readonly Platform[]): string | null => {
-    const captions = captionsFor(tender, [...platforms]);
+  const tooLong = (tender: Tender, platforms: readonly Platform[], opening: string[] | null = null): string | null => {
+    const captions = captionsFor(tender, [...platforms], opening);
     for (const p of platforms) {
       const over = captionOver(p, captions[p] ?? '', true);
       if (over) return `its ${p} caption ${over.of === 'hashtags' ? 'has' : 'is'} ${over.count} ${over.of}, over the limit of ${over.limit}`;
@@ -261,13 +273,27 @@ export function createDayPosts(options: DayPostsOptions): DayPosts {
           await browser.render(feedHtml(tender, { image: null, design: look.design }));
           await browser.render(storyHtml(tender, { image: null, design: look.design }), STORY_SIZE);
         }
-        return { tender, ...(await render(browser, tender, day, await picture(tender, day), look)) };
+        const rendered = await render(browser, tender, day, await picture(tender, day), look);
+        return { tender, ...rendered };
       } catch (err) {
         if (err instanceof RenderError) log.warn(`Tender ${tender.id} was passed over: ${err.message}`);
         else if (err instanceof HiddenFieldsError) log.error(err.message);
         else throw err;
         passed.add(tender.id);
       }
+    }
+  };
+
+  /**
+   * Each post's AI caption opening, with `ai` (CNT-17): asked once the post is sure to be offered; over a limit, the
+   * template's stands. Just before each ask (an ask may take a minute: RV67-02), `platforms` gives, from the switches
+   * then, the platforms whose captions must fit; none left: no ask (RV66-11).
+   */
+  const askCaptions = async (wanted: { tender: Tender; platforms: (on: ReturnType<Posts['platformSwitches']>) => readonly Platform[] }[]) => {
+    if (captionMode !== 'ai') return;
+    for (const { tender, platforms } of wanted) {
+      const still = platforms(posts.platformSwitches());
+      if (still.length > 0) await captions.write(tender, (lines) => tooLong(tender, still, lines));
     }
   };
 
@@ -369,6 +395,9 @@ export function createDayPosts(options: DayPostsOptions): DayPosts {
       }
     }
 
+    // The AI's caption is asked only for a post still to be offered, on the times still open and the platforms still on
+    // when it is asked (CNT-17, RV66-11, RV67-02); over a limit, the template's stands.
+    await askCaptions(made.map((m) => ({ tender: m.tender, platforms: (on) => m.targets.filter((t) => open(t.at) && on[t.platform].on).map((t) => t.platform) })));
     // A time whose approval closed while the images were made is dropped now, not refused with the whole day (RV20-02);
     // so is a platform switched off meanwhile (RV48-02).
     const timely = made.map((m) => ({ ...m, targets: m.targets.filter((t) => open(t.at)) })).filter((m) => m.targets.length > 0);
@@ -444,6 +473,22 @@ export function createDayPosts(options: DayPostsOptions): DayPosts {
     if (!row?.image_mode) return null;
     return row.image_mode === 'full' ? { text: MODE_NOTES.full, strong: true } : { text: MODE_NOTES[row.image_mode] };
   };
+  /**
+   * The board's and the bot's note on what wrote the post's caption (CNT-17, ADR-062): the AI, to be read before approving,
+   * while a caption still opens with the lines it wrote, whatever the mode now (RV66-12); else, with `ai`, the template
+   * in place of the AI and why, a refused one's check too (RV66-13). Null when the AI was never asked for it.
+   */
+  const captionNote = (post: Post): { text: string; strong?: boolean } | null => {
+    const id = tenderId(post);
+    if (id === null) return null;
+    const lines = captions.written(id);
+    if (lines && Object.values(post.captions).some((c) => c?.startsWith(lines.join('\n')))) return { text: AI_CAPTION_NOTE, strong: true };
+    // Why the template wrote it is said only while the AI is the mode: after a switch to the template it is no news.
+    const opening = captions.of(id);
+    if (captionMode !== 'ai' || opening === null || 'lines' in opening) return null;
+    const check = opening.check ? ` (${OPENING_CHECK_NOTES[opening.check]})` : '';
+    return { text: `✍️ ${CAPTION_FALLBACK_NOTES[opening.fallback]}${check}` };
+  };
   /** The board's and the bot's name of the post's design; null for a post made before CNT-15 */
   const designName = (post: Post): string | null => {
     const design = designs.of(post.image);
@@ -469,8 +514,8 @@ export function createDayPosts(options: DayPostsOptions): DayPosts {
         const design = designName(post);
         const line = `${tender ? `${paid}مناقصة ${tender.id} · ${tender.sector ?? 'من غير قطاع'}: ${tender.title}` : `${paid}بوست ${post.id}`}${design ? ` · 🎨 ${design}` : ''}`;
         // What made the image (CNT-16), and a library image in place of a generated one with why (ADR-026).
-        const note = imageNote(post);
-        return note ? `${line} · ${note.text}` : line;
+        const notes = [imageNote(post), captionNote(post)].flatMap((note) => (note ? [note.text] : []));
+        return [line, ...notes].join(' · ');
       },
       // The same, apart for the board (FIX-07): free or paid, the number, the sector and the city over the title.
       headline(post) {
@@ -483,6 +528,7 @@ export function createDayPosts(options: DayPostsOptions): DayPosts {
           ...[tender.sector, tender.city].filter((t): t is string => Boolean(t)).map((text) => ({ text })),
           ...[designName(post)].filter((t): t is string => Boolean(t)).map((name) => ({ text: `🎨 ${name}` })),
           ...(note ? [note] : []),
+          ...[captionNote(post)].filter((n): n is { text: string; strong?: boolean } => n !== null),
         ];
         return { title: tender.title, tags };
       },
@@ -526,14 +572,17 @@ export function createDayPosts(options: DayPostsOptions): DayPosts {
           const day = dayOf(post);
           const browser = await renderer();
           let next: Rendered | null;
+          // Only the platforms the new content goes to now are checked: one taken off is not (RV40-02).
+          const open = [...new Set(post.targets.filter((t) => t.state === 'prepared' || t.state === 'approved').map((t) => t.platform))];
           try {
-            // Only the platforms the new content goes to now are checked: one taken off is not (RV40-02).
-            const open = [...new Set(post.targets.filter((t) => t.state === 'prepared' || t.state === 'approved').map((t) => t.platform))];
             next = await nextRendered(browser, day, post.kind === 'paid' ? 'paid' : 'free', open, new Set(old === null ? [] : [old]), lookOf(post));
           } finally {
             await browser.close();
           }
           if (!next) return null;
+          // A switched-off platform's target stays in the post, and its caption is checked when the post is saved: every
+          // open platform's must fit (RV67-01). None on: no ask.
+          await askCaptions([{ tender: next.tender, platforms: (on) => (open.some((p) => on[p].on) ? open : []) }]);
           given.add(next.tender.id);
           unshown.delete(next.tender.id);
           if (old !== null) markSwapped.run(old, post.id, now().toISOString());

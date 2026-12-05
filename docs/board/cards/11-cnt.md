@@ -313,7 +313,7 @@ Assumption: Instagram's `alt_text` and Facebook's `alt_text_custom` are checked 
 - 2026-12-03 [approved] the supervisor, by merging pull request #58 (into `FIX-09-image-less-line`, stacked); it reaches main with this branch, the batch 59 fixes included. The live check on Facebook and LinkedIn still waits on the supervisor's go
 
 ## CNT-15 · A new design for every post: less on the image, a call to comment
-> status: review | priority: P1 | layer: core | size: L | phase: 6 | depends: EXT-04
+> status: done | priority: P1 | layer: core | size: L | phase: 6 | depends: EXT-04
 
 The supervisor on 2026-12-04 (S18), after the EXT-04 samples: the posts' and the stories' templates and the educational posts all need a better design. Giving every detail lowers engagement, so the post shows less and invites the viewer to comment for the rest (ADR-058).
 
@@ -341,9 +341,10 @@ Assumption: the call to comment is an invitation the admin answers by hand for n
 - 2026-12-04 [note] The supervisor approved the samples of the three designs (`data/samples/{a,b,c}/`)
 - 2026-12-04 [done] Three designs, all kept and taken in turn (ADR-060), with less on the image and a call to comment (ADR-058). Files: `templates/{a,b,c}/{tender,archive,lesson}.html`, `templates/base.css`, `templates/fit.js` (the six old templates removed); `src/tenders/render/designs.ts` (new: `POST_DESIGN`, rotation per family, `post_designs`), `src/tenders/render/{feed,archive,lesson,samples}.ts`; `src/tenders/content/caption.ts` (three caption forms, `captionFor`, no money or subscriber wording, the archive's "فرصة" wording and count of the rest), `src/tenders/content/lessons.ts`; `src/tenders/{day-posts,archive-post,lesson-post}.ts` (the design taken, kept on a swap or a new image, shown on the board and in the bot); `src/tenders/db/steps.ts` (tenders step 10); `src/config.ts`, `.env.example`, `src/main.ts` (`POST_DESIGN`); `docs/architecture/overview.md`. Test: `npm test` (`test/designs.test.ts` new; `test/caption.test.ts`, `test/day-posts.test.ts`, `test/feed.test.ts`, `test/archive-post.test.ts`, `test/lesson-post.test.ts`, `test/config.test.ts`, the CNT-15 cases); `node tools/checks/run-checks.mjs` passes. By hand: `npm run feed:samples` and look at `data/samples/{a,b,c}/`; with `npm start`, the day's three posts take A, B and C ("🎨 تصميم A" on the board), a new image keeps its post's design, and `POST_DESIGN=B` in `.env` gives every new post B
 - 2026-12-05 [fix] Review batch 63: a tender post's design is taken only in the transaction that saves the post, with its `post_id`, so a day refused or stopped moves no turn (RV63-01); a post keeps its design after the admin's own image, through its last recorded design (`ofPost`), and a swap after it takes the same (RV63-02); with `rotate` a day's tender posts take the designs by their place in the day from a first that moves on each day, so LinkedIn's and WhatsApp's one post and each hour get every design over three days (RV63-03, `ofSlot`); text breaks only between words, a word too wide is made smaller or the post refused, and an archive's sector name is cut with "…" (RV63-04, RV22-03); the educational caption asks a question on Facebook, Instagram and LinkedIn (RV63-05); the "full-details" lesson no longer says "المشترك" and a test checks every lesson's caption and image (RV63-06). A second report of the same batch: a site address too long for its line refuses the post rather than leave it (RV63-04, second report); the archive's short link stays EXT-05's (RV63-07). Tests in `test/designs.test.ts`, `test/day-posts.test.ts`, `test/feed.test.ts`, `test/lesson-post.test.ts`; checks pass
+- 2026-12-05 [approved] the supervisor, merge of PR #66 on GitHub; running live since the 13:41 restart
 
 ## CNT-16 · The post image's mode as a setting: all AI, AI scene, or the template
-> status: review | priority: P2 | layer: core | size: M | phase: 6 | depends: CNT-15
+> status: done | priority: P2 | layer: core | size: M | phase: 6 | depends: CNT-15
 
 The supervisor on 2026-12-04 (S18): since the image is already made with AI (CNT-09), it could make the whole image, the current system staying for when AI is off or unavailable; a setting, so it can be changed if the AI writes something wrong, as the admin reviews every post anyway (ADR-059).
 
@@ -365,23 +366,34 @@ Assumption: the default is `scene`, as it keeps the numbers exact; to confirm wi
 - 2026-12-05 [note] Paid sample of full mode (2 images, about $0.10, `data/samples/full/`): the AI wrote every Arabic text right, but the feed's crop cut the site and a long title's deadline, as the AI did not keep the eighth from the edges; found again by review batch 65 (RV65-04)
 - 2026-12-05 [decision] ADR-061: a whole AI image records no design A, B or C; the board shows only its AI note; CNT-18 compares it as a look of its own (RV65-01)
 - 2026-12-05 [fix] Review batch 65: a full image is shown whole, never cut, in the post and in the story's safe area, the logo on its top-right corner (RV65-04); one that does not load gives the post its design with a library image, `failed`, in the day's posts and on new image, not passing the tender over (RV65-02); older images take their mode from what they show in step 11 (RV65-03); no design recorded for a full image (RV65-01, ADR-061). Files: `templates/full.html`, `src/tenders/day-posts.ts`, `src/tenders/db/steps.ts`, `test/day-posts.test.ts`, `test/feed.test.ts`. Test: `npx vitest run test/day-posts.test.ts test/feed.test.ts`; the samples `data/samples/full/*-v2*.png`
+- 2026-12-05 [approved] the supervisor, merge of PR #67 on GitHub; running live since the 13:41 restart
 
 ## CNT-17 · The caption's mode as a setting: written by AI, or the templates
-> status: todo | priority: P2 | layer: core | size: M | phase: 6 | depends: CNT-15
+> status: done | priority: P2 | layer: core | size: M | phase: 6 | depends: CNT-15
 
 The supervisor on 2026-12-04 (S18): the caption written by AI too, as a setting (ADR-059).
 
-- [ ] `CAPTION_MODE`: `ai` (an AI writes the caption from the post's API values and the approved style of CNT-15) or `template` (the current builders)
-- [ ] AI off or failing: the template caption, and the board says so
-- [ ] The program, not the AI, adds the link, the WhatsApp line, the follow line (CNT-11) and the hashtags, and checks each platform's caption length
-- [ ] Every platform's caption, Telegram's without hashtags; the alt text stays the program's (CNT-14)
-- [ ] Tests per mode and for the fallback (CNT-17)
+- [x] `CAPTION_MODE`: `ai` (an AI writes the caption from the post's API values and the approved style of CNT-15) or `template` (the current builders)
+- [x] AI off or failing: the template caption, and the board says so
+- [x] The program, not the AI, adds the link, the WhatsApp line, the follow line (CNT-11) and the hashtags, and checks each platform's caption length
+- [x] Every platform's caption, Telegram's without hashtags; the alt text stays the program's (CNT-14)
+- [x] Tests per mode and for the fallback (CNT-17)
 
 Assumption: the same OpenAI key as the images (`OPENAI_API_KEY`), a text model chosen when the card starts and recorded in an ADR.
 
 #### Log
 - 2026-12-04 [created] From the supervisor's conversation (S18)
 - 2026-12-04 [decision] ADR-059: the caption's mode is a setting; the templates are the fallback
+- 2026-12-05 [decision] ADR-062: `gpt-6.1-terra` through the Responses API, at most 30 asks a day; tender posts only; the AI writes the opening lines; a wrong deadline, a number not in the values, a link or subscriber wording, or an over-long caption gives the template caption; `template` by default
+- 2026-12-05 [start] In the worktree ../TenderShare-CNT-17 on branch CNT-17-caption-mode (the live folder stays on main)
+- 2026-12-05 [done] `CAPTION_MODE` (`template` default, `ai`), `OPENAI_CAPTION_MODEL` and `OPENAI_CAPTIONS_PER_DAY` in config.ts and .env.example; `src/tenders/content/ai-captions.ts` (new: the Responses API client, the facts and instructions, the checks, one ask per tender kept in `caption_openings`, schema step 12); caption.ts: `openingLines` (the template's opening, the paid teaser's merged in) and `buildCaption(..., opening)`; day-posts.ts asks after the image, checks each platform's length with the AI lines, and shows the caption note on the board and in the bot; main.ts wires it; overview.md updated. Tests: ai-captions (new), caption, day-posts, config, daily-fetch. Test: `npm test`; to see it live, `CAPTION_MODE=ai` in `.env` with the key, restart before the 07:00 posts, and the board marks each post "⚠️ كابشن AI" or the template and why
+- 2026-12-05 [note] Review batch 66 (Codex, second account): 13 findings, all accepted and fixed (docs/reviews/triage.md)
+- 2026-12-05 [fix] RV66-01, RV66-07, RV66-08, RV66-09: any ask is final and recorded before it is sent; lines asked with other facts or entity mode give the template (`changed`); off comes before a stored opening (`caption_openings.input`, `failed_check`)
+- 2026-12-05 [fix] RV66-02 to RV66-06, RV66-10: whole numbers, no other date, any domain, phone numbers and calls, subscriber wording without diacritics or hamza; a malformed answer is a text API error
+- 2026-12-05 [fix] RV66-11, RV66-12, RV66-13: the ask after the times and platforms are re-checked; the AI mark kept after a restart in template mode; the board names the failed check
+- 2026-12-05 [note] Re-review batch 67 of the fixes (Codex, second account): 6 findings, all accepted and fixed
+- 2026-12-05 [fix] RV67-01 to RV67-06: a swap's AI lines fit every open platform; switches and times read again before each ask; a day of a month must be a value's as written; a value's own domain-like word (ASP.NET) passes; 1,500 is 1500; main's captions reader is `programCaptions`, tested in both modes
+- 2026-12-05 [approved] the supervisor, merge of PR #68 on GitHub after review batches 66 and 67; `CAPTION_MODE` stays `template` until set to `ai`
 
 ## CNT-18 · Compare the designs by their clicks
 > status: todo | priority: P3 | layer: core | size: S | phase: 6 | depends: CNT-15, EXT-06
