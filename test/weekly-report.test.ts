@@ -6,7 +6,7 @@ import { type Db, openDatabase, runSchemaSteps } from '../src/engine/db/database
 import { ENGINE_SCHEMA } from '../src/engine/db/steps.ts';
 import type { Logger } from '../src/engine/logger.ts';
 import type { Platform } from '../src/engine/platforms.ts';
-import { createPosts, type Posts } from '../src/engine/posts/posts.ts';
+import { createPosts, type Post, type Posts, type Target } from '../src/engine/posts/posts.ts';
 import { TENDERS_SCHEMA } from '../src/tenders/db/steps.ts';
 import { TENDER_KINDS } from '../src/tenders/kinds.ts';
 import type { ClickRow, ClicksAnswer } from '../src/tenders/site/contract.ts';
@@ -73,13 +73,13 @@ function click(id: number, sector: string | null, platform: ClickRow['platform']
 }
 
 /** Makes a post, approves it before its time and sends every target at it (stories a minute later) */
-function publish(posts: Posts, at: (t: string) => Date, o: { kind: string; item: { kind: string; id: string }; platforms: Platform[]; time: string; story?: boolean }) {
+function publish(posts: Posts, at: (t: string) => Date, o: { kind: string; item: { kind: string; id: string }; platforms: Platform[]; time: string; story?: boolean; image?: string }) {
   at(`${o.time.slice(0, 10)}T06:00`);
   const id = posts.create({
     kind: o.kind,
     endsAt: `${o.time.slice(0, 10)}T23:59`,
     captions: Object.fromEntries(o.platforms.map((p) => [p, 'كابشن'])),
-    image: 'C:/data/images/1.png',
+    image: o.image ?? 'C:/data/images/1.png',
     ...(o.story ? { storyImage: 'C:/data/images/1-story.png' } : {}),
     items: [o.item],
     targets: o.platforms.map((platform) => ({ platform, at: o.time })),
@@ -169,8 +169,8 @@ describe('EXT-02 weekly report: what it says', () => {
   it('EXT-06: a week without clicks says so and names the system; the bots still show', () => {
     const week = { from: '2026-11-29', until: '2026-12-05' };
     const answer = (rows: ClickRow[]): ClicksAnswer => ({ rows, meta: { system: 'new', generated_at: '2026-12-06T10:00:00+02:00' } });
-    expect(buildReport(week, [], () => null, answer([])).split('\n').slice(-1)).toEqual(['الكليكات على لينكات المناقصات (من الموقع الجديد): مفيش ولا كليك الأسبوع ده.']);
-    expect(buildReport(week, [], () => null, answer([click(5, null, 'instagram', 'free', 0, 2)])).split('\n').slice(-2)).toEqual([
+    expect(buildReport(week, [], () => null, () => 'other', answer([])).split('\n').slice(-1)).toEqual(['الكليكات على لينكات المناقصات (من الموقع الجديد): مفيش ولا كليك الأسبوع ده.']);
+    expect(buildReport(week, [], () => null, () => 'other', answer([click(5, null, 'instagram', 'free', 0, 2)])).split('\n').slice(-2)).toEqual([
       'الكليكات على لينكات المناقصات (من الموقع الجديد): مفيش ولا كليك الأسبوع ده.',
       'وفتحات بوتات معاينة اللينك (مش محسوبة فوق): 2',
     ]);
@@ -200,7 +200,7 @@ describe('EXT-02 weekly report: what it says', () => {
   });
 
   it('EXT-02: a week with nothing published still gets its report', () => {
-    expect(buildReport({ from: '2026-11-29', until: '2026-12-05' }, [], () => null, null)).toBe(
+    expect(buildReport({ from: '2026-11-29', until: '2026-12-05' }, [], () => null, () => 'other', null)).toBe(
       ['📊 تقرير الأسبوع: من الأحد 29 نوفمبر 2026 لحد السبت 5 ديسمبر 2026', '', 'مفيش ولا بوست اتنشر الأسبوع ده.', '', NO_CLICKS_LINE].join('\n'),
     );
   });
@@ -261,5 +261,111 @@ describe('EXT-02 weekly report: when it is sent', () => {
     at('2026-12-06T10:00');
     await Promise.all([report.check(), report.job.run()]);
     expect(told).toHaveLength(1);
+  });
+});
+
+describe('CNT-18 weekly report: the clicks per design', () => {
+  /** Records what an image showed, as the day's posts do: a design (CNT-15), or the AI's whole image with none (ADR-061) */
+  function shows(db: Db, file: string, tenderId: number, look: 'a' | 'b' | 'c' | 'full') {
+    db.prepare('INSERT INTO rendered_images (file, tender_id, record, rendered_at, image_mode) VALUES (?, ?, ?, ?, ?)').run(file, tenderId, '{}', '2026-11-29T06:00:00Z', look === 'full' ? 'full' : 'scene');
+    if (look !== 'full') db.prepare('INSERT INTO post_designs (file, design, family, turn, post_id, at) VALUES (?, ?, ?, ?, ?, ?)').run(file, look, 'tender', 1, null, '2026-11-29T06:00:00Z');
+  }
+
+  it("CNT-18: each look's posts of the week, each once, with their clicks that week from the platforms they went out on, per post; the digest's Telegram clicks apart", async () => {
+    const { db, posts, at, tender, report, told, siteClicks } = setup('2026-11-28T06:00');
+    for (const id of [1, 2, 3, 4, 5, 6, 7, 8]) tender(id, 'المقاولات العامة والتوريدات');
+    shows(db, 'a1.png', 1, 'a');
+    shows(db, 'a2.png', 2, 'a');
+    shows(db, 'b3.png', 3, 'b');
+    shows(db, 'full4.png', 4, 'full');
+    shows(db, 'c7.png', 7, 'c');
+    shows(db, 'c8.png', 8, 'c');
+    // Published the week before: neither its post nor its clicks this week count.
+    publish(posts, at, { kind: 'free', item: { kind: 'tender', id: '7' }, platforms: ['facebook'], time: '2026-11-28T10:00', image: 'c7.png' });
+    publish(posts, at, { kind: 'free', item: { kind: 'tender', id: '1' }, platforms: ['telegram', 'facebook'], time: '2026-11-30T10:00', story: true, image: 'a1.png' });
+    publish(posts, at, { kind: 'digest', item: { kind: 'tender', id: '1' }, platforms: ['telegram'], time: '2026-11-30T09:00' });
+    publish(posts, at, { kind: 'free', item: { kind: 'tender', id: '2' }, platforms: ['facebook'], time: '2026-12-01T10:00', image: 'a2.png' });
+    publish(posts, at, { kind: 'paid', item: { kind: 'tender', id: '3' }, platforms: ['telegram'], time: '2026-12-02T10:00', image: 'b3.png' });
+    publish(posts, at, { kind: 'free', item: { kind: 'tender', id: '4' }, platforms: ['instagram'], time: '2026-12-03T10:00', image: 'full4.png' });
+    // The admin's own image (APR-08): no design recorded.
+    publish(posts, at, { kind: 'free', item: { kind: 'tender', id: '6' }, platforms: ['whatsapp'], time: '2026-12-04T10:00', image: 'C:/data/uploads/own.png' });
+    publish(posts, at, { kind: 'free', item: { kind: 'tender', id: '8' }, platforms: ['linkedin'], time: '2026-12-05T10:00', image: 'c8.png' });
+    siteClicks({
+      rows: [
+        click(1, 'المقاولات العامة والتوريدات', 'facebook', 'free', 3, 5),
+        click(1, 'المقاولات العامة والتوريدات', 'instagram', 'free', 2, 0),
+        click(1, 'المقاولات العامة والتوريدات', 'telegram', 'free', 4, 0),
+        click(2, 'المقاولات العامة والتوريدات', 'facebook', 'free', 2, 0),
+        click(3, 'المقاولات العامة والتوريدات', 'telegram', 'paid', 6, 0),
+        click(4, 'المقاولات العامة والتوريدات', 'instagram', 'free', 1, 0),
+        click(5, 'المقاولات العامة والتوريدات', 'telegram', 'free', 2, 0),
+        click(6, 'المقاولات العامة والتوريدات', 'whatsapp', 'free', 3, 0),
+        click(7, 'المقاولات العامة والتوريدات', 'facebook', 'free', 9, 0),
+      ],
+    });
+    expect(await report.check()).toBe('done');
+    at('2026-12-06T10:00');
+    expect(await report.check()).toBe('sent');
+    const lines = told[0]!.split('\n');
+    expect(lines.slice(lines.indexOf('الكليكات حسب شكل البوست (بوستات المناقصات اللي اتنشرت الأسبوع ده، وكليكاتها في الأسبوع):') - 1)).toEqual([
+      '',
+      'الكليكات حسب شكل البوست (بوستات المناقصات اللي اتنشرت الأسبوع ده، وكليكاتها في الأسبوع):',
+      '• تصميم A: 2 بوست، 5 كليك (2.5 للبوست)',
+      '• تصميم B: 1 بوست، 6 كليك (6 للبوست)',
+      '• تصميم C: 1 بوست، 0 كليك (0 للبوست)',
+      '• صورة AI كاملة: 1 بوست، 1 كليك (1 للبوست)',
+      '• صورة تانية (من الأدمن أو قبل التصميمات): 1 بوست، 3 كليك (3 للبوست)',
+      'وكليكات تليجرام على مناقصات كانت كمان في ملخص 09:00 (مش محسوبة للتصميمات): 4',
+      'وفتحات بوتات معاينة اللينك (مش محسوبة فوق): 5',
+    ]);
+  });
+
+  it('CNT-18: no lines per design when no post of the week has a design, or when the site did not answer the clicks', async () => {
+    const { db, posts, at, tender, report, told, siteClicks } = setup('2026-11-29T06:00');
+    tender(1, 'المقاولات العامة والتوريدات');
+    tender(2, 'المقاولات العامة والتوريدات');
+    shows(db, 'a2.png', 2, 'a');
+    publish(posts, at, { kind: 'free', item: { kind: 'tender', id: '1' }, platforms: ['telegram'], time: '2026-11-30T10:00' });
+    siteClicks({ rows: [click(1, 'المقاولات العامة والتوريدات', 'telegram', 'free', 2, 0)] });
+    expect(await report.check()).toBe('done');
+    at('2026-12-06T10:00');
+    expect(await report.check()).toBe('sent');
+    expect(told[0]).not.toContain('الكليكات حسب شكل البوست');
+    publish(posts, at, { kind: 'free', item: { kind: 'tender', id: '2' }, platforms: ['telegram'], time: '2026-12-07T10:00', image: 'a2.png' });
+    siteClicks(new Error('The site did not answer in time'));
+    at('2026-12-13T10:00');
+    expect(await report.check()).toBe('sent');
+    expect(told[1]).not.toContain('الكليكات حسب شكل البوست');
+    expect(told[1]!.split('\n').slice(-1)).toEqual([NO_CLICKS_LINE]);
+  });
+
+  /** A tender post as buildReport takes it, published on one platform */
+  const sent = (id: number, image: string, platform = 'facebook', kind = 'free', tenderId = id) => ({
+    post: { id, kind, image, items: [{ kind: 'tender', id: String(tenderId) }] } as unknown as Post,
+    target: { platform, format: 'feed' } as unknown as Target,
+  });
+  const week = { from: '2026-11-29', until: '2026-12-05' };
+  const answered = (rows: ClickRow[]): ClicksAnswer => ({ rows, meta: { system: 'legacy', generated_at: '2026-12-06T10:00:00+02:00' } });
+  const HEADER = 'الكليكات حسب شكل البوست (بوستات المناقصات اللي اتنشرت الأسبوع ده، وكليكاتها في الأسبوع):';
+
+  it('RV70-01: a digest tender whose post did not go out on Telegram still has its Telegram clicks on the digest line', () => {
+    const published = [sent(1, 'a1.png', 'facebook'), sent(2, '', 'telegram', 'digest', 1)];
+    const rows = [click(1, null, 'facebook', 'free', 2, 0), click(1, null, 'telegram', 'free', 3, 0)];
+    const text = buildReport(week, published, () => null, (image) => (image === 'a1.png' ? 'a' : 'other'), answered(rows));
+    expect(text.split('\n').slice(-3)).toEqual([HEADER, '• تصميم A: 1 بوست، 2 كليك (2 للبوست)', 'وكليكات تليجرام على مناقصات كانت كمان في ملخص 09:00 (مش محسوبة للتصميمات): 3']);
+  });
+
+  it('RV70-02: a week whose only look is the whole AI image shows it; clicks per post are rounded to one decimal', () => {
+    const published = [sent(1, 'f1.png'), sent(2, 'f2.png'), sent(3, 'f3.png')];
+    const rows = [click(1, null, 'facebook', 'free', 3, 0), click(2, null, 'facebook', 'free', 2, 0)];
+    expect(buildReport(week, published, () => null, () => 'full', answered(rows)).split('\n').slice(-2)).toEqual([HEADER, '• صورة AI كاملة: 3 بوست، 5 كليك (1.7 للبوست)']);
+  });
+
+  it('CNT-18: a week with posts of a design and no clicks still shows them, with none per post', () => {
+    const post = (id: number, image: string) => ({ id, kind: 'free', image, items: [{ kind: 'tender', id: String(id) }] }) as unknown as Post;
+    const target = { platform: 'facebook', format: 'feed' } as unknown as Target;
+    const answer: ClicksAnswer = { rows: [], meta: { system: 'legacy', generated_at: '2026-12-06T10:00:00+02:00' } };
+    const text = buildReport({ from: '2026-11-29', until: '2026-12-05' }, [{ post: post(1, 'x.png'), target }], () => null, () => 'b', answer);
+    expect(text.split('\n').slice(-3)).toEqual(['', 'الكليكات حسب شكل البوست (بوستات المناقصات اللي اتنشرت الأسبوع ده، وكليكاتها في الأسبوع):', '• تصميم B: 1 بوست، 0 كليك (0 للبوست)']);
   });
 });

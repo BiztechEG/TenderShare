@@ -396,13 +396,13 @@ Assumption: the same OpenAI key as the images (`OPENAI_API_KEY`), a text model c
 - 2026-12-05 [approved] the supervisor, merge of PR #68 on GitHub after review batches 66 and 67; `CAPTION_MODE` stays `template` until set to `ai`
 
 ## CNT-18 · Compare the designs by their clicks
-> status: todo | priority: P3 | layer: core | size: S | phase: 6 | depends: CNT-15, EXT-06
+> status: done | priority: P3 | layer: core | size: S | phase: 6 | depends: CNT-15, EXT-06
 
 The supervisor on 2026-12-04 (S18): the three directions are taken in turn and the best is found by the clicks on the posts' short links (ADR-060).
 
-- [ ] Each published post's design is known by its tender (CNT-15 records it); one with the AI's whole image counts as a look of its own (ADR-061)
-- [ ] The weekly report (EXT-02) shows the clicks per design over the week, from EXT-06's clicks per tender, with the number of posts of each, so a design with fewer posts is not judged by its total
-- [ ] Tests (CNT-18)
+- [x] Each published post's design is known by its tender (CNT-15 records it); one with the AI's whole image counts as a look of its own (ADR-061)
+- [x] The weekly report (EXT-02) shows the clicks per design over the week, from EXT-06's clicks per tender, with the number of posts of each, so a design with fewer posts is not judged by its total (ADR-064)
+- [x] Tests (CNT-18)
 
 Assumption: a few weeks of posts are needed before a difference means something; the report gives the counts, the supervisor decides when to fix one design with `POST_DESIGN`.
 
@@ -410,3 +410,9 @@ Assumption: a few weeks of posts are needed before a difference means something;
 - 2026-12-04 [created] From the supervisor's conversation (S18)
 - 2026-12-04 [decision] ADR-060: the designs are compared by link clicks from EXT-06
 - 2026-12-05 [decision] ADR-061: a post with the AI's whole image has no design; it is compared as a look of its own, from `rendered_images.image_mode`
+- 2026-12-05 [start] In the worktree ../TenderShare-CNT-18 on branch CNT-18-design-clicks (the live folder stays on main)
+- 2026-12-05 [decision] ADR-064: the supervisor chose the week's tender posts with their clicks that week (clicks per post), and Telegram clicks on a tender also in that week's digest left out of the comparison, on one line
+- 2026-12-05 [done] The weekly report gives, after the clicks per sector, the clicks per look: designs A, B, C (`post_designs`), the whole AI image (`rendered_images.image_mode` `full`) and another image (the admin's own or one before CNT-15), each with its tender posts published that week (each once), their people's clicks that week from the platforms they went out on, and the clicks per post; a Telegram click on a tender also in that week's digest counts for no look and shows on one line; no lines when no post has a design or the site did not answer. Files: `src/tenders/weekly-report.ts` (`Look`, `lookLines`, `lookOf`), `test/weekly-report.test.ts` ("CNT-18", 3 new), ADR-064, `docs/adr/README.md`, `docs/architecture/overview.md`. Test: `npx vitest run test/weekly-report.test.ts`; `node tools/checks/run-checks.mjs`; live: the Sunday report after the designs' first week (2026-12-13 10:00, the week 2026-12-06 to 2026-12-12) shows the looks' lines
+- 2026-12-05 [note] Review batch 70 (Codex): 2 findings, both accepted and fixed (docs/reviews/triage.md)
+- 2026-12-05 [fix] RV70-01: a digest tender's Telegram clicks go on the digest line even when its post did not go out on Telegram; RV70-02: tests for a week of whole AI images only and the rounding of clicks per post (`test/weekly-report.test.ts`)
+- 2026-12-05 [approved] the supervisor, merge of PR #71 on GitHub after review batch 70

@@ -7,8 +7,9 @@ import { ARCHIVE_KIND } from './archive-post.ts';
 import { longDate, text } from './content/caption.ts';
 import { sectorKey } from './content/sector-names.ts';
 import { addDays, inCairo } from './dates.ts';
-import { DIGEST_KIND, TENDER_ITEM } from './day-posts.ts';
+import { DIGEST_KIND, DIGEST_TIME, TENDER_ITEM } from './day-posts.ts';
 import { LESSON_KIND } from './lesson-post.ts';
+import { DESIGN_NAMES, DESIGNS, type Design } from './render/designs.ts';
 import type { ClicksAnswer } from './site/contract.ts';
 
 export interface WeeklyReportOptions {
@@ -43,6 +44,12 @@ const KIND_NAMES: Readonly<Record<string, string>> = { free: 'مجانية', pai
 export const NO_CLICKS_LINE = 'الكليكات: الموقع ماردّش عليها الأسبوع ده، فمش في التقرير (التفاصيل في اللوج).';
 const SYSTEM_NAMES: Readonly<Record<ClicksAnswer['meta']['system'], string>> = { legacy: 'الموقع القديم', new: 'الموقع الجديد' };
 
+/** What a tender post showed (ADR-061, ADR-064): a design, the AI's whole image, or another image (the admin's own, or one made before CNT-15) */
+export type Look = Design | 'full' | 'other';
+/** The looks in the report's order, and how it names them */
+const LOOKS: readonly Look[] = [...DESIGNS, 'full', 'other'];
+const LOOK_NAMES: Readonly<Record<Look, string>> = { ...DESIGN_NAMES, full: 'صورة AI كاملة', other: 'صورة تانية (من الأدمن أو قبل التصميمات)' };
+
 /** The week the latest report is about, by Cairo dates: its Sunday (the report's day) and the seven days before it */
 export function reportWeek(instant: Date): { sunday: string; from: string; until: string } {
   const { day, hour } = inCairo(instant);
@@ -64,13 +71,14 @@ export function cairoMidnight(day: string): Date {
 
 /**
  * The week's report (EXT-02, ADR-056): per platform, the posts that went out there (feed posts by kind, stories
- * apart); per sector, the tender posts that went out anywhere, each once; then the week's clicks from the site, or a
- * line that it did not answer (`clicks` null) (EXT-06, ADR-063).
+ * apart); per sector, the tender posts that went out anywhere, each once; then the week's clicks from the site, with the
+ * clicks per look (`lookOf` a post's image, CNT-18, ADR-064), or a line that it did not answer (`clicks` null) (EXT-06, ADR-063).
  */
 export function buildReport(
   week: { from: string; until: string },
   published: readonly { post: Post; target: Target }[],
   sectorOf: (tenderId: string) => string | null,
+  lookOf: (image: string) => Look,
   clicks: ClicksAnswer | null,
 ): string {
   const lines = [`📊 تقرير الأسبوع: من ${longDate(week.from)} لحد ${longDate(week.until)}`, ''];
@@ -107,15 +115,54 @@ export function buildReport(
       for (const [sector, count] of bySectorOrder(bySector)) lines.push(`• ${sector}: ${count}`);
     }
   }
-  lines.push('', ...(clicks === null ? [NO_CLICKS_LINE] : clicksLines(clicks)));
+  lines.push('', ...(clicks === null ? [NO_CLICKS_LINE] : clicksLines(clicks, lookLines(published, lookOf, clicks))));
   return lines.join('\n');
+}
+
+/**
+ * The clicks per look (CNT-18, ADR-064): each tender post published in the week, once, with the people's clicks of the
+ * week on its tender from the platforms it went out on that week, and the clicks per post. A Telegram click on a tender
+ * also in the week's digest counts for no look, as it may be the digest's (one line). None when no post of the week
+ * has a design or the AI's whole image.
+ */
+function lookLines(published: readonly { post: Post; target: Target }[], lookOf: (image: string) => Look, answer: ClicksAnswer): string[] {
+  const inDigest = new Set(published.filter((p) => p.post.kind === DIGEST_KIND).flatMap((p) => p.post.items.filter((i) => i.kind === TENDER_ITEM).map((i) => i.id)));
+  const tenderPosts = new Map<number, { tender: string; look: Look; platforms: Set<string> }>();
+  for (const { post, target } of published) {
+    const tender = post.kind === DIGEST_KIND || post.kind === ARCHIVE_KIND ? undefined : post.items.find((i) => i.kind === TENDER_ITEM);
+    if (!tender) continue;
+    const entry = tenderPosts.get(post.id) ?? { tender: tender.id, look: lookOf(post.image), platforms: new Set<string>() };
+    entry.platforms.add(target.platform);
+    tenderPosts.set(post.id, entry);
+  }
+  if (![...tenderPosts.values()].some((p) => p.look !== 'other')) return [];
+  const byLook = new Map<Look, { posts: number; clicks: number }>();
+  let digestClicks = 0;
+  for (const { tender, look, platforms } of tenderPosts.values()) {
+    const sum = byLook.get(look) ?? { posts: 0, clicks: 0 };
+    sum.posts += 1;
+    for (const row of answer.rows) {
+      if (String(row.id) !== tender) continue;
+      // The digest's tender: its Telegram clicks go on the digest's line, whether or not the post went out there (RV70-01).
+      if (row.platform === 'telegram' && inDigest.has(tender)) digestClicks += row.clicks;
+      else if (platforms.has(row.platform)) sum.clicks += row.clicks;
+    }
+    byLook.set(look, sum);
+  }
+  const lines = ['', 'الكليكات حسب شكل البوست (بوستات المناقصات اللي اتنشرت الأسبوع ده، وكليكاتها في الأسبوع):'];
+  for (const look of LOOKS) {
+    const sum = byLook.get(look);
+    if (sum) lines.push(`• ${LOOK_NAMES[look]}: ${sum.posts} بوست، ${sum.clicks} كليك (${Number((sum.clicks / sum.posts).toFixed(1))} للبوست)`);
+  }
+  if (digestClicks > 0) lines.push(`وكليكات تليجرام على مناقصات كانت كمان في ملخص ${DIGEST_TIME} (مش محسوبة للتصميمات): ${digestClicks}`);
+  return lines;
 }
 
 /**
  * The week's clicks (ADR-063): the visitors' clicks per platform (free and paid apart) and per sector, then the bots'
  * opens on one line, not counted; the system that answered is named, since each counts only its own clicks.
  */
-function clicksLines(answer: ClicksAnswer): string[] {
+function clicksLines(answer: ClicksAnswer, looks: readonly string[]): string[] {
   const people = answer.rows.filter((r) => r.clicks > 0);
   const total = people.reduce((sum, r) => sum + r.clicks, 0);
   const bots = answer.rows.reduce((sum, r) => sum + r.bots, 0);
@@ -137,6 +184,7 @@ function clicksLines(answer: ClicksAnswer): string[] {
     lines.push('', 'الكليكات حسب القطاع:');
     for (const [sector, count] of bySectorOrder(bySector)) lines.push(`• ${sector}: ${count}`);
   }
+  lines.push(...looks);
   if (bots > 0) lines.push(`وفتحات بوتات معاينة اللينك (مش محسوبة فوق): ${bots}`);
   return lines;
 }
@@ -161,6 +209,13 @@ export function createWeeklyReport(options: WeeklyReportOptions): WeeklyReport {
     const sector = row ? text((JSON.parse(row.record) as { sector?: string | null }).sector ?? null) : null;
     return sectorKey(sector) ?? sector;
   };
+  const imageModeOf = db.prepare('SELECT image_mode FROM rendered_images WHERE file = ?');
+  const designOf = db.prepare('SELECT design FROM post_designs WHERE file = ?');
+  /** A post image's look: the AI's whole image records no design (ADR-061); one with neither record is another image */
+  const lookOf = (image: string): Look => {
+    if ((imageModeOf.get(image) as { image_mode: string | null } | undefined)?.image_mode === 'full') return 'full';
+    return (designOf.get(image) as { design: Design } | undefined)?.design ?? 'other';
+  };
 
   async function checkOnce(): Promise<'sent' | 'done' | 'failed'> {
     const week = reportWeek(now());
@@ -177,7 +232,7 @@ export function createWeeklyReport(options: WeeklyReportOptions): WeeklyReport {
       log.warn(`The weekly report for ${week.from} to ${week.until} goes without clicks: the site did not answer them (${err instanceof Error ? err.message : String(err)})`);
       return null;
     });
-    const report = buildReport(week, published, sectorOf, weekClicks);
+    const report = buildReport(week, published, sectorOf, lookOf, weekClicks);
     if (!(await tell(report))) {
       log.warn(`The weekly report for ${week.from} to ${week.until} reached no Telegram chat; trying again within the hour`);
       return 'failed';
