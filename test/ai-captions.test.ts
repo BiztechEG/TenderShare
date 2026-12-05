@@ -8,6 +8,7 @@ import type { Logger } from '../src/engine/logger.ts';
 import {
   CAPTION_INSTRUCTIONS,
   captionInput,
+  OPENING_CHECK_NOTES,
   checkOpening,
   createAiCaptions,
   OPENING_MAX_CHARS,
@@ -62,6 +63,10 @@ describe('CNT-17 the OpenAI text API (ADR-062)', () => {
       [() => new Response(JSON.stringify({ status: 'completed', output: [{ type: 'reasoning' }] }), { status: 200 }), /OpenAI answered with no text/],
       [() => textAnswer('   '), /OpenAI answered with no text/],
       [() => new Response('<html>busy</html>', { status: 502 }), /OpenAI answered 502 with no JSON/],
+      // RV66-10: JSON of the wrong shape is a failed ask, not an error that stops the day.
+      [() => new Response(JSON.stringify({ status: 'completed', output: {} }), { status: 200 }), /OpenAI answered with no text/],
+      [() => new Response(JSON.stringify({ status: 'completed', output: [null, 5, { type: 'message', content: 'x' }] }), { status: 200 }), /OpenAI answered with no text/],
+      [() => new Response(JSON.stringify([1, 2]), { status: 200 }), /OpenAI answered with no text/],
     ];
     for (const [answer, message] of cases) {
       const api = openAiText({ apiKey: KEY, model: 'm', fetchFn: fakeOpenAi(answer).fetchFn });
@@ -115,6 +120,10 @@ describe('CNT-17 the checks on the AI opening (ADR-062)', () => {
     const checked = checkOpening(text, t, 'real');
     return 'problem' in checked ? checked.problem : null;
   };
+  const failed = (text: string, t = T) => {
+    const checked = checkOpening(text, t, 'real');
+    return 'check' in checked ? checked.check : null;
+  };
 
   it('CNT-17: takes an opening with the deadline as given and only the numbers of the values, as trimmed lines', () => {
     expect(checkOpening(`\n ${GOOD.replace('\n', '\n\n')} \n`, T, 'real')).toEqual({ lines: GOOD.split('\n') });
@@ -123,8 +132,8 @@ describe('CNT-17 the checks on the AI opening (ADR-062)', () => {
   it('CNT-17: refuses a deadline not written as given, and a number not in the values (ADR-003)', () => {
     expect(problem(GOOD.replace(DEADLINE, 'الثلاثاء 16 ديسمبر 2026'))).toBe(`it does not write the deadline as given (${DEADLINE})`);
     expect(problem(GOOD.replace(DEADLINE, '15/12/2026'))).toMatch(/deadline/);
-    expect(problem(`${GOOD}\nالتأمين 12,345 جنيه`)).toBe("it has a number that is not in the tender's values (12, 345)");
-    expect(problem(`${GOOD}\nكلمنا 01211117218`)).toBe("it has a number that is not in the tender's values (01211117218)");
+    expect(problem(`${GOOD}\nالتأمين 12,345 جنيه`)).toBe("it has a number that is not in the tender's values (12,345)");
+    expect(problem(`${GOOD}\nرقم 98765`)).toBe("it has a number that is not in the tender's values (98765)");
     // Arabic-Indic digits are read as the numbers they are: ٥٠٠ is the title's 500, ٧٠٠ is not.
     expect(problem(GOOD.replace('500', '٥٠٠'))).toBeNull();
     expect(problem(GOOD.replace('500', '٧٠٠'))).toBe("it has a number that is not in the tender's values (700)");
@@ -150,6 +159,62 @@ describe('CNT-17 the checks on the AI opening (ADR-062)', () => {
     const long = `${'ا'.repeat(OPENING_MAX_CHARS - DEADLINE.length)}\n${DEADLINE}`;
     expect(problem(long)).toBe(`it has ${OPENING_MAX_CHARS + 1} characters, over 500`);
     expect(problem(long.slice(1))).toBeNull();
+  });
+
+  it('RV66-02: compares whole numbers, so allowed digits joined by a point or a comma are refused', () => {
+    // The facts have 500 and 15: neither 500.15 nor 500,15 nor ٥٠٠٫١٥ is one of them.
+    expect(problem(GOOD.replace('500', '500.15'))).toBe("it has a number that is not in the tender's values (500.15)");
+    expect(problem(GOOD.replace('500', '500,15'))).toBe("it has a number that is not in the tender's values (500,15)");
+    expect(problem(GOOD.replace('500', '٥٠٠٫١٥'))).toBe("it has a number that is not in the tender's values (500.15)");
+    // A point that ends a sentence is no fraction.
+    expect(problem(GOOD.replace('أسمنت', 'أسمنت 500.'))).toBeNull();
+    const decimal = tender({ id: 4, title: 'توريد 1.5 طن', deadline: '2026-12-15' });
+    expect(problem(`توريد 1.5 طن\n📅 ${DEADLINE}`, decimal)).toBeNull();
+  });
+
+  it('RV66-03: refuses another date beside the deadline: a month or a weekday no value has, or a date in digits', () => {
+    expect(problem(`آخر ميعاد 15 يناير 2026 بدل ${DEADLINE}`)).toBe('it has a date that is not the deadline (يناير)');
+    expect(problem(`${GOOD}\nوالفتح يوم الخميس`)).toBe('it has a date that is not the deadline (الخميس)');
+    expect(problem(`${GOOD}\nوالفتح 15/12`)).toBe('it has a date that is not the deadline (15/12)');
+    expect(failed(`${GOOD}\nوالفتح 15-12-2026`)).toBe('date');
+    // The deadline's own words, and a date the title itself has, are no problem; "ممارسة" is not the month مارس.
+    expect(problem(`${GOOD}\nيعني يوم الثلاثاء في ديسمبر`)).toBeNull();
+    const numbered = tender({ id: 5, type: 'ممارسة عامة', title: 'مناقصة رقم 15/2026 لتوريد أسمنت', deadline: '2026-12-15' });
+    expect(problem(`ممارسة عامة: مناقصة رقم 15/2026\n📅 ${DEADLINE}`, numbered)).toBeNull();
+    expect(problem(`ممارسة عامة\n📅 ${DEADLINE}\nوالفتح 3 مارس`, numbered)).toBe('it has a date that is not the deadline (مارس)');
+  });
+
+  it('RV66-04: refuses a bare domain of any kind, not only .com', () => {
+    for (const link of ['t.me/tenderegypt', 'tenderegypt.org', 'bit.ly/x1', 'Example.NET']) {
+      expect(problem(`${GOOD}\n${link}`)).toBe('it has a link, a hashtag or a mention');
+    }
+  });
+
+  it("RV66-05: refuses a phone number even when the tender's title has it, and a call to phone", () => {
+    const withPhone = tender({ id: 6, title: 'توريد أسمنت للاستفسار 01211117218', deadline: '2026-12-15' });
+    expect(problem(`للاستفسار 01211117218\n📅 ${DEADLINE}`, withPhone)).toBe('it has a phone number or a call to phone');
+    expect(problem(`${GOOD}\nكلمنا على ٠١٢ ١١١١ ٧٢١٨`)).toBe('it has a phone number or a call to phone');
+    expect(problem(`${GOOD}\nاتصل بينا`)).toBe('it has a phone number or a call to phone');
+    expect(problem(`${GOOD}\nابعتلنا واتساب`)).toBe('it has a phone number or a call to phone');
+    // A title about phones is no call to phone.
+    const phones = tender({ id: 7, title: 'توريد أجهزة هاتف', deadline: '2026-12-15' });
+    expect(problem(`توريد أجهزة هاتف\n📅 ${DEADLINE}`, phones)).toBeNull();
+  });
+
+  it('RV66-06: reads subscriber wording through hamzas and diacritics', () => {
+    for (const words of ['إشترك دلوقتي', 'أشترك', 'اشْتَرِكْ معانا', 'لِلْمُشْتَرِكِين', 'بالإشتراك', 'مشـــتركين']) {
+      expect(problem(`${GOOD}\n${words}`), words).toBe('it speaks of subscribers');
+    }
+  });
+
+  it('RV66-13: names the check that failed, for the board', () => {
+    expect(failed(' ')).toBe('empty');
+    expect(failed(GOOD.replace(DEADLINE, 'قريب'))).toBe('deadline');
+    expect(failed(`${GOOD}\n#x`)).toBe('link');
+    expect(failed(`${GOOD}\nللمشتركين`)).toBe('subscribers');
+    expect(failed(`${GOOD}\nالتأمين 12345`)).toBe('number');
+    expect(failed(GOOD)).toBeNull();
+    expect(Object.keys(OPENING_CHECK_NOTES).sort()).toEqual(['chars', 'date', 'deadline', 'empty', 'lines', 'link', 'markdown', 'number', 'phone', 'subscribers']);
   });
 });
 
@@ -216,9 +281,11 @@ describe('CNT-17 each tender caption opening from the AI (ADR-062)', () => {
     expect(asked).toHaveLength(2);
   });
 
-  it('CNT-17: a failure gives the template and leaves the API alone for 10 minutes; a timed-out ask counts in the cap', async () => {
+  it('CNT-17 RV66-07: a failure gives the template and leaves the API alone for 10 minutes; a failed ask counts in the cap and is never asked again', async () => {
+    let calls = 0;
     const failing: TextApi = {
       write: async () => {
+        calls += 1;
         throw new TextApiError('OpenAI gave no answer within 60 seconds', true);
       },
     };
@@ -228,16 +295,68 @@ describe('CNT-17 each tender caption opening from the AI (ADR-062)', () => {
     expect(await captions.write(tender({ id: 8 }), fits)).toEqual({ fallback: 'failed', why: 'the text API is left alone after a failure' });
     expect(rows()).toMatchObject([{ asked: 1 }, { asked: 0 }]);
     at('2026-11-28T07:16:00+02:00');
-    await captions.write(T, fits);
-    // Two asks today: the cap of 2 is reached.
-    expect(await captions.write(tender({ id: 8 }), fits)).toEqual({ fallback: 'cap', why: null });
+    // A timed-out ask may have been billed: the tender keeps the template, unasked (one ask per tender).
+    expect(await captions.write(T, fits)).toEqual({ fallback: 'failed', why: 'OpenAI gave no answer within 60 seconds' });
+    expect(calls).toBe(1);
+    // Tender 8 was only left to the template in the pause: it is asked now. Two asks today: the cap of 2 is reached.
+    await captions.write(tender({ id: 8 }), fits);
+    expect(calls).toBe(2);
+    expect(await captions.write(tender({ id: 9 }), fits)).toEqual({ fallback: 'cap', why: null });
     expect(db.prepare('SELECT COUNT(*) AS n FROM caption_openings WHERE asked = 1').get()).toEqual({ n: 2 });
+  });
+
+  it('RV66-08: an ask is recorded before it is sent, so one cut off by a stop counts in the cap and is never sent again', async () => {
+    const { db, captions, asked, rows } = setup({ perDay: 1 });
+    // The program stops while OpenAI writes: its row is already there, as a failed ask.
+    const stopping: TextApi = {
+      write: async () => {
+        expect(rows()).toMatchObject([{ tender_id: 7, asked: 1, fallback: 'failed', opening: null }]);
+        throw new Error('the program stopped');
+      },
+    };
+    const cut = createAiCaptions({ db, log: { info() {}, warn() {}, error() {} }, api: stopping, model: 'gpt-6.1-terra', perDay: 1, entityNameMode: 'real', now: () => new Date('2026-11-28T07:05:00+02:00') });
+    await expect(cut.write(T, fits)).rejects.toThrow('the program stopped');
+    // After the restart: tender 7 is not asked again, and the day's one ask is spent.
+    expect(await captions.write(T, fits)).toEqual({ fallback: 'failed', why: 'no answer was saved: the program stopped while asking' });
+    expect(await captions.write(tender({ id: 8 }), fits)).toEqual({ fallback: 'cap', why: null });
+    expect(asked).toHaveLength(0);
+  });
+
+  it('RV66-01: an opening written for other facts is not used: a new deadline, a tender turned paid, or another ENTITY_NAME_MODE gives the template, unasked', async () => {
+    const { db, captions, asked } = setup();
+    await captions.write(T, fits);
+    expect(await captions.write({ ...T, deadline: '2026-12-20' }, fits)).toEqual({ fallback: 'changed', why: null });
+    expect(captions.of(7)).toEqual({ fallback: 'changed', why: null });
+    // The same facts again: its lines are back.
+    expect(await captions.write(T, fits)).toEqual({ lines: GOOD.split('\n') });
+    const paid = paidTender({ id: 7, title: T.title, city: T.city, deadline: T.deadline });
+    expect(await captions.write(paid, fits)).toEqual({ fallback: 'changed', why: null });
+    const generic = createAiCaptions({ db, log: { info() {}, warn() {}, error() {} }, api: { write: async () => GOOD }, model: 'm', perDay: 30, entityNameMode: 'generic', now: () => new Date('2026-11-28T08:00:00+02:00') });
+    expect(await generic.write(T, fits)).toEqual({ fallback: 'changed', why: null });
+    expect(asked).toHaveLength(1);
+  });
+
+  it('RV66-09: with the key taken out (or a cap of 0) after a restart, a stored opening is not used: the template, "off"; with the key back, the same lines', async () => {
+    const { db, captions, asked } = setup();
+    await captions.write(T, fits);
+    const off = createAiCaptions({ db, log: { info() {}, warn() {}, error() {} }, api: null, model: '', perDay: 0, entityNameMode: 'real' });
+    expect(await off.write(T, fits)).toEqual({ fallback: 'off', why: null });
+    expect(off.of(7)).toEqual({ fallback: 'off', why: null });
+    expect(await captions.write(T, fits)).toEqual({ lines: GOOD.split('\n') });
+    expect(asked).toHaveLength(1);
+  });
+
+  it('RV66-13: a refused opening keeps the check it failed', async () => {
+    const { captions, answer } = setup();
+    answer(() => `${GOOD}\nwww.x.com`);
+    expect(await captions.write(T, fits)).toEqual({ fallback: 'rejected', why: 'it has a link, a hashtag or a mention', check: 'link' });
+    expect(captions.of(7)).toEqual({ fallback: 'rejected', why: 'it has a link, a hashtag or a mention', check: 'link' });
   });
 
   it('CNT-17: an opening refused by a check gives the template and is never asked again (paid once)', async () => {
     const { captions, asked, answer, logged } = setup();
     answer(() => `${GOOD}\nالتأمين 12345 جنيه`);
-    expect(await captions.write(T, fits)).toEqual({ fallback: 'rejected', why: "it has a number that is not in the tender's values (12345)" });
+    expect(await captions.write(T, fits)).toEqual({ fallback: 'rejected', why: "it has a number that is not in the tender's values (12345)", check: 'number' });
     expect(logged.at(-1)).toBe("The AI caption of tender 7 is refused, so the post takes the template's: it has a number that is not in the tender's values (12345)");
     answer(() => GOOD);
     expect(await captions.write(T, fits)).toMatchObject({ fallback: 'rejected' });

@@ -81,12 +81,11 @@ try {
       const images = config.images && createGeneratedImages({ db, dataDir: config.dataDir, log, api: openAiImages(config.images), perDay: config.images.perDay });
       // Each post's design: POST_DESIGN's, or the three in turn (CNT-15, ADR-060).
       const designs = createDesigns(db, config.postDesign);
-      // The captions' opening from OpenAI with CAPTION_MODE=ai (CNT-17, ADR-062); without a key, the template's.
-      const captions =
-        config.captionMode === 'ai'
-          ? createAiCaptions({ db, log, api: config.captions && openAiText(config.captions), model: config.captions?.model ?? '', perDay: config.captions?.perDay ?? 0, entityNameMode: config.entityNameMode })
-          : undefined;
-      dayPosts = createDayPosts({ db, posts, log, dataDir: config.dataDir, rules: config, designs, imageMode: config.imageMode, captionMode: config.captionMode, ...(images ? { images } : {}), ...(captions ? { captions } : {}) });
+      // The captions' opening from OpenAI with CAPTION_MODE=ai (CNT-17, ADR-062); without a key, the template's. Made in
+      // either mode, so the board still marks a post the AI wrote after a switch to the template (RV66-12).
+      const ai = config.captionMode === 'ai' ? config.captions : null;
+      const captions = createAiCaptions({ db, log, api: ai && openAiText(ai), model: ai?.model ?? '', perDay: ai?.perDay ?? 0, entityNameMode: config.entityNameMode });
+      dayPosts = createDayPosts({ db, posts, log, dataDir: config.dataDir, rules: config, designs, imageMode: config.imageMode, captionMode: config.captionMode, captions, ...(images ? { images } : {}) });
       // The archive post (CNT-08) alerts and offers through the program, which exists before its first check.
       archivePost = createArchivePost({
         db,

@@ -20,7 +20,7 @@ const MAX_OUTPUT_TOKENS = 2000;
  * Why a tender's caption is the template's though `CAPTION_MODE=ai` (ADR-062): the API is off, the day's cap is reached,
  * it failed, its text failed a check, or the caption it made is over a platform's limit
  */
-export type CaptionFallback = 'off' | 'cap' | 'failed' | 'rejected' | 'long';
+export type CaptionFallback = 'off' | 'cap' | 'failed' | 'rejected' | 'long' | 'changed';
 
 /** The board's and the bot's note on a caption written by the template in place of the AI (ADR-062) */
 export const CAPTION_FALLBACK_NOTES: Record<CaptionFallback, string> = {
@@ -29,6 +29,23 @@ export const CAPTION_FALLBACK_NOTES: Record<CaptionFallback, string> = {
   failed: 'كابشن القالب: OpenAI ماردش بكابشن',
   rejected: 'كابشن القالب: كابشن الـ AI ماعداش الفحص',
   long: 'كابشن القالب: كابشن الـ AI أطول من حد منصة',
+  changed: 'كابشن القالب: بيانات المناقصة اتغيرت بعد ما الـ AI كتب كابشنها',
+};
+
+/** Which check an AI opening failed (ADR-062, RV66-13) */
+export type OpeningCheck = 'empty' | 'lines' | 'chars' | 'deadline' | 'link' | 'phone' | 'subscribers' | 'markdown' | 'date' | 'number';
+/** The board's and the bot's words for the check an AI opening failed (RV66-13) */
+export const OPENING_CHECK_NOTES: Record<OpeningCheck, string> = {
+  empty: 'فاضي',
+  lines: 'سطوره كتير',
+  chars: 'حروفه كتير',
+  deadline: 'آخر ميعاد مش مكتوب زي ما هو',
+  link: 'فيه رابط أو هاشتاج أو منشن',
+  phone: 'فيه رقم تليفون أو طلب تواصل',
+  subscribers: 'بيتكلم عن المشتركين',
+  markdown: 'مكتوب بـ markdown',
+  date: 'فيه تاريخ غير آخر ميعاد',
+  number: 'فيه رقم مش في بيانات المناقصة',
 };
 /** The board's and the bot's note on a caption the AI wrote: read before approving (ADR-059) */
 export const AI_CAPTION_NOTE = '⚠️ كابشن AI: راجع الكلام والأرقام قبل الموافقة';
@@ -89,13 +106,15 @@ export function openAiText(options: OpenAiTextOptions): TextApi {
         const message = (body as { error?: { message?: unknown } } | null)?.error?.message;
         throw new TextApiError(safe(`OpenAI answered ${response.status}${typeof message === 'string' ? `: ${message}` : ''}`));
       }
-      const answer = body as { status?: unknown; output?: { type?: unknown; content?: { type?: unknown; text?: unknown }[] }[] } | null;
+      const answer = body as { status?: unknown; output?: unknown } | null;
       if (answer?.status !== undefined && answer.status !== 'completed') throw new TextApiError(`OpenAI's answer is ${String(answer.status)}, not completed`);
-      const written = (answer?.output ?? [])
+      // An answer of another shape is no text, never an error that stops the day (RV66-10).
+      const list = (value: unknown): Record<string, unknown>[] =>
+        Array.isArray(value) ? value.filter((item): item is Record<string, unknown> => typeof item === 'object' && item !== null) : [];
+      const written = list(answer?.output)
         .filter((item) => item.type === 'message')
-        .flatMap((item) => item.content ?? [])
-        .filter((part) => part.type === 'output_text' && typeof part.text === 'string')
-        .map((part) => part.text as string)
+        .flatMap((item) => list(item.content))
+        .flatMap((part) => (part.type === 'output_text' && typeof part.text === 'string' ? [part.text] : []))
         .join('')
         .trim();
       if (written === '') throw new TextApiError('OpenAI answered with no text');
@@ -146,47 +165,82 @@ export function captionInput(tender: Tender, entityNameMode: EntityNameMode): st
   ].join('\n');
 }
 
-/** Digit runs, Arabic-Indic and Persian digits read as Western ones */
-function numbersIn(value: string): string[] {
-  const western = value.replace(/[٠-٩]/gu, (d) => String(d.charCodeAt(0) - 0x0660)).replace(/[۰-۹]/gu, (d) => String(d.charCodeAt(0) - 0x06f0));
-  return western.match(/[0-9]+/g) ?? [];
+/** Arabic-Indic and Persian digits, and the Arabic decimal and thousands marks, as Western ones */
+function western(value: string): string {
+  return value
+    .replace(/[٠-٩]/gu, (d) => String(d.charCodeAt(0) - 0x0660))
+    .replace(/[۰-۹]/gu, (d) => String(d.charCodeAt(0) - 0x06f0))
+    .replace(/٫/gu, '.')
+    .replace(/٬/gu, ',');
 }
+/** Whole numbers, with their decimal point and thousands commas: 500.15 is not 500 and 15 (RV66-02) */
+function numbersIn(value: string): string[] {
+  return western(value).match(/[0-9]+(?:[.,][0-9]+)*/g) ?? [];
+}
+/** Dates in digits, like 15/12 or 15-12-2026 */
+function digitDatesIn(value: string): string[] {
+  return (western(value).match(/[0-9]+(?:\s*[/-]\s*[0-9]+)+/g) ?? []).map((date) => date.replace(/\s+/g, ''));
+}
+/** Without diacritics or tatweel, every alef with a hamza or madda as a plain alef: إشترك reads as اشترك (RV66-06) */
+function plain(value: string): string {
+  return value.replace(/[ً-ٰٟـ]/gu, '').replace(/[أإآٱ]/gu, 'ا');
+}
+/** The words of `pattern` in `value`, read plain, after an optional و, ب, ل or ف; never inside a longer word */
+function wordsIn(value: string, pattern: string): string[] {
+  return [...plain(value).matchAll(new RegExp(`(?<!\\p{L})[وبلف]?(${pattern})(?!\\p{L})`, 'gu'))].map((m) => m[1]!);
+}
+// Months (with their Egyptian spellings) and weekdays, read plain: a date other than the deadline (RV66-03).
+const DATE_WORDS = 'يناير|فبراير|مارس|ابريل|مايو|يونيو|يونيه|يوليو|يوليه|اغسطس|سبتمبر|اكتوبر|نوفمبر|ديسمبر|الاحد|الاثنين|الاتنين|الثلاثاء|التلات|الاربعاء|الاربع|الخميس|الجمعة|الجمعه|السبت';
+const SUBSCRIBER_WORDS = '\\p{L}*(?:مشترك|اشترا?ك)\\p{L}*';
+const PHONE_WORDS = 'تليفون|تلفون|موبايل|هاتف|واتس\\p{L}*|اتصل\\p{L}*|كلمنا|كلمونا';
+/** An Egyptian mobile number, its digits maybe spaced: refused even when a value has it (RV66-05) */
+const MOBILE = /(?:\+|00)?(?:20)?\s?0?1[0125](?:[\s-]?[0-9]){8}/u;
+/** A link, a bare domain of any kind (t.me, .org, bit.ly), a hashtag or a mention (RV66-04) */
+const LINK = /https?:|www\.|[a-z0-9-]+\.[a-z]{2,}(?![a-z])|[#@]/iu;
 
 /**
- * The AI's opening as lines, or why it is refused (ADR-062): the deadline must be written exactly as given; every number
- * must be one of the facts'; no link, hashtag, mention or subscriber wording; at most OPENING_MAX_LINES lines and
- * OPENING_MAX_CHARS characters.
+ * The AI's opening as lines, or why it is refused and which check refused it (ADR-062): the deadline must be written
+ * exactly as given and no other date written; every number must be one of the facts'; no link, hashtag, mention, phone
+ * number or subscriber wording; at most OPENING_MAX_LINES lines and OPENING_MAX_CHARS characters.
  */
-export function checkOpening(written: string, tender: Tender, entityNameMode: EntityNameMode): { lines: string[] } | { problem: string } {
+export function checkOpening(written: string, tender: Tender, entityNameMode: EntityNameMode): { lines: string[] } | { problem: string; check: OpeningCheck } {
   const lines = written
     .split(/\r?\n/)
     .map((line) => line.trim())
     .filter((line) => line !== '');
   const all = lines.join('\n');
-  if (lines.length === 0) return { problem: 'it is empty' };
-  if (lines.length > OPENING_MAX_LINES) return { problem: `it has ${lines.length} lines, over ${OPENING_MAX_LINES}` };
-  if (all.length > OPENING_MAX_CHARS) return { problem: `it has ${all.length} characters, over ${OPENING_MAX_CHARS}` };
+  const refuse = (check: OpeningCheck, problem: string) => ({ problem, check });
+  if (lines.length === 0) return refuse('empty', 'it is empty');
+  if (lines.length > OPENING_MAX_LINES) return refuse('lines', `it has ${lines.length} lines, over ${OPENING_MAX_LINES}`);
+  if (all.length > OPENING_MAX_CHARS) return refuse('chars', `it has ${all.length} characters, over ${OPENING_MAX_CHARS}`);
   const deadline = longDate(tender.deadline);
-  if (!all.includes(deadline)) return { problem: `it does not write the deadline as given (${deadline})` };
-  if (/https?:|www\.|\.com|wa\.me|[#@]/iu.test(all)) return { problem: 'it has a link, a hashtag or a mention' };
+  if (!all.includes(deadline)) return refuse('deadline', `it does not write the deadline as given (${deadline})`);
+  if (LINK.test(all)) return refuse('link', 'it has a link, a hashtag or a mention');
   const given = facts(tender, entityNameMode).flatMap(([, value]) => (value === null ? [] : [value]));
-  // A title may say "مشترك" (joint) itself: only a word the facts do not have is refused.
-  const subscribers = [...all.matchAll(/\p{L}*(?:مشترك|اشترا?ك)\p{L}*/gu)].map((m) => m[0]).filter((word) => !given.some((value) => value.includes(word)));
-  if (subscribers.length > 0) return { problem: 'it speaks of subscribers' };
-  if (/\*\*|^[-*]\s|^`/mu.test(all)) return { problem: 'it is written in markdown' };
+  // A word a value has itself is no problem: a title may say "مشترك" (joint), or be about phones.
+  const novel = (pattern: string) => {
+    const known = new Set(given.flatMap((value) => wordsIn(value, pattern)));
+    return wordsIn(all, pattern).filter((word) => !known.has(word));
+  };
+  if (MOBILE.test(western(all)) || novel(PHONE_WORDS).length > 0) return refuse('phone', 'it has a phone number or a call to phone');
+  if (novel(SUBSCRIBER_WORDS).length > 0) return refuse('subscribers', 'it speaks of subscribers');
+  if (/\*\*|^[-*]\s|^`/mu.test(all)) return refuse('markdown', 'it is written in markdown');
+  const givenDates = given.flatMap(digitDatesIn);
+  const otherDates = [...novel(DATE_WORDS), ...digitDatesIn(all).filter((date) => !givenDates.includes(date))];
+  if (otherDates.length > 0) return refuse('date', `it has a date that is not the deadline (${[...new Set(otherDates)].join(', ')})`);
   const allowed = new Set(given.flatMap(numbersIn));
   const stray = numbersIn(all).filter((n) => !allowed.has(n));
-  if (stray.length > 0) return { problem: `it has a number that is not in the tender's values (${[...new Set(stray)].join(', ')})` };
+  if (stray.length > 0) return refuse('number', `it has a number that is not in the tender's values (${[...new Set(stray)].join(', ')})`);
   return { lines };
 }
 
-/** A tender's caption opening as last made (ADR-062): the AI's lines, or the template and why */
-export type Opening = { lines: string[] } | { fallback: CaptionFallback; why: string | null };
+/** A tender's caption opening as last made (ADR-062): the AI's lines, or the template and why; a refused one's check */
+export type Opening = { lines: string[] } | { fallback: CaptionFallback; why: string | null; check?: OpeningCheck };
 
 export interface AiCaptionsOptions {
   db: Db;
   log: Logger;
-  /** Null when no key is set: every caption is the template's */
+  /** Null when no key is set or the cap is 0: every caption is the template's, a stored opening too (RV66-09) */
   api: TextApi | null;
   /** The model's name, recorded with each opening it wrote */
   model: string;
@@ -198,85 +252,125 @@ export interface AiCaptionsOptions {
 
 export interface AiCaptions {
   /**
-   * The tender's opening: one made before, else a new one from the API, kept only when `fits` (its captions within
-   * every platform's limit, null when they are) says so. A template opening made while the API was off, capped or
-   * failing is asked again; one the checks refused is kept, so a tender is never paid for twice.
+   * The tender's opening (ADR-062): with the API off, the template's; else its one ask's outcome, the lines kept only
+   * while the tender's facts are those they were written from and `fits` (its captions within every platform's limit,
+   * null when they are) says so; else a new ask. Every ask is final, failed or refused, so a tender is never paid for
+   * twice; one left to the template while the API was capped or left alone is asked later.
    */
   write(tender: Tender, fits: (lines: string[]) => string | null): Promise<Opening>;
   /** The tender's opening as last made; null when none was ever asked for */
   of(tenderId: number): Opening | null;
+  /** The lines the AI wrote for the tender, used or not; null when it wrote none (RV66-12) */
+  written(tenderId: number): string[] | null;
 }
 
 /** No text API: every caption is the template's, as `CAPTION_MODE=template` */
-export const NO_AI_CAPTIONS: AiCaptions = { write: async () => ({ fallback: 'off', why: null }), of: () => null };
+export const NO_AI_CAPTIONS: AiCaptions = { write: async () => ({ fallback: 'off', why: null }), of: () => null, written: () => null };
+
+/** What a stored row says, from `caption_openings` */
+type Row = { id: number; opening: string | null; fallback: CaptionFallback | null; reason: string | null; failed_check: OpeningCheck | null; input: string | null };
+const openingOf = (row: Row): Opening => {
+  if (row.opening !== null) return { lines: JSON.parse(row.opening) as string[] };
+  return { fallback: row.fallback!, why: row.reason, ...(row.failed_check ? { check: row.failed_check } : {}) };
+};
+const columnsOf = (opening: Opening) => ({
+  opening: 'lines' in opening ? JSON.stringify(opening.lines) : null,
+  fallback: 'fallback' in opening ? opening.fallback : null,
+  reason: 'why' in opening ? opening.why : null,
+  failed_check: 'check' in opening ? (opening.check ?? null) : null,
+});
+/** The row an ask stopped by the program leaves (RV66-08) */
+const CUT_OFF = 'no answer was saved: the program stopped while asking';
 
 /**
- * Each tender's caption opening from the text API (CNT-17, ADR-059, ADR-062), within the day's cap; each ask and its
- * outcome is a row of `caption_openings`, the tender's last row its opening. A failure leaves the API alone for 10
- * minutes, so the captions made meanwhile are the template's rather than wait on it again.
+ * Each tender's caption opening from the text API (CNT-17, ADR-059, ADR-062), within the day's cap; each outcome is a
+ * row of `caption_openings`, the tender's last row its opening. An ask is recorded before it is sent and filled in with
+ * its answer, so one cut off by a stop still counts and is never sent again (RV66-08); a tender has one ask at most
+ * (RV66-07). A failure leaves the API alone for 10 minutes, so the captions made meanwhile are the template's rather than
+ * wait on it again.
  */
 export function createAiCaptions(options: AiCaptionsOptions): AiCaptions {
   const { db, log, api, model, perDay, entityNameMode, now = () => new Date() } = options;
   const askedOn = db.prepare('SELECT COUNT(*) AS n FROM caption_openings WHERE day = ? AND asked = 1');
-  const last = db.prepare('SELECT opening, fallback, reason FROM caption_openings WHERE tender_id = ? ORDER BY id DESC LIMIT 1');
-  const record = db.prepare('INSERT INTO caption_openings (tender_id, day, asked, opening, fallback, reason, model, made_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
+  const columns = 'id, opening, fallback, reason, failed_check, input';
+  const last = db.prepare(`SELECT ${columns} FROM caption_openings WHERE tender_id = ? ORDER BY id DESC LIMIT 1`);
+  const askOf = db.prepare(`SELECT ${columns} FROM caption_openings WHERE tender_id = ? AND asked = 1 ORDER BY id DESC LIMIT 1`);
+  const record = db.prepare(
+    'INSERT INTO caption_openings (tender_id, day, asked, opening, fallback, reason, failed_check, input, model, made_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+  );
+  const answered = db.prepare('UPDATE caption_openings SET opening = ?, fallback = ?, reason = ?, failed_check = ? WHERE id = ?');
   let pausedUntil = 0;
   let toldCap = '';
 
   const of = (tenderId: number): Opening | null => {
-    const row = last.get(tenderId) as { opening: string | null; fallback: CaptionFallback | null; reason: string | null } | undefined;
-    if (!row) return null;
-    return row.opening !== null ? { lines: JSON.parse(row.opening) as string[] } : { fallback: row.fallback!, why: row.reason };
+    const row = last.get(tenderId) as Row | undefined;
+    return row ? openingOf(row) : null;
   };
-  const save = (tender: Tender, asked: boolean, opening: Opening): Opening => {
-    const day = inCairo(now()).day;
-    const lines = 'lines' in opening ? JSON.stringify(opening.lines) : null;
-    const fallback = 'fallback' in opening ? opening.fallback : null;
-    const why = 'why' in opening ? opening.why : null;
-    record.run(tender.id, day, asked ? 1 : 0, lines, fallback, why, asked ? model : null, now().toISOString());
+  /** The tender's opening now: a new row only when it is not its last one already */
+  const outcome = (tender: Tender, opening: Opening): Opening => {
+    const row = last.get(tender.id) as Row | undefined;
+    const c = columnsOf(opening);
+    const same = row && row.opening === c.opening && row.fallback === c.fallback && row.reason === c.reason && row.failed_check === c.failed_check;
+    if (!same) record.run(tender.id, inCairo(now()).day, 0, c.opening, c.fallback, c.reason, c.failed_check, null, null, now().toISOString());
+    return opening;
+  };
+  /** An ask's outcome, written into the row recorded before it was sent */
+  const answer = (id: number, opening: Opening): Opening => {
+    const c = columnsOf(opening);
+    answered.run(c.opening, c.fallback, c.reason, c.failed_check, id);
     return opening;
   };
 
   return {
     of,
+    written(tenderId) {
+      const row = askOf.get(tenderId) as Row | undefined;
+      return row?.opening ? (JSON.parse(row.opening) as string[]) : null;
+    },
     async write(tender, fits) {
-      const before = of(tender.id);
-      // One written before is checked again: a swap may take it to platforms with a shorter limit.
-      if (before && 'lines' in before) {
-        const long = fits(before.lines);
-        if (long === null) return before;
+      if (api === null) return outcome(tender, { fallback: 'off', why: null });
+      // What the AI is told of the tender: lines written from another input (a new deadline, a tender turned paid,
+      // another ENTITY_NAME_MODE) are not used (RV66-01).
+      const input = captionInput(tender, entityNameMode);
+      const ask = askOf.get(tender.id) as Row | undefined;
+      if (ask) {
+        const was = openingOf(ask);
+        if (!('lines' in was)) return outcome(tender, was);
+        if (ask.input !== input) return outcome(tender, { fallback: 'changed', why: null });
+        // A swap may take the lines to platforms with a shorter limit.
+        const long = fits(was.lines);
+        if (long === null) return outcome(tender, was);
         log.warn(`The AI caption of tender ${tender.id} is too long, so the post takes the template's: ${long}`);
-        return save(tender, false, { fallback: 'long', why: long });
+        return outcome(tender, { fallback: 'long', why: long });
       }
-      if (before && (before.fallback === 'rejected' || before.fallback === 'long')) return before;
-      if (api === null) return save(tender, false, { fallback: 'off', why: null });
       const today = inCairo(now()).day;
       if ((askedOn.get(today) as { n: number }).n >= perDay) {
         if (toldCap !== today) log.info(`Today's ${perDay} AI captions are asked (OPENAI_CAPTIONS_PER_DAY): the next posts take the template's caption`);
         toldCap = today;
-        return save(tender, false, { fallback: 'cap', why: null });
+        return outcome(tender, { fallback: 'cap', why: null });
       }
-      if (now().getTime() < pausedUntil) return save(tender, false, { fallback: 'failed', why: 'the text API is left alone after a failure' });
+      if (now().getTime() < pausedUntil) return outcome(tender, { fallback: 'failed', why: 'the text API is left alone after a failure' });
+      const id = Number(record.run(tender.id, today, 1, null, 'failed', CUT_OFF, null, input, model, now().toISOString()).lastInsertRowid);
       let written: string;
       try {
-        written = await api.write(CAPTION_INSTRUCTIONS, captionInput(tender, entityNameMode));
+        written = await api.write(CAPTION_INSTRUCTIONS, input);
       } catch (err) {
         if (!(err instanceof TextApiError)) throw err;
         pausedUntil = now().getTime() + PAUSE_AFTER_FAILURE_MS;
         log.warn(`No AI caption for tender ${tender.id}; the text API is left alone for 10 minutes and the post takes the template's caption: ${err.message}`);
-        return save(tender, true, { fallback: 'failed', why: err.message });
+        return answer(id, { fallback: 'failed', why: err.message });
       }
       const checked = checkOpening(written, tender, entityNameMode);
       if ('problem' in checked) {
         log.warn(`The AI caption of tender ${tender.id} is refused, so the post takes the template's: ${checked.problem}`);
-        return save(tender, true, { fallback: 'rejected', why: checked.problem });
+        return answer(id, { fallback: 'rejected', why: checked.problem, check: checked.check });
       }
       const long = fits(checked.lines);
       if (long !== null) {
         log.warn(`The AI caption of tender ${tender.id} is too long, so the post takes the template's: ${long}`);
-        return save(tender, true, { fallback: 'long', why: long });
+        return answer(id, { fallback: 'long', why: long });
       }
-      return save(tender, true, checked);
+      return answer(id, checked);
     },
   };
 }

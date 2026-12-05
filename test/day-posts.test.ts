@@ -11,7 +11,7 @@ import { adminActions } from '../src/engine/posts/actions.ts';
 import { createPosts, type Post, PostRefused, type Posts, type ReadyPost } from '../src/engine/posts/posts.ts';
 import { actionsByKind } from '../src/tenders/archive-post.ts';
 import type { Platform } from '../src/engine/platforms.ts';
-import { AI_CAPTION_NOTE, type AiCaptions, CAPTION_FALLBACK_NOTES, createAiCaptions, type TextApi, TextApiError } from '../src/tenders/content/ai-captions.ts';
+import { AI_CAPTION_NOTE, type AiCaptions, CAPTION_FALLBACK_NOTES, createAiCaptions, OPENING_CHECK_NOTES, type TextApi, TextApiError } from '../src/tenders/content/ai-captions.ts';
 import { buildAltText, buildCaption, buildDigestCaption, captionFor, followLine, TEASER_CTA, trackedUrl } from '../src/tenders/content/caption.ts';
 import { createDayPosts, DIGEST_KIND, FALLBACK_NOTES, MODE_NOTES } from '../src/tenders/day-posts.ts';
 import { TENDERS_SCHEMA } from '../src/tenders/db/steps.ts';
@@ -146,9 +146,9 @@ function setup(options: SetupOptions = {}) {
   const libraryDir = library(options.images ?? ['1.jpg', '2.jpg', '3.jpg']);
   const generated = options.generated?.(db, dataDir, log, () => clock);
   const captions = options.captioned?.(db, log, () => clock);
-  const make = (on: Db, given: Posts) =>
+  const make = (on: Db, given: Posts, captionMode = options.captionMode) =>
     createDayPosts({ db: on, posts: given, log, dataDir, rules: options.rules ?? RULES, libraryDir, renderer, now: () => clock, ...(generated ? { images: generated } : {}), ...(options.imageMode ? { imageMode: options.imageMode } : {}),
-      ...(options.captionMode ? { captionMode: options.captionMode } : {}),
+      ...(captionMode ? { captionMode } : {}),
       ...(captions ? { captions } : {}),
     });
   const day = make(db, options.wrapPosts ? options.wrapPosts(posts) : posts);
@@ -173,11 +173,11 @@ function setup(options: SetupOptions = {}) {
     sizes,
     libraryDir,
     admin: adminActions(posts, day.actions, 'board'),
-    /** The program started again: a new connection to the same database, and nothing kept in memory */
-    restart: () => {
+    /** The program started again: a new connection to the same database, and nothing kept in memory; maybe in another caption mode */
+    restart: (captionMode = options.captionMode) => {
       const again = openDatabase(dataDir);
       cleanup.push(() => again.close());
-      return make(again, createPosts(again, { kinds: TENDER_KINDS, now: () => clock }));
+      return make(again, createPosts(again, { kinds: TENDER_KINDS, now: () => clock }), captionMode);
     },
     at: (time: string) => {
       clock = new Date(`${today}T${time}`);
@@ -1474,21 +1474,22 @@ describe('CNT-17 the caption mode in the day posts (ADR-059, ADR-062)', () => {
     }
   });
 
-  it('CNT-17 ai: failing, refused or off, a post takes the template caption and the board says why', async () => {
-    const cases: [TextApi | null, keyof typeof CAPTION_FALLBACK_NOTES][] = [
-      [fakeText(() => new TextApiError('OpenAI answered 500')).api, 'failed'],
+  it('CNT-17 RV66-13: failing, refused or off, a post takes the template caption and the board says why, a refused one which check', async () => {
+    const cases: [TextApi | null, string][] = [
+      [fakeText(() => new TextApiError('OpenAI answered 500')).api, CAPTION_FALLBACK_NOTES.failed],
       // The deposit is not among the values the AI is given (ADR-003): its number sends the caption back.
-      [fakeText((id) => [...aiLines(id), `التأمين ${FIVE.find((t) => t.id === id)!.deposit!.amount} جنيه`]).api, 'rejected'],
-      [null, 'off'],
+      [fakeText((id) => [...aiLines(id), `التأمين ${FIVE.find((t) => t.id === id)!.deposit!.amount} جنيه`]).api, `${CAPTION_FALLBACK_NOTES.rejected} (${OPENING_CHECK_NOTES.number})`],
+      [fakeText((id) => [...aiLines(id), 'تابعنا على t.me/x']).api, `${CAPTION_FALLBACK_NOTES.rejected} (${OPENING_CHECK_NOTES.link})`],
+      [null, CAPTION_FALLBACK_NOTES.off],
     ];
-    for (const [api, fallback] of cases) {
+    for (const [api, note] of cases) {
       const { day, posts } = setup({ captionMode: 'ai', captioned: captionedBy(api) });
       await day.prepare();
       expect(posts.list()).toHaveLength(3);
       for (const post of posts.list()) {
-        for (const [platform, caption] of Object.entries(post.captions) as [Platform, string][]) expect(caption, fallback).toBe(expected(tenderOf(post), platform, null));
-        expect(day.actions.describe!(post).endsWith(` · ✍️ ${CAPTION_FALLBACK_NOTES[fallback]}`), fallback).toBe(true);
-        expect(day.actions.headline!(post)!.tags.at(-1)).toEqual({ text: `✍️ ${CAPTION_FALLBACK_NOTES[fallback]}` });
+        for (const [platform, caption] of Object.entries(post.captions) as [Platform, string][]) expect(caption, note).toBe(expected(tenderOf(post), platform, null));
+        expect(day.actions.describe!(post).endsWith(` · ✍️ ${note}`), note).toBe(true);
+        expect(day.actions.headline!(post)!.tags.at(-1)).toEqual({ text: `✍️ ${note}` });
       }
     }
     // After a failure the API is left alone: one ask, not three.
@@ -1523,5 +1524,31 @@ describe('CNT-17 the caption mode in the day posts (ADR-059, ADR-062)', () => {
     // The others are not on WhatsApp: their AI captions fit.
     expect(second!.captions.telegram).toBe(expected(FIVE[1]!, 'telegram', longer(102), follow));
     expect(day.actions.describe!(second!).endsWith(` · ${AI_CAPTION_NOTE}`)).toBe(true);
+  });
+
+  it('RV66-11: the AI is not asked for a post no longer to be offered: its platforms switched off while the images were made', async () => {
+    const { api, asked } = fakeText();
+    let turn = () => {};
+    const { day, posts, made } = setup({ captionMode: 'ai', captioned: captionedBy(api), onRender: () => turn() });
+    turn = () => {
+      for (const p of ['telegram', 'facebook', 'instagram'] as const) posts.setPlatformSwitch(p, false);
+    };
+    await day.prepare();
+    expect(made().map((m) => m.tender)).toEqual([101]);
+    expect(asked).toEqual([101]);
+    expect(posts.list()[0]!.captions.linkedin).toBe(expected(FIVE[0]!, 'linkedin', aiLines(101)));
+  });
+
+  it('RV66-12: after a switch to CAPTION_MODE=template, a post the AI wrote is still marked to be read; a template one says nothing', async () => {
+    // Tender 102's opening is refused: its post has the template caption.
+    const { api } = fakeText((id) => (id === 102 ? [...aiLines(id), 'التأمين 4000 جنيه'] : aiLines(id)));
+    const { day, posts, restart } = setup({ captionMode: 'ai', captioned: captionedBy(api) });
+    await day.prepare();
+    const later = restart('template');
+    const [first, second] = posts.list();
+    expect(later.actions.describe!(first!).endsWith(` · ${AI_CAPTION_NOTE}`)).toBe(true);
+    expect(later.actions.headline!(first!)!.tags.at(-1)).toEqual({ text: AI_CAPTION_NOTE, strong: true });
+    expect(day.actions.describe!(second!)).toContain(CAPTION_FALLBACK_NOTES.rejected);
+    expect(later.actions.describe!(second!)).not.toContain('كابشن');
   });
 });

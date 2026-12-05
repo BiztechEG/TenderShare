@@ -7,7 +7,7 @@ import type { Logger } from '../engine/logger.ts';
 import { PLATFORMS, type Platform } from '../engine/platforms.ts';
 import type { IdeaActions } from '../engine/posts/actions.ts';
 import type { NewContent, Post, Posts, ReadyPost } from '../engine/posts/posts.ts';
-import { AI_CAPTION_NOTE, type AiCaptions, CAPTION_FALLBACK_NOTES, NO_AI_CAPTIONS } from './content/ai-captions.ts';
+import { AI_CAPTION_NOTE, type AiCaptions, CAPTION_FALLBACK_NOTES, NO_AI_CAPTIONS, OPENING_CHECK_NOTES } from './content/ai-captions.ts';
 import { buildAltText, buildCaption, buildDigestCaption, captionFor, followLine, HiddenFieldsError, trackedUrl } from './content/caption.ts';
 import { selectTenders, WINDOW_DAYS } from './content/select.ts';
 import { addDays, inCairo } from './dates.ts';
@@ -274,8 +274,6 @@ export function createDayPosts(options: DayPostsOptions): DayPosts {
           await browser.render(storyHtml(tender, { image: null, design: look.design }), STORY_SIZE);
         }
         const rendered = await render(browser, tender, day, await picture(tender, day), look);
-        // The AI's caption is asked once the post is sure to be offered; over a limit, the template's stands (CNT-17).
-        if (captionMode === 'ai') await captions.write(tender, (lines) => tooLong(tender, platforms, lines));
         return { tender, ...rendered };
       } catch (err) {
         if (err instanceof RenderError) log.warn(`Tender ${tender.id} was passed over: ${err.message}`);
@@ -283,6 +281,19 @@ export function createDayPosts(options: DayPostsOptions): DayPosts {
         else throw err;
         passed.add(tender.id);
       }
+    }
+  };
+
+  /**
+   * Each post's AI caption opening, with `ai`, for the platforms it is still to go to (CNT-17, RV66-11): asked once the
+   * post is sure to be offered; over a limit, the template's stands. One with no platform left is not asked.
+   */
+  const askCaptions = async (wanted: { tender: Tender; platforms: readonly Platform[] }[]) => {
+    if (captionMode !== 'ai') return;
+    const on = posts.platformSwitches();
+    for (const { tender, platforms } of wanted) {
+      const still = platforms.filter((p) => on[p].on);
+      if (still.length > 0) await captions.write(tender, (lines) => tooLong(tender, still, lines));
     }
   };
 
@@ -384,6 +395,9 @@ export function createDayPosts(options: DayPostsOptions): DayPosts {
       }
     }
 
+    // The AI's caption is asked only for a post still to be offered, on the times still open and the platforms still on
+    // (CNT-17, RV66-11); over a limit, the template's stands.
+    await askCaptions(made.map((m) => ({ tender: m.tender, platforms: m.targets.filter((t) => open(t.at)).map((t) => t.platform) })));
     // A time whose approval closed while the images were made is dropped now, not refused with the whole day (RV20-02);
     // so is a platform switched off meanwhile (RV48-02).
     const timely = made.map((m) => ({ ...m, targets: m.targets.filter((t) => open(t.at)) })).filter((m) => m.targets.length > 0);
@@ -461,15 +475,19 @@ export function createDayPosts(options: DayPostsOptions): DayPosts {
   };
   /**
    * The board's and the bot's note on what wrote the post's caption (CNT-17, ADR-062): the AI, to be read before approving,
-   * while a caption still opens with its lines; else the template in place of the AI and why. Null when the AI was never
-   * asked for it.
+   * while a caption still opens with the lines it wrote, whatever the mode now (RV66-12); else, with `ai`, the template
+   * in place of the AI and why, a refused one's check too (RV66-13). Null when the AI was never asked for it.
    */
   const captionNote = (post: Post): { text: string; strong?: boolean } | null => {
     const id = tenderId(post);
-    const opening = id === null ? null : captions.of(id);
-    if (opening === null) return null;
-    if ('lines' in opening) return Object.values(post.captions).some((c) => c?.startsWith(opening.lines.join('\n'))) ? { text: AI_CAPTION_NOTE, strong: true } : null;
-    return { text: `✍️ ${CAPTION_FALLBACK_NOTES[opening.fallback]}` };
+    if (id === null) return null;
+    const lines = captions.written(id);
+    if (lines && Object.values(post.captions).some((c) => c?.startsWith(lines.join('\n')))) return { text: AI_CAPTION_NOTE, strong: true };
+    // Why the template wrote it is said only while the AI is the mode: after a switch to the template it is no news.
+    const opening = captions.of(id);
+    if (captionMode !== 'ai' || opening === null || 'lines' in opening) return null;
+    const check = opening.check ? ` (${OPENING_CHECK_NOTES[opening.check]})` : '';
+    return { text: `✍️ ${CAPTION_FALLBACK_NOTES[opening.fallback]}${check}` };
   };
   /** The board's and the bot's name of the post's design; null for a post made before CNT-15 */
   const designName = (post: Post): string | null => {
@@ -554,14 +572,15 @@ export function createDayPosts(options: DayPostsOptions): DayPosts {
           const day = dayOf(post);
           const browser = await renderer();
           let next: Rendered | null;
+          // Only the platforms the new content goes to now are checked: one taken off is not (RV40-02).
+          const open = [...new Set(post.targets.filter((t) => t.state === 'prepared' || t.state === 'approved').map((t) => t.platform))];
           try {
-            // Only the platforms the new content goes to now are checked: one taken off is not (RV40-02).
-            const open = [...new Set(post.targets.filter((t) => t.state === 'prepared' || t.state === 'approved').map((t) => t.platform))];
             next = await nextRendered(browser, day, post.kind === 'paid' ? 'paid' : 'free', open, new Set(old === null ? [] : [old]), lookOf(post));
           } finally {
             await browser.close();
           }
           if (!next) return null;
+          await askCaptions([{ tender: next.tender, platforms: open }]);
           given.add(next.tender.id);
           unshown.delete(next.tender.id);
           if (old !== null) markSwapped.run(old, post.id, now().toISOString());
