@@ -243,3 +243,22 @@ The supervisor chose a reload inside the same attempt (ADR-055).
 - 2026-12-04 [done] In `src/engine/publish/whatsapp.ts`: after `goto`, a page that shows neither Channels nor the QR code within `waits.load` is reloaded once (`page.reload`) and waited for again; still loading, `NothingPublished` "واتساب ويب فضل بيحمّل N ثانية ومافتحش، حتى بعد reload مرة" with its screenshot; an optional `log` gets "had not loaded in N s; reloading it once" and "WhatsApp Web loaded in N s". `src/engine/publish/browser.ts`: `createBrowser` takes an optional `log` and writes "The program's browser opened in N s". `src/main.ts` hands both the program's logger. ADR-055. Tests in `test/whatsapp.test.ts` (all four failed before the fix): a page that loads in time is loaded once and its time logged; a page stuck once is reloaded and published; a page stuck twice publishes nothing, with a screenshot, after two loads; the browser's opening time is logged. Run: `npx vitest run test/whatsapp.test.ts -t FIX-11`; `run-checks.mjs` passes. Live: the next WhatsApp post's log shows "WhatsApp Web loaded in N s"
 - 2026-12-04 [fix] RV62-01: `createBrowser` writes the opening time inside the `try` that closes the browser, and ignores a line that cannot be written (test "RV62-01")
 - 2026-12-04 [approved] the supervisor, in the session; merged as pull request #63 (squash)
+
+## FIX-12 · The program tests that start main time out under load
+> status: todo | priority: P3 | layer: infra | size: S | phase: 6 | depends: FIX-08
+
+Seen several times since FIX-08 (last on 2026-12-05): under the full `run-checks.mjs` load, `test/program.test.ts`
+fails now and then with Vitest's "Test timed out in 5000ms" on "a database that cannot be opened" (FIX-08) or "a
+DATA_DIR that is a file" (RV11-02), and passes when run alone. Likely cause: both run `node src/main.ts` with
+`spawnSync` (`runMain`, limit 20 s), but the test itself keeps Vitest's default 5 s, so a slow start of Node on a busy
+machine fails the test before main has answered. A flaky check hides real failures and costs a rerun before each pull
+request.
+
+- [ ] The cause is confirmed (a slow run reproduced, or the time main takes measured under the full suite's load)
+- [ ] Each test that starts main has a time limit above the spawn's own, or the spawn is made so a slow start cannot
+  fail the test; no other test's limit is raised
+- [ ] Main still has to answer: a main that hangs fails the test with a clear reason, not a silent wait
+- [ ] `run-checks.mjs` passes several times in a row with no timeout in `test/program.test.ts`
+
+#### Log
+- 2026-12-05 [created] From NEXT.md: `test/program.test.ts` times out now and then under `run-checks.mjs` (5 s) and passes alone
