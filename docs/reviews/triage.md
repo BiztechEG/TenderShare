@@ -73,6 +73,7 @@
 | 65 | CNT-16 (branch `CNT-16-image-mode`, commit `d84ba48`) | Codex (default model) | triaged: 4 accepted and fixed (RV65-01 by the supervisor's decision, ADR-061) |
 | 66 | CNT-17 (branch `CNT-17-caption-mode`, PR #68, commit `79280cd`) | Codex (default model), on the second account (`CODEX_HOME=~/.codex-work`: the first one's 5-hour limit was used up) | triaged: 13 accepted and fixed |
 | 67 | CNT-17, re-review of batch 66's fixes (`git diff 79280cd 636210a`) | Codex (default model), on the second account (`CODEX_HOME=~/.codex-work`) | triaged: 6 accepted and fixed |
+| 68 | EXT-06 (branch `EXT-06-clicks-api`, PR #69, commit `6ba4c7f`; old site `00c7a1e`, new site `28b7523e`) | Codex (default model), on the second account (`CODEX_HOME=~/.codex-work`: the first one's 5-hour limit was used up) | triaged: 1 accepted and fixed |
 
 <!-- One section per batch:
 
@@ -825,3 +826,9 @@ The batch ran twice at 01:00 by mistake, once from the live folder and once from
 | RV67-04 | accepted and fixed | True: the domain check refused a value's own word, like ASP.NET in a title. A bare domain a value has (case aside) is the value's word; any other is still a link, and a scheme, www, # or @ always are. Test (RV67-04) |
 | RV67-05 | accepted and fixed | True: 1500 and 1,500 were compared as text. A number grouped in thousands (1,500, ١٬٥٠٠) is read without its commas; 15,00 or 500,15 stay numbers of their own. Test (RV67-05) |
 | RV67-06 | accepted and fixed | True: the test restarted with the same reader object, so it would pass if main stopped making one in `template`. main's wiring is now `programCaptions` (ai-captions.ts), tested in both modes, and the restart test makes its reader with it on the new connection (RV67-06, RV66-12) |
+
+## Batch 68: EXT-06, the clicks through the API in both sites
+
+| Finding | Verdict | What was done |
+|---|---|---|
+| RV68-01 | accepted and fixed | True: `readClicksAnswer` checked each row's sector alone, so an answer giving one tender two sectors (or a sector and `null`) passed, split its clicks over two sectors in the report, and `contract:check` kept only the last legacy sector of that tender. Both sites group by the tender's current sector, so this would be a broken answer. The reader now refuses a row whose sector differs from the tender's row before it (the order keeps a tender's rows together), so the comparison sees one sector per tender; the good-answer fixture gave one tender two sectors and is fixed, and the contract says it. Tests: a tender with two sectors, and with a sector and none, are refused (RV68-01) |

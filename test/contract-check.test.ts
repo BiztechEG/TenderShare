@@ -207,7 +207,7 @@ describe('EXT-06 the clicks answer', () => {
   const row = (over: Record<string, unknown> = {}) => ({ id: 7, sector: 'إدارة المرافق', platform: 'facebook', access: 'free', clicks: 2, bots: 1, ...over });
 
   it('reads a good answer, an empty one too', () => {
-    const rows = [row(), row({ access: 'paid', bots: 0 }), row({ platform: 'telegram', sector: null, clicks: 0 }), row({ id: 30 })];
+    const rows = [row(), row({ access: 'paid', bots: 0 }), row({ platform: 'telegram', clicks: 0 }), row({ id: 30, sector: null }), row({ id: 30, platform: 'whatsapp', sector: null })];
     expect(readClicksAnswer(good(rows), range)).toEqual({ rows, meta: meta('legacy') });
     expect(readClicksAnswer(good([]), range)).toEqual({ rows: [], meta: meta('legacy') });
   });
@@ -225,6 +225,8 @@ describe('EXT-06 the clicks answer', () => {
     ['a row listed twice', good([row(), row()]), /out of order or listed twice/],
     ['rows out of order', good([row({ id: 30 }), row({ id: 7 })]), /out of order/],
     ['platforms out of order', good([row({ platform: 'telegram' }), row()]), /out of order/],
+    ['a tender with two sectors (RV68-01)', good([row(), row({ platform: 'telegram', sector: 'التشييد والبناء' })]), /tender 7 .*"sector" is "التشييد والبناء", not "إدارة المرافق" as in its row before/],
+    ['a tender with a sector and none (RV68-01)', good([row(), row({ platform: 'telegram', sector: null })]), /"sector" is null, not "إدارة المرافق" as in its row before/],
     ['a wrong meta', { data: { ...range, tenders: [] }, meta: { system: 'x', generated_at: '2026-11-27T10:00:00Z' } }, /system/],
   ])('EXT-06: refuses %s', (_, body, problem) => {
     expect(() => readClicksAnswer(body, range)).toThrow(problem);

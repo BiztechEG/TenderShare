@@ -236,6 +236,10 @@ export function readClicksAnswer(body: unknown, range: { from: string; to: strin
       if (clicks.clicks + clicks.bots === 0) problem(`${at} counts no click`);
       // By id, then platform, then access, each once.
       if (before && !(sortKey(before) < sortKey(clicks))) problem(`${at} is out of order or listed twice: by id, then platform, then access`);
+      // A tender has one sector now, so all its rows (next to each other by the order) carry it (RV68-01).
+      if (before?.id === clicks.id && before.sector !== clicks.sector) {
+        problem(`${at}: "sector" is ${JSON.stringify(clicks.sector)}, not ${JSON.stringify(before.sector)} as in its row before`);
+      }
       before = clicks;
       rows.push(clicks);
     }
