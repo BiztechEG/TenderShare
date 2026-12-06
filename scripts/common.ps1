@@ -69,10 +69,15 @@ function Stop-TenderShare([string]$TaskName) {
     $stopped = @()
     foreach ($process in @(Get-TenderShareProcess)) {
         $id = [int]$process.ProcessId
+        $node = Get-Process -Id $id -ErrorAction SilentlyContinue
+        if (-not $node) { continue }
         $failure = $null
-        Stop-Process -Id $id -Force -ErrorAction SilentlyContinue -ErrorVariable failure
-        Wait-Process -Id $id -Timeout 15 -ErrorAction SilentlyContinue
-        if (Get-Process -Id $id -ErrorAction SilentlyContinue) {
+        Stop-Process -InputObject $node -Force -ErrorAction SilentlyContinue -ErrorVariable failure
+        # Its exit, not its absence from the process list: an exited process stays listed while another process
+        # still holds a handle to it.
+        $exited = $false
+        try { $exited = $node.WaitForExit(15000) } catch { }
+        if (-not $exited) {
             $reason = 'it did not exit within 15 seconds'
             if ($failure) { $reason = $failure[0].Exception.Message }
             throw "The program's process $id could not be stopped: $reason"

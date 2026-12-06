@@ -79,8 +79,7 @@ function global:Unregister-ScheduledTask { [CmdletBinding()] param([string]$Task
 function global:Start-ScheduledTask { [CmdletBinding()] param([string]$TaskName)
     $global:FakeStarted = Start-Process -FilePath node -ArgumentList ('"' + $env:FAKE_MAIN + '"') -WindowStyle Hidden -PassThru }
 if ($env:FAKE_STUCK) {
-    function global:Stop-Process { [CmdletBinding()] param([int]$Id, [switch]$Force) }
-    function global:Wait-Process { [CmdletBinding()] param([int]$Id, [int]$Timeout) }
+    function global:Stop-Process { [CmdletBinding()] param($InputObject, [switch]$Force) }
 }
 `;
 
