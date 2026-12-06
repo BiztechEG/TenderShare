@@ -199,7 +199,7 @@ Assumption: a tender without a sector is not counted as a sector, as in `sectors
 - 2026-12-05 [approved] The supervisor approved the merge of PR #70 after review batch 69 (the live sample day of the contract check waits on the sites' deploy)
 
 ## SRC-10 · The daily fetch keeps trying after its tries at 07:00 fail
-> status: review | priority: P1 | layer: core | size: S | phase: 6 | depends: SRC-04
+> status: done | priority: P1 | layer: core | size: S | phase: 6 | depends: SRC-04
 
 On 2026-12-06 the PC's Wi-Fi adapter stopped working from about 06:11 to 12:03 (DNS timeouts, then the Intel AC 8260 reset
 itself). The fetch failed at 07:00, 07:05 and 07:10 ("The site gave no answer: fetch failed"), the alert could not reach
@@ -226,3 +226,4 @@ Assumptions: every 30 minutes, the last try at 21:30; one alert at failure, one 
 - 2026-12-06 [start] In a worktree from `main` `ebc62bd`, branch `SRC-10-fetch-retry`
 - 2026-12-06 [done] A free fetch that failed for no answer is tried again every 30 minutes until 21:30 (`RETRY_JOB` `*/30 7-21 * * *`): one quiet try each time, never while another fetch runs or after a stop; the one that works alerts once, fetches the paid tenders and makes the day's posts; a failed try at 21:30 alerts as the last; a `401`, a malformed answer, a success or a new day ends it. The first alert says the retries come. Files: `src/tenders/site/daily-fetch.ts` (`retry`, `retryJob`, `tries`/`quiet` options), `src/main.ts` (the job), `test/daily-fetch.test.ts` (8 SRC-10 tests), `docs/architecture/overview.md`. Test: `npx vitest run test/daily-fetch.test.ts`; live: with the PC offline at 07:00, `logs` shows "failed again … within 30 minutes" each half hour, and the posts come within 30 minutes of the network's return
 - 2026-12-06 [fix] RV73-01: whether today's fetch failed is read from `tender_fetches`, so a restart between the failure and its recovery still alerts each once (3 tests)
+- 2026-12-06 [approved] The supervisor approved the merge of PR #74 after review batch 73
