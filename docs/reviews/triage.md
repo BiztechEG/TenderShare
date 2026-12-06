@@ -82,6 +82,7 @@
 | 74 | CNT-19 (branch `CNT-19-design-b-balance`, PR #75, commit `6eb07c9`) | Codex (default model), on the second account (`~/.codex-work`; the first had no week left) | triaged: no findings |
 | 75 | FIX-13 (branch `FIX-13-whatsapp-confirm`, PR #76, commit `de7109d`) | Codex (default model), on the second account (`~/.codex-work`; the first had no week left) | triaged: 3 accepted and fixed |
 | 76 | FIX-14 (branch `FIX-14-linkedin-alt-text`, PR #77, commit `a15fd32`) | Codex (default model), on the second account (`~/.codex-work`; the first had no week left) | triaged: 1 accepted and fixed |
+| 77 | FIX-15 (branch `FIX-15-task-restart`, PR #78, commit `8368d71`) | Codex (default model), on the second account (`~/.codex-work`; the first had no week left) | triaged: 5 accepted and fixed |
 
 <!-- One section per batch:
 
@@ -893,3 +894,13 @@ No findings. The reviewer checked the call to action's height (102 pixels) and t
 | Finding | Verdict | What was done |
 |---|---|---|
 | RV76-01 | accepted and fixed | True: Back was looked for in the whole Editor dialog after the panel was seen, so a panel closed meanwhile by a late Add left only the editor's own Back, which drops the image. Read from the real page (2026-12-06): the panel's Back shares a header with the "Add alt text" heading and is the dialog's only Back while the panel is open. Back is now looked for in the heading's parent only; on the real page it finds that one Back, leaves the panel (Next shows again) and finds none once the panel is gone. Test: a late Add, with the panel's Back not clickable until after the panel closed, still posts with the image (failed before: Next gone) |
+
+## Batch 77: FIX-15, a restart that really restarts the program
+
+| Finding | Verdict | What was done |
+|---|---|---|
+| RV77-01 | accepted and fixed | True: the log path (`GetFullPath` on a bad `DATA_DIR`) and its reading ran between the stop and `Enable-ScheduledTask`, so a throw there left the program stopped and the task disabled. The log's place is now taken before the stop, and reading it never throws (no lines). The stop and the start each run in a `try`: a failed stop enables the task again and says whether the old program still runs; a failed start says the program is stopped and the task's state |
+| RV77-02 | accepted and fixed | True: `Stop-Process` and `Wait-Process` were silent and every PID counted as stopped, so `task-remove.ps1` could say "Stopped and removed" with the program still running. `Stop-TenderShare` now checks each process is gone after the wait and throws with the reason (the stop's error, or no exit within 15 s); remove stops before unregistering, restart enables the task again and names the process still running. Test: with `Stop-Process` and `Wait-Process` doing nothing, remove fails without unregistering, restart fails without starting (both passed before) |
+| RV77-03 | accepted and fixed | True: any command line holding the path matched, so `node -e … <root>\src\main.ts` or `main.ts.other.ts` would be stopped. A process now matches only when its first argument after node is exactly this folder's `src\main.ts`, as the task starts it. Test: such a node holding the port with /health ok is left running and the restart fails naming it (was stopped before) |
+| RV77-04 | accepted and fixed | True: `src/config.ts` takes `Number(text)` as a whole number from 1024 to 65535, so `004300`, `4300.0` and `4.3e3` run, while the scripts refused them. `Get-TenderSharePort` now reads the value as a number the same way (decimal, exponent, sign, and JavaScript's 0x, 0o, 0b). Test: twelve values compared with the program's own rule (failed before on four) |
+| RV77-05 | accepted and fixed | True: the tests only read the scripts' text. New tests run `task-restart.ps1` and `task-remove.ps1` on a fake program in a folder of its own, the task cmdlets replaced by functions, `Stop-ScheduledTask` leaving node running as the real one does: two restarts in a row each give a new process that answers /health and the old one is gone. With the node stop removed from `Stop-TenderShare` the restart fails (exit 1) instead of saying it runs, and the test fails |

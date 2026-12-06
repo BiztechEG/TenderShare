@@ -19,12 +19,16 @@ function Exit-Failed([string]$Message, [string[]]$LogLines) {
 }
 
 # The log lines written since $Offset lines of today's file ($Offset is for the file named at the start: a new day
-# starts a new file, read from its first line).
+# starts a new file, read from its first line). Only for showing: a log that cannot be read gives no lines (RV77-01).
 function Get-NewLogLines([string]$File, [int]$Offset) {
-    $now = Get-TenderShareLogFile
-    if ($now -ne $File) { $Offset = 0 }
-    if (-not (Test-Path $now)) { return @() }
-    return @(Get-Content -Path $now -Encoding UTF8 | Select-Object -Skip $Offset)
+    try {
+        $now = Get-TenderShareLogFile
+        if (-not $now -or -not (Test-Path $now)) { return @() }
+        if ($now -ne $File) { $Offset = 0 }
+        return @(Get-Content -Path $now -Encoding UTF8 | Select-Object -Skip $Offset)
+    } catch {
+        return @()
+    }
 }
 
 function Get-Listener([int]$Port) {
@@ -45,19 +49,35 @@ if ($null -eq $port) {
     Exit-Failed "BOARD_PORT is '$(Get-TenderShareSetting 'BOARD_PORT')', not a whole number from 1024 to 65535: the program would refuse it. Fix it in .env, then run this again. Nothing was stopped."
 }
 
-$stopped = @(Stop-TenderShare -TaskName $TaskName)
+# Where the log stands before the stop, so the lines shown are the new copy's.
+$logFile = Get-TenderShareLogFile
+$logOffset = (Get-NewLogLines -File $logFile -Offset 0).Count
+
+# From here the task is disabled until it is enabled again: any failure enables it before saying so (RV77-01).
+try {
+    $stopped = @(Stop-TenderShare -TaskName $TaskName)
+} catch {
+    $message = $_.Exception.Message
+    try { Enable-ScheduledTask -TaskName $TaskName | Out-Null; $task = 'enabled again' } catch { $task = 'left disabled' }
+    $left = @(Get-TenderShareProcess | ForEach-Object { $_.ProcessId })
+    $running = 'no copy of the program is running'
+    if ($left.Count -gt 0) { $running = "the old program still runs (process $($left -join ', '))" }
+    Exit-Failed "stopping failed: $message. The task is $task; $running."
+}
 if ($stopped.Count -gt 0) {
     Write-Host "Stopped '$TaskName' (process $($stopped -join ', '))."
 } else {
     Write-Host "Stopped '$TaskName' (it was not running)."
 }
 
-$logFile = Get-TenderShareLogFile
-$logOffset = 0
-if (Test-Path $logFile) { $logOffset = @(Get-Content -Path $logFile -Encoding UTF8).Count }
-
-Enable-ScheduledTask -TaskName $TaskName | Out-Null
-Start-ScheduledTask -TaskName $TaskName
+try {
+    Enable-ScheduledTask -TaskName $TaskName | Out-Null
+    Start-ScheduledTask -TaskName $TaskName
+} catch {
+    $state = 'unknown'
+    try { $state = (Get-ScheduledTask -TaskName $TaskName).State } catch { }
+    Exit-Failed "starting the task failed: $($_.Exception.Message). The program is stopped; the task is $state. Run this again, or start '$TaskName' in Task Scheduler."
+}
 Write-Host "Started '$TaskName'; waiting for the board on http://127.0.0.1:$port/health ..."
 
 # Running means: the process listening on the port is a node running this folder's src\main.ts, not one of the
