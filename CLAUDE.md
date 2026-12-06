@@ -91,6 +91,7 @@ Format of every file: `docs/conventions.md`.
 - Run: `npm start` (board on `http://127.0.0.1:4300`, `/health` answers)
 - Type check: `npm run typecheck`; tests: `npm test` (`npm run test:watch` while working)
 - Start at logon: `powershell -ExecutionPolicy Bypass -File scripts\task-install.ps1 -StartNow`; remove: `scripts\task-remove.ps1`
+- Restart after a `.env` change (FIX-15): `powershell -ExecutionPolicy Bypass -File scripts\task-restart.ps1`; it says the program runs only when `/health` answers from a new process. Ending the task in Task Scheduler leaves the program running with the old settings
 - Contract check between the two systems (SRC-03): `npm run contract:check -- --since YYYY-MM-DD --date YYYY-MM-DD` (`CHECK_*` settings in `.env`)
 - Log the program's browser in to LinkedIn or WhatsApp once, with the program stopped (PUB-04, PUB-05, ADR-040): `npm run browser:login -- linkedin` (or `whatsapp`)
 - Feed image samples: `npm run feed:samples` (PNGs in `data/samples/`)

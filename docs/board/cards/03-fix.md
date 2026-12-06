@@ -314,7 +314,7 @@ exceeded.)". The post itself still went out, as built (RV59-01). So the alt text
 - 2026-12-06 [note] The supervisor approved the merge of PR #77 after review batch 76; the live criterion waits on the next LinkedIn post after the program is restarted from `main`, then the card is `done`
 
 ## FIX-15 · A restart that really restarts the program
-> status: todo | priority: P2 | layer: infra | size: S | phase: 6 | depends: ENV-01
+> status: review | priority: P2 | layer: infra | size: S | phase: 6 | depends: ENV-01
 
 Restarting the program after a `.env` change (2026-12-06, the CNT-11 follow links): `Stop-ScheduledTask` ended conhost
 only, the node process running `src\main.ts` kept port 4300, and the new copy started by `Start-ScheduledTask` exited
@@ -322,10 +322,12 @@ at once ("The board could not start on port 4300: listen EADDRINUSE"). `/health`
 the restart looked done while the old settings stayed. `task-remove.ps1` already stops that node process (ENV-01); there
 is no way to restart without removing the task, and the README does not say how.
 
-- [ ] `scripts\task-restart.ps1` stops the task and the node process running this folder's `src\main.ts`, starts the task, and says it is running only when `/health` answers from a new process; otherwise it fails with what it saw
-- [ ] The node-stopping step is shared with `task-remove.ps1`, not copied
-- [ ] README and the Commands in `CLAUDE.md` say how to restart after a `.env` change, and that ending the task in Task Scheduler leaves the program running
+- [x] `scripts\task-restart.ps1` stops the task and the node process running this folder's `src\main.ts`, starts the task, and says it is running only when `/health` answers from a new process; otherwise it fails with what it saw
+- [x] The node-stopping step is shared with `task-remove.ps1`, not copied
+- [x] README and the Commands in `CLAUDE.md` say how to restart after a `.env` change, and that ending the task in Task Scheduler leaves the program running
 - [ ] Tried on the admin's machine: a restart gives a new process ID and the log's startup lines; a second run right after works too
 
 #### Log
 - 2026-12-06 [created] Found while restarting the program for the CNT-11 follow links: the stopped task left node holding port 4300, and the new copy exited with EADDRINUSE
+- 2026-12-06 [start] `task-restart.ps1` with the node-stopping step and the board port in one shared file; the new process is the one listening on the port, not one of the stopped ones
+- 2026-12-06 [done] `scripts\task-restart.ps1` (new): checks the task and `BOARD_PORT` before stopping anything, stops the task and this folder's node through `Stop-TenderShare`, starts the task, and says it runs (version, process ID, the log's lines since the start) only when the process listening on the port is a new node running this folder's `src\main.ts` and `/health` answers ok; it fails with exit code 1 and what it saw (who holds the port, the log's lines) when the program exits at start or nothing answers within 90 s (`-TimeoutSeconds`). `scripts\common.ps1` (new) holds the settings reading (`BOARD_PORT`, `DATA_DIR`), the process lookup and the stop step, used by `task-remove.ps1` and `task-restart.ps1`, and the port by `task-install.ps1`. Tried on a task of its own (`TenderShareFake`, a fake `main.ts` serving `/health` on 4399, in the scratchpad): install, two restarts in a row (a new PID each time), the port held by another node (fails naming it, with the log's EADDRINUSE), a program that exits at start, no such task, a bad `BOARD_PORT` (nothing stopped), then remove; the live program untouched. Docs: README, `CLAUDE.md` Commands, overview. Test `task-scripts` (new): the scripts parse, and the stop step and the port reading are only in `common.ps1`. The live criterion waits for the merge. Test: after the merge, in the live folder `powershell -ExecutionPolicy Bypass -File scripts\task-restart.ps1` prints `Stopped 'TenderShare' (process <old>)`, then `TenderShare <version> runs: process <new>` and the start log lines; run it again at once: another new process
