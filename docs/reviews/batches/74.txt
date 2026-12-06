@@ -1,0 +1,9 @@
+Batch 74 (small): card CNT-19, design B's tender post and story rebalanced (no ADR).
+Diff: `git diff ebc62bd...CNT-19-design-b-balance` (commit 6eb07c9): templates/b/tender.html and the CNT-19 card in
+docs/board/cards/11-cnt.md. Read templates/fit.js, templates/base.css and src/tenders/render/feed.ts to judge it.
+Here: the governorate as a line under the title in a .head block, the deadline as one wide .cal card, the page's bottom
+188 (story 436) one gap above a .cta whose height is now fixed by its line-height.
+Look for: a part that can overlap another or leave the page (fit.js .zone/.box), a long city or a long title that no
+longer fits or is cut, the no-city case (body.no-city hides .city), the story's safe areas (top 250, bottom 270), a
+value fit.js shrinks that is no longer marked .v, a change to designs A or C or to design B's archive or lesson.
+Skip docs wording. Never open .env. Run no builds or tests.
