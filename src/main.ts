@@ -195,6 +195,13 @@ program.scheduler.add({
     if ((await dailyFetch.run()).outcome === 'ok') await prepareDay();
   },
 });
+// A fetch that failed for no answer is tried again every 30 minutes until 21:30, and its posts made once it works (SRC-10).
+program.scheduler.add({
+  ...dailyFetch.retryJob,
+  run: async () => {
+    if ((await dailyFetch.retry())?.outcome === 'ok') await prepareDay();
+  },
+});
 program.scheduler.add({ name: DAY_POSTS_JOB, pattern: DAY_POSTS_PATTERN, run: prepareDay });
 if (dailyFetch.dueAtStart()) {
   log.info("Today's fetch is not done and 07:00 has passed: fetching now");
