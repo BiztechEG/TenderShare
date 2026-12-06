@@ -33,11 +33,11 @@ description: Requirements from docs/requirements.md, EXT module. After the first
 - 2026-12-03 [approved] the supervisor, by merging pull request #56 (squash); the batch 58 fixes and ADR-054 go to main with CNT-14's branch
 
 ## EXT-02 · Weekly report
-> status: review | priority: P3 | layer: core | size: S | phase: 6 | depends: PUB-02
+> status: done | priority: P3 | layer: core | size: S | phase: 6 | depends: PUB-02
 
 - [x] Every Sunday at 10:00 the admin gets on Telegram: last week's published posts per platform and per sector
 - [x] Clicks: moved to EXT-06 by the supervisor (2026-12-04); until then the report says clicks are not counted yet
-- [ ] Seen live: the first report in the admin's chats on Sunday 2026-12-06 at 10:00, once the program runs this version
+- [x] Seen live: the first report in the admin's chats on Sunday 2026-12-06 at 10:00, once the program runs this version
 
 #### Log
 - 2026-11-23 [created]
@@ -48,6 +48,7 @@ description: Requirements from docs/requirements.md, EXT module. After the first
 - 2026-12-04 [note] The supervisor merged pull request #64 (`f40bd96`); the live criterion waits on the first report, Sunday 2026-12-06 10:00, after the program is restarted from `main`
 - 2026-12-05 [note] The live program was restarted from `main` (`f627db6`, with EXT-02, EXT-04, CNT-15 and CNT-16) at 13:41; the live criterion waits on Sunday 2026-12-06 10:00
 - 2026-12-06 [note] The PC's Wi-Fi was down from about 06:11 to 12:03: the report found no site and no Telegram at 10:00, 11:00 and 12:00 and tried again each hour as built; after the restart it was sent at 12:07:35 ("Weekly report sent for 2026-11-29 to 2026-12-05: 67 published"), without clicks since the site answered 404 (EXT-06 is not deployed). Waits on the supervisor to confirm it shows in the admin's chats, then the criterion is ticked and the card is `done`
+- 2026-12-06 [approved] the supervisor confirmed the weekly report shows in the admin's chats; live criterion ticked, card `done`
 
 ## EXT-03 · Click tracking in both sites
 > status: done | priority: P1 | layer: core | size: M | phase: 4 | depends: SRC-02
@@ -121,6 +122,7 @@ A review of the first day's posts (S12): the archive post's link is the site's l
 - 2026-12-05 [done] The archive's `public_url` is the short `/s/a/<date>` in both sites, its clicks recorded and counted; each platform's archive caption carries it with `?s=<platform>`; the weekly report adds the archive link's clicks per platform and counts their bots; `contract:check` reads `archives` (a site without it is a difference) and follows `/s/a/<date>` to the day's page. Files: `src/tenders/archive-post.ts`, `src/tenders/site/contract.ts`, `src/tenders/site/contract-check.ts`, `src/tenders/weekly-report.ts`, their tests, `docs/specs/api-contract.md`, `docs/architecture/overview.md`, ADR-065; the old site (`routes/web.php`, `HomeController`, `SocialArchiveController`, `SocialClicksController`, a migration, tests) and the new one (`LegacyLinkResolver`, `LegacyLinkController`, `SocialClickRecorder`, `SocialArchiveController`, `SocialClicksController`, `archiveShortUrl`, a migration, tests, the OpenAPI file, FE-42 in the front-end plan). Test: `npx vitest run test/archive-post.test.ts test/weekly-report.test.ts test/contract-check.test.ts`; the old site `php vendor/bin/phpunit --filter "SocialClicks|SocialArchive"`, the new one `php vendor/bin/phpunit --filter "SocialClicks|SocialArchive|SocialTenders|LegacyLinkResolve"` (fresh MySQL test databases); after deploying, `npm run contract:check -- --since <date> --date <date>`
 - 2026-12-05 [fix] Review batch 71: `contract:check` requires the short archive link to send on to a day's archive page, never a page at `/s/a/<date>` itself or a year's page (RV71-01; `src/tenders/site/contract-check.ts`, its test); the old site answers 404 for a date no calendar has, as the new one does (RV71-02; `HomeController::shortArchive`, `SocialClicksTest`); both sites test the migration's `down()` and `up()` on a table holding tender clicks (RV71-03; `SocialClicksArchiveMigrationTest`). Test: `npx vitest run test/contract-check.test.ts`; the old site `phpunit --filter "SocialClicks|SocialArchive"` (38 pass), the new one `phpunit --filter "SocialClicks|SocialArchive|SocialTenders|LegacyLinkResolve"` (63 pass)
 - 2026-12-05 [approved] the supervisor, in the session; merged as pull request #72 (squash)
+- 2026-12-06 [note] The old site is deployed: live `contract:check` on `https://tenderegypt.com` clean on its side; the new site still waits on its deploy
 
 ## EXT-06 · Clicks through the API, in both sites
 > status: done | priority: P3 | layer: core | size: M | phase: 6 | depends: EXT-02, EXT-03
@@ -142,3 +144,4 @@ A change in both sites, the old one first (ADR-003). Split out of EXT-02 by the 
 - 2026-12-05 [done] Both sites answer `GET /api/social/clicks?from&to` (old site first): rows per tender, platform and access with `clicks` and `bots`, the tender's sector or `null`, sorted, read only, a range of at most 92 days. TenderShare reads it (`getClicks`, `readClicksAnswer`), the weekly report shows the people's clicks per platform (free and paid apart) and per sector, the bots on one line and the system that answered, and still goes out without clicks when the site does not answer; `contract:check` asks both for the clicks and fails only on a contract break, an unknown sector or different sectors (ADR-011 allowed). Files: `src/tenders/site/contract.ts`, `client.ts`, `contract-check.ts`, `contract-check-cli.ts`, `src/tenders/weekly-report.ts`, `src/main.ts`, `test/contract-check.test.ts`, `test/weekly-report.test.ts`, `docs/specs/api-contract.md`, `docs/architecture/overview.md`, ADR-063; old site `app/Http/Controllers/Api/SocialClicksController.php`, `routes/api.php`, `tests/Feature/SocialClicksApiTest.php`; new site the same plus `tests/Feature/Api/SocialClicksApiTest.php` and `TenderEGApi.openapi.yaml`. Test: `npm test` (1096 pass); old site `phpunit --filter "SocialClicks|SocialArchive|SocialTenders"` (37 pass), new site the same (44 pass); after both sites deploy, `npm run contract:check -- --since YYYY-MM-DD --date YYYY-MM-DD` shows the clicks of each system
 - 2026-12-05 [fix] RV68-01: the clicks reader refuses an answer that gives one tender two sectors (`src/tenders/site/contract.ts`, test "RV68-01", the contract's `sector` note)
 - 2026-12-05 [approved] The supervisor approved the merge of PR #69 after review batch 68
+- 2026-12-06 [note] The old site is deployed: live `contract:check` on `https://tenderegypt.com` clean on its side; the new site still waits on its deploy

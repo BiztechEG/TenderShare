@@ -266,3 +266,38 @@ request.
 - 2026-12-05 [done] Cause confirmed: the two tests take about 1 s alone and 3 to 4 s under the full suite against Vitest's 5 s, and with every core busy (24 busy loops on 12 cores) both failed with "Test timed out in 5000ms" (main took 14 to 17 s). `test/program.test.ts`: `MAIN_LIMIT_MS` (30 s) for main's spawn, the ENV-05 describe's own limit 10 s above it, and `exited()`, which fails a child killed at its limit with that limit and its stderr named (test "FIX-12"). After it, the same load passes (about 12 s each) and `run-checks.mjs` passed three times in a row. Test: `npx vitest run test/program.test.ts -t "ENV-05 main logs"`
 - 2026-12-06 [fix] RV72-01: a test that the limits stay in order (`MAIN_LIMIT_MS` above 17 s, the test's `task.timeout` above it), failing when either is reverted
 - 2026-12-06 [approved] The supervisor approved FIX-12 and its merge after review batch 72 (1 finding, fixed)
+
+## FIX-13 · WhatsApp confirms an update that did go out
+> status: todo | priority: P2 | layer: core | size: S | phase: 6 | depends: PUB-05, FIX-11
+
+Post 24 (the archive post, 2026-12-06 12:12) was sent to the WhatsApp channel, but the publisher saved it as `unknown`
+("may or may not have been published": "الرسالة الجديدة ماظهرتش في القناة") and asked the admin to look; the
+supervisor confirmed it went out, and its link was saved by hand. Its screenshot
+(`data/screenshots/whatsapp-78-2026-12-06T10-14-12-681Z.png`) shows the new update at 12:13 with its image and caption
+and one tick. `newUpdate` in `src/engine/publish/whatsapp.ts` takes the channel's newest update only when its id is
+new, matches its pattern and its text starts like the caption (first 60 characters, no emoji or spaces): one of these
+did not hold on the real page. A false `unknown` makes the admin check the channel by hand after every post.
+
+- [ ] The cause is found from the real page (the update's id attribute, its row and its text as WhatsApp shows them) and said in the log
+- [ ] A test with that page's shape fails first, then passes: such an update is confirmed and its link saved
+- [ ] An update that really did not appear still ends `unknown` (RV38-01: an older update is never taken for it)
+- [ ] Seen live: the next WhatsApp post is saved `published` with its link, with no message to the admin
+
+#### Log
+- 2026-12-06 [created] From post 24: the supervisor confirmed it reached the WhatsApp channel though the program saved it `unknown`
+
+## FIX-14 · LinkedIn's image gets its alt text
+> status: todo | priority: P2 | layer: core | size: S | phase: 6 | depends: PUB-04, CNT-14
+
+CNT-14 sends the alt text through LinkedIn's image editor in the browser, with the field names guessed, not read
+from the real page (its log). Posts 23 and 24 (the archive posts of 2026-12-05 and 2026-12-06), the only LinkedIn posts
+with an alt text so far, both went without it: "its image went without its alt text (locator.click: Timeout 5000ms
+exceeded.)". The post itself still went out, as built (RV59-01). So the alt text has never reached LinkedIn.
+
+- [ ] LinkedIn's alt text button and field are read from the real company-page editor (`npm run browser:login -- linkedin` profile, the program stopped, nothing posted) and said in the log
+- [ ] The publisher uses them: a test with that page's shape fails first, then passes
+- [ ] A failure there still never stops the post (RV59-01) and is still logged
+- [ ] Seen live: the next LinkedIn post with an alt text shows it on the published image, with no error in the log
+
+#### Log
+- 2026-12-06 [created] From the log of posts 23 and 24: LinkedIn's alt text step timed out both days
