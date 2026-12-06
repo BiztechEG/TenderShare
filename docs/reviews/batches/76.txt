@@ -1,0 +1,11 @@
+Batch 76 (small): card FIX-14, LinkedIn's image alt text step in the browser publisher (CNT-14, ADR-053).
+Diff: `git diff fa5c2a9...FIX-14-linkedin-alt-text` (commit a15fd32): src/engine/publish/linkedin.ts (`LINKEDIN_UI`'s
+alt text names, `addAltText`), test/linkedin.test.ts (the fake page's image editor and alt text panel, the CNT-14 and
+FIX-14 tests), the FIX-14 card in docs/board/cards/03-fix.md (its [issue] line has the real page's shape), overview.
+Cause read from the real page: the panel keeps the text with "Add" (disabled while empty), not Save/Done/Apply; the
+editor dialog "Editor" has its own "Add" (more media) and "Back" (to the composer, drops the image), hidden while the
+panel is open. Read docs/adr/053-alt-text-and-search-wording.md and RV59-01 in docs/reviews/triage.md to judge it.
+Look for: a case where the publisher clicks the editor's own Add or Back instead of the panel's, a failure that now
+stops or delays the post (RV59-01), the panel left open so Next cannot be reached, a locator that is ambiguous or too
+strict for the names read, a test that would pass without the fix, the fake page drifting from the card's description.
+Skip docs wording. Never open .env. Run no builds or tests.

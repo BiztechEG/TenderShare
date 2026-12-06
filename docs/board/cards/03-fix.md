@@ -293,17 +293,22 @@ did not hold on the real page. A false `unknown` makes the admin check the chann
 - 2026-12-06 [note] The supervisor approved the merge of PR #76 after review batch 75; the live criterion waits on the next WhatsApp post after the program is restarted from `main`, then the card is `done`
 
 ## FIX-14 · LinkedIn's image gets its alt text
-> status: todo | priority: P2 | layer: core | size: S | phase: 6 | depends: PUB-04, CNT-14
+> status: review | priority: P2 | layer: core | size: S | phase: 6 | depends: PUB-04, CNT-14
 
 CNT-14 sends the alt text through LinkedIn's image editor in the browser, with the field names guessed, not read
 from the real page (its log). Posts 23 and 24 (the archive posts of 2026-12-05 and 2026-12-06), the only LinkedIn posts
 with an alt text so far, both went without it: "its image went without its alt text (locator.click: Timeout 5000ms
 exceeded.)". The post itself still went out, as built (RV59-01). So the alt text has never reached LinkedIn.
 
-- [ ] LinkedIn's alt text button and field are read from the real company-page editor (`npm run browser:login -- linkedin` profile, the program stopped, nothing posted) and said in the log
-- [ ] The publisher uses them: a test with that page's shape fails first, then passes
-- [ ] A failure there still never stops the post (RV59-01) and is still logged
+- [x] LinkedIn's alt text button and field are read from the real company-page editor (`npm run browser:login -- linkedin` profile, the program stopped, nothing posted) and said in the log
+- [x] The publisher uses them: a test with that page's shape fails first, then passes
+- [x] A failure there still never stops the post (RV59-01) and is still logged
 - [ ] Seen live: the next LinkedIn post with an alt text shows it on the published image, with no error in the log
 
 #### Log
 - 2026-12-06 [created] From the log of posts 23 and 24: LinkedIn's alt text step timed out both days
+- 2026-12-06 [start] In the worktree `TenderShare-FIX-14`; the real company-page editor is read with the program's profile while the program runs (it opens the profile only for a LinkedIn or WhatsApp post, none due before tomorrow's archive post), a sample image added, nothing posted (the composer discarded)
+- 2026-12-06 [issue] The cause, from the real page (2026-12-06, LinkedIn in English): the image editor is a dialog named "Editor" with a button "Alternative text"; it opens a panel "Add alt text" with a textbox "Alt text*" (1,000 characters at most) and a button **"Add"**, disabled until the field has text, and a "Back" button. The publisher looked for Save, Done or Apply, so its click timed out and Back left the panel. A second read filled the field and clicked Add: the panel closed, and reopened it showed the text with an "Update" button. The editor itself also has an "Add" (more media) and a "Back" (to the composer), hidden while the panel is open
+- 2026-12-06 [done] `LINKEDIN_UI` in `src/engine/publish/linkedin.ts` holds the real names (the "Editor" dialog, "Alternative text", the "Add alt text" panel, the "Alt text*" field, the panel's "Add" and "Back"); `addAltText` looks only inside the Editor dialog, clicks Add after the field is filled, and clicks Back only while the panel's heading shows (the editor's own Back would drop the image). The fake LinkedIn in `test/linkedin.test.ts` now has the real page's shape (the panel takes the editor's place, Add disabled while empty, the editor's own Add and Back); the CNT-14 test failed first, then passed, with a FIX-14 test for a 400-character alt text; the three failure cases (no button, Add does nothing, another field name) still post without it and log why. A dry run of the worktree's publisher on the real page with the kill switch on: the alt text set with no error, Next, the caption, then it stopped before Post; nothing posted. Files: `linkedin.ts`, `linkedin.test.ts`, overview. Test: `npx vitest run test/linkedin.test.ts`; live: the next LinkedIn archive post logs no "went without its alt text" and its image shows the alt text
+- 2026-12-06 [fix] Review batch 76: RV76-01 the panel's Back is looked for only beside its "Add alt text" heading (read from the real page: they share a header), so a panel closed meanwhile by a late Add never leads to the editor's own Back, which drops the image; test: a late Add still posts with the image (failed before)
+- 2026-12-06 [note] The supervisor approved the merge of PR #77 after review batch 76; the live criterion waits on the next LinkedIn post after the program is restarted from `main`, then the card is `done`
