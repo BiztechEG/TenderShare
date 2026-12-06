@@ -28,6 +28,8 @@ Every requirement of TenderShare with a stable ID. Format: [conventions.md](conv
 | S16 | Conversation with the supervisor on EXT-02: the weekly report goes out with posts first; the clicks need an endpoint in both sites, a card of its own | 2026-12-04 |
 | S17 | Conversation with the supervisor on EXT-04: a weekly educational post on three platforms, the subscription's benefits in the library, and a cost a day instead of the price | 2026-12-04 |
 | S18 | Conversation with the supervisor after the EXT-04 samples: every post's design redone, fewer details and a call to comment, no subscriber wording, the image and the caption made by AI as settings, every link short; the three design directions taken in turn and compared by clicks | 2026-12-04 |
+| S19 | The supervisor's message: no post went out on 2026-12-06; the 07:10 alert said the site did not answer (the PC's Wi-Fi was down from about 06:11 to 12:03) | 2026-12-06 |
+| S20 | The supervisor's message with design B's post of 2026-12-06 (a land sale in Beni Suef): the governorate box and the balance and spacing need work | 2026-12-06 |
 
 ## SRC · Site data API
 
@@ -42,6 +44,7 @@ Every requirement of TenderShare with a stable ID. Format: [conventions.md](conv
 | SRC-04 | Every day at 07:00 Cairo time the program fetches candidate tenders from `SITE_API_URL`; when the site does not answer it retries, then alerts the admin | feature | S1, S2 | agreed |
 | SRC-08 | A tender that breaks the contract is left out and reported, and the rest of the answer is kept; a break of the answer as a whole, or a sign that paid fields leak, still refuses all of it (ADR-020) | change | S6 | agreed |
 | SRC-09 | The archive endpoint (`GET /api/social/archive`) also sends `sector_count`, the number of sectors with at least one of the day's tenders, in both site systems (the old one first, ADR-003) and in the API contract; the archive post and caption count the sectors after their top 3 from it ("و18 قطاع تاني"), not from the top 5 the endpoint sends | change | S18 | agreed |
+| SRC-10 | When the daily fetch fails after its tries at 07:00 because the site gives no answer, the program keeps trying on its own through the day until it succeeds, then makes the day's posts; the admin is alerted once when it fails and once when it recovers | change | S19 | agreed |
 
 ## CNT · Post content
 
@@ -65,6 +68,7 @@ Every requirement of TenderShare with a stable ID. Format: [conventions.md](conv
 | CNT-16 | The post image's mode is a setting: the whole image made by AI with its text (the admin reviews it), an AI scene with the text written by the template, or the template with a library image; with AI off, failing or over its daily cap, the template | feature | S18 | agreed |
 | CNT-17 | The caption's mode is a setting: written by AI from the post's values, or the current templates; with AI off or failing, the template | feature | S18 | agreed |
 | CNT-18 | The three designs are compared by the clicks on their posts' short links, so the supervisor can keep the best one | feature | S18 | agreed |
+| CNT-19 | Design B's tender post and story are rebalanced: the governorate no longer takes a large box of its own beside the deadline, and the space is shared evenly from the photo to the call to action, with no empty band | change | S20 | agreed |
 
 ## APR · Approval
 
