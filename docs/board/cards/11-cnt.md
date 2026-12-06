@@ -247,6 +247,7 @@ Assumption: the line's wording is "تابعنا كمان على:" followed by ea
 - 2026-12-02 [note] The supervisor approved the line's form and place on the sample (ADR-050 accepted); the real links for Facebook, Instagram, LinkedIn and WhatsApp go in their `.env` when they are ready
 - 2026-12-02 [fix] RV56-02: an address setting must spell out http:// or https:// and hold no space (`https:host` was mended by URL and passed); RV56-03: tests for the line shrinking the digest and stopping an archive post; RV56-01 rejected (the admin's edit is theirs)
 - 2026-12-02 [approved] The supervisor approved the line on the sample and merged pull request #52; the real links for Facebook, Instagram, LinkedIn and WhatsApp still go in their `.env`
+- 2026-12-06 [note] The follow links set in the live `.env` and the program restarted (20:59): Facebook `facebook.com/Tender.Egypt` and Instagram `@tender.egypt` (names read from the Graph API), LinkedIn by the page's number (no short link known, no name), WhatsApp left empty until the channel is announced; every platform's line checked from the loaded settings. Captions made from then on carry it
 
 ## CNT-12 · The program follows the site's corrected sector names
 > status: done | priority: P1 | layer: core | size: S | phase: 4 | depends: CNT-02, CNT-04

@@ -1,0 +1,12 @@
+Batch 77 (small): card FIX-15, a restart that really restarts the program (ENV-01, ADR-009).
+Diff: `git diff 8533d2f...FIX-15-task-restart` (commit 8368d71): scripts/task-restart.ps1 (new), scripts/common.ps1
+(new, dot-sourced), scripts/task-remove.ps1 and scripts/task-install.ps1 (now use common.ps1), test/task-scripts.test.ts
+(new), the FIX-15 card in docs/board/cards/03-fix.md, README, CLAUDE.md Commands, overview. Windows PowerShell 5.1.
+Cause: Stop-ScheduledTask ends conhost only; the node running src\main.ts keeps the port, the new copy exits with
+EADDRINUSE and /health still answers from the old one. Read src/main.ts, src/log.ts and src/config.ts (BOARD_PORT,
+DATA_DIR) only to judge the scripts' reading of them.
+Look for: a restart that reports success while the old process answers, a case that leaves the task disabled or the
+program stopped without saying so, a process match that kills the wrong node or misses ours, a changed behaviour in
+task-install or task-remove, PowerShell 5.1 pitfalls (a function's stray output in its return value, $ErrorActionPreference
+Stop with cmdlets that find nothing, -contains on mixed types), a test that would pass without the change.
+Skip docs wording. Never open .env. Run no builds or tests.

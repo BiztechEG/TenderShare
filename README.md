@@ -55,6 +55,12 @@ Needs Windows, Git and **Node.js 22.18 or later** (an LTS release; the program r
    ```
    It starts at logon and, if it stops, again within 5 minutes. It also puts a **TenderShare** icon, with the company's gavel, on the desktop: the admin opens the board from it, or by typing `http://127.0.0.1:4300` in a browser on this machine (APR-09). The icon takes the port from `BOARD_PORT` when the install runs, so after changing `BOARD_PORT` run `task-install.ps1` again to update it. The board does not open from another device; away from the machine, approve through the Telegram bot. To stop and remove it (the desktop icon too): `powershell -ExecutionPolicy Bypass -File scripts\task-remove.ps1`. Stopping the task alone is not enough: it leaves node running and the 5-minute repeat starts it again. So before running `npm start` by hand, run `task-remove.ps1`, and afterwards `task-install.ps1` again.
 
+   **After a change in `.env`**, restart it so it reads the new settings (FIX-15):
+   ```
+   powershell -ExecutionPolicy Bypass -File scripts\task-restart.ps1
+   ```
+   It stops the task and the program, starts the task again, and waits until the board's `/health` answers from the new copy. It then prints the version, the new process ID and the program's log lines since the start (`TenderShare <version> started`). If the new copy does not come up within 90 seconds (`-TimeoutSeconds` changes it), or exits at start, it says so with what it saw (who holds the port, the log's reason, such as a wrong setting) and exits with code 1. Do not restart by ending the task in Task Scheduler and running it again: ending it leaves the old program running with the old settings, and the new copy exits at once because the port is taken, while the board still answers from the old one.
+
 ## Updating to a new release
 
 In PowerShell in the program's folder:
