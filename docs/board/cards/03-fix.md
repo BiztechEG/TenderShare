@@ -314,7 +314,7 @@ exceeded.)". The post itself still went out, as built (RV59-01). So the alt text
 - 2026-12-06 [note] The supervisor approved the merge of PR #77 after review batch 76; the live criterion waits on the next LinkedIn post after the program is restarted from `main`, then the card is `done`
 
 ## FIX-15 · A restart that really restarts the program
-> status: review | priority: P2 | layer: infra | size: S | phase: 6 | depends: ENV-01
+> status: done | priority: P2 | layer: infra | size: S | phase: 6 | depends: ENV-01
 
 Restarting the program after a `.env` change (2026-12-06, the CNT-11 follow links): `Stop-ScheduledTask` ended conhost
 only, the node process running `src\main.ts` kept port 4300, and the new copy started by `Start-ScheduledTask` exited
@@ -325,7 +325,7 @@ is no way to restart without removing the task, and the README does not say how.
 - [x] `scripts\task-restart.ps1` stops the task and the node process running this folder's `src\main.ts`, starts the task, and says it is running only when `/health` answers from a new process; otherwise it fails with what it saw
 - [x] The node-stopping step is shared with `task-remove.ps1`, not copied
 - [x] README and the Commands in `CLAUDE.md` say how to restart after a `.env` change, and that ending the task in Task Scheduler leaves the program running
-- [ ] Tried on the admin's machine: a restart gives a new process ID and the log's startup lines; a second run right after works too
+- [x] Tried on the admin's machine: a restart gives a new process ID and the log's startup lines; a second run right after works too
 
 #### Log
 - 2026-12-06 [created] Found while restarting the program for the CNT-11 follow links: the stopped task left node holding port 4300, and the new copy exited with EADDRINUSE
@@ -334,3 +334,5 @@ is no way to restart without removing the task, and the README does not say how.
 - 2026-12-06 [fix] Review batch 77, all 5 accepted: RV77-01 a failed stop or start enables the task again and says the program's state, the log never stops the restart; RV77-02 a process still there after the stop fails remove and restart (remove no longer says "Stopped and removed"); RV77-03 only a node whose first argument is this folder's `src\main.ts` is stopped; RV77-04 `BOARD_PORT` read as a number the way `src/config.ts` reads it; RV77-05 `test/task-scripts.test.ts` runs the restart and remove on a fake program with the task cmdlets replaced (fails with the node stop removed)
 - 2026-12-06 [fix] CI on Windows Server: the tests use the temp folder's long path (the runner's is `RUNNER~1`), and the stop waits on the process's own exit (`WaitForExit` on the handle taken before the kill) rather than its absence from the process list, where an ending process can still show
 - 2026-12-06 [approved] The supervisor approved the merge of FIX-15 (pull request #78, squash) after review batch 77 (5 findings, fixed) and green CI; the status stays `review` until the live criterion: two restarts in a row on the admin's machine
+- 2026-12-07 [note] Live criterion met: in the live folder `scripts	ask-restart.ps1` twice in a row, each exit code 0: `Stopped 'TenderShare' (process 17696)` then `runs: process 34912` with the startup log lines (01:28:56); then `Stopped 'TenderShare' (process 34912)` then `runs: process 8328` (01:29:06). Afterwards only node 8328 runs `src\main.ts` and holds port 4300. Waits for the supervisor's approval to close
+- 2026-12-07 [approved] The supervisor approved closing FIX-15 after the two live restarts
