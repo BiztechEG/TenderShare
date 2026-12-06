@@ -78,6 +78,7 @@
 | 70 | CNT-18 (branch `CNT-18-design-clicks`, PR #71, commit `38ade47`) | Codex (default model), on the first account (default `CODEX_HOME`) | triaged: 2 accepted and fixed |
 | 71 | EXT-05 (branch `EXT-05-archive-short-link`, PR #72, commit `c0671df`; old site `0372045`, new site `4adbdf32`) | Codex (default model), on the second account (`~/.codex-work`; the first had 2% left) | triaged: 2 accepted and fixed, 1 accepted in part |
 | 72 | FIX-12 (branch `FIX-12-main-test-timeout`, PR #73, commit `4734968`) | Codex (default model), on the second account (`~/.codex-work`; the first had 15% of its week left) | triaged: 1 accepted and fixed |
+| 73 | SRC-10 (branch `SRC-10-fetch-retry`, PR #74, commit `e4025a8`) | Codex (default model), on the second account (`~/.codex-work`; the first had no week left) | triaged: 1 accepted and fixed |
 
 <!-- One section per batch:
 
@@ -865,3 +866,9 @@ The batch ran twice at 01:00 by mistake, once from the live folder and once from
 | Finding | Verdict | What was done |
 |---|---|---|
 | RV72-01 | accepted and fixed | True: the "FIX-12" test checked only `exited()`'s message, so removing the describe's limit or lowering `MAIN_LIMIT_MS` passed every test. New test "the limits stay in order" (FIX-12, RV72-01): `MAIN_LIMIT_MS` above the slowest start measured under load (17 s) and the test's own `task.timeout` above `MAIN_LIMIT_MS`. It fails with the describe's limit removed (5000 not above 30000) and with `MAIN_LIMIT_MS` at 15 s. Not added: a slow child under load, which would cost the suite its run time to prove the same order |
+
+## Batch 73: SRC-10, the daily fetch tried again after its 07:00 tries fail
+
+| Finding | Verdict | What was done |
+|---|---|---|
+| RV73-01 | accepted and fixed | True: whether today's fetch had failed lived only in memory, and the recovery alert only in `retry()`. A restart after a 07:00 failure whose start-up fetch worked told nothing, and one that failed again told the failure a second time. Now `fetchFree` reads today's last free row in `tender_fetches` for both `run()` and `retry()`: after a failure, a failure for no answer is only logged and the fetch that works tells the recovery once. Three tests with a second instance on the same database (a restart): it works, it fails again then a retry works, and a day with no failure tells nothing new; the first two fail without the fix |

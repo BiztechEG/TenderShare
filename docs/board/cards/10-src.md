@@ -197,3 +197,33 @@ Assumption: a tender without a sector is not counted as a sector, as in `sectors
 - 2026-12-05 [done] Both sites send `sector_count` = every sector the day's tenders fall in, merged as `sectors` is (`count($sectors)` before the top five are cut): old site `app/Http/Controllers/Api/SocialArchiveController.php` and `tests/Feature/SocialArchiveApiTest.php` (12 pass); new site the same controller, `tests/Feature/Api/SocialArchiveApiTest.php` (14 pass) and `TenderEGApi.openapi.yaml`; both on fresh local `ts_src09_*_testing` databases. TenderShare: `src/tenders/site/contract.ts` requires it (a whole number, not below the sectors listed, equal to them when fewer than five, not above `tender_count`); `src/tenders/site/compare.ts` compares it (a gap of one allowed up to 2026-10-16, ADR-011); the caption, the image (`src/tenders/render/archive.ts`) and the alt text count the rest from it, the alt text also counting the names it leaves out for length; `docs/specs/api-contract.md`. Test: `npx vitest run test/archive-post.test.ts test/caption.test.ts test/contract-check.test.ts`, `node tools/checks/run-checks.mjs`; in each site `php vendor/bin/phpunit` on the archive test file. Site commits, not pushed: old `b957099` (branch `002-gcs-tender-sync`), new `1ef540bc` (`main`); after the deploy, `npm run contract:check -- --since YYYY-MM-DD --date YYYY-MM-DD`
 - 2026-12-05 [fix] Review batch 69 (Codex, 3 findings, all accepted and fixed): RV69-01 the one-sector gap up to 2026-10-16 is allowed only when the lists allow it (one fewer: office supplies no longer listed on the new system; one more: computers not listed on the legacy one), `src/tenders/site/compare.ts`; RV69-02 the reader refuses a `sector_count` whose unlisted sectors cannot each have a tender (`sum + unlisted > tender_count`), `src/tenders/site/contract.ts`; RV69-03 the alt text still counts the day's sectors ("في 21 قطاع") when every name is left out for length, `src/tenders/content/caption.ts`. Tests in `test/contract-check.test.ts` and `test/caption.test.ts` (RV69-0x); checks pass
 - 2026-12-05 [approved] The supervisor approved the merge of PR #70 after review batch 69 (the live sample day of the contract check waits on the sites' deploy)
+
+## SRC-10 · The daily fetch keeps trying after its tries at 07:00 fail
+> status: done | priority: P1 | layer: core | size: S | phase: 6 | depends: SRC-04
+
+On 2026-12-06 the PC's Wi-Fi adapter stopped working from about 06:11 to 12:03 (DNS timeouts, then the Intel AC 8260 reset
+itself). The fetch failed at 07:00, 07:05 and 07:10 ("The site gave no answer: fetch failed"), the alert could not reach
+Telegram either, and nothing tried again that day: no post was made until the supervisor's restart at 12:07, when the
+start-up fetch (SRC-04) ran and the day's posts were made, one of them dropped for its passed times. The archive post and
+the weekly report already retry every 30 minutes and every hour; the fetch should too.
+
+- [x] After the 3 tries at 07:00 fail with a retryable reason (no answer, a timeout, a `5xx` or `429`), the fetch runs
+  again on its own every 30 minutes until one succeeds or the day's last try (21:30, the last half hour of the day-posts
+  job's window; one try each time, no waits between) has failed
+- [x] A fetch that succeeds later makes the day's posts at once, as the start-up fetch does; posts whose times passed are
+  dropped as now
+- [x] A `401` or a malformed answer is not tried again (as SRC-04): it will not change by itself
+- [x] The admin is alerted once when the day's fetch first fails and once when a later try succeeds, not at every try
+  (each failed retry is only logged; the last at 21:30 is told); an alert that could not be sent (no network) is logged
+  as now
+- [x] A restart in the middle does not fetch twice: a successful fetch ends the retries for the day
+- [x] Tests for each rule, with the site answer and the clock faked
+
+Assumptions: every 30 minutes, the last try at 21:30; one alert at failure, one at recovery and one at the last failed try.
+
+#### Log
+- 2026-12-06 [created] From the supervisor's message (S19): no post on 2026-12-06; the fetch failed at 07:00 to 07:10 with the PC offline and was not tried again until a restart at 12:07
+- 2026-12-06 [start] In a worktree from `main` `ebc62bd`, branch `SRC-10-fetch-retry`
+- 2026-12-06 [done] A free fetch that failed for no answer is tried again every 30 minutes until 21:30 (`RETRY_JOB` `*/30 7-21 * * *`): one quiet try each time, never while another fetch runs or after a stop; the one that works alerts once, fetches the paid tenders and makes the day's posts; a failed try at 21:30 alerts as the last; a `401`, a malformed answer, a success or a new day ends it. The first alert says the retries come. Files: `src/tenders/site/daily-fetch.ts` (`retry`, `retryJob`, `tries`/`quiet` options), `src/main.ts` (the job), `test/daily-fetch.test.ts` (8 SRC-10 tests), `docs/architecture/overview.md`. Test: `npx vitest run test/daily-fetch.test.ts`; live: with the PC offline at 07:00, `logs` shows "failed again … within 30 minutes" each half hour, and the posts come within 30 minutes of the network's return
+- 2026-12-06 [fix] RV73-01: whether today's fetch failed is read from `tender_fetches`, so a restart between the failure and its recovery still alerts each once (3 tests)
+- 2026-12-06 [approved] The supervisor approved the merge of PR #74 after review batch 73

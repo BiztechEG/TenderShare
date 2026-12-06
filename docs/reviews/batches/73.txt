@@ -1,0 +1,10 @@
+Batch 73 (small): card SRC-10, the daily fetch tried again every 30 minutes after its 07:00 tries fail for no answer (no ADR).
+Diff: `git diff main...SRC-10-fetch-retry` (commit e4025a8): src/tenders/site/daily-fetch.ts, src/main.ts,
+test/daily-fetch.test.ts, docs/architecture/overview.md and the SRC-10 card in docs/board/cards/10-src.md.
+Here: retry(), retryJob (`*/30 7-21 * * *`, last try 21:30), the inFlight guard shared with run(), retryDay, the quiet
+one-try path and its alerts, and the job in main.ts that calls prepareDay after a retry that works.
+Look for: a retry that runs twice at once or alongside the 07:00 run or the start-up fetch; a retry after a 401, a
+malformed answer, a success, a stop or on another day; a lost or repeated alert (failure, recovery, last try); a retry
+that works but makes no posts or fetches paid wrongly; the 21:30 cut-off by Cairo time; tender_fetches rows that make
+dueAtStart() or lastFetchNote wrong; a test that passes without the code.
+Skip docs wording. Never open .env. Run no builds or tests.

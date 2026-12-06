@@ -416,3 +416,24 @@ Assumption: a few weeks of posts are needed before a difference means something;
 - 2026-12-05 [note] Review batch 70 (Codex): 2 findings, both accepted and fixed (docs/reviews/triage.md)
 - 2026-12-05 [fix] RV70-01: a digest tender's Telegram clicks go on the digest line even when its post did not go out on Telegram; RV70-02: tests for a week of whole AI images only and the rounding of clicks per post (`test/weekly-report.test.ts`)
 - 2026-12-05 [approved] the supervisor, merge of PR #71 on GitHub after review batch 70
+
+## CNT-19 · Design B rebalanced: a smaller governorate, even spacing
+> status: todo | priority: P2 | layer: core | size: S | phase: 6 | depends: CNT-15
+
+The supervisor on 2026-12-06 (S20), with design B's post of a land sale in Beni Suef: the governorate box and the
+balance and spacing need work. In `templates/b/tender.html` the governorate (`.city`) is a large white box beside the
+deadline calendar (`.cal`) holding one word, often a word the title already has ("بني سويف"), and the blocks do not share
+the height evenly: an empty band is left above the call to action.
+
+- [ ] The governorate takes a small place (assumption: one line with the pin, under the title or inside the deadline row)
+  instead of a box as large as the deadline's; a tender with no governorate still lays out well (`.no-city`)
+- [ ] The space from the photo to the call to action is shared evenly: no empty band, the deadline and the title keep
+  their sizes or grow; checked with a short title, a three-line title, and no governorate
+- [ ] The story (1080×1920) of design B gets the same change
+- [ ] Designs A and C, and design B's other templates, are unchanged
+- [ ] Samples before and after (`npm run feed:samples`) shown to the supervisor before the card is finished
+
+Assumption: only design B's tender post and story; the photo and its "صورة توضيحية" label stay.
+
+#### Log
+- 2026-12-06 [created] From the supervisor's message (S20) with design B's post of 2026-12-06: the governorate box and the balance and spacing
