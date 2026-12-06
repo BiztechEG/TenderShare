@@ -109,21 +109,27 @@ export function createDailyFetch(options: DailyFetchOptions): DailyFetch {
     return free;
   }
 
+  // Whether today's last free fetch failed is read from the database, not memory, so a restart between a failure and its
+  // recovery still tells the failure once and the recovery once (RV73-01).
+  const lastFree = db.prepare("SELECT outcome FROM tender_fetches WHERE day = ? AND access = 'free' ORDER BY id DESC LIMIT 1");
+  async function fetchFree(tries?: number): Promise<FetchOutcome> {
+    const failedBefore = (lastFree.get(inCairo(now()).day) as { outcome: string } | undefined)?.outcome === 'failed';
+    const free = await fetchTenders('free', { tries, quiet: failedBefore });
+    if (free.outcome === 'ok' && failedBefore) alert(`The daily fetch worked on a later try: ${free.count} free tenders; today's posts are made now`);
+    return thenPaid(free);
+  }
+
   function run(): Promise<FetchOutcome> {
-    return inFlight ?? alone(async () => thenPaid(await fetchTenders('free')));
+    return inFlight ?? alone(() => fetchFree());
   }
 
   function retry(): Promise<FetchOutcome | null> {
     if (inFlight || stopping.signal.aborted || retryDay !== inCairo(now()).day) return Promise.resolve(null);
-    return alone(async () => {
-      const free = await fetchTenders('free', { tries: 1, quiet: true });
-      if (free.outcome === 'ok') alert(`The daily fetch worked on a later try: ${free.count} free tenders; today's posts are made now`);
-      return thenPaid(free);
-    });
+    return alone(() => fetchFree(1));
   }
 
-  /** `tries`: how many in all (FETCH_TRIES); `quiet`: a failure for no answer is logged, not told (a retry, SRC-10) */
-  async function fetchTenders(access: Tender['access'], { tries: maxTries = FETCH_TRIES, quiet = false } = {}): Promise<FetchOutcome> {
+  /** `tries`: how many in all (FETCH_TRIES); `quiet`: today's failure was already told, so one for no answer is only logged (SRC-10) */
+  async function fetchTenders(access: Tender['access'], { tries: maxTries = FETCH_TRIES, quiet = false }: { tries?: number | undefined; quiet?: boolean } = {}): Promise<FetchOutcome> {
     const what = access === 'free' ? 'The daily fetch' : 'The daily fetch of paid tenders';
     const started = now().toISOString();
     // The Cairo day is taken again on each try: a try after midnight asks for, and checks against, the new day.

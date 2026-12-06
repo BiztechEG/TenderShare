@@ -503,6 +503,36 @@ describe('SRC-10 the fetch tried again after its 07:00 tries fail', () => {
     }
   });
 
+  it('a restart after the failure: its fetch that works is told once as the recovery (RV73-01)', async () => {
+    const first = setup([NO_ANSWER(), NO_ANSWER(), NO_ANSWER()]);
+    await first.daily.run();
+    expect(first.alerts).toHaveLength(1);
+    const again = setup([ok([tender({ id: 1 })])], { db: first.db, now: new Date('2026-11-27T10:07:00Z') });
+    expect(again.daily.dueAtStart()).toBe(true);
+    expect(await again.daily.run()).toMatchObject({ outcome: 'ok' });
+    expect(again.alerts).toEqual(["The daily fetch worked on a later try: 1 free tenders; today's posts are made now"]);
+  });
+
+  it('a restart after the failure that fails again is logged, not told a second time, and keeps the retries (RV73-01)', async () => {
+    const first = setup([NO_ANSWER(), NO_ANSWER(), NO_ANSWER()]);
+    await first.daily.run();
+    const clock = movable();
+    clock.set('2026-11-27T10:07:00Z');
+    const again = setup([NO_ANSWER(), NO_ANSWER(), NO_ANSWER(), ok([tender({ id: 1 })])], { db: first.db, now: clock.now });
+    expect(await again.daily.run()).toMatchObject({ outcome: 'failed', retry: true });
+    expect(again.alerts).toEqual([]);
+    expect(again.lines.at(-1)).toMatch(/^warn The daily fetch failed again \(.*\); trying again within 30 minutes$/);
+    clock.set('2026-11-27T10:30:00Z');
+    expect(await again.daily.retry()).toMatchObject({ outcome: 'ok' });
+    expect(again.alerts).toHaveLength(1);
+  });
+
+  it('a fetch that works on a day with no failure before it tells nothing more than before (RV73-01)', async () => {
+    const { daily, alerts } = setup([ok([tender({ id: 1 })])]);
+    await daily.run();
+    expect(alerts).toEqual([]);
+  });
+
   it("does not try yesterday's failed fetch on a new day", async () => {
     const clock = movable();
     const { daily, calls } = setup([NO_ANSWER(), NO_ANSWER(), NO_ANSWER()], { now: clock.now });
