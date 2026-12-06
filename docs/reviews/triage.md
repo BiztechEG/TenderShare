@@ -79,6 +79,7 @@
 | 71 | EXT-05 (branch `EXT-05-archive-short-link`, PR #72, commit `c0671df`; old site `0372045`, new site `4adbdf32`) | Codex (default model), on the second account (`~/.codex-work`; the first had 2% left) | triaged: 2 accepted and fixed, 1 accepted in part |
 | 72 | FIX-12 (branch `FIX-12-main-test-timeout`, PR #73, commit `4734968`) | Codex (default model), on the second account (`~/.codex-work`; the first had 15% of its week left) | triaged: 1 accepted and fixed |
 | 73 | SRC-10 (branch `SRC-10-fetch-retry`, PR #74, commit `e4025a8`) | Codex (default model), on the second account (`~/.codex-work`; the first had no week left) | triaged: 1 accepted and fixed |
+| 74 | CNT-19 (branch `CNT-19-design-b-balance`, PR #75, commit `6eb07c9`) | Codex (default model), on the second account (`~/.codex-work`; the first had no week left) | triaged: no findings |
 
 <!-- One section per batch:
 
@@ -872,3 +873,7 @@ The batch ran twice at 01:00 by mistake, once from the live folder and once from
 | Finding | Verdict | What was done |
 |---|---|---|
 | RV73-01 | accepted and fixed | True: whether today's fetch had failed lived only in memory, and the recovery alert only in `retry()`. A restart after a 07:00 failure whose start-up fetch worked told nothing, and one that failed again told the failure a second time. Now `fetchFree` reads today's last free row in `tender_fetches` for both `run()` and `retry()`: after a failure, a failure for no answer is only logged and the fetch that works tells the recovery once. Three tests with a second instance on the same database (a restart): it works, it fails again then a retry works, and a day with no failure tells nothing new; the first two fail without the fix |
+
+## Batch 74: CNT-19, design B's tender post and story rebalanced
+
+No findings. The reviewer checked the call to action's height (102 pixels) and the 34-pixel gap above it in the post and the story, the story's safe areas, the city still marked `.v` and hidden by `.no-city`, and that designs A and C and design B's archive and lesson are unchanged.

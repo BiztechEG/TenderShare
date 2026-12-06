@@ -15,23 +15,29 @@
   .story .top { top: 250px; }
   .logo img { height: 76px; }
   .kick { background: var(--navy); color: #fff; font-weight: 800; font-size: 30px; padding: 10px 28px 14px; border-radius: 999px; }
-  .page { position: absolute; top: 172px; bottom: 176px; right: 56px; left: 56px; display: flex; flex-direction: column; gap: 34px; }
-  .story .page { top: 370px; bottom: 432px; }
+  /* The page ends one gap above the call to action (102 pixels tall), so every part has the same space around it (CNT-19). */
+  .page { position: absolute; top: 172px; bottom: 188px; right: 56px; left: 56px; display: flex; flex-direction: column; gap: 34px; }
+  .story .page { top: 370px; bottom: 436px; }
   .photo { position: relative; flex: 1; min-height: 160px; border-radius: 40px; overflow: hidden; }
   .photo .label { bottom: 22px; }
-  .hook { font-size: 68px; color: var(--navy); flex-shrink: 0; }
+  .head { flex-shrink: 0; display: flex; flex-direction: column; gap: 8px; }
+  .hook { font-size: 68px; color: var(--navy); }
   .story .hook { font-size: 80px; }
-  .row { display: flex; gap: 24px; align-items: stretch; flex-shrink: 0; }
-  .cal { width: 300px; flex-shrink: 0; background: #fff; border-radius: 32px; overflow: hidden; text-align: center; box-shadow: 0 10px 28px rgba(31,42,68,.1); }
-  .no-city .cal { flex: 1; }
-  .cal .h { background: var(--orange); color: #fff; font-size: 30px; font-weight: 800; padding: 10px 0 14px; }
-  .cal .d { font-size: 120px; font-weight: 900; color: var(--navy); line-height: 1.05; margin-top: 6px; }
-  .cal .m { font-size: 34px; font-weight: 700; color: var(--muted); padding: 0 16px 18px; }
-  .city { flex: 1; min-width: 0; background: #fff; border-radius: 32px; padding: 30px 40px; box-shadow: 0 10px 28px rgba(31,42,68,.1); display: flex; flex-direction: column; justify-content: center; }
-  .city .k { font-size: 30px; font-weight: 700; color: var(--orange); display: flex; gap: 12px; align-items: center; }
-  .city .k .ico { font-size: 40px; }
-  .city .v { font-size: 68px; font-weight: 900; line-height: 1.3; }
-  .cta { position: absolute; right: 56px; left: 56px; bottom: 52px; background: var(--orange); color: #fff; border-radius: 999px; display: flex; justify-content: center; gap: 16px; font-size: 36px; font-weight: 800; padding: 22px 24px 26px; }
+  /* The governorate: one line under the title, not a box (CNT-19). */
+  .city { display: flex; gap: 12px; align-items: center; font-size: 40px; font-weight: 800; color: var(--navy); line-height: 1.5; }
+  .story .city { font-size: 48px; }
+  .city .ico { color: var(--orange); }
+  .city .v { min-width: 0; }
+  /* The deadline leads: one card across the page, its label, the day and the weekday and month in a row. */
+  .cal { flex-shrink: 0; display: flex; align-items: stretch; background: #fff; border-radius: 32px; overflow: hidden; box-shadow: 0 10px 28px rgba(31,42,68,.1); }
+  .cal .h { background: var(--orange); color: #fff; font-size: 34px; font-weight: 800; padding: 0 36px; display: flex; align-items: center; }
+  .cal .when { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: center; gap: 28px; padding: 14px 28px 18px; }
+  .cal .d { font-size: 120px; font-weight: 900; color: var(--navy); line-height: 1.05; }
+  .cal .m { font-size: 40px; font-weight: 700; color: var(--muted); }
+  .story .cal .h { font-size: 40px; padding: 0 44px; }
+  .story .cal .d { font-size: 150px; }
+  .story .cal .m { font-size: 48px; }
+  .cta { position: absolute; right: 56px; left: 56px; bottom: 52px; background: var(--orange); color: #fff; border-radius: 999px; display: flex; justify-content: center; gap: 16px; font-size: 36px; font-weight: 800; line-height: 1.5; padding: 22px 24px 26px; }
   .story .cta { bottom: 300px; }
 </style>
 </head>
@@ -39,11 +45,11 @@
 <div class="top zone"><div class="logo">{{{logo}}}</div><div class="kick">فرصة جديدة</div></div>
 <div class="page zone box">
   <div class="photo">{{{photo}}}<span class="label">صورة توضيحية</span></div>
-  <h1 class="hook" data-max="2" data-max-story="3">{{hook}}</h1>
-  <div class="row">
-    <div class="cal"><div class="h">آخر موعد</div><div class="d">{{day}}</div><div class="m v">{{weekday}} · {{month}}</div></div>
-    <div class="city"><div class="k"><span class="ico">{{{pin}}}</span>المحافظة</div><div class="v">{{city}}</div></div>
+  <div class="head">
+    <h1 class="hook" data-max="2" data-max-story="3">{{hook}}</h1>
+    <div class="city"><span class="ico">{{{pin}}}</span><span class="v">{{city}}</span></div>
   </div>
+  <div class="cal"><div class="h">آخر موعد</div><div class="when"><div class="d">{{day}}</div><div class="m v">{{weekday}} · {{month}}</div></div></div>
 </div>
 <div class="cta zone"><span>التفاصيل كاملة على</span><span class="site">{{site}}</span></div>
 {{{fit}}}
