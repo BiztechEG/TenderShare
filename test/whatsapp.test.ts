@@ -45,6 +45,8 @@ interface Site {
   notAdmin?: boolean;
   /** Send leaves the preview open, as when WhatsApp refuses */
   sendFails?: boolean;
+  /** Send closes the preview but no update shows in the channel (RV75-03) */
+  noUpdate?: boolean;
   /** The sent update stays pending: WhatsApp never says it is delivered */
   stuck?: boolean;
   /** The channel has an earlier update with the same caption */
@@ -191,6 +193,7 @@ async function send(file, byEnter) {
   await fetch('/__sent', { method: 'POST', body: JSON.stringify({ text, file, byEnter }) });
   if (${flag(site.sendFails)}) return;
   document.getElementById('preview').remove();
+  if (${flag(site.noUpdate)}) return;
   // WhatsApp's status icon on the update: pending while it uploads, then delivered (read on 2026-11-29).
   // The update shows a moment after the preview closed; an older one may load above meanwhile.
   const row = update(text, 'new-' + Date.now(), 'wds-ic-status-pending');
@@ -478,11 +481,26 @@ describe('FIX-13 WhatsApp confirms an update whose caption it shows as a list', 
     expect(squeeze(site.sent[0]!.text)).toBe(squeeze(ARCHIVE_CAPTION));
   });
 
-  it('still says it may have published when no update shows after Send', async () => {
-    const site = fakeWhatsApp({ caption: ARCHIVE_CAPTION, sendFails: true });
+  it('still says it may have published when Send closes the preview but no update shows, even with an earlier delivered one with its caption (RV75-03)', async () => {
+    const site = fakeWhatsApp({ caption: ARCHIVE_CAPTION, noUpdate: true, earlier: true });
     const err = await failure(publisher(site.browser).publisher.publish(archive(), () => true));
     expect(err).toBeInstanceOf(MayHavePublished);
+    expect(err.message).toContain('الرسالة الجديدة ماظهرتش في القناة');
     expect(site.sent).toHaveLength(1);
+  });
+
+  it('keeps a number the list line itself starts with: only a numbered list mark of the caption is left out (RV75-02)', async () => {
+    const caption = '📋 فرص جديدة\n• 2026. سنة المناقصات الجديدة\n• 15. فرصة للتوريد\nhttps://tenderegypt.com/archive/2026-12-06?s=whatsapp\n#مناقصات';
+    const site = fakeWhatsApp({ caption });
+    expect(await publisher(site.browser).publisher.publish(withCaptions(claimed(), { whatsapp: caption }), () => true)).toBe(WHATSAPP_SITE);
+  });
+
+  it('publishes nothing, before opening the browser, when the caption has no letter or digit to know the update by (RV75-01)', async () => {
+    const site = fakeWhatsApp({ caption: '📋 !!! 👇' });
+    const err = await failure(publisher(site.browser).publisher.publish(withCaptions(claimed(), { whatsapp: '📋 !!! 👇' }), () => true));
+    expect(err).toBeInstanceOf(NothingPublished);
+    expect(err.message).toContain('مافيهوش ولا حرف ولا رقم');
+    expect(site.opens()).toBe(0);
   });
 
   it('never takes an older delivered update with the same caption for it (RV38-01)', async () => {

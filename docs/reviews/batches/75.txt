@@ -1,0 +1,11 @@
+Batch 75 (small): card FIX-13, the WhatsApp publisher's check that the update it sent shows in the channel; ADR-066.
+Diff: `git diff 06f82a3...FIX-13-whatsapp-confirm` (commit de7109d): src/engine/publish/whatsapp.ts (`plain`, the
+comment of `newUpdate`), test/whatsapp.test.ts (the fake page's `update()` now shows "• " lines as a list without the
+bullet; three FIX-13 tests), docs/adr/066-whatsapp-update-matched-by-letters.md, the FIX-13 card in
+docs/board/cards/03-fix.md. Read docs/adr/043-whatsapp-publisher-steps.md (step 7) to judge it.
+Cause read from the real channel: WhatsApp drops the "• " of a list line from the update's text, so post 24 never matched.
+Look for: a caption the new comparison still misses (formatting, lists, digits, RTL marks, a caption whose first 60
+letters and digits are short or empty), a different or older update it could now wrongly take for the new one (RV38-01,
+RV39-02), a regex that strips too much or too little, a test that would pass without the fix, the fake page drifting
+from how the real one is described.
+Skip docs wording. Never open .env. Run no builds or tests.

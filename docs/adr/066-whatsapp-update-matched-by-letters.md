@@ -14,7 +14,8 @@ Decided by Claude within FIX-13, as the fix of a bug; the supervisor approves it
 
 ## Decision
 
-- The caption and the update's text are compared by their letters and digits only (`\p{L}`, `\p{N}`), after a `1. ` at the start of a line is dropped: no emoji, spaces, punctuation, bullets or formatting marks. The update's text must hold the caption's first 60 of them.
+- The caption and the update's text are compared by their letters and digits only (`\p{L}`, `\p{N}`): no emoji, spaces, punctuation, bullets or formatting marks. The caption also loses a `1. ` at the start of a line (a numbered list's mark); the update's text does not, since a number the text itself holds stays there (RV75-02). The update's text must hold the caption's first 60 letters and digits.
+- A WhatsApp caption with no letter or digit is refused before the browser opens, as nothing published: any new update would pass for it (RV75-01).
 - This replaces only that text rule of ADR-043's step 7. The rest stands: the newest update, an id that is new since Send (RV38-01, RV39-02), and the wait for `wds-ic-delivered` before `published`.
 
 ## Consequences
