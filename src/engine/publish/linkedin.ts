@@ -18,13 +18,17 @@ export const LINKEDIN_UI = {
   post: 'Post',
   viewPost: 'View post',
   /**
-   * The image editor's alternative text (CNT-14, ADR-053): its button, its field and the button that keeps it, or
-   * the one that leaves it. Not yet read from the real page: the live test checks them.
+   * The image editor's alternative text (CNT-14, ADR-053), read from the real page on 2026-12-06 (FIX-14): the editor
+   * dialog, its button, the panel it opens (its heading), the panel's field ("Alt text*"), the button that keeps the
+   * text (disabled while the field is empty) and the one that leaves the panel. The editor has an Add (more media)
+   * and a Back (to the composer) of its own, hidden while the panel is open.
    */
-  altText: /^(alternative text|alt text|alt)$/i,
-  altField: /alternative text|alt text/i,
-  altSave: /^(save|done|apply)$/i,
-  altCancel: /^(cancel|back)$/i,
+  imageEditor: 'Editor',
+  altText: 'Alternative text',
+  altPanel: 'Add alt text',
+  altField: /^alt text/i,
+  altSave: 'Add',
+  altCancel: 'Back',
 } as const;
 
 /** How long each step may take, in ms */
@@ -145,24 +149,27 @@ export function createLinkedInPublisher({ browser, pageId, screenshotDir, pause 
 }
 
 /**
- * Gives the image in LinkedIn's image editor its alt text (CNT-14, ADR-053): its button, its field, then the button that
- * keeps it. Gives back why it could not, after leaving the alt text's panel if it opened, or null when it was set.
+ * Gives the image in LinkedIn's image editor its alt text (CNT-14, ADR-053, FIX-14): its button, its field, then the
+ * panel's Add. Gives back why it could not, after leaving the panel if it is open, or null when it was set.
  */
 async function addAltText(page: Page, altText: string, timeout: number): Promise<string | null> {
-  let opened = false;
+  const editor = page.getByRole('dialog', { name: LINKEDIN_UI.imageEditor, exact: true });
+  const panel = editor.getByRole('heading', { name: LINKEDIN_UI.altPanel, exact: true });
   try {
-    await page.getByRole('button', { name: LINKEDIN_UI.altText }).first().click({ timeout });
-    opened = true;
-    const field = page.getByRole('textbox', { name: LINKEDIN_UI.altField }).first();
+    await editor.getByRole('button', { name: LINKEDIN_UI.altText, exact: true }).click({ timeout });
+    const field = editor.getByRole('textbox', { name: LINKEDIN_UI.altField });
     await field.fill(altText, { timeout });
-    await page.getByRole('button', { name: LINKEDIN_UI.altSave }).first().click({ timeout });
+    // The editor's own Add is hidden while the panel is open: the one shown is the panel's.
+    await editor.getByRole('button', { name: LINKEDIN_UI.altSave, exact: true }).click({ timeout });
     await field.waitFor({ state: 'hidden', timeout });
     return null;
   } catch (err) {
     const why = err instanceof Error ? (err.message.split('\n')[0] ?? err.message) : String(err);
-    // Leaves the panel once its button was clicked, whatever its field is named, so Next can be reached (RV59-01).
-    const cancel = page.getByRole('button', { name: LINKEDIN_UI.altCancel }).first();
-    if (opened && (await cancel.isVisible().catch(() => false))) await cancel.click({ timeout }).catch(() => undefined);
+    // Leaves the panel, whatever its field is named, so Next can be reached (RV59-01); only while the panel shows, as
+    // the editor's own Back would drop the image.
+    if (await panel.isVisible().catch(() => false)) {
+      await editor.getByRole('button', { name: LINKEDIN_UI.altCancel, exact: true }).click({ timeout }).catch(() => undefined);
+    }
     return why;
   }
 }

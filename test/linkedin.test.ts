@@ -7,6 +7,7 @@ import { type Claimed, createPosts } from '../src/engine/posts/posts.ts';
 import { createBrowser } from '../src/engine/publish/browser.ts';
 import { CAPTION_LIMITS } from '../src/engine/caption-limits.ts';
 import { createLinkedInPublisher } from '../src/engine/publish/linkedin.ts';
+import { ALT_TEXT_MAX } from '../src/tenders/content/caption.ts';
 import { KillSwitchOn, MayHavePublished, NothingPublished } from '../src/engine/publish/publisher.ts';
 import { postsDb, ready, TEST_KINDS, withCaptions } from './fixtures/posts.ts';
 
@@ -46,7 +47,7 @@ interface Site {
   postCovered?: boolean;
   /** The page lists an older post's link above everything */
   oldPostLink?: boolean;
-  /** The image editor's alt text (CNT-14): none, a panel whose Save does nothing, or one whose field has another name (RV59-01) */
+  /** The image editor's alt text (CNT-14): none, a panel whose Add does nothing, or one whose field has another name (RV59-01) */
   altText?: 'none' | 'stuck' | 'unknown-field';
 }
 
@@ -56,7 +57,7 @@ interface Site {
  * is enabled once the image is in. What Post sent is recorded.
  */
 function fakeLinkedIn(site: Site = {}) {
-  const posted: { text: string; file: string; alt: string }[] = [];
+  const posted: { text: string; file: string; alt: string; moreMedia: boolean }[] = [];
   let opens = 0;
   let uncovered = false;
   const adminHtml = () => `<!doctype html><html lang="${site.lang ?? 'en'}"><body>
@@ -93,21 +94,31 @@ document.getElementById('start').onclick = () => {
     const input = document.createElement('input'); input.type = 'file';
     input.onchange = () => {
       file = input.files[0].name;
-      const e = document.createElement('div'); e.setAttribute('role', 'dialog'); e.id = 'imageEditor';
-      e.innerHTML = '<span>Editor</span>' + (${JSON.stringify(site.altText ?? '')} === 'none' ? '' : '<button id="alt">Alternative text</button>') + '<button id="next">Next</button>';
+      const e = document.createElement('div'); e.setAttribute('role', 'dialog'); e.setAttribute('aria-label', 'Editor'); e.id = 'imageEditor';
+      // The editor as read on 2026-12-06 (FIX-14): its own Add (more media) and Back (to the composer, without the image).
+      e.innerHTML = '<h2>Editor</h2><div id="editorView">' + (${JSON.stringify(site.altText ?? '')} === 'none' ? '' : '<button id="alt">Alternative text</button>')
+        + '<button id="moreMedia">Add</button><button id="editorBack">Back</button><button id="next">Next</button></div>';
       document.body.append(e);
-      // A guess at LinkedIn's alt text panel (CNT-14): its field covers Next until it is saved or left.
+      const view = document.getElementById('editorView');
+      document.getElementById('moreMedia').onclick = () => { window.moreMedia = true; };
+      document.getElementById('editorBack').onclick = () => e.remove();
+      // The alt text panel (read on 2026-12-06): it takes the editor's place until Add keeps the text or Back leaves it;
+      // its Add is disabled while the field is empty.
       if (document.getElementById('alt')) document.getElementById('alt').onclick = () => {
         const p = document.createElement('div'); p.id = 'altPanel';
-        p.style.cssText = 'position:fixed;inset:0;z-index:5;background:#fff';
-        const label = ${JSON.stringify(site.altText ?? '')} === 'unknown-field' ? 'Describe this image' : 'Alternative text';
-        p.innerHTML = '<label>' + label + '<textarea id="altField"></textarea></label><button id="altSave">Save</button><button id="altCancel">Cancel</button>';
-        document.body.append(p);
-        document.getElementById('altSave').onclick = () => {
+        const label = ${JSON.stringify(site.altText ?? '')} === 'unknown-field' ? 'Describe this image' : 'Alt text*';
+        p.innerHTML = '<button id="altBack">Back</button><h3>Add alt text</h3><label for="altField">' + label + '</label>'
+          + '<textarea id="altField" maxlength="1000" placeholder="How would you describe this image?"></textarea><button id="altAdd" disabled>Add</button>';
+        view.style.display = 'none';
+        e.append(p);
+        const leave = () => { p.remove(); view.style.display = ''; };
+        const field = document.getElementById('altField');
+        field.oninput = () => { document.getElementById('altAdd').disabled = !field.value; };
+        document.getElementById('altAdd').onclick = () => {
           if (${JSON.stringify(site.altText ?? '')} === 'stuck') return;
-          alt = document.getElementById('altField').value; p.remove();
+          alt = field.value; leave();
         };
-        document.getElementById('altCancel').onclick = () => p.remove();
+        document.getElementById('altBack').onclick = leave;
       };
       document.getElementById('next').onclick = () => {
         e.remove();
@@ -119,7 +130,7 @@ document.getElementById('start').onclick = () => {
     input.click();
   };
   document.getElementById('post').onclick = async () => {
-    await fetch('/__posted', { method: 'POST', body: JSON.stringify({ text: document.getElementById('editor').innerText, file, alt }) });
+    await fetch('/__posted', { method: 'POST', body: JSON.stringify({ text: document.getElementById('editor').innerText, file, alt, moreMedia: !!window.moreMedia }) });
     if (${site.postFails ? 'true' : 'false'}) { c.append('Something went wrong'); return; }
     c.remove();
     if (!${site.noNotice ? 'true' : 'false'}) {
@@ -335,12 +346,23 @@ describe('PUB-04 the program browser', () => {
 describe('CNT-14 the LinkedIn image alt text (ADR-053)', { timeout: 30_000 }, () => {
   const ALT = 'مناقصة عامة من الهيئة القومية للأنفاق لتوريد أجهزة كمبيوتر. مناقصات مصر';
 
-  it('CNT-14 gives the image the post alt text in the image editor before Next', async () => {
+  it('CNT-14 FIX-14 gives the image the post alt text through the real panel (Alternative text, Alt text*, Add) before Next', async () => {
     const site = fakeLinkedIn();
     const errors: string[] = [];
     await publisher(site.browser, tempDir(), errors).publisher.publish(claimed({ altText: ALT }), () => true);
     expect(site.posted).toHaveLength(1);
     expect(site.posted[0]!.alt).toBe(ALT);
+    // The editor's own Add (more media) is not the panel's.
+    expect(site.posted[0]!.moreMedia).toBe(false);
+    expect(errors).toEqual([]);
+  });
+
+  it('FIX-14 an alt text of the longest length the program writes reaches LinkedIn whole (its field takes 1,000)', async () => {
+    const site = fakeLinkedIn();
+    const errors: string[] = [];
+    const long = 'م'.repeat(ALT_TEXT_MAX);
+    await publisher(site.browser, tempDir(), errors).publisher.publish(claimed({ altText: long }), () => true);
+    expect(site.posted[0]!.alt).toBe(long);
     expect(errors).toEqual([]);
   });
 
@@ -358,6 +380,7 @@ describe('CNT-14 the LinkedIn image alt text (ADR-053)', { timeout: 30_000 }, ()
     );
     expect(site.posted).toHaveLength(1);
     expect(site.posted[0]!.alt).toBe('');
+    expect(site.posted[0]!.moreMedia).toBe(false);
     expect(squeeze(site.posted[0]!.text)).toBe(squeeze(CAPTION));
     expect(errors).toHaveLength(1);
     expect(errors[0]).toMatch(/^Post \d+ on LinkedIn: its image went without its alt text/);
