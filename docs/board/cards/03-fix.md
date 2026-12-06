@@ -312,3 +312,20 @@ exceeded.)". The post itself still went out, as built (RV59-01). So the alt text
 - 2026-12-06 [done] `LINKEDIN_UI` in `src/engine/publish/linkedin.ts` holds the real names (the "Editor" dialog, "Alternative text", the "Add alt text" panel, the "Alt text*" field, the panel's "Add" and "Back"); `addAltText` looks only inside the Editor dialog, clicks Add after the field is filled, and clicks Back only while the panel's heading shows (the editor's own Back would drop the image). The fake LinkedIn in `test/linkedin.test.ts` now has the real page's shape (the panel takes the editor's place, Add disabled while empty, the editor's own Add and Back); the CNT-14 test failed first, then passed, with a FIX-14 test for a 400-character alt text; the three failure cases (no button, Add does nothing, another field name) still post without it and log why. A dry run of the worktree's publisher on the real page with the kill switch on: the alt text set with no error, Next, the caption, then it stopped before Post; nothing posted. Files: `linkedin.ts`, `linkedin.test.ts`, overview. Test: `npx vitest run test/linkedin.test.ts`; live: the next LinkedIn archive post logs no "went without its alt text" and its image shows the alt text
 - 2026-12-06 [fix] Review batch 76: RV76-01 the panel's Back is looked for only beside its "Add alt text" heading (read from the real page: they share a header), so a panel closed meanwhile by a late Add never leads to the editor's own Back, which drops the image; test: a late Add still posts with the image (failed before)
 - 2026-12-06 [note] The supervisor approved the merge of PR #77 after review batch 76; the live criterion waits on the next LinkedIn post after the program is restarted from `main`, then the card is `done`
+
+## FIX-15 · A restart that really restarts the program
+> status: todo | priority: P2 | layer: infra | size: S | phase: 6 | depends: ENV-01
+
+Restarting the program after a `.env` change (2026-12-06, the CNT-11 follow links): `Stop-ScheduledTask` ended conhost
+only, the node process running `src\main.ts` kept port 4300, and the new copy started by `Start-ScheduledTask` exited
+at once ("The board could not start on port 4300: listen EADDRINUSE"). `/health` still answered from the old copy, so
+the restart looked done while the old settings stayed. `task-remove.ps1` already stops that node process (ENV-01); there
+is no way to restart without removing the task, and the README does not say how.
+
+- [ ] `scripts\task-restart.ps1` stops the task and the node process running this folder's `src\main.ts`, starts the task, and says it is running only when `/health` answers from a new process; otherwise it fails with what it saw
+- [ ] The node-stopping step is shared with `task-remove.ps1`, not copied
+- [ ] README and the Commands in `CLAUDE.md` say how to restart after a `.env` change, and that ending the task in Task Scheduler leaves the program running
+- [ ] Tried on the admin's machine: a restart gives a new process ID and the log's startup lines; a second run right after works too
+
+#### Log
+- 2026-12-06 [created] Found while restarting the program for the CNT-11 follow links: the stopped task left node holding port 4300, and the new copy exited with EADDRINUSE
