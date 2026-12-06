@@ -215,6 +215,11 @@ describe('ENV-05 main logs why it could not start', { timeout: MAIN_LIMIT_MS + 1
     expect(linesNaming(path.join(root, 'data', 'logs'), file)).toEqual([expect.stringMatching(/ERROR The log folder could not be made in .*a-file/)]);
   });
 
+  it('the limits stay in order: main\'s covers its slowest start under load, these tests\' is above it (FIX-12, RV72-01)', ({ task }) => {
+    expect(MAIN_LIMIT_MS).toBeGreaterThan(17_000);
+    expect(task.timeout).toBeGreaterThan(MAIN_LIMIT_MS);
+  });
+
   it('a child that does not exit by itself fails with its limit named, not a null exit status (FIX-12)', () => {
     const result = spawnSync(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { encoding: 'utf8', timeout: 500 });
     expect(() => exited(result, 500)).toThrow(/main did not exit by itself within 0.5 s/);
