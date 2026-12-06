@@ -81,6 +81,7 @@
 | 73 | SRC-10 (branch `SRC-10-fetch-retry`, PR #74, commit `e4025a8`) | Codex (default model), on the second account (`~/.codex-work`; the first had no week left) | triaged: 1 accepted and fixed |
 | 74 | CNT-19 (branch `CNT-19-design-b-balance`, PR #75, commit `6eb07c9`) | Codex (default model), on the second account (`~/.codex-work`; the first had no week left) | triaged: no findings |
 | 75 | FIX-13 (branch `FIX-13-whatsapp-confirm`, PR #76, commit `de7109d`) | Codex (default model), on the second account (`~/.codex-work`; the first had no week left) | triaged: 3 accepted and fixed |
+| 76 | FIX-14 (branch `FIX-14-linkedin-alt-text`, PR #77, commit `a15fd32`) | Codex (default model), on the second account (`~/.codex-work`; the first had no week left) | triaged: 1 accepted and fixed |
 
 <!-- One section per batch:
 
@@ -886,3 +887,9 @@ No findings. The reviewer checked the call to action's height (102 pixels) and t
 | RV75-01 | accepted and fixed | True: a caption with no letter or digit gave an empty start, which any new delivered update holds. Such a caption is now refused before the browser opens (`NothingPublished`); the real captions always have letters. Test: refused with the browser never opened. ADR-066 says it |
 | RV75-02 | accepted and fixed | True: the `1. ` strip ran on the page's text too, so a list line that starts with a number (`• 2026. …`) lost it on the page only. The strip now runs on the caption only (`captionPlain`). Test: such a caption is confirmed (failed before). ADR-066 says it |
 | RV75-03 | accepted and fixed | True: `sendFails` leaves the preview open, so the test never reached the check that the update showed. A new `noUpdate` closes the preview with no update; the test, with an earlier delivered update with the same caption, ends `MayHavePublished` with "الرسالة الجديدة ماظهرتش في القناة" |
+
+## Batch 76: FIX-14, LinkedIn's image gets its alt text
+
+| Finding | Verdict | What was done |
+|---|---|---|
+| RV76-01 | accepted and fixed | True: Back was looked for in the whole Editor dialog after the panel was seen, so a panel closed meanwhile by a late Add left only the editor's own Back, which drops the image. Read from the real page (2026-12-06): the panel's Back shares a header with the "Add alt text" heading and is the dialog's only Back while the panel is open. Back is now looked for in the heading's parent only; on the real page it finds that one Back, leaves the panel (Next shows again) and finds none once the panel is gone. Test: a late Add, with the panel's Back not clickable until after the panel closed, still posts with the image (failed before: Next gone) |

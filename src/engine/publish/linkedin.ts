@@ -165,10 +165,11 @@ async function addAltText(page: Page, altText: string, timeout: number): Promise
     return null;
   } catch (err) {
     const why = err instanceof Error ? (err.message.split('\n')[0] ?? err.message) : String(err);
-    // Leaves the panel, whatever its field is named, so Next can be reached (RV59-01); only while the panel shows, as
-    // the editor's own Back would drop the image.
+    // Leaves the panel, whatever its field is named, so Next can be reached (RV59-01). Its Back is looked for only
+    // beside its heading: should the panel close meanwhile, none is found, never the editor's own Back, which would
+    // drop the image (RV76-01).
     if (await panel.isVisible().catch(() => false)) {
-      await editor.getByRole('button', { name: LINKEDIN_UI.altCancel, exact: true }).click({ timeout }).catch(() => undefined);
+      await panel.locator('xpath=..').getByRole('button', { name: LINKEDIN_UI.altCancel, exact: true }).click({ timeout }).catch(() => undefined);
     }
     return why;
   }

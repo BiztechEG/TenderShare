@@ -47,8 +47,8 @@ interface Site {
   postCovered?: boolean;
   /** The page lists an older post's link above everything */
   oldPostLink?: boolean;
-  /** The image editor's alt text (CNT-14): none, a panel whose Add does nothing, or one whose field has another name (RV59-01) */
-  altText?: 'none' | 'stuck' | 'unknown-field';
+  /** The image editor's alt text (CNT-14): none, a panel whose Add does nothing, one whose field has another name (RV59-01), or one whose Add keeps it late (RV76-01) */
+  altText?: 'none' | 'stuck' | 'unknown-field' | 'late';
 }
 
 /**
@@ -107,7 +107,8 @@ document.getElementById('start').onclick = () => {
       if (document.getElementById('alt')) document.getElementById('alt').onclick = () => {
         const p = document.createElement('div'); p.id = 'altPanel';
         const label = ${JSON.stringify(site.altText ?? '')} === 'unknown-field' ? 'Describe this image' : 'Alt text*';
-        p.innerHTML = '<button id="altBack">Back</button><h3>Add alt text</h3><label for="altField">' + label + '</label>'
+        // Its Back, named by aria-label only, shares a header with the heading (read on 2026-12-06, RV76-01).
+        p.innerHTML = '<div class="header"><button id="altBack" aria-label="Back"></button><h3>Add alt text</h3></div><label for="altField">' + label + '</label>'
           + '<textarea id="altField" maxlength="1000" placeholder="How would you describe this image?"></textarea><button id="altAdd" disabled>Add</button>';
         view.style.display = 'none';
         e.append(p);
@@ -116,6 +117,14 @@ document.getElementById('start').onclick = () => {
         field.oninput = () => { document.getElementById('altAdd').disabled = !field.value; };
         document.getElementById('altAdd').onclick = () => {
           if (${JSON.stringify(site.altText ?? '')} === 'stuck') return;
+          // Late: Add keeps the text after the publisher stopped waiting (1 s in the tests), while it is trying the
+          // panel's Back, which cannot be clicked until after the panel closed.
+          if (${JSON.stringify(site.altText ?? '')} === 'late') {
+            document.getElementById('altBack').disabled = true;
+            setTimeout(() => { alt = field.value; leave(); }, 1200);
+            setTimeout(() => { document.getElementById('altBack').disabled = false; }, 1500);
+            return;
+          }
           alt = field.value; leave();
         };
         document.getElementById('altBack').onclick = leave;
@@ -370,6 +379,19 @@ describe('CNT-14 the LinkedIn image alt text (ADR-053)', { timeout: 30_000 }, ()
     const site = fakeLinkedIn();
     await publisher(site.browser).publisher.publish(claimed(), () => true);
     expect(site.posted[0]!.alt).toBe('');
+  });
+
+  it('FIX-14 RV76-01 an Add that keeps the text late never makes it click the editor own Back, which drops the image', async () => {
+    const site = fakeLinkedIn({ altText: 'late' });
+    const errors: string[] = [];
+    expect(await publisher(site.browser, tempDir(), errors).publisher.publish(claimed({ altText: ALT }), () => true)).toBe(
+      'https://www.linkedin.com/feed/update/urn:li:share:7400000000000000001/',
+    );
+    expect(site.posted).toHaveLength(1);
+    expect(site.posted[0]!.file).not.toBe('');
+    expect(site.posted[0]!.moreMedia).toBe(false);
+    // It stopped waiting before the text was kept, so it says so, though LinkedIn kept it.
+    expect(errors).toHaveLength(1);
   });
 
   it.each(['none', 'stuck', 'unknown-field'] as const)('CNT-14 publishes without it, and logs why, when the alt text cannot be set (%s)', async (altText) => {
