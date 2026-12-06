@@ -1,5 +1,5 @@
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -134,7 +134,9 @@ if ($env:FAKE_STUCK) {
     ]);
 
   beforeAll(async () => {
-    root = mkdtempSync(path.join(tmpdir(), 'tendershare-task-'));
+    // The long form of the folder: a runner's temp folder can be the short 8.3 form (RUNNER~1), and $PSScriptRoot
+    // gives the long one, as does the task's command line, which task-install.ps1 builds from it.
+    root = realpathSync.native(mkdtempSync(path.join(tmpdir(), 'tendershare-task-')));
     port = await new Promise<number>((resolve) => {
       const s = createServer().listen(0, '127.0.0.1', () => {
         const p = (s.address() as { port: number }).port;
