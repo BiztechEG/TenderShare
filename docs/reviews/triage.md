@@ -77,6 +77,7 @@
 | 69 | SRC-09 (branch `SRC-09-archive-sector-count`, PR #70, commit `e398272`; old site `b957099`, new site `1ef540bc`) | Codex (default model), on the first account (default `CODEX_HOME`) | triaged: 3 accepted and fixed |
 | 70 | CNT-18 (branch `CNT-18-design-clicks`, PR #71, commit `38ade47`) | Codex (default model), on the first account (default `CODEX_HOME`) | triaged: 2 accepted and fixed |
 | 71 | EXT-05 (branch `EXT-05-archive-short-link`, PR #72, commit `c0671df`; old site `0372045`, new site `4adbdf32`) | Codex (default model), on the second account (`~/.codex-work`; the first had 2% left) | triaged: 2 accepted and fixed, 1 accepted in part |
+| 72 | FIX-12 (branch `FIX-12-main-test-timeout`, PR #73, commit `4734968`) | Codex (default model), on the second account (`~/.codex-work`; the first had 15% of its week left) | triaged: 1 accepted and fixed |
 
 <!-- One section per batch:
 
@@ -858,3 +859,9 @@ The batch ran twice at 01:00 by mistake, once from the live folder and once from
 | RV71-01 | accepted in part and fixed | True: `contract:check` passed a short link `/s/a/<date>` answered with a page at that same address, and took `/ar/archive/2026` as a day's slug. Now the short link must send on to a day's archive page, and a lone number after `archive` is not a slug. Test: a legacy short link answered in place and a new one sent to `/ar/archive/2026` are both differences (RV71-01), failing before the fix. Rejected part: checking the old page's day from its content; the old slug carries no reliable date, and which archive a day sends to (the lowest id) is covered by the old site's own tests |
 | RV71-02 | accepted and fixed | True: the old site took `/s/a/2026-13-01` as a day without an archive and sent it to the list, where the new one answers 404. The old `shortArchive` now answers 404 for a date no calendar has (`checkdate`), before any query. Test in the old site: `2026-13-01`, `2026-02-30`, `2027-02-29`, `2026-11-00` give 404 and record no click (failing before the fix) |
 | RV71-03 | accepted and fixed | True: no test ran the migration on a table already holding tender clicks. Both sites now have `SocialClicksArchiveMigrationTest`: with a tender click and an archive click, `down()` drops only the archive row and the column, keeps the tender row as it was, `tender_id` and `access` NOT NULL and the `tender_id` index; `up()` brings the column back nullable with the row unchanged; a second `up()` changes nothing |
+
+## Batch 72: FIX-12, the tests that start main no longer time out under load
+
+| Finding | Verdict | What was done |
+|---|---|---|
+| RV72-01 | accepted and fixed | True: the "FIX-12" test checked only `exited()`'s message, so removing the describe's limit or lowering `MAIN_LIMIT_MS` passed every test. New test "the limits stay in order" (FIX-12, RV72-01): `MAIN_LIMIT_MS` above the slowest start measured under load (17 s) and the test's own `task.timeout` above `MAIN_LIMIT_MS`. It fails with the describe's limit removed (5000 not above 30000) and with `MAIN_LIMIT_MS` at 15 s. Not added: a slow child under load, which would cost the suite its run time to prove the same order |

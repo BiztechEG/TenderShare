@@ -1,0 +1,9 @@
+Batch 72 (small): card FIX-12, the ENV-05 tests that start main no longer time out under load (no ADR).
+Diff: `git diff main...FIX-12-main-test-timeout` (commit 4734968): test/program.test.ts and the FIX-12 card in docs/board/cards/03-fix.md.
+Here: MAIN_LIMIT_MS (30 s) for main's spawnSync, the describe's own timeout 10 s above it, the exited() helper, and the
+new "FIX-12" test. Read src/main.ts only to judge how long main may take and how it exits.
+Look for: a hung or slow main that still passes, or fails with an unclear reason; a limit order where Vitest's timeout
+fires before the spawn's (spawnSync blocks the event loop, so check what Vitest can really do while it runs); exited()
+treating a normal exit as a failure or missing a case (error without signal, signal without error, a non-zero status);
+another test whose limit changed; a test that passes without the code.
+Skip docs wording. Never open .env. Run no builds or tests.

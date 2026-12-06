@@ -1,4 +1,4 @@
-import { spawnSync } from 'node:child_process';
+import { type SpawnSyncReturns, spawnSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -158,7 +158,21 @@ describe('ENV-05 a database that is not ready stops the start', () => {
   });
 });
 
-describe('ENV-05 main logs why it could not start', () => {
+/**
+ * How long main may take to start and stop: about 1 s alone, 3 to 4 s under the full suite, 14 to 17 s with every core
+ * busy (FIX-12). The tests that start it get 10 s more, so main's own limit is reached first and named.
+ */
+const MAIN_LIMIT_MS = 30_000;
+
+/** A child killed at its limit (or never started) fails with the reason, not with an exit status of `null` (FIX-12). */
+function exited(result: SpawnSyncReturns<string>, limitMs: number): SpawnSyncReturns<string> {
+  if (result.error || result.signal) {
+    throw new Error(`main did not exit by itself within ${limitMs / 1000} s (${result.error?.message ?? result.signal}); stderr: ${result.stderr}`);
+  }
+  return result;
+}
+
+describe('ENV-05 main logs why it could not start', { timeout: MAIN_LIMIT_MS + 10_000 }, () => {
   /** What Node itself needs from the environment on Windows; no setting of the program is among them. */
   const SYSTEM_VARS = new Set(['PATH', 'SYSTEMROOT', 'TEMP', 'TMP']);
   /**
@@ -167,7 +181,7 @@ describe('ENV-05 main logs why it could not start', () => {
    * Main's fallback log lands in that root's `data/logs`, not the repository's (FIX-06).
    */
   const runMain = (dataDir: string, root = linkedRoot()) =>
-    spawnSync(process.execPath, ['--preserve-symlinks', '--preserve-symlinks-main', path.join(root, 'src', 'main.ts')], {
+    exited(spawnSync(process.execPath, ['--preserve-symlinks', '--preserve-symlinks-main', path.join(root, 'src', 'main.ts')], {
       env: {
         ...Object.fromEntries(Object.entries(process.env).filter(([name]) => SYSTEM_VARS.has(name.toUpperCase()))),
         DATA_DIR: dataDir,
@@ -176,8 +190,8 @@ describe('ENV-05 main logs why it could not start', () => {
         BOARD_PORT: '4399',
       },
       encoding: 'utf8',
-      timeout: 20_000,
-    });
+      timeout: MAIN_LIMIT_MS,
+    }), MAIN_LIMIT_MS);
 
   it('a database that cannot be opened: exit 1, the reason in the log file of DATA_DIR, whatever the repository\'s .env holds (FIX-08)', () => {
     const dir = tempDir();
@@ -199,6 +213,16 @@ describe('ENV-05 main logs why it could not start', () => {
     // The fallback is the data/logs next to the code main runs from (where the README sends an admin whose .env is
     // wrong): the temporary root here, so the repository's own log is neither written nor read (RV47-01).
     expect(linesNaming(path.join(root, 'data', 'logs'), file)).toEqual([expect.stringMatching(/ERROR The log folder could not be made in .*a-file/)]);
+  });
+
+  it('the limits stay in order: main\'s covers its slowest start under load, these tests\' is above it (FIX-12, RV72-01)', ({ task }) => {
+    expect(MAIN_LIMIT_MS).toBeGreaterThan(17_000);
+    expect(task.timeout).toBeGreaterThan(MAIN_LIMIT_MS);
+  });
+
+  it('a child that does not exit by itself fails with its limit named, not a null exit status (FIX-12)', () => {
+    const result = spawnSync(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { encoding: 'utf8', timeout: 500 });
+    expect(() => exited(result, 500)).toThrow(/main did not exit by itself within 0.5 s/);
   });
 });
 
