@@ -199,7 +199,7 @@ Assumption: a tender without a sector is not counted as a sector, as in `sectors
 - 2026-12-05 [approved] The supervisor approved the merge of PR #70 after review batch 69 (the live sample day of the contract check waits on the sites' deploy)
 
 ## SRC-10 · The daily fetch keeps trying after its tries at 07:00 fail
-> status: todo | priority: P1 | layer: core | size: S | phase: 6 | depends: SRC-04
+> status: review | priority: P1 | layer: core | size: S | phase: 6 | depends: SRC-04
 
 On 2026-12-06 the PC's Wi-Fi adapter stopped working from about 06:11 to 12:03 (DNS timeouts, then the Intel AC 8260 reset
 itself). The fetch failed at 07:00, 07:05 and 07:10 ("The site gave no answer: fetch failed"), the alert could not reach
@@ -207,18 +207,21 @@ Telegram either, and nothing tried again that day: no post was made until the su
 start-up fetch (SRC-04) ran and the day's posts were made, one of them dropped for its passed times. The archive post and
 the weekly report already retry every 30 minutes and every hour; the fetch should too.
 
-- [ ] After the 3 tries at 07:00 fail with a retryable reason (no answer, a timeout, a `5xx` or `429`), the fetch runs
-  again on its own every 30 minutes until one succeeds or the day's last try (assumption: 21:00, the end of the day-posts
-  job) has failed
-- [ ] A fetch that succeeds later makes the day's posts at once, as the start-up fetch does; posts whose times passed are
+- [x] After the 3 tries at 07:00 fail with a retryable reason (no answer, a timeout, a `5xx` or `429`), the fetch runs
+  again on its own every 30 minutes until one succeeds or the day's last try (21:30, the last half hour of the day-posts
+  job's window; one try each time, no waits between) has failed
+- [x] A fetch that succeeds later makes the day's posts at once, as the start-up fetch does; posts whose times passed are
   dropped as now
-- [ ] A `401` or a malformed answer is not tried again (as SRC-04): it will not change by itself
-- [ ] The admin is alerted once when the day's fetch first fails and once when a later try succeeds, not at every try; an
-  alert that could not be sent (no network) is tried again with the next alert, or logged as now (assumption)
-- [ ] A restart in the middle does not fetch twice: a successful fetch ends the retries for the day
-- [ ] Tests for each rule, with the site answer and the clock faked
+- [x] A `401` or a malformed answer is not tried again (as SRC-04): it will not change by itself
+- [x] The admin is alerted once when the day's fetch first fails and once when a later try succeeds, not at every try
+  (each failed retry is only logged; the last at 21:30 is told); an alert that could not be sent (no network) is logged
+  as now
+- [x] A restart in the middle does not fetch twice: a successful fetch ends the retries for the day
+- [x] Tests for each rule, with the site answer and the clock faked
 
-Assumptions, waiting for the supervisor: every 30 minutes, up to 21:00; one alert at failure and one at recovery.
+Assumptions: every 30 minutes, the last try at 21:30; one alert at failure, one at recovery and one at the last failed try.
 
 #### Log
 - 2026-12-06 [created] From the supervisor's message (S19): no post on 2026-12-06; the fetch failed at 07:00 to 07:10 with the PC offline and was not tried again until a restart at 12:07
+- 2026-12-06 [start] In a worktree from `main` `ebc62bd`, branch `SRC-10-fetch-retry`
+- 2026-12-06 [done] A free fetch that failed for no answer is tried again every 30 minutes until 21:30 (`RETRY_JOB` `*/30 7-21 * * *`): one quiet try each time, never while another fetch runs or after a stop; the one that works alerts once, fetches the paid tenders and makes the day's posts; a failed try at 21:30 alerts as the last; a `401`, a malformed answer, a success or a new day ends it. The first alert says the retries come. Files: `src/tenders/site/daily-fetch.ts` (`retry`, `retryJob`, `tries`/`quiet` options), `src/main.ts` (the job), `test/daily-fetch.test.ts` (8 SRC-10 tests), `docs/architecture/overview.md`. Test: `npx vitest run test/daily-fetch.test.ts`; live: with the PC offline at 07:00, `logs` shows "failed again … within 30 minutes" each half hour, and the posts come within 30 minutes of the network's return

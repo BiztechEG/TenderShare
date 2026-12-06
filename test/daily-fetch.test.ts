@@ -8,7 +8,7 @@ import { type Db, openDatabase, runSchemaSteps } from '../src/engine/db/database
 import { ENGINE_SCHEMA } from '../src/engine/db/steps.ts';
 import { TENDERS_SCHEMA } from '../src/tenders/db/steps.ts';
 import type { FetchFn } from '../src/tenders/site/client.ts';
-import { createDailyFetch, FETCH_JOB, lastFetchNote, FETCH_LIMIT, FETCH_PATTERN, FETCH_TRIES, REQUEST_TIMEOUT_MS, RETRY_WAIT_MS } from '../src/tenders/site/daily-fetch.ts';
+import { createDailyFetch, FETCH_JOB, lastFetchNote, FETCH_LIMIT, FETCH_PATTERN, FETCH_TRIES, REQUEST_TIMEOUT_MS, RETRY_JOB, RETRY_PATTERN, RETRY_WAIT_MS } from '../src/tenders/site/daily-fetch.ts';
 import type { Tender } from '../src/tenders/site/tender.ts';
 import { paidTender, tender } from './fixtures/tenders.ts';
 
@@ -288,7 +288,7 @@ describe('SRC-04 when the site does not answer', () => {
     expect(await daily.run()).toMatchObject({ outcome: 'failed', tries: 3 });
     expect(calls).toHaveLength(3);
     expect(waits).toHaveLength(2);
-    expect(alerts).toEqual(['The daily fetch failed after 3 tries: The site answered 429']);
+    expect(alerts).toEqual(['The daily fetch failed after 3 tries: The site answered 429; trying again every 30 minutes until 21:30']);
     expect(fetches(db)[0]).toMatchObject({ outcome: 'failed', tries: 3, reason: 'The site answered 429' });
   });
 
@@ -327,7 +327,7 @@ describe('SRC-04 when the site does not answer', () => {
     const { daily, calls, alerts } = setup(['hang', 'hang', 'hang'], { timeoutMs: 20 });
     expect(await daily.run()).toMatchObject({ outcome: 'failed', tries: 3 });
     expect(calls).toHaveLength(3);
-    expect(alerts[0]).toBe('The daily fetch failed after 3 tries: The site gave no answer within 0.02 seconds');
+    expect(alerts[0]).toBe('The daily fetch failed after 3 tries: The site gave no answer within 0.02 seconds; trying again every 30 minutes until 21:30');
   });
 
   it('does not try again after a 401, and never writes the secret in the alert or the log', async () => {
@@ -410,7 +410,7 @@ describe("SRC-04 the program's own wait and request limit", () => {
     const { daily, calls, alerts } = setup([], { realFetch: true, siteApiUrl, timeoutMs: 100 });
     expect(await daily.run()).toMatchObject({ outcome: 'failed', tries: 3 });
     expect(calls).toHaveLength(3);
-    expect(alerts).toEqual(['The daily fetch failed after 3 tries: The site gave no answer within 0.1 seconds']);
+    expect(alerts).toEqual(['The daily fetch failed after 3 tries: The site gave no answer within 0.1 seconds; trying again every 30 minutes until 21:30']);
   });
 
   it('ends the reading of a body when the program stops', async () => {
@@ -450,6 +450,114 @@ describe('SRC-04 the fetch at start', () => {
     const db = database();
     expect(at('2026-07-01T03:59:00Z', db)).toBe(false);
     expect(at('2026-07-01T04:00:00Z', db)).toBe(true);
+  });
+});
+
+describe('SRC-10 the fetch tried again after its 07:00 tries fail', () => {
+  /** A clock the test moves, from 07:00 Cairo */
+  const movable = () => {
+    let at = SEVEN;
+    return { now: () => at, set: (iso: string) => (at = new Date(iso)) };
+  };
+  const NO_ANSWER = () => new Error('fetch failed');
+
+  it('is a job every 30 minutes from 07:00 to 21:30 Cairo time', () => {
+    const { daily } = setup([]);
+    expect(daily.retryJob).toMatchObject({ name: RETRY_JOB, pattern: '*/30 7-21 * * *' });
+    expect(RETRY_PATTERN).toBe('*/30 7-21 * * *');
+  });
+
+  it('after a failure for no answer: one try each time, logged not told, until one works; that one is told once', async () => {
+    const clock = movable();
+    const { daily, db, calls, alerts, lines, waits } = setup([NO_ANSWER(), NO_ANSWER(), NO_ANSWER(), NO_ANSWER(), ok([tender({ id: 1 })])], { now: clock.now });
+    expect(await daily.run()).toMatchObject({ outcome: 'failed', tries: 3, retry: true });
+    expect(alerts).toEqual([expect.stringMatching(/^The daily fetch failed after 3 tries: .*; trying again every 30 minutes until 21:30$/)]);
+    waits.length = 0;
+    clock.set('2026-11-27T05:30:00Z');
+    expect(await daily.retry()).toMatchObject({ outcome: 'failed', tries: 1, retry: true });
+    expect(calls).toHaveLength(4);
+    expect(waits).toEqual([]);
+    expect(alerts).toHaveLength(1);
+    expect(lines.at(-1)).toMatch(/^warn The daily fetch failed again \(.*\); trying again within 30 minutes$/);
+    clock.set('2026-11-27T10:00:00Z');
+    expect(await daily.retry()).toEqual({ outcome: 'ok', count: 1, leftOut: 0, tries: 1 });
+    expect(alerts.at(-1)).toBe("The daily fetch worked on a later try: 1 free tenders; today's posts are made now");
+    expect(alerts).toHaveLength(2);
+    expect(fetches(db).map((f) => [f.outcome, f.tries])).toEqual([['failed', 3], ['failed', 1], ['ok', 1]]);
+    // A fetch that worked ends the retries for the day, and the start does not fetch again.
+    clock.set('2026-11-27T10:30:00Z');
+    expect(await daily.retry()).toBeNull();
+    expect(calls).toHaveLength(5);
+    expect(daily.dueAtStart()).toBe(false);
+  });
+
+  it('tries nothing before a failure, after a fetch that worked, or after a 401 or a malformed answer', async () => {
+    const before = setup([]);
+    expect(await before.daily.retry()).toBeNull();
+    expect(before.calls).toHaveLength(0);
+    for (const reply of [ok([]), json({}, 401), json({ data: 'not a list', meta: META })]) {
+      const { daily, calls } = setup([reply]);
+      await daily.run();
+      expect(await daily.retry()).toBeNull();
+      expect(calls).toHaveLength(1);
+    }
+  });
+
+  it("does not try yesterday's failed fetch on a new day", async () => {
+    const clock = movable();
+    const { daily, calls } = setup([NO_ANSWER(), NO_ANSWER(), NO_ANSWER()], { now: clock.now });
+    await daily.run();
+    clock.set('2026-11-28T05:30:00Z');
+    expect(await daily.retry()).toBeNull();
+    expect(calls).toHaveLength(3);
+  });
+
+  it('a later try that works fetches the paid tenders too', async () => {
+    const clock = movable();
+    const { daily, calls } = setup([NO_ANSWER(), NO_ANSWER(), NO_ANSWER(), ok([tender({ id: 1 })]), ok([paidTender({ id: 30 })])], { now: clock.now, paid: true });
+    await daily.run();
+    clock.set('2026-11-27T06:00:00Z');
+    expect(await daily.retry()).toMatchObject({ outcome: 'ok' });
+    expect(calls.map((c) => new URL(c.url).searchParams.get('access'))).toEqual(['free', 'free', 'free', 'free', 'paid']);
+  });
+
+  it('a later try that gets a 401 is told, and ends the retries', async () => {
+    const clock = movable();
+    const { daily, alerts, calls } = setup([NO_ANSWER(), NO_ANSWER(), NO_ANSWER(), json({}, 401)], { now: clock.now });
+    await daily.run();
+    clock.set('2026-11-27T05:30:00Z');
+    expect(await daily.retry()).toMatchObject({ outcome: 'failed', retry: false });
+    expect(alerts.at(-1)).toMatch(/^The daily fetch failed: The site refused the secret/);
+    clock.set('2026-11-27T06:00:00Z');
+    expect(await daily.retry()).toBeNull();
+    expect(calls).toHaveLength(4);
+  });
+
+  it('the last try at 21:30 that fails is told: no posts today unless the program starts again', async () => {
+    const clock = movable();
+    const { daily, alerts, lines } = setup([NO_ANSWER(), NO_ANSWER(), NO_ANSWER(), NO_ANSWER(), NO_ANSWER()], { now: clock.now });
+    await daily.run();
+    clock.set('2026-11-27T19:00:00Z');
+    await daily.retry();
+    expect(lines.at(-1)).toMatch(/trying again within 30 minutes$/);
+    expect(alerts).toHaveLength(1);
+    clock.set('2026-11-27T19:30:00Z');
+    await daily.retry();
+    expect(alerts).toHaveLength(2);
+    expect(alerts.at(-1)).toMatch(/^The daily fetch failed at its last try today \(.*\): no posts today unless the program is started again$/);
+  });
+
+  it('never asks the site while another fetch is running, nor once the program stops', async () => {
+    const clock = movable();
+    const { daily, calls } = setup([NO_ANSWER(), NO_ANSWER(), NO_ANSWER(), 'hang'], { now: clock.now, timeoutMs: 60_000 });
+    await daily.run();
+    clock.set('2026-11-27T05:30:00Z');
+    const running = daily.run();
+    expect(await daily.retry()).toBeNull();
+    daily.stop();
+    expect(await running).toMatchObject({ outcome: 'stopped' });
+    expect(await daily.retry()).toBeNull();
+    expect(calls).toHaveLength(4);
   });
 });
 
