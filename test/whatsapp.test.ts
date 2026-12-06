@@ -13,6 +13,8 @@ import { postsDb, ready, TEST_KINDS, withCaptions } from './fixtures/posts.ts';
 const CHANNEL = 'Test Chanel';
 // Starts with an emoji like the real captions: WhatsApp shows each emoji of an update as an image.
 const CAPTION = '⚡ مناقصة | حاسبات\nمناقصة من وزارة الصحة لتوريد أجهزة كمبيوتر.\n\n📅 متاحة لحد: 10 ديسمبر 2026\nhttps://www.tenderegypt.com/ar/tenders/501\n#مناقصات #مصر';
+// Post 24's (2026-12-06, FIX-13): its first bullet is within the first 60 characters, and WhatsApp drops the bullets.
+const ARCHIVE_CAPTION = '📋 244 فرصة جديدة النهارده\n📅 الأحد 6 ديسمبر 2026\nأكتر القطاعات:\n• استغلال وإدارة منشآت: 90\n• القطاع الطبي والعلمي: 26\n• مزادات وقيد موردين: 26\n• و27 قطاع تاني\nالقائمة كاملة متاحة دلوقتي على موقعنا 👇\nhttps://tenderegypt.com/archive/2026-12-06?s=whatsapp\n💬 واتساب: wa.me/201211117218\n#مناقصات_مصر #أرشيف_المناقصات #مناقصات';
 
 let chromiumBrowser: Chromium;
 beforeAll(async () => {
@@ -33,6 +35,8 @@ function tempDir(): string {
 }
 
 interface Site {
+  /** The approved caption, for the updates the page shows with it; CAPTION by default */
+  caption?: string;
   /** The page's language; `en` by default */
   lang?: string;
   /** WhatsApp Web shows its QR code, as when the link to the phone ran out */
@@ -41,6 +45,8 @@ interface Site {
   notAdmin?: boolean;
   /** Send leaves the preview open, as when WhatsApp refuses */
   sendFails?: boolean;
+  /** Send closes the preview but no update shows in the channel (RV75-03) */
+  noUpdate?: boolean;
   /** The sent update stays pending: WhatsApp never says it is delivered */
   stuck?: boolean;
   /** The channel has an earlier update with the same caption */
@@ -79,16 +85,32 @@ function fakeWhatsApp(site: Site = {}) {
 <script>
 const app = document.getElementById('app');
 const channel = ${JSON.stringify(CHANNEL)};
-const caption = ${JSON.stringify(CAPTION)};
+const caption = ${JSON.stringify(site.caption ?? CAPTION)};
 // The same text, for the preview, where \`caption\` is the caption box.
 const approved = caption;
-// An update as WhatsApp shows it: a row, its message with an id, the emoji as images, its status icon.
+// An update as WhatsApp shows it: a row, its message with an id, the emoji as images, its status icon. Lines that
+// start with "• " are a list whose bullets are not in the text (read from the real channel on 2026-12-06, FIX-13).
 function update(text, id, icon) {
   const row = document.createElement('div'); row.setAttribute('role', 'row');
   const message = document.createElement('div'); message.setAttribute('data-id', id);
-  for (const part of text.split(/(\\p{Extended_Pictographic})/u)) {
-    if (/\\p{Extended_Pictographic}/u.test(part)) message.append(Object.assign(document.createElement('img'), { alt: part }));
-    else message.append(document.createTextNode(part));
+  const words = (into, line) => {
+    for (const part of line.split(/(\\p{Extended_Pictographic})/u)) {
+      if (/\\p{Extended_Pictographic}/u.test(part)) into.append(Object.assign(document.createElement('img'), { alt: part }));
+      else into.append(document.createTextNode(part));
+    }
+  };
+  let list = null;
+  for (const line of text.split('\\n')) {
+    if (line.startsWith('• ')) {
+      if (!list) { list = document.createElement('ul'); list.setAttribute('dir', 'ltr'); message.append(list); }
+      const item = document.createElement('li'); item.setAttribute('dir', 'auto');
+      words(item, line.slice(2));
+      list.append(item);
+    } else {
+      list = null;
+      words(message, line);
+      message.append(document.createElement('br'));
+    }
   }
   const status = document.createElement('span'); status.setAttribute('role', 'img'); status.setAttribute('aria-label', icon);
   message.append(status);
@@ -171,6 +193,7 @@ async function send(file, byEnter) {
   await fetch('/__sent', { method: 'POST', body: JSON.stringify({ text, file, byEnter }) });
   if (${flag(site.sendFails)}) return;
   document.getElementById('preview').remove();
+  if (${flag(site.noUpdate)}) return;
   // WhatsApp's status icon on the update: pending while it uploads, then delivered (read on 2026-11-29).
   // The update shows a moment after the preview closed; an older one may load above meanwhile.
   const row = update(text, 'new-' + Date.now(), 'wds-ic-status-pending');
@@ -445,5 +468,45 @@ describe('FIX-11 WhatsApp Web stuck on its loading page', { timeout: 30_000 }, (
     });
     expect(await browser.use(async () => 'done')).toBe('done');
     expect(closed).toBe(1);
+  });
+});
+
+describe('FIX-13 WhatsApp confirms an update whose caption it shows as a list', { timeout: 30_000 }, () => {
+  const archive = () => withCaptions(claimed(), { whatsapp: ARCHIVE_CAPTION });
+
+  it('confirms post 24, whose bullets WhatsApp drops, and returns its link', async () => {
+    const site = fakeWhatsApp({ caption: ARCHIVE_CAPTION });
+    expect(await publisher(site.browser).publisher.publish(archive(), () => true)).toBe(WHATSAPP_SITE);
+    expect(site.sent).toHaveLength(1);
+    expect(squeeze(site.sent[0]!.text)).toBe(squeeze(ARCHIVE_CAPTION));
+  });
+
+  it('still says it may have published when Send closes the preview but no update shows, even with an earlier delivered one with its caption (RV75-03)', async () => {
+    const site = fakeWhatsApp({ caption: ARCHIVE_CAPTION, noUpdate: true, earlier: true });
+    const err = await failure(publisher(site.browser).publisher.publish(archive(), () => true));
+    expect(err).toBeInstanceOf(MayHavePublished);
+    expect(err.message).toContain('الرسالة الجديدة ماظهرتش في القناة');
+    expect(site.sent).toHaveLength(1);
+  });
+
+  it('keeps a number the list line itself starts with: only a numbered list mark of the caption is left out (RV75-02)', async () => {
+    const caption = '📋 فرص جديدة\n• 2026. سنة المناقصات الجديدة\n• 15. فرصة للتوريد\nhttps://tenderegypt.com/archive/2026-12-06?s=whatsapp\n#مناقصات';
+    const site = fakeWhatsApp({ caption });
+    expect(await publisher(site.browser).publisher.publish(withCaptions(claimed(), { whatsapp: caption }), () => true)).toBe(WHATSAPP_SITE);
+  });
+
+  it('publishes nothing, before opening the browser, when the caption has no letter or digit to know the update by (RV75-01)', async () => {
+    const site = fakeWhatsApp({ caption: '📋 !!! 👇' });
+    const err = await failure(publisher(site.browser).publisher.publish(withCaptions(claimed(), { whatsapp: '📋 !!! 👇' }), () => true));
+    expect(err).toBeInstanceOf(NothingPublished);
+    expect(err.message).toContain('مافيهوش ولا حرف ولا رقم');
+    expect(site.opens()).toBe(0);
+  });
+
+  it('never takes an older delivered update with the same caption for it (RV38-01)', async () => {
+    const site = fakeWhatsApp({ caption: ARCHIVE_CAPTION, historyLoads: true, earlier: true, stuck: true });
+    const err = await failure(publisher(site.browser).publisher.publish(archive(), () => true));
+    expect(err).toBeInstanceOf(MayHavePublished);
+    expect(site.sent).toHaveLength(1);
   });
 });

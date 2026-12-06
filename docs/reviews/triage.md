@@ -80,6 +80,7 @@
 | 72 | FIX-12 (branch `FIX-12-main-test-timeout`, PR #73, commit `4734968`) | Codex (default model), on the second account (`~/.codex-work`; the first had 15% of its week left) | triaged: 1 accepted and fixed |
 | 73 | SRC-10 (branch `SRC-10-fetch-retry`, PR #74, commit `e4025a8`) | Codex (default model), on the second account (`~/.codex-work`; the first had no week left) | triaged: 1 accepted and fixed |
 | 74 | CNT-19 (branch `CNT-19-design-b-balance`, PR #75, commit `6eb07c9`) | Codex (default model), on the second account (`~/.codex-work`; the first had no week left) | triaged: no findings |
+| 75 | FIX-13 (branch `FIX-13-whatsapp-confirm`, PR #76, commit `de7109d`) | Codex (default model), on the second account (`~/.codex-work`; the first had no week left) | triaged: 3 accepted and fixed |
 
 <!-- One section per batch:
 
@@ -877,3 +878,11 @@ The batch ran twice at 01:00 by mistake, once from the live folder and once from
 ## Batch 74: CNT-19, design B's tender post and story rebalanced
 
 No findings. The reviewer checked the call to action's height (102 pixels) and the 34-pixel gap above it in the post and the story, the story's safe areas, the city still marked `.v` and hidden by `.no-city`, and that designs A and C and design B's archive and lesson are unchanged.
+
+## Batch 75: FIX-13, WhatsApp confirms an update whose caption it shows as a list
+
+| Finding | Verdict | What was done |
+|---|---|---|
+| RV75-01 | accepted and fixed | True: a caption with no letter or digit gave an empty start, which any new delivered update holds. Such a caption is now refused before the browser opens (`NothingPublished`); the real captions always have letters. Test: refused with the browser never opened. ADR-066 says it |
+| RV75-02 | accepted and fixed | True: the `1. ` strip ran on the page's text too, so a list line that starts with a number (`• 2026. …`) lost it on the page only. The strip now runs on the caption only (`captionPlain`). Test: such a caption is confirmed (failed before). ADR-066 says it |
+| RV75-03 | accepted and fixed | True: `sendFails` leaves the preview open, so the test never reached the check that the update showed. A new `noUpdate` closes the preview with no update; the test, with an earlier delivered update with the same caption, ends `MayHavePublished` with "الرسالة الجديدة ماظهرتش في القناة" |

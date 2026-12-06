@@ -78,6 +78,8 @@ export function createWhatsAppPublisher({ browser, channel, screenshotDir, pause
     async publish({ post, target }, stillGo) {
       const caption = (post.captions.whatsapp ?? '').replace(/\r\n?/g, '\n');
       checkCaptionFits('whatsapp', caption, true);
+      // The update is known by the caption's letters and digits: without any, any new update would pass for it (RV75-01).
+      if (!captionPlain(caption)) throw new NothingPublished('كابشن واتساب مافيهوش ولا حرف ولا رقم، فالبرنامج مش هيقدر يتأكد إن الرسالة نزلت: اكتب له كابشن من البورد');
       checkImage(post.image, 'واتساب');
 
       return browser.use(async (context) => {
@@ -179,8 +181,18 @@ export function createWhatsAppPublisher({ browser, channel, screenshotDir, pause
 /** Whole seconds since a time in ms */
 const secondsSince = (start: number) => Math.round((Date.now() - start) / 1000);
 
-/** A text as compared with an update: no emoji (WhatsApp shows them as images), no spaces or line breaks */
-const plain = (text: string) => squeeze(text.replace(/[\p{Extended_Pictographic}\u200d\ufe0f]/gu, ''));
+/**
+ * A text as compared with an update: its letters and digits only. WhatsApp shows emoji as images, turns a line that
+ * starts with "\u2022 ", "- " or "1. " into a list item whose mark is not in its text (read from the real channel on
+ * 2026-12-06, FIX-13), and *bold* or _italic_ marks into formatting.
+ */
+const plain = (text: string) => text.replace(/[^\p{L}\p{N}]/gu, '');
+
+/**
+ * The caption as WhatsApp shows it, compared: without a numbered list's "1. " at the start of a line. Only the caption
+ * loses it: on the page that number is the list's mark, and a number the text itself holds stays (RV75-02).
+ */
+const captionPlain = (caption: string) => plain(caption.replace(/^[ \t]*\d+\.[ \t]+/gm, ''));
 
 /** The ids of the open channel's updates, oldest first */
 function updateIds(page: Page): Promise<string[]> {
@@ -189,12 +201,12 @@ function updateIds(page: Page): Promise<string[]> {
 
 /**
  * The update this Send made (RV38-01): the channel's newest, with an id it did not have before Send, that reads like
- * the caption. An older update that loads above it, or one sent before, is never taken for it. The publisher waits on
- * it until WhatsApp marks it delivered: before that it is still uploading, and closing the browser would leave it
- * pending, as the first real run did (2026-11-29).
+ * the caption (ADR-066). An older update that loads above it, or one sent before, is never taken for it. The publisher
+ * waits on it until WhatsApp marks it delivered: before that it is still uploading, and closing the browser would leave
+ * it pending, as the first real run did (2026-11-29).
  */
 async function newUpdate(page: Page, known: Set<string>, caption: string, until: number): Promise<Locator> {
-  const start = plain(caption).slice(0, 60);
+  const start = captionPlain(caption).slice(0, 60);
   for (;;) {
     const id = (await updateIds(page)).at(-1);
     if (id && !known.has(id) && /^[\w.@:-]+$/.test(id)) {

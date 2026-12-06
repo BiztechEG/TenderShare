@@ -268,7 +268,7 @@ request.
 - 2026-12-06 [approved] The supervisor approved FIX-12 and its merge after review batch 72 (1 finding, fixed)
 
 ## FIX-13 · WhatsApp confirms an update that did go out
-> status: todo | priority: P2 | layer: core | size: S | phase: 6 | depends: PUB-05, FIX-11
+> status: review | priority: P2 | layer: core | size: S | phase: 6 | depends: PUB-05, FIX-11
 
 Post 24 (the archive post, 2026-12-06 12:12) was sent to the WhatsApp channel, but the publisher saved it as `unknown`
 ("may or may not have been published": "الرسالة الجديدة ماظهرتش في القناة") and asked the admin to look; the
@@ -278,13 +278,19 @@ and one tick. `newUpdate` in `src/engine/publish/whatsapp.ts` takes the channel'
 new, matches its pattern and its text starts like the caption (first 60 characters, no emoji or spaces): one of these
 did not hold on the real page. A false `unknown` makes the admin check the channel by hand after every post.
 
-- [ ] The cause is found from the real page (the update's id attribute, its row and its text as WhatsApp shows them) and said in the log
-- [ ] A test with that page's shape fails first, then passes: such an update is confirmed and its link saved
-- [ ] An update that really did not appear still ends `unknown` (RV38-01: an older update is never taken for it)
+- [x] The cause is found from the real page (the update's id attribute, its row and its text as WhatsApp shows them) and said in the log
+- [x] A test with that page's shape fails first, then passes: such an update is confirmed and its link saved
+- [x] An update that really did not appear still ends `unknown` (RV38-01: an older update is never taken for it)
 - [ ] Seen live: the next WhatsApp post is saved `published` with its link, with no message to the admin
 
 #### Log
 - 2026-12-06 [created] From post 24: the supervisor confirmed it reached the WhatsApp channel though the program saved it `unknown`
+- 2026-12-06 [start] In the worktree `TenderShare-FIX-13`; the real channel page is read with the program's profile while no LinkedIn or WhatsApp post is due (only post 26 at 20:00, API platforms), nothing sent
+- 2026-12-06 [issue] The cause, from the real channel page (read with the program's profile, nothing sent): WhatsApp shows the lines that start with "• " as a list (`<ul><li>`), and the bullets are not in the update's text. Post 24's first bullet is within the caption's first 60 characters, so its text never matched; post 23's fell just after them. The id (`3EB0…`, the one `#main [data-id]`), the row and its `wds-ic-delivered` icon were as the publisher expects
+- 2026-12-06 [decision] ADR-066: the update is matched by the caption's first 60 letters and digits only (no emoji, spaces, punctuation, bullets, `1. ` or formatting marks); replaces only that text rule of ADR-043's step 7
+- 2026-12-06 [done] `plain` in `src/engine/publish/whatsapp.ts` keeps letters and digits only, after a line's `1. `; the fake WhatsApp in `test/whatsapp.test.ts` shows "• " lines as the real page does, and three FIX-13 tests use post 24's caption (confirmed and its link returned, failing first; no update after Send still `unknown`; an older delivered update with the same caption never taken, RV38-01). The link stays WhatsApp Web's address (ADR-043). Files: `whatsapp.ts`, `whatsapp.test.ts`, ADR-066, overview. Test: `npx vitest run test/whatsapp.test.ts`; live: the next archive post on WhatsApp ends `published` with no message to the admin
+- 2026-12-06 [fix] Review batch 75: RV75-01 a WhatsApp caption with no letter or digit is refused before the browser (any new update would pass for it); RV75-02 a numbered list's `1. ` is left out of the caption only, so a number a list line holds still matches; RV75-03 the no-update test now closes the preview and shows no update (`noUpdate`), with an earlier delivered one with the caption. ADR-066 says the first two
+- 2026-12-06 [note] The supervisor approved the merge of PR #76 after review batch 75; the live criterion waits on the next WhatsApp post after the program is restarted from `main`, then the card is `done`
 
 ## FIX-14 · LinkedIn's image gets its alt text
 > status: todo | priority: P2 | layer: core | size: S | phase: 6 | depends: PUB-04, CNT-14
