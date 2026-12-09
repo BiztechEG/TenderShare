@@ -247,6 +247,8 @@ Assumption: tried every minute, as the bot's approval messages are (`trying agai
 - 2026-12-09 [note] Review batch 81 (Codex): 5 findings, all accepted and fixed; triage in `docs/reviews/triage.md`
 - 2026-12-09 [fix] RV81-02: alerts are only kept until `openAlerts()`, called once the board holds its port, so a second program started on the same database sends none and settles none; a row is claimed only while `waiting`
 - 2026-12-09 [fix] RV81-01, RV81-03, RV81-04: a `waiting` that could not be written is written at the next round; the single send for an alert that could not be kept waits in turn and the stop waits for it; a failing chat is logged once until a send works
+- 2026-12-09 [note] Review batch 82 (Codex, re-review of the batch 81 fixes): 4 findings, all accepted and fixed
+- 2026-12-09 [fix] RV82-01 to RV82-04: unmarked rows are written at the stop too and hold only their own chat; an alert that could not be kept waits for `openAlerts()`; tests for the claim taken by another program, logging again after a success, and `openAlerts()` twice or after the stop
 
 ## APR-12 · A reminder before a post's time
 > status: todo | priority: P2 | layer: core | size: S | phase: 6 | depends: APR-03, APR-13

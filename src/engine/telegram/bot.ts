@@ -279,9 +279,26 @@ export function createApprovalBot(options: ApprovalBotOptions) {
   const claim = db.transaction((rows: AlertRow[]) => {
     if (rows.some((row) => sending.run(row.id).changes !== 1)) throw TAKEN;
   });
-  // Rows Telegram surely did not take whose `waiting` could not be written: written at the next round, before it
-  // reads, so they are not left `sending` and skipped (RV81-01).
-  const unmarked = new Set<number>();
+  // Rows Telegram surely did not take whose `waiting` could not be written, with their chat: written before that chat's
+  // next round reads, and at the stop, so they are neither skipped nor turned `unknown` by a restart (RV81-01, RV82-01).
+  const unmarked = new Map<number, string>();
+  /** Writes `waiting` on a chat's unmarked rows; false while it still cannot, so that chat waits and the others go on */
+  function markUnmarked(chat: string): boolean {
+    for (const [id, of] of unmarked) {
+      if (of !== chat) continue;
+      try {
+        failed.run('waiting', 'its state could not be written after Telegram refused it', id);
+        unmarked.delete(id);
+      } catch (err) {
+        log.error(`Telegram: an alert Telegram did not take could not be marked to try again in chat ${chat}; trying in a minute: ${problem(err)}`);
+        return false;
+      }
+    }
+    return true;
+  }
+  // Alerts that could not be kept before sending was opened: sent once it opens, never by a program that stops at its
+  // port first (RV82-02).
+  const early: string[] = [];
 
   /** An alert left `sending` by a stop may have reached Telegram: never sent again by itself */
   function settleCutOff(): void {
@@ -311,17 +328,9 @@ export function createApprovalBot(options: ApprovalBotOptions) {
 
   /** Sends each chat's kept alerts in the order they happened; a chat stops at its first failure, to keep that order */
   async function sendKept(): Promise<void> {
-    for (const id of unmarked) {
-      try {
-        failed.run('waiting', 'its state could not be written after Telegram refused it', id);
-        unmarked.delete(id);
-      } catch (err) {
-        log.error(`Telegram: an alert Telegram did not take could not be marked to try again; trying in a minute: ${problem(err)}`);
-        return;
-      }
-    }
     for (const chat of chats) {
       try {
+        if (!markUnmarked(chat)) continue;
         const rows = waitingFor.all(chat) as AlertRow[];
         if (rows.length === 0) continue;
         const at = now();
@@ -344,7 +353,7 @@ export function createApprovalBot(options: ApprovalBotOptions) {
               try {
                 each(message, (id) => failed.run('waiting', problem(err), id));
               } catch (markErr) {
-                for (const row of message) unmarked.add(row.id);
+                for (const row of message) unmarked.set(row.id, chat);
                 throw markErr;
               }
               // Once until a send works, even when Telegram's words change between tries, such as "retry after N" (RV81-04).
@@ -389,7 +398,8 @@ export function createApprovalBot(options: ApprovalBotOptions) {
         })();
       } catch (err) {
         log.error(`Telegram: an alert could not be kept, so it is sent once only: ${problem(err)}`);
-        // In turn, so the stop waits for it (RV81-03).
+        // In turn, so the stop waits for it (RV81-03); held until sending is opened (RV82-02).
+        if (!sendingOpen) return void early.push(text);
         await inTurn(() => sendText(`⚠️ ${text}`, 'an alert'));
         return;
       }
@@ -403,6 +413,7 @@ export function createApprovalBot(options: ApprovalBotOptions) {
       if (sendingOpen || closed) return;
       sendingOpen = true;
       settleCutOff();
+      for (const text of early.splice(0)) void inTurn(() => sendText(`⚠️ ${text}`, 'an alert'));
     },
     /** Sends the alerts kept for Telegram, every minute and at start (APR-11) */
     sendKept: sendKeptInTurn,
@@ -429,6 +440,8 @@ export function createApprovalBot(options: ApprovalBotOptions) {
       closed = true;
       await syncing;
       await alerting;
+      for (const chat of new Set(unmarked.values())) markUnmarked(chat);
+      for (const text of early.splice(0)) log.warn(`Telegram: an alert that could not be kept came before sending was opened, and was not sent: ${text}`);
     },
   };
 }

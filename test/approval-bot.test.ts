@@ -644,10 +644,39 @@ describe('APR-11 alerts are kept until Telegram answers (ADR-070)', () => {
     expect(alertRows(db).map((r) => (r as { state: string }).state)).toEqual(['sending', 'waiting']);
 
     approval.openAlerts();
+    approval.openAlerts();
     await approval.sendKept();
     expect(logs).toEqual(['warn Telegram: an alert to chat 111 was being sent when the program stopped, and may have reached it or not; not sent again by itself: الأولاني بيبعته']);
     expect(of('sendMessage').map((c) => c.payload.text)).toEqual(['⚠️ من الانتهاء']);
     expect(alertRows(db).map((r) => (r as { state: string }).state)).toEqual(['unknown', 'sent']);
+  });
+
+  it('APR-11 RV82-04 a stopped bot opens nothing: the alerts a stop cut off are left for the next program', async () => {
+    const { db, approval, logs } = setup({ chats: [ADMIN], held: true });
+    db.prepare("INSERT INTO alerts (chat_id, text, happened_at, state) VALUES ('111', 'اتقطع', '2026-11-27T07:59:00.000Z', 'sending')").run();
+    await approval.stop();
+    approval.openAlerts();
+    expect(logs).toEqual([]);
+    expect(alertRows(db).map((r) => (r as { state: string }).state)).toEqual(['sending']);
+  });
+
+  it('APR-11 RV82-04 a row another program took is not sent; the summary it was in is left whole, and the other chat goes on', async () => {
+    const { db, approval, of, at } = setup();
+    for (const [chat, text, state] of [['111', 'قديم ١', 'waiting'], ['111', 'قديم ٢', 'sending'], ['222', 'للتاني', 'waiting']] as const) {
+      db.prepare('INSERT INTO alerts (chat_id, text, happened_at, state) VALUES (?, ?, ?, ?)').run(chat, text, '2026-11-25T07:00:00.000Z', state);
+    }
+    db.prepare("UPDATE alerts SET state = 'waiting' WHERE text = 'قديم ٢'").run();
+    // Read as waiting, then taken by another program before this one claims it.
+    db.exec("CREATE TRIGGER taken AFTER UPDATE OF state ON alerts WHEN NEW.text = 'قديم ١' AND NEW.state = 'sending' BEGIN UPDATE alerts SET state = 'sending' WHERE text = 'قديم ٢'; END");
+    at('2026-11-27T09:00');
+    await approval.sendKept();
+    db.exec('DROP TRIGGER taken');
+    expect(of('sendMessage').map((c) => [c.payload.chat_id, c.payload.text])).toEqual([['222', '⚠️ تنبيه متأخر، حصل 2026-11-25 09:00:\nللتاني']]);
+    expect(alertRows(db)).toEqual([
+      { chat: '111', text: 'قديم ١', state: 'waiting', tries: 0 },
+      { chat: '111', text: 'قديم ٢', state: 'waiting', tries: 0 },
+      { chat: '222', text: 'للتاني', state: 'sent', tries: 1 },
+    ]);
   });
 
   it('APR-11 RV81-05 rounds asked at once send each alert once, in order', async () => {
@@ -721,5 +750,62 @@ describe('APR-11 alerts are kept until Telegram answers (ADR-070)', () => {
       await approval.alert(`بعد ${wait}`);
     }
     expect(logs).toEqual(["error Telegram: an alert could not be sent to chat 111; kept and tried again every minute: Call to 'sendMessage' failed! (429: Too Many Requests: retry after 30)"]);
+
+    // RV82-04: once a send works, the next failure is logged again.
+    refused.clear();
+    await approval.sendKept();
+    refused.set('sendMessage 111', 'Too Many Requests: retry after 5');
+    await approval.alert('تاني');
+    expect(logs.filter((l) => l.startsWith('error'))).toHaveLength(2);
+  });
+
+  it('APR-11 RV82-01 a row whose waiting could not be written is written at the stop, so the next program sends it', async () => {
+    const first = setup({ chats: [ADMIN] });
+    first.db.exec("CREATE TRIGGER no_mark BEFORE UPDATE OF state ON alerts WHEN NEW.state = 'waiting' BEGIN SELECT RAISE(ABORT, 'database is locked'); END");
+    first.goDown(offline('ENOTFOUND'));
+    first.at('2026-11-27T09:30');
+    await first.approval.alert('اتعلّق قبل الوقفة');
+    first.db.exec('DROP TRIGGER no_mark');
+    await first.approval.stop();
+    expect(alertRows(first.db).map((r) => (r as { state: string }).state)).toEqual(['waiting']);
+
+    const second = setup({ chats: [ADMIN], db: first.db });
+    second.at('2026-11-27T10:00');
+    await second.approval.sendKept();
+    expect(second.logs.filter((l) => l.startsWith('warn'))).toEqual([]);
+    expect(second.of('sendMessage').map((c) => c.payload.text)).toEqual(['⚠️ تنبيه متأخر، حصل 2026-11-27 09:30:\nاتعلّق قبل الوقفة']);
+  });
+
+  it('APR-11 RV82-03 a row that still cannot be marked holds its own chat only', async () => {
+    const { db, approval, of, refused, clear } = setup();
+    db.exec("CREATE TRIGGER no_mark BEFORE UPDATE OF state ON alerts WHEN NEW.state = 'waiting' AND NEW.chat_id = '111' BEGIN SELECT RAISE(ABORT, 'database is locked'); END");
+    refused.set('sendMessage 111', 'Too Many Requests: retry after 30');
+    await approval.alert('الأول');
+    refused.clear();
+    clear();
+    await approval.alert('التاني');
+    expect(of('sendMessage').map((c) => [c.payload.chat_id, c.payload.text])).toEqual([['222', '⚠️ التاني']]);
+    db.exec('DROP TRIGGER no_mark');
+    clear();
+    await approval.sendKept();
+    expect(of('sendMessage').map((c) => [c.payload.chat_id, c.payload.text])).toEqual([['111', '⚠️ الأول'], ['111', '⚠️ التاني']]);
+  });
+
+  it('APR-11 RV82-02 an alert that could not be kept before sending is opened waits for it; a stop before it only logs it', async () => {
+    for (const opened of [true, false]) {
+      const { db, approval, logs, of } = setup({ chats: [ADMIN], held: true });
+      db.exec("CREATE TRIGGER no_keep BEFORE INSERT ON alerts BEGIN SELECT RAISE(ABORT, 'disk full'); END");
+      await approval.alert('مبكر');
+      expect(of('sendMessage')).toEqual([]);
+      if (opened) {
+        approval.openAlerts();
+        await approval.sendKept();
+        expect(of('sendMessage').map((c) => c.payload.text)).toEqual(['⚠️ مبكر']);
+      } else {
+        await approval.stop();
+        expect(of('sendMessage')).toEqual([]);
+        expect(logs.at(-1)).toBe('warn Telegram: an alert that could not be kept came before sending was opened, and was not sent: مبكر');
+      }
+    }
   });
 });

@@ -1,0 +1,9 @@
+Batch 82 (small): re-review of the batch 81 fixes on card APR-11 (ADR-070; findings in docs/reviews/batch-81.md,
+triage in docs/reviews/triage.md "Batch 81").
+Diff: `git diff 167645b f7fe7b3 -- src test`: src/engine/telegram/bot.ts (openAlerts, settleCutOff, claim with
+`state = 'waiting'`, unmarked, inTurn, the report once per chat), src/program.ts (openAlerts after board.listen),
+tests in test/approval-bot.test.ts ("RV81" tests, setup's `held` and `hold`) and test/program.test.ts.
+Look for: an alert kept before openAlerts that is never sent, or sent twice; openAlerts called twice or after the
+stop; a claim that fails leaving rows `sending` or stopping other chats; unmarked rows lost, or blocking every chat
+forever; the stop not waiting for a fallback send; a failing chat never logged again after a send works; a test
+passing without its fix. Skip docs wording. Never open .env. Run no builds or tests.

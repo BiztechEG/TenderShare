@@ -87,6 +87,7 @@
 | 79 | APR-13 re-review of the batch 78 fixes (PR #79, commit `c87adcd`) | Codex (default model), on the second account (`~/.codex-work`) | triaged: 2 accepted and fixed |
 | 80 | CNT-20 (PR #80, commit `b0f152f`) | Codex (default model), on the second account (`~/.codex-work`) | triaged: 1 accepted and fixed |
 | 81 | APR-11 (PR #81, commit `167645b`) | Codex (default model), on the second account (`~/.codex-work`) | triaged: 5 accepted and fixed |
+| 82 | APR-11 re-review of the batch 81 fixes (PR #81, commit `f7fe7b3`) | Codex (default model), on the second account (`~/.codex-work`) | triaged: 4 accepted and fixed |
 
 <!-- One section per batch:
 
@@ -941,3 +942,14 @@ No findings. The reviewer checked the call to action's height (102 pixels) and t
 | RV81-03 | accepted and fixed | True: the single send for an alert that could not be kept ran outside the alert queue, so `stop()` did not wait for it. It now runs in turn. Test "APR-11 RV81-03" (a trigger refuses the insert, the send is held, and `stop()` waits for it) failed without the fix |
 | RV81-04 | accepted and fixed | True: the alert failure was logged again whenever its text changed, and a 429's "retry after N" changes every minute. It is now logged once per chat until a send to that chat works. Test "APR-11 RV81-04" (retry after 30, 25, 12) failed without the fix |
 | RV81-05 | accepted and fixed | True: the `ALERT_JOB` test only checked that the job had a time, and no test held a send while another round or `stop()` came. The program test now keeps a `waiting` alert, runs `ALERT_JOB`, and expects the late message on Telegram. New bot tests hold `sendMessage`: two rounds and an alert asked at once send each alert once and in order; `stop()` waits for an alert being sent and fails when the wait is removed |
+
+## Batch 82: APR-11, re-review of the batch 81 fixes
+
+Codex could not run Git in the worktree and read the files as they were, which matched `f7fe7b3`.
+
+| Finding | Verdict | What was done |
+|---|---|---|
+| RV82-01 | accepted and fixed | True: a row whose `waiting` could not be written was written only at the next round, and a stop before that round left it `sending`, so the next start turned it `unknown`. `stop()` now writes those rows once the rounds are done. Test "APR-11 RV82-01" (the write fails, works again, stop, a second bot) failed without the fix |
+| RV82-02 | accepted and fixed | True: the single send for an alert that could not be kept did not check whether sending was open, so a second program could send it before stopping at its port. Such alerts are now held in memory until `openAlerts()` sends them; a stop before that logs them as not sent. Test "APR-11 RV82-02" covers both cases |
+| RV82-03 | accepted and fixed | True: one row that still could not be marked stopped the round for every chat. Unmarked rows now carry their chat, and only that chat waits. Test "APR-11 RV82-03" (a trigger refuses chat 111 only) failed without the fix |
+| RV82-04 | accepted and fixed | True: no test failed when the `state = 'waiting'` claim or clearing the failure mark was removed. New tests: a row another program took mid-claim leaves the summary it was in whole (rolled back) while the other chat goes on; failure, then success, then failure logs twice; `openAlerts()` twice settles once, and after the stop it does nothing. Each fails when its line is removed |
