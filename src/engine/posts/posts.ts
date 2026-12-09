@@ -722,15 +722,23 @@ export function createPosts(db: Db, options: PostsOptions) {
     },
 
     /**
-     * The first whole minute a post can be given as its new time (APR-13): the first whose approval is still open, so
-     * the minute after now plus `closesBefore` (now 10:13, closing 1 minute before: 10:15). Null for a kind that does
-     * not wait for its time, or once that minute is past the post's end.
+     * The first whole minute a post can be given as its new time (APR-13), by the same checks the new time meets: a
+     * feed time with its stories a minute later or held at the post's end, or a story's own time (`format` story),
+     * whose approval closes a minute sooner (now 10:13, closing 1 minute before: a post 10:15, a story alone 10:16).
+     * The local text is read back as the checks read it, so in the hour Cairo repeats in autumn the first is the one
+     * after it (RV78-02). Null for a kind that does not wait for its time, or when no minute is left before the end.
      */
-    firstTime(post: Pick<Post, 'kind' | 'endsAt'>): string | null {
-      const rule = ruleOf(post.kind);
-      if (!rule.waitsForTime) return null;
-      const first = (Math.floor(now().getTime() / 60_000) + rule.closesBefore + 1) * 60_000;
-      return post.endsAt !== null && first > instant(post.endsAt) ? null : localTime(new Date(first));
+    firstTime(post: Pick<Post, 'kind' | 'endsAt' | 'targets'>, format: Format = 'feed'): string | null {
+      if (!ruleOf(post.kind).waitsForTime) return null;
+      const withStory = format === 'feed' && post.targets.some((t) => t.format === 'story');
+      const end = post.endsAt === null ? null : instant(post.endsAt);
+      // Two hours of minutes is more than the repeated hour and any closing a kind has.
+      for (let minute = Math.floor(now().getTime() / 60_000) + 1, last = minute + 180; minute <= last; minute++) {
+        const at = localTime(new Date(minute * 60_000));
+        if (end !== null && instant(at) > end) return null;
+        if (!closed(post, at, format) && !(withStory && closed(post, storyAt(post, at), 'story'))) return at;
+      }
+      return null;
     },
 
     /**

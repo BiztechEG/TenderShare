@@ -53,7 +53,7 @@ export interface PageOptions {
   /** When approval of a post closes, local time (APR-03); without it the board does not say */
   closesAt?: ((post: Post) => string | null) | undefined;
   /** The first time a post can be given, local (APR-13); without it the times offered are the quarter hours only */
-  firstTime?: ((post: Post) => string | null) | undefined;
+  firstTime?: ((post: Post, format?: Format) => string | null) | undefined;
   /** What the idea shows in the status bar, such as its last fetch (APR-05) */
   status?: (() => StatusNote[]) | undefined;
   /** The targets that went out today (RV44-02); without it, those whose time is today */
@@ -105,6 +105,15 @@ export function duration(minutes: number): string {
   const mins = m === 1 ? 'دقيقة' : m === 2 ? 'دقيقتين' : m <= 10 ? `${m} دقايق` : `${m} دقيقة`;
   if (h === 0) return mins;
   return m === 0 ? hours : `${hours} و${mins}`;
+}
+
+/**
+ * What is left before approval closes, from its milliseconds: closed only at the closing moment itself, under a minute
+ * said so (RV78-03). The page's countdown runs the same function.
+ */
+export function leftText(ms: number): string {
+  if (ms <= 0) return 'قفلت';
+  return ms < 60000 ? 'فاضل أقل من دقيقة' : 'فاضل ' + duration(Math.floor(ms / 60000));
 }
 
 /** The whole page: htmx sends every action's answer, the board again, into #board */
@@ -316,9 +325,9 @@ const DAYS_AHEAD = 14;
  * the post can be given is offered too, and picked when the current one is before it (APR-13). The board puts the two
  * together (`day`, `time`, server.ts).
  */
-function timeInput(post: Post, current: string, view: View): string {
+function timeInput(post: Post, current: string, view: View, format: Format = 'feed'): string {
   const today = view.today;
-  const first = view.options.firstTime?.(post) ?? null;
+  const first = view.options.firstTime?.(post, format) ?? null;
   const at = first !== null && current < first ? first : current;
   const lastDay = post.endsAt && post.endsAt.slice(0, 10) < nextDay(today, DAYS_AHEAD) ? post.endsAt.slice(0, 10) : nextDay(today, DAYS_AHEAD);
   const day = at.slice(0, 10) >= today ? at.slice(0, 10) : today;
@@ -328,7 +337,8 @@ function timeInput(post: Post, current: string, view: View): string {
   const time = at.slice(11, 16) || '10:00';
   const times = Array.from({ length: 96 }, (_, i) => `${String(Math.floor(i / 4)).padStart(2, '0')}:${String((i % 4) * 15).padStart(2, '0')}`);
   if (!times.includes(time)) times.push(time);
-  if (first !== null && first.slice(0, 10) === today && !times.includes(first.slice(11, 16))) times.push(first.slice(11, 16));
+  // Offered whatever its day: after midnight it is tomorrow's (RV78-04).
+  if (first !== null && !times.includes(first.slice(11, 16))) times.push(first.slice(11, 16));
   times.sort();
   const option = (value: string, label: string, selected: boolean) => `<option value="${value}"${selected ? ' selected' : ''}>${esc(label)}</option>`;
   const dayLabel = (d: string) => (d === today ? 'النهارده' : d === nextDay(today, 1) ? 'بكرة' : fullDay(d));
@@ -356,7 +366,7 @@ const meta = (post: Post) => `<p class="meta">بوست ${post.id} · نسخة ${
 function timeForm(post: Post, t: Target, view: View, label = 'غيّر الميعاد'): string {
   // An unknown target may be out already: the admin is asked first (PUB-06, ADR-016).
   const confirm = t.state === 'unknown' ? ` hx-confirm="اتأكدت إنه مش على ${esc(targetName(t))}؟ لو كان اتنشر هيتنشر مرتين."` : '';
-  return `<form hx-post="/posts/${post.id}/time" class="inline"${confirm}>${hidden(post, t)}${timeInput(post, t.at, view)}<button>${esc(label)}</button></form>`;
+  return `<form hx-post="/posts/${post.id}/time" class="inline"${confirm}>${hidden(post, t)}${timeInput(post, t.at, view, t.format)}<button>${esc(label)}</button></form>`;
 }
 
 /**
@@ -423,13 +433,14 @@ function storyLine(post: Post, view: View): string {
 /** A post waiting for approval: large, with its closing time, its time and platforms, and the buttons (APR-05) */
 function waitingCard(post: Post, view: View): string {
   const closes = view.options.closesAt?.(post) ?? null;
-  const left = closes === null ? null : Math.max(0, Math.floor((new Date(closes).getTime() - view.now.getTime()) / 60_000));
+  const ms = closes === null ? null : new Date(closes).getTime() - view.now.getTime();
+  const left = ms === null ? null : Math.max(0, Math.floor(ms / 60_000));
   const urgent = left !== null && left < URGENT_MINUTES;
   const closing =
     closes === null
       ? ''
       : // data-closes lets the page count down by itself while it stays open (RV44-04, SCRIPT)
-        `<p class="closes${urgent ? ' urgent' : ''}" data-closes="${new Date(closes).getTime()}"><span class="icon">${urgent ? '⏳' : '🕓'}</span> الموافقة بتقفل <b>${esc(when(closes, view.today))}</b> · <span class="left">${left === 0 ? 'قفلت' : `فاضل ${esc(duration(left!))}`}</span></p>`;
+        `<p class="closes${urgent ? ' urgent' : ''}" data-closes="${new Date(closes).getTime()}"><span class="icon">${urgent ? '⏳' : '🕓'}</span> الموافقة بتقفل <b>${esc(when(closes, view.today))}</b> · <span class="left">${esc(leftText(ms!))}</span></p>`;
 
   // The posts' times; the stories' are on their own line (EXT-01), unless a story is all that is left.
   const onBoard = post.targets.filter(live);
@@ -560,7 +571,7 @@ function attentionItem(post: Post, targets: Target[], view: View): string {
   const reapproved = plan.reapproved.length > 0 ? `، و${esc(targetNames(plan.reapproved))} هيرجع يستنى موافقتك هو كمان عشان البوست هيتغيّر` : '';
   const all =
     plan.lines.length > 1
-      ? `<div class="all-again"><form hx-post="/posts/${post.id}/times-again" class="inline">${hidden(post)}${timeInput(post, plan.lines.map((t) => t.at).sort()[0]!, view)}<button>غيّر الميعاد لكل المنصات</button></form><span class="hint">${esc(
+      ? `<div class="all-again"><form hx-post="/posts/${post.id}/times-again" class="inline">${hidden(post)}${timeInput(post, plan.lines.map((t) => t.at).sort()[0]!, view, plan.feeds.length === 0 ? 'story' : 'feed')}<button>غيّر الميعاد لكل المنصات</button></form><span class="hint">${esc(
           targetNames(plan.lines),
         )}: كلهم يستنوا موافقتك تاني${reapproved}</span></div>`
       : '';
@@ -876,11 +887,12 @@ details.change > summary { font-size: 14px; }
  * is the same function the server says it with.
  */
 const COUNTDOWN = `${duration.toString()}
+${leftText.toString()}
 const countDown = () => {
   for (const line of document.querySelectorAll('[data-closes]')) {
-    const left = Math.max(0, Math.floor((Number(line.dataset.closes) - Date.now()) / 60000));
-    const urgent = left < ${URGENT_MINUTES};
-    line.querySelector('.left').textContent = left === 0 ? 'قفلت' : 'فاضل ' + duration(left);
+    const ms = Number(line.dataset.closes) - Date.now();
+    const urgent = Math.floor(ms / 60000) < ${URGENT_MINUTES};
+    line.querySelector('.left').textContent = leftText(ms);
     line.querySelector('.icon').textContent = urgent ? '⏳' : '🕓';
     line.classList.toggle('urgent', urgent);
     line.closest('.post')?.classList.toggle('urgent', urgent);

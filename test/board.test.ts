@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { BOARD_HOST, type BoardActions, buildBoardServer } from '../src/engine/board/server.ts';
-import { clock, duration, when } from '../src/engine/board/page.ts';
+import { clock, duration, leftText, when } from '../src/engine/board/page.ts';
 import { createPosts, type Post } from '../src/engine/posts/posts.ts';
 import { TENDER_KINDS } from '../src/tenders/kinds.ts';
 import { postsDb, publishedAt, ready, TEST_KINDS } from './fixtures/posts.ts';
@@ -492,11 +492,12 @@ describe('APR-05 review batch 44', () => {
     expect(html).toContain(`<p class="closes" data-closes="${new Date('2026-11-27T09:30').getTime()}"><span class="icon">🕓</span>`);
     expect(html).toContain('<span class="left">فاضل ساعة و30 دقيقة</span>');
     expect(html).toContain('setInterval(countDown, 30000)');
-    expect(html).toContain('const urgent = left < 60;');
-    // The page says the time left with the server's own words
+    expect(html).toContain('const urgent = Math.floor(ms / 60000) < 60;');
+    // The page says the time left with the server's own words, the last minute too (RV78-03)
     const script = html.slice(html.indexOf('function duration'), html.indexOf('const countDown'));
-    const duration = new Function(`${script}; return duration;`)() as (m: number) => string;
+    const [duration, left] = new Function(`${script}; return [duration, leftText];`)() as [(m: number) => string, (ms: number) => string];
     expect([40, 90, 190].map(duration)).toEqual(['40 دقيقة', 'ساعة و30 دقيقة', '3 ساعات و10 دقايق']);
+    expect([90_000, 30_000, 0].map(left)).toEqual(['فاضل دقيقة', 'فاضل أقل من دقيقة', 'قفلت']);
   });
 });
 
@@ -848,14 +849,34 @@ describe('APR-13 a new time as soon as the approval allows (ADR-068)', () => {
     expect(html).toContain('<option value="10:15" selected>');
     // Every form for the post's platforms picks it: the one for all of them and each platform's own.
     expect(selected(html.slice(html.indexOf('times-again')))).toEqual(['2026-11-27', '10:15', '2026-11-27', '10:15', '2026-11-27', '10:15']);
+    // A minute sooner is refused for its closed approval, and changes nothing (RV78-05).
+    const late = await post(`/posts/${id}/times-again`, { revision: '1', day: '2026-11-27', time: '10:14' });
+    expect(late.body).toContain('ميعاد الموافقة على الميعاد 2026-11-27 10:14 فات (كان 2026-11-27 10:13)');
+    expect(posts.get(id)!.revision).toBe(1);
+    expect(posts.get(id)!.targets.map((t) => t.state)).toEqual(['expired', 'expired']);
     const res = await post(`/posts/${id}/times-again`, { revision: '1', day: '2026-11-27', time: '10:15' });
     expect(res.body).not.toContain('class="flash err"');
     expect(posts.get(id)!.targets.map((t) => [t.state, t.at])).toEqual([
       ['prepared', '2026-11-27T10:15'],
       ['prepared', '2026-11-27T10:15'],
     ]);
-    const late = await post(`/posts/${id}/times-again`, { revision: '2', day: '2026-11-27', time: '10:14' });
-    expect(late.body).toContain('class="flash err"');
+  });
+
+  it('RV78-03: in its last minute the approval is not said closed: under a minute is left until the closing moment', async () => {
+    const { posts, get, at } = board('2026-11-27T09:58:30');
+    posts.create(ready({ kind: 'free' }));
+    expect(await get()).toContain('<span class="left">فاضل أقل من دقيقة</span>');
+    at('2026-11-27T09:58:00');
+    expect(await get()).toContain('<span class="left">فاضل دقيقة</span>');
+    expect([leftText(90_000), leftText(59_999), leftText(1), leftText(0), leftText(-5)]).toEqual(['فاضل دقيقة', 'فاضل أقل من دقيقة', 'فاضل أقل من دقيقة', 'قفلت', 'قفلت']);
+  });
+
+  it("RV78-04: after midnight the first time is offered too, though it is tomorrow's", async () => {
+    const { posts, get } = board('2026-11-27T23:59');
+    posts.create(ready({ kind: 'free', targets: [{ platform: 'telegram', at: '2026-11-28T10:00' }] }));
+    const html = await get();
+    expect(html).toContain('<option value="00:01">');
+    expect(html).toContain('<option value="10:00" selected>');
   });
 
   it("APR-13: a waiting post keeps its own time picked, the first time offered beside the quarter hours", async () => {

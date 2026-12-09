@@ -386,6 +386,31 @@ describe('APR-13 approval until a minute before the time (ADR-068)', () => {
     expect(posts.approve(id, moved.revision, 'board', 'board').approved).toHaveLength(2);
   });
 
+  it('RV78-01: a story alone gets its own first time, a minute later; a post whose story is held at its end gets none at the end', () => {
+    const { posts, at } = tenderPosts();
+    const story = 'C:/data/images/2026-11-27/1-story.png';
+    const alone = posts.create(free({ storyImage: story, targets: [{ platform: 'facebook', at: '2026-11-27T10:00' }] }));
+    const held = posts.create(free({ storyImage: story, endsAt: '2026-11-27T10:15', items: [{ kind: 'tender', id: '9' }], targets: [{ platform: 'facebook', at: '2026-11-27T10:00' }] }));
+    at('2026-11-27T10:13:40');
+    posts.expire();
+    expect(posts.firstTime(posts.get(alone)!, 'story')).toBe('2026-11-27T10:16');
+    expect(() => posts.setTime(alone, 1, 'facebook', '2026-11-27T10:15', 'board', 'story')).toThrow(/فات/);
+    // At 10:15, the end, its story is held at 10:15 too and closes two minutes before: 10:13.
+    expect(posts.firstTime(posts.get(held)!)).toBeNull();
+    expect(() => posts.setTimesAgain(held, 1, '2026-11-27T10:15', 'board')).toThrow(/فات \(كان 2026-11-27 10:13\)/);
+  });
+
+  it('RV78-02: in the hour Cairo repeats, the first time is the one the checks read as still open, then taken', () => {
+    const { posts, at } = tenderPosts('2026-10-29T12:00');
+    const id = posts.create(free({ endsAt: null, targets: [{ platform: 'telegram', at: '2026-10-29T23:30' }] }));
+    at('2026-10-29T20:13:40Z'); // the first 23:13
+    expect(posts.firstTime(posts.get(id)!)).toBe('2026-10-29T23:15');
+    at('2026-10-29T21:13:40Z'); // the second 23:13: every 23:xx is read as the first, long past
+    expect(posts.firstTime(posts.get(id)!)).toBe('2026-10-30T00:00');
+    posts.setTimes(id, 1, posts.firstTime(posts.get(id)!)!, 'board');
+    expect(posts.get(id)!.targets[0]!.at).toBe('2026-10-30T00:00');
+  });
+
   it('APR-13: a waiting post moved to the first time too; none for a kind that does not wait, nor past the post\'s end', () => {
     const { posts, at } = tenderPosts();
     const id = posts.create(free());
@@ -393,8 +418,8 @@ describe('APR-13 approval until a minute before the time (ADR-068)', () => {
     expect(() => posts.setTimes(id, 1, '2026-11-27T09:51', 'board')).toThrow(/ميعاد الموافقة على الميعاد 2026-11-27 09:51 فات/);
     posts.setTimes(id, 1, '2026-11-27T09:52', 'board');
     expect(posts.get(id)!.targets.map((t) => t.at)).toEqual(['2026-11-27T09:52', '2026-11-27T09:52']);
-    expect(posts.firstTime({ kind: 'archive', endsAt: '2026-11-27T23:59' })).toBeNull();
-    expect(posts.firstTime({ kind: 'free', endsAt: '2026-11-27T09:51' })).toBeNull();
-    expect(posts.firstTime({ kind: 'free', endsAt: '2026-11-27T09:52' })).toBe('2026-11-27T09:52');
+    expect(posts.firstTime({ kind: 'archive', endsAt: '2026-11-27T23:59', targets: [] })).toBeNull();
+    expect(posts.firstTime({ kind: 'free', endsAt: '2026-11-27T09:51', targets: [] })).toBeNull();
+    expect(posts.firstTime({ kind: 'free', endsAt: '2026-11-27T09:52', targets: [] })).toBe('2026-11-27T09:52');
   });
 });

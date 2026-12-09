@@ -1,0 +1,13 @@
+Batch 78 (small): card APR-13, approval until 1 minute before a post's time (ADR-068, replaces APR-03's 30 minutes).
+Diff: `git diff main...APR-13-approval-a-minute-before` (commit 6c0f401): src/tenders/kinds.ts (constant 30 -> 1),
+src/engine/posts/posts.ts (new firstTime), src/engine/board/page.ts (timeInput takes the view, offers and picks the first
+time), src/engine/board/server.ts, src/tenders/lesson-post.ts and src/config.ts (comments), tests in
+test/approval-rules.test.ts, test/board.test.ts, test/day-posts.test.ts, test/lesson-post.test.ts, ADR-068, the card in
+docs/board/cards/12-apr.md. Read deadline/closed/checkTime/setTime/setTimes/setTimesAgain in posts.ts, open() in
+src/tenders/day-posts.ts, the expiry and publish jobs in src/program.ts only to judge the change.
+Look for: a post publishable without approval or an approval accepted at/after the closing minute; a story closing at a
+different moment than its feed post; firstTime giving a time checkTime then refuses (minute rounding, seconds, the
+post's end, the Cairo hour repeated in autumn); the picker selecting a time on the wrong day or an option missing for
+the selected value; anything that still assumes 30 minutes (alerts, the 07:00 morning run, the lesson's closing, the
+board's countdown); a test that would pass without the change.
+Skip docs wording. Never open .env. Run no builds or tests.
