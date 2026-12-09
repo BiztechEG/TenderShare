@@ -445,7 +445,7 @@ Assumption: only design B's tender post and story; the photo and its "صورة �
 - 2026-12-06 [note] The supervisor looked at design B's new posts on the board, and at designs A and C and the AI captions: all fit, nothing to change
 
 ## CNT-20 · The follow line is one Linktree link
-> status: review | priority: P2 | layer: core | size: S | phase: 6 | depends: CNT-11
+> status: done | priority: P2 | layer: core | size: S | phase: 6 | depends: CNT-11
 
 The supervisor on 2026-12-09 (S21): the follow line ("تابعنا كمان على: …", `followLine` in
 `src/tenders/content/caption.ts`) lists up to four long links (about 120 characters at the end of every caption), and
@@ -467,3 +467,4 @@ Assumption (kept, ADR-069): the line reads "تابعنا على كل منصات�
 - 2026-12-09 [start] Branch `CNT-20-follow-linktree`; the line is built in one place (`followLine`), so every kind of post takes it
 - 2026-12-09 [done] `FOLLOW_HUB` (src/config.ts, refused at start unless a whole http(s) address) and one branch in `followLine` (src/tenders/content/caption.ts): set, every caption but Instagram's ends with "تابعنا على كل منصاتنا: <link>"; Instagram keeps the names; captions are stored when the post is made, so posts already made keep their line. ADR-069, `.env.example`, overview. Tests "CNT-20" in config, caption, day-posts, archive-post and lesson-post. Test: `npm test -- -t CNT-20`; live: set `FOLLOW_HUB=https://linktr.ee/tenderegypt` in `.env`, run `scripts	ask-restart.ps1`, and the next day's captions on the board end with the Linktree line except Instagram's
 - 2026-12-09 [fix] RV80-01: an address setting written `https:///host` or with backslashes is refused at start (`isHttpUrl`, src/config.ts), not mended by URL and shown as written
+- 2026-12-09 [approved] The supervisor approved the merge of PR #80 after review batch 80 (RV80-01 fixed)
