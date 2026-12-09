@@ -10,7 +10,7 @@ import { type Format, FORMATS, PLATFORM_NAMES, PLATFORMS, type Platform, targetN
 import { adminActions, type IdeaActions } from '../posts/actions.ts';
 import { type Post, PostRefused, type Posts } from '../posts/posts.ts';
 import { historyPage, historyView } from './history.ts';
-import { board, type Flash, page, type PageOptions, restoreBody, type RestoreItem, restorePage, type RestoreView } from './page.ts';
+import { board, type BoardLink, esc, type Flash, page, type PageOptions, restoreBody, type RestoreItem, restorePage, type RestoreView, shell } from './page.ts';
 
 /** The board listens on the loopback address only, so no other machine can open it. */
 export const BOARD_HOST = '127.0.0.1';
@@ -33,6 +33,18 @@ export interface BoardOptions {
   setUp?: readonly Platform[];
   /** Where the admin's own images are kept (APR-08), in the program's data folder; without it the board takes none */
   imageDir?: string;
+  /** The idea's own read-only pages (ADR-071), linked in the header after the history */
+  pages?: readonly BoardPage[];
+}
+
+/** A read-only page the idea adds to the board (ADR-071), such as its clicks report */
+export interface BoardPage {
+  /** Where it is served, such as "/clicks" */
+  path: string;
+  /** Its name in the header and the tab */
+  title: string;
+  /** Its content from the address's query (each value given once, as text): HTML put in the board's frame, and its own style */
+  render(query: Record<string, string>): Promise<{ body: string; style?: string }>;
 }
 
 /** The largest image of the admin's own the board takes (APR-08) */
@@ -56,7 +68,7 @@ const FAVICON =
  * site's page cannot send to it.
  */
 export function buildBoardServer(options: BoardOptions): FastifyInstance {
-  const { version, posts, actions = {}, log, restoreItems = [], searchLabel, setUp, imageDir } = options;
+  const { version, posts, actions = {}, log, restoreItems = [], searchLabel, setUp, imageDir, pages = [] } = options;
   const app = Fastify({ logger: false });
 
   app.addHook('onRequest', async (request, reply) => {
@@ -79,7 +91,9 @@ export function buildBoardServer(options: BoardOptions): FastifyInstance {
   app.get('/favicon.ico', async (_request, reply) => reply.type('image/svg+xml').header('cache-control', 'max-age=86400').send(FAVICON));
   if (!posts) return app;
 
+  const links: BoardLink[] = pages.map((p) => ({ href: p.path, title: p.title }));
   const pageOptions: PageOptions = {
+    links,
     describe: actions.describe?.bind(actions),
     headline: actions.headline?.bind(actions),
     canRegenerate: actions.regenerate !== undefined,
@@ -105,8 +119,22 @@ export function buildBoardServer(options: BoardOptions): FastifyInstance {
   app.get('/', async (_request, reply) => html(reply, page(posts.list(), pageOptions)));
   // The history page (APR-06): read only, by day, with filters and a search by item
   app.get('/history', async (request, reply) =>
-    html(reply, historyPage(historyView(posts, (request.query ?? {}) as Record<string, unknown>, { describe: pageOptions.describe, items: restoreItems, searchLabel, now: posts.now() }))),
+    html(reply, historyPage(historyView(posts, (request.query ?? {}) as Record<string, unknown>, { describe: pageOptions.describe, items: restoreItems, searchLabel, now: posts.now(), links }))),
   );
+  // The idea's own pages (ADR-071): read only; an unexpected failure is a line on the page, its details in the log.
+  for (const p of pages) {
+    app.get(p.path, async (request, reply) => {
+      const query = Object.fromEntries(Object.entries((request.query ?? {}) as Record<string, unknown>).filter((e): e is [string, string] => typeof e[1] === 'string'));
+      let content: { body: string; style?: string };
+      try {
+        content = await p.render(query);
+      } catch (err) {
+        log?.error(`Board page ${p.path} failed: ${err instanceof Error ? (err.stack ?? err.message) : String(err)}`);
+        content = { body: `<p class="flash err" role="status">${esc('حصل خطأ مش متوقع والصفحة ماتعرضتش. التفاصيل في اللوج.')}</p>` };
+      }
+      return html(reply, shell(p.title, 'page', `<main id="page">${content.body}</main>`, content.style ?? '', links));
+    });
+  }
   app.get('/static/htmx.js', async (_request, reply) => reply.type('text/javascript; charset=utf-8').send(await readFile(HTMX_FILE)));
   /** A post's image, or its story's (EXT-01); a post or file not there is a 404 */
   const sendImage = async (reply: FastifyReply, file: string | null | undefined) => {
@@ -265,6 +293,7 @@ export function buildBoardServer(options: BoardOptions): FastifyInstance {
     recorded: posts.restoredPosts(),
     describe: actions.describe?.bind(actions),
     items: restoreItems,
+    links,
   });
   app.get('/restore', async (_request, reply) => html(reply, restorePage(view())));
   const restoreAct = (url: string, run: (params: { id?: string }, form: URLSearchParams) => string) =>

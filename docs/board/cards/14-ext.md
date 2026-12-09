@@ -145,3 +145,25 @@ A change in both sites, the old one first (ADR-003). Split out of EXT-02 by the 
 - 2026-12-05 [fix] RV68-01: the clicks reader refuses an answer that gives one tender two sectors (`src/tenders/site/contract.ts`, test "RV68-01", the contract's `sector` note)
 - 2026-12-05 [approved] The supervisor approved the merge of PR #69 after review batch 68
 - 2026-12-06 [note] The old site is deployed: live `contract:check` on `https://tenderegypt.com` clean on its side; the new site still waits on its deploy
+
+## EXT-07 · Clicks report on the board
+> status: review | priority: P2 | layer: core, ui | size: M | phase: 6 | depends: EXT-06, CNT-18, EXT-05
+
+The weekly report (EXT-02, EXT-06) gives the week's sums once a week on Telegram; the supervisor wants them inside the program, link by link, to pick the best design and see where the visitors come from (S23).
+
+- [x] A "الإحصائيات" page on the board, beside the history, for a range of days (the last 7 days by default, at most 92 as the API allows), read from `GET /api/social/clicks` when the page opens; never from a site database (ADR-003)
+- [x] Per link: each tender post published in the range, once, with its tender number and title, day, design, the platforms it went out on and the people's clicks on each and in all, most clicks first; the archive link's clicks per day and platform
+- [x] Per platform (the traffic source): the people's clicks, free and paid apart, and the preview bots on one line apart
+- [x] Per design (CNT-18, ADR-064): posts, clicks and clicks per post, counted by the same rule as the weekly report (the same code, not a copy)
+- [x] Per sector: the people's clicks
+- [x] The page names the system that answered; when the site does not answer, it says so and shows no number
+- [x] Tests for each rule, with `EXT-07` in their names
+- Assumption: the numbers are read live from the site each time the page opens; nothing new is stored
+- The last 7 days by default: the supervisor, 2026-12-09
+- Assumption: a link's clicks are the clicks of the post's tender from the platforms it went out on in the range, as the weekly report counts them (ADR-064); Linktree's own clicks are not counted (ADR-069)
+
+#### Log
+- 2026-12-09 [created] From the supervisor's request in the session (S23): the clicks per link, design and platform as a report inside the program
+- 2026-12-09 [start] Branch `EXT-07-clicks-report` (worktree `../TenderShare-EXT-07`)
+- 2026-12-09 [decision] ADR-071: the idea adds its own pages to the board (`pages`), `/clicks` read live from the site each time, one counting for the page and the weekly report
+- 2026-12-09 [done] The board's "الإحصائيات" (`/clicks`): for a range of days (last 7 by default, at most 92), read from `GET /api/social/clicks` each time it opens, it shows the clicks per platform (free, paid, archive), per design with the best per post marked, every tender post's link with its title, day, design and clicks per platform ("—" where it did not go out), the clicks no post of the range took per tender, the archive link per day, and per sector; the bots and the answering system beside the totals; no number when the site does not answer. The counting moved to `src/tenders/clicks.ts` and the weekly report uses it (its output unchanged). Engine: `pages` on `startProgram` and the board, linked in the header (ADR-071). Files: `src/tenders/clicks.ts`, `src/tenders/clicks-page.ts`, `src/tenders/weekly-report.ts`, `src/engine/board/{server,page,history}.ts`, `src/program.ts`, `src/main.ts`, `test/clicks-page.test.ts`, `test/board.test.ts`, `test/program.test.ts`, `docs/architecture/overview.md`, ADR-071. Test: `npx vitest run test/clicks-page.test.ts test/board.test.ts test/weekly-report.test.ts test/program.test.ts`; on the running program open `http://127.0.0.1:4300/clicks`, then try "آخر 30 يوم" and a range of your own

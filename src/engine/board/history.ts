@@ -1,6 +1,6 @@
 import { type Format, PLATFORM_NAMES, PLATFORMS, type Platform, targetNames as names } from '../platforms.ts';
 import { localTime, type Post, type PostEvent, type Posts, type Source, STATE_NAMES, storyTime, type Target, type TargetState } from '../posts/posts.ts';
-import { clock, esc, fullDay, image, type RestoreItem, shell, stateMark, targetLabel, when } from './page.ts';
+import { type BoardLink, clock, esc, fullDay, image, type RestoreItem, shell, stateMark, targetLabel, when } from './page.ts';
 
 /** The history page's state filter (APR-06): what came of a post on a platform */
 export const HISTORY_STATES = {
@@ -37,6 +37,8 @@ export interface HistoryView {
   searchLabel: string;
   /** Said above the posts: a range cut short, a search that is not a number */
   note: string | null;
+  /** The idea's own pages, linked in the header (ADR-071) */
+  links?: readonly BoardLink[] | undefined;
 }
 
 export interface HistoryOptions {
@@ -45,6 +47,7 @@ export interface HistoryOptions {
   items?: readonly RestoreItem[] | undefined;
   searchLabel?: string | undefined;
   now: Date;
+  links?: readonly BoardLink[] | undefined;
 }
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -104,6 +107,7 @@ export function historyView(posts: Posts, params: Record<string, unknown>, optio
     name,
     searchLabel,
     note: notes.length > 0 ? notes.join('، ') : null,
+    links: options.links,
   };
 }
 
@@ -125,7 +129,7 @@ export function historyPage(view: HistoryView): string {
   const heading = f.item ? `<h2 class="found">كل البوستات اللي فيها ${esc(f.item)}</h2>` : '';
   const days = view.days.map((d) => day(d.day, d.posts, view)).join('');
   const none = view.days.length === 0 ? `<p class="empty">${f.item ? 'مفيش بوست فيه ده' : 'مفيش بوستات في المدى ده'}</p>` : '';
-  return shell('التاريخ', 'history', `<main id="history">${filters}${note}${heading}${days}${none}</main><script>${RECORD_SCRIPT}</script>`, STYLE);
+  return shell('التاريخ', 'history', `<main id="history">${filters}${note}${heading}${days}${none}</main><script>${RECORD_SCRIPT}</script>`, STYLE, view.links);
 }
 
 /** A link to the day, with the other filters kept */

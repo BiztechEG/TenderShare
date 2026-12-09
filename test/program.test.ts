@@ -708,3 +708,28 @@ describe('APR-07 the platform switches in the program (RV50-06)', () => {
     for (const name of ['فيسبوك', 'إنستجرام', 'لينكدإن', 'واتساب']) expect(html).toContain(`${name} · مش متظبطة`);
   });
 });
+
+describe("EXT-07 the idea's pages on the program's board (ADR-071)", () => {
+  it("EXT-07: made once the posts exist, with the program's database and posts, and served on the board", async () => {
+    const dir = tempDir();
+    const port = await freePort();
+    const given: unknown[] = [];
+    const program = await startProgram({
+      dataDir: dir,
+      boardPort: port,
+      version: 't',
+      log: quiet,
+      pages: (engine) => {
+        given.push(engine.db, engine.posts);
+        return [{ path: '/clicks', title: 'الإحصائيات', render: async () => ({ body: `<p>${engine.posts.list().length} posts</p>` }) }];
+      },
+    });
+    cleanup.push(() => program.board.server.listening && program.stop());
+    expect(given).toHaveLength(2);
+    expect(given[0]).toBe(program.db);
+    expect(given[1]).toBe(program.posts);
+    const html = await (await fetch(`http://127.0.0.1:${port}/clicks`)).text();
+    expect(html).toContain('<main id="page"><p>0 posts</p></main>');
+    expect(await (await fetch(`http://127.0.0.1:${port}/`)).text()).toContain('<a href="/clicks">الإحصائيات</a>');
+  });
+});

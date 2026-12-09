@@ -2,8 +2,9 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { BOARD_HOST, type BoardActions, buildBoardServer } from '../src/engine/board/server.ts';
+import { BOARD_HOST, type BoardActions, type BoardPage, buildBoardServer } from '../src/engine/board/server.ts';
 import { clock, duration, leftText, when } from '../src/engine/board/page.ts';
+import type { Logger } from '../src/engine/logger.ts';
 import { createPosts, type Post } from '../src/engine/posts/posts.ts';
 import { TENDER_KINDS } from '../src/tenders/kinds.ts';
 import { postsDb, publishedAt, ready, TEST_KINDS } from './fixtures/posts.ts';
@@ -925,5 +926,68 @@ describe('APR-13 a new time as soon as the approval allows (ADR-068)', () => {
     const html = await get();
     expect(html).toContain('<option value="09:08">');
     expect(html).toContain('<option value="10:00" selected>');
+  });
+});
+
+describe("EXT-07 the idea's own pages on the board (ADR-071)", () => {
+  /** A board with a page that shows what it was asked and one that fails, its errors logged */
+  function withPages() {
+    const posts = createPosts(postsDb(), { kinds: TEST_KINDS, now: () => new Date('2026-11-27T06:00:00Z') });
+    const errors: string[] = [];
+    const log: Logger = { info: () => {}, warn: () => {}, error: (m) => errors.push(m) };
+    const pages: BoardPage[] = [
+      { path: '/clicks', title: 'الإحصائيات', render: async (query) => ({ body: `<p>asked ${JSON.stringify(query)}</p>`, style: '.asked { color: red; }' }) },
+      {
+        path: '/broken',
+        title: 'مكسورة',
+        render: async () => {
+          throw new Error('boom');
+        },
+      },
+    ];
+    const app = buildBoardServer({ version: 't', posts, log, pages });
+    cleanup.push(() => app.close());
+    const get = (url: string) => app.inject({ method: 'GET', url });
+    return { get, errors };
+  }
+  const nav = (html: string) => html.slice(html.indexOf('<nav>'), html.indexOf('</nav>'));
+
+  it("EXT-07: a page is served in the board's frame with its own style, the query's single values passed as text, and named in the header", async () => {
+    const { get } = withPages();
+    const res = await get('/clicks?from=2026-12-01&to=2026-12-02&x=1&x=2');
+    expect(res.statusCode).toBe(200);
+    expect(res.headers['content-type']).toContain('text/html');
+    expect(res.body).toContain('<title>TenderShare · الإحصائيات</title>');
+    expect(res.body).toContain('<main id="page"><p>asked {"from":"2026-12-01","to":"2026-12-02"}</p></main>');
+    expect(res.body).toContain('.asked { color: red; }');
+    expect(res.body).toContain('<dialog id="viewer"');
+    expect(nav(res.body)).toBe('<nav><a href="/">بورد الموافقة</a><a href="/history">التاريخ</a><a href="/clicks" class="here" aria-current="page">الإحصائيات</a><a href="/broken">مكسورة</a>');
+  });
+
+  it("EXT-07: the board, the history and the restore page link the idea's pages after the history", async () => {
+    const { get } = withPages();
+    for (const url of ['/', '/history', '/restore']) {
+      const html = (await get(url)).body;
+      expect(nav(html), url).toContain('<a href="/history"');
+      expect(nav(html), url).toContain('</a><a href="/clicks">الإحصائيات</a><a href="/broken">مكسورة</a>');
+    }
+  });
+
+  it('EXT-07: a page that fails shows a line in its frame, and the log has the error', async () => {
+    const { get, errors } = withPages();
+    const res = await get('/broken');
+    expect(res.statusCode).toBe(200);
+    expect(res.body).toContain('<main id="page"><p class="flash err" role="status">حصل خطأ مش متوقع والصفحة ماتعرضتش. التفاصيل في اللوج.</p></main>');
+    expect(res.body).not.toContain('boom');
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toMatch(/^Board page \/broken failed: Error: boom/);
+  });
+
+  it('EXT-07: a board without pages links only its own', async () => {
+    const app = buildBoardServer({ version: 't', posts: createPosts(postsDb(), { kinds: TEST_KINDS }) });
+    cleanup.push(() => app.close());
+    const html = (await app.inject({ method: 'GET', url: '/' })).body;
+    expect(nav(html)).toBe('<nav><a href="/" class="here" aria-current="page">بورد الموافقة</a><a href="/history">التاريخ</a>');
+    expect((await app.inject({ method: 'GET', url: '/clicks' })).statusCode).toBe(404);
   });
 });
