@@ -27,9 +27,10 @@ afterEach(() => {
 
 /**
  * A bot on a fake Telegram: every call is recorded and answered; `refused` makes Telegram refuse a method for a chat
- * (403 unless `codes` gives another), `incoming` holds the updates its polling gets next
+ * (403 unless `codes` gives another), `incoming` holds the updates its polling gets next, `hold` keeps every sendMessage
+ * waiting until the function it returns is called. Alerts are sent as once the program's board listens, unless `held`.
  */
-function setup(options: { actions?: IdeaActions; image?: boolean; chats?: number[]; db?: Db } = {}) {
+function setup(options: { actions?: IdeaActions; image?: boolean; chats?: number[]; db?: Db; held?: boolean } = {}) {
   const db = options.db ?? postsDb();
   let clock = new Date('2026-11-27T08:00');
   const posts = createPosts(db, { kinds: TEST_KINDS, now: () => clock });
@@ -43,10 +44,12 @@ function setup(options: { actions?: IdeaActions; image?: boolean; chats?: number
   const incoming: Update[] = [];
   let confirmFails = false;
   let down: Error | null = null;
+  let gate: Promise<void> | null = null;
   let nextMessage = 500;
   approval.bot.api.config.use(async (_prev, method, payload) => {
     const p = payload as Record<string, unknown>;
     calls.push({ method, payload: p });
+    if (gate && method === 'sendMessage') await gate;
     if (down) throw down;
     if (method === 'getUpdates') {
       // The stop confirms the updates taken with one last call of limit 1.
@@ -60,6 +63,7 @@ function setup(options: { actions?: IdeaActions; image?: boolean; chats?: number
     const result = method === 'sendMessage' || method === 'sendPhoto' ? { message_id: nextMessage++, date: 0, chat: { id: Number(p.chat_id), type: 'private' } } : true;
     return { ok: true, result } as never;
   });
+  if (!options.held) approval.openAlerts();
 
   let image = 'C:/nowhere/1.png';
   if (options.image) {
@@ -94,6 +98,14 @@ function setup(options: { actions?: IdeaActions; image?: boolean; chats?: number
     at: (local: string) => (clock = new Date(local)),
     goDown: (err: Error | null) => (down = err),
     clear: () => calls.splice(0),
+    hold: () => {
+      let release = () => {};
+      gate = new Promise<void>((resolve) => (release = resolve));
+      return () => {
+        gate = null;
+        release();
+      };
+    },
   };
 }
 
@@ -618,5 +630,96 @@ describe('APR-11 alerts are kept until Telegram answers (ADR-070)', () => {
     const [text] = of('sendMessage').map((c) => String(c.payload.text));
     expect(text).toHaveLength(4096);
     expect(text!.endsWith('\n… (الباقي في اللوج)')).toBe(true);
+  });
+
+  it('APR-11 RV81-02 nothing is sent nor settled before sending is opened: a second program only keeps', async () => {
+    const { db, approval, logs, of, at } = setup({ chats: [ADMIN], held: true });
+    db.prepare("INSERT INTO alerts (chat_id, text, happened_at, state) VALUES ('111', 'الأولاني بيبعته', '2026-11-27T07:59:00.000Z', 'sending')").run();
+    at('2026-11-27T09:30');
+    await approval.alert('من الانتهاء');
+    expect(of('sendMessage')).toEqual([]);
+    expect(logs).toEqual([]);
+    await approval.sendKept();
+    expect(of('sendMessage')).toEqual([]);
+    expect(alertRows(db).map((r) => (r as { state: string }).state)).toEqual(['sending', 'waiting']);
+
+    approval.openAlerts();
+    await approval.sendKept();
+    expect(logs).toEqual(['warn Telegram: an alert to chat 111 was being sent when the program stopped, and may have reached it or not; not sent again by itself: الأولاني بيبعته']);
+    expect(of('sendMessage').map((c) => c.payload.text)).toEqual(['⚠️ من الانتهاء']);
+    expect(alertRows(db).map((r) => (r as { state: string }).state)).toEqual(['unknown', 'sent']);
+  });
+
+  it('APR-11 RV81-05 rounds asked at once send each alert once, in order', async () => {
+    const { db, approval, of, at, goDown, clear, hold } = setup({ chats: [ADMIN] });
+    goDown(offline('ENOTFOUND'));
+    at('2026-11-27T09:30');
+    await approval.alert('أ');
+    await approval.alert('ب');
+    goDown(null);
+    clear();
+    const release = hold();
+    const rounds = [approval.sendKept(), approval.sendKept(), approval.alert('ج')];
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    release();
+    await Promise.all(rounds);
+    expect(of('sendMessage').map((c) => c.payload.text)).toEqual(['⚠️ أ', '⚠️ ب', '⚠️ ج']);
+    expect(alertRows(db).map((r) => (r as { state: string }).state)).toEqual(['sent', 'sent', 'sent']);
+  });
+
+  it('APR-11 RV81-05 the stop waits for an alert being sent', async () => {
+    const { db, approval, hold } = setup({ chats: [ADMIN] });
+    const release = hold();
+    const alerted = approval.alert('بيتبعت');
+    let stopped = false;
+    const stopping = approval.stop().then(() => (stopped = true));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(stopped).toBe(false);
+    release();
+    await Promise.all([alerted, stopping]);
+    expect(alertRows(db).map((r) => (r as { state: string }).state)).toEqual(['sent']);
+  });
+
+  it('APR-11 RV81-03 an alert that could not be kept is sent once, in turn, and the stop waits for it', async () => {
+    const { db, approval, logs, of, hold } = setup({ chats: [ADMIN] });
+    db.exec("CREATE TRIGGER no_keep BEFORE INSERT ON alerts BEGIN SELECT RAISE(ABORT, 'disk full'); END");
+    const release = hold();
+    const alerted = approval.alert('مااتحفظش');
+    let stopped = false;
+    const stopping = approval.stop().then(() => (stopped = true));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(stopped).toBe(false);
+    release();
+    await Promise.all([alerted, stopping]);
+    expect(of('sendMessage').map((c) => c.payload.text)).toEqual(['⚠️ مااتحفظش']);
+    expect(logs).toEqual(['error Telegram: an alert could not be kept, so it is sent once only: disk full']);
+  });
+
+  it('APR-11 RV81-01 an alert Telegram did not take whose state could not be written is tried again once the database works', async () => {
+    const { db, approval, logs, of, at, goDown, clear } = setup({ chats: [ADMIN] });
+    db.exec("CREATE TRIGGER no_mark BEFORE UPDATE OF state ON alerts WHEN NEW.state = 'waiting' BEGIN SELECT RAISE(ABORT, 'database is locked'); END");
+    goDown(offline('ENOTFOUND'));
+    at('2026-11-27T09:30');
+    await approval.alert('اتعلّق');
+    expect(logs).toEqual(['error Telegram: the kept alerts of chat 111 could not be sent; trying again in a minute: database is locked']);
+    expect(alertRows(db).map((r) => (r as { state: string }).state)).toEqual(['sending']);
+
+    db.exec('DROP TRIGGER no_mark');
+    goDown(null);
+    clear();
+    await approval.sendKept();
+    expect(of('sendMessage').map((c) => c.payload.text)).toEqual(['⚠️ اتعلّق']);
+    expect(alertRows(db).map((r) => (r as { state: string }).state)).toEqual(['sent']);
+  });
+
+  it("APR-11 RV81-04 a chat failing is logged once until a send works, even when Telegram's words change", async () => {
+    const { approval, logs, refused, codes, at } = setup({ chats: [ADMIN] });
+    codes.set('sendMessage 111', 429);
+    at('2026-11-27T09:30');
+    for (const wait of [30, 25, 12]) {
+      refused.set('sendMessage 111', `Too Many Requests: retry after ${wait}`);
+      await approval.alert(`بعد ${wait}`);
+    }
+    expect(logs).toEqual(["error Telegram: an alert could not be sent to chat 111; kept and tried again every minute: Call to 'sendMessage' failed! (429: Too Many Requests: retry after 30)"]);
   });
 });

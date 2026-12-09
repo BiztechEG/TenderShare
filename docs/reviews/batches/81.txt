@@ -1,0 +1,10 @@
+Batch 81 (normal): card APR-11 (ADR-070). Alerts are kept per admin chat in a new `alerts` table before they are sent,
+then sent in order at once and every minute; tried again only when Telegram surely did not take one, else `unknown`.
+Diff: `git diff main...APR-11-alerts-kept` (commit 167645b): src/engine/telegram/bot.ts (alert, sendKept, alertMessage,
+notTaken, stop), src/engine/db/steps.ts (engine step 6), src/program.ts (ALERT_JOB), tests in test/approval-bot.test.ts,
+test/database.test.ts, test/program.test.ts, docs (ADR-070, card APR-11 in docs/board/cards/12-apr.md, overview, README).
+Read grammY's HttpError/GrammyError in node_modules only to judge which failures mean "not taken".
+Look for: an alert sent twice to a chat or lost (restart, concurrent rounds, alert() racing the job, stop() while sending);
+a failure counted as "not taken" when Telegram may have it, or the reverse; alerts out of order; the late or summary text
+breaking 4096 characters; a DB error stopping alerts or approvals; the log repeating every minute; a test passing
+without the change. Skip docs wording. Never open .env. Run no builds or tests.

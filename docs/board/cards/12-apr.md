@@ -244,6 +244,9 @@ Assumption: tried every minute, as the bot's approval messages are (`trying agai
 - 2026-12-09 [start] Branch `APR-11-alerts-kept` in the worktree `../TenderShare-APR-11`
 - 2026-12-09 [decision] ADR-070: alerts kept per chat before sending; tried again only when Telegram surely did not take one (its error answer, or no connection made), otherwise `unknown` and never sent again
 - 2026-12-09 [done] Every alert is kept per chat in `alerts` (engine step 6) before it is sent, then sent in order at once and every minute (`ALERT_JOB`), a late one saying when it happened, those past 24 hours in one summary; tried again only when Telegram surely did not take it, else `unknown` (ADR-070). `src/engine/telegram/bot.ts`, `src/engine/db/steps.ts`, `src/program.ts`, overview, README. Tests "APR-11" in `test/approval-bot.test.ts`, `test/database.test.ts`, `test/program.test.ts`. How to test: `npm test`; live, with the Wi-Fi off an alert waits in `alerts` (`waiting`), and comes "تنبيه متأخر، حصل …" within a minute of the Wi-Fi coming back
+- 2026-12-09 [note] Review batch 81 (Codex): 5 findings, all accepted and fixed; triage in `docs/reviews/triage.md`
+- 2026-12-09 [fix] RV81-02: alerts are only kept until `openAlerts()`, called once the board holds its port, so a second program started on the same database sends none and settles none; a row is claimed only while `waiting`
+- 2026-12-09 [fix] RV81-01, RV81-03, RV81-04: a `waiting` that could not be written is written at the next round; the single send for an alert that could not be kept waits in turn and the stop waits for it; a failing chat is logged once until a send works
 
 ## APR-12 · A reminder before a post's time
 > status: todo | priority: P2 | layer: core | size: S | phase: 6 | depends: APR-03, APR-13

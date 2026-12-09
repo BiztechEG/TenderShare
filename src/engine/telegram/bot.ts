@@ -266,7 +266,8 @@ export function createApprovalBot(options: ApprovalBotOptions) {
   // Every alert is kept per chat before it is sent, so a network down or a restart loses none (APR-11, ADR-070).
   const keep = db.prepare("INSERT INTO alerts (chat_id, text, happened_at, state) VALUES (?, ?, ?, 'waiting')");
   const waitingFor = db.prepare("SELECT id, text, happened_at FROM alerts WHERE chat_id = ? AND state = 'waiting' ORDER BY id");
-  const sending = db.prepare("UPDATE alerts SET state = 'sending', tries = tries + 1 WHERE id = ?");
+  // Taken only while still `waiting`: a row another round or program took is never sent twice (RV81-02).
+  const sending = db.prepare("UPDATE alerts SET state = 'sending', tries = tries + 1 WHERE id = ? AND state = 'waiting'");
   const sentAt = db.prepare("UPDATE alerts SET state = 'sent', sent_at = ? WHERE id = ?");
   const failed = db.prepare('UPDATE alerts SET state = ?, last_error = ? WHERE id = ?');
   const each = db.transaction((rows: AlertRow[], mark: (id: number) => void) => {
@@ -274,11 +275,24 @@ export function createApprovalBot(options: ApprovalBotOptions) {
   });
   const shown = (iso: string) => localTime(new Date(iso)).replace('T', ' ');
   const waited = (row: AlertRow, at: Date) => at.getTime() - Date.parse(row.happened_at) >= LATE_AFTER_MS;
+  const TAKEN = new Error('taken by another round');
+  const claim = db.transaction((rows: AlertRow[]) => {
+    if (rows.some((row) => sending.run(row.id).changes !== 1)) throw TAKEN;
+  });
+  // Rows Telegram surely did not take whose `waiting` could not be written: written at the next round, before it
+  // reads, so they are not left `sending` and skipped (RV81-01).
+  const unmarked = new Set<number>();
 
-  // An alert left `sending` by a stop may have reached Telegram: never sent again by itself.
-  for (const row of db.prepare("SELECT id, chat_id, text FROM alerts WHERE state = 'sending' ORDER BY id").all() as (AlertRow & { chat_id: string })[]) {
-    failed.run('unknown', 'the program stopped while it was sent', row.id);
-    log.warn(`Telegram: an alert to chat ${row.chat_id} was being sent when the program stopped, and may have reached it or not; not sent again by itself: ${row.text}`);
+  /** An alert left `sending` by a stop may have reached Telegram: never sent again by itself */
+  function settleCutOff(): void {
+    try {
+      for (const row of db.prepare("SELECT id, chat_id, text FROM alerts WHERE state = 'sending' ORDER BY id").all() as (AlertRow & { chat_id: string })[]) {
+        failed.run('unknown', 'the program stopped while it was sent', row.id);
+        log.warn(`Telegram: an alert to chat ${row.chat_id} was being sent when the program stopped, and may have reached it or not; not sent again by itself: ${row.text}`);
+      }
+    } catch (err) {
+      log.error(`Telegram: the alerts left sending at the last stop could not be settled; they stay unsent: ${problem(err)}`);
+    }
   }
 
   /** One message: an alert as it is, or saying when it happened when it waited; several kept past a day in one summary */
@@ -297,6 +311,15 @@ export function createApprovalBot(options: ApprovalBotOptions) {
 
   /** Sends each chat's kept alerts in the order they happened; a chat stops at its first failure, to keep that order */
   async function sendKept(): Promise<void> {
+    for (const id of unmarked) {
+      try {
+        failed.run('waiting', 'its state could not be written after Telegram refused it', id);
+        unmarked.delete(id);
+      } catch (err) {
+        log.error(`Telegram: an alert Telegram did not take could not be marked to try again; trying in a minute: ${problem(err)}`);
+        return;
+      }
+    }
     for (const chat of chats) {
       try {
         const rows = waitingFor.all(chat) as AlertRow[];
@@ -308,13 +331,24 @@ export function createApprovalBot(options: ApprovalBotOptions) {
         const late: AlertRow[] = [];
         for (const message of messages) {
           const text = alertMessage(message, at);
-          each(message, (id) => sending.run(id));
+          try {
+            claim(message);
+          } catch (err) {
+            if (err === TAKEN) break;
+            throw err;
+          }
           try {
             await bot.api.sendMessage(chat, text);
           } catch (err) {
             if (notTaken(err)) {
-              each(message, (id) => failed.run('waiting', problem(err), id));
-              report(`alert ${chat}`, `Telegram: an alert could not be sent to chat ${chat}; kept and tried again every minute: ${problem(err)}`);
+              try {
+                each(message, (id) => failed.run('waiting', problem(err), id));
+              } catch (markErr) {
+                for (const row of message) unmarked.add(row.id);
+                throw markErr;
+              }
+              // Once until a send works, even when Telegram's words change between tries, such as "retry after N" (RV81-04).
+              if (!failing.has(`alert ${chat}`)) report(`alert ${chat}`, `Telegram: an alert could not be sent to chat ${chat}; kept and tried again every minute: ${problem(err)}`);
             } else {
               each(message, (id) => failed.run('unknown', problem(err), id));
               log.error(`Telegram: an alert to chat ${chat} may have reached it or not (${problem(err)}); not sent again by itself: ${text}`);
@@ -331,9 +365,12 @@ export function createApprovalBot(options: ApprovalBotOptions) {
       }
     }
   }
-  // One round at a time, so an alert is never sent twice by two rounds; none after the stop.
+  // One round at a time, in the order asked; none after the stop. Nothing is sent before `openAlerts`, once the board
+  // holds its port: a second program started on the same database only keeps (RV81-02).
   let alerting: Promise<void> = Promise.resolve();
-  const sendKeptInTurn = (): Promise<void> => (closed ? alerting : (alerting = alerting.then(sendKept)));
+  let sendingOpen = false;
+  const inTurn = (work: () => Promise<unknown>): Promise<void> => (alerting = alerting.then(work).then(() => undefined));
+  const sendKeptInTurn = (): Promise<void> => (closed || !sendingOpen ? alerting : inTurn(sendKept));
 
   return {
     bot,
@@ -352,10 +389,20 @@ export function createApprovalBot(options: ApprovalBotOptions) {
         })();
       } catch (err) {
         log.error(`Telegram: an alert could not be kept, so it is sent once only: ${problem(err)}`);
-        await sendText(`⚠️ ${text}`, 'an alert');
+        // In turn, so the stop waits for it (RV81-03).
+        await inTurn(() => sendText(`⚠️ ${text}`, 'an alert'));
         return;
       }
       await sendKeptInTurn();
+    },
+    /**
+     * Opens sending alerts, once the board holds its port: settles the alerts a stop cut off. Alerts made before it are
+     * only kept, so a second program started on the same database sends none (RV81-02)
+     */
+    openAlerts(): void {
+      if (sendingOpen || closed) return;
+      sendingOpen = true;
+      settleCutOff();
     },
     /** Sends the alerts kept for Telegram, every minute and at start (APR-11) */
     sendKept: sendKeptInTurn,

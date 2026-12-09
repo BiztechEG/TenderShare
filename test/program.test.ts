@@ -495,14 +495,19 @@ describe('APR-02 the bot in the program', () => {
     });
     cleanup.push(() => program.board.server.listening && program.stop());
     await program.bot!.offer();
+    // The start's expiry alert was kept before the board listened, and sent once it did (RV81-02).
+    await program.scheduler.runNow(ALERT_JOB);
 
     const texts = telegram.calls.filter((c) => c.method === 'sendMessage').map((c) => String(c.body!.text));
     expect(texts).toContain(`⚠️ البوست 1 على تليجرام (ميعاده ${day(-1)} 10:00) ماتوافقش عليه قبل ${day(-1)} 09:30: مش هيتنشر. تقدر تديله ميعاد جديد من البورد`);
     expect(texts.some((t) => t.startsWith('بوست 2 · نسخة 1: مستني موافقتك'))).toBe(true);
     expect(telegram.calls.some((c) => c.method === 'getUpdates')).toBe(true);
     expect(program.scheduler.nextRun(BOT_JOB)).not.toBeNull();
-    // APR-11: the alerts Telegram did not take are sent again every minute.
+    // APR-11: the alerts Telegram did not take are sent again every minute, by their own job (RV81-05).
     expect(program.scheduler.nextRun(ALERT_JOB)).not.toBeNull();
+    program.db.prepare("INSERT INTO alerts (chat_id, text, happened_at, state) VALUES ('111', 'مستني من بدري', '2026-01-01T08:00:00.000Z', 'waiting')").run();
+    await program.scheduler.runNow(ALERT_JOB);
+    expect(telegram.calls.filter((c) => c.method === 'sendMessage').map((c) => String(c.body!.text)).at(-1)).toBe('⚠️ تنبيه متأخر، حصل 2026-01-01 10:00:\nمستني من بدري');
 
     await program.stop();
     expect(program.bot!.bot.isRunning()).toBe(false);

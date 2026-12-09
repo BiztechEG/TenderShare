@@ -115,7 +115,8 @@ export async function startProgram(options: ProgramOptions): Promise<Program> {
     log.warn(`The kill switch is on (${why.join('; ')}): nothing is published until it is off`);
   }
   const actions = options.actions?.({ db, posts, log });
-  // Made before expiry so the start's alerts reach the admin's chats; it takes presses only once the board listens.
+  // Made before expiry so the start's alerts are kept for the admin's chats; it takes presses and sends them only once
+  // the board listens (RV81-02).
   if (telegram) bot = createApprovalBot({ ...telegram, db, posts, actions, log });
   // Expiry runs before the board and the bot take any action, then every minute (APR-03).
   const expire = () => {
@@ -163,6 +164,7 @@ export async function startProgram(options: ProgramOptions): Promise<Program> {
     // Posts waiting for approval are sent now, then every minute: a new post, or a new revision of one (APR-02). The
     // alerts Telegram did not take yet, kept over a restart, have their own job, so a slow one never holds the other (APR-11).
     void approvalBot.offer();
+    approvalBot.openAlerts();
     void approvalBot.sendKept();
     scheduler.add({ name: BOT_JOB, pattern: '* * * * *', run: () => approvalBot.offer() });
     scheduler.add({ name: ALERT_JOB, pattern: '* * * * *', run: () => approvalBot.sendKept() });
