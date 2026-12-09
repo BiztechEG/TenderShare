@@ -1,4 +1,4 @@
-import { execFileSync, spawn, spawnSync, type SpawnSyncReturns } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -16,11 +16,13 @@ const onWindows = process.platform === 'win32';
 const POWERSHELL_LIMIT_MS = 30_000;
 const PARSE_TEST_LIMIT_MS = POWERSHELL_LIMIT_MS + 10_000;
 
-function finished(result: SpawnSyncReturns<string>, limitMs: number): string {
+/** Runs a program and returns its output; a run killed at limitMs fails with that limit named. */
+function runLimited(file: string, args: string[], limitMs: number): string {
+  const result = spawnSync(file, args, { encoding: 'utf8', timeout: limitMs });
   if (result.error || result.signal) {
-    throw new Error(`PowerShell did not finish within ${limitMs / 1000} s (${result.error?.message ?? result.signal}): ${result.stderr}`);
+    throw new Error(`${path.basename(file)} did not finish within ${limitMs / 1000} s (${result.error?.message ?? result.signal}): ${result.stderr}`);
   }
-  if (result.status !== 0) throw new Error(`PowerShell exited with status ${result.status}: ${result.stderr}`);
+  if (result.status !== 0) throw new Error(`${path.basename(file)} exited with status ${result.status}: ${result.stderr}`);
   return result.stdout;
 }
 
@@ -31,17 +33,15 @@ function parseErrors(files: string[]): string {
     `foreach ($f in @(${list})) { $e = $null; ` +
     `[void][System.Management.Automation.Language.Parser]::ParseFile($f, [ref]$null, [ref]$e); ` +
     `foreach ($x in $e) { Write-Output "$f $($x.Extent.StartLineNumber): $($x.Message)" } }`;
-  const result = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', command], {
-    encoding: 'utf8',
-    timeout: POWERSHELL_LIMIT_MS,
-  });
-  return finished(result, POWERSHELL_LIMIT_MS).trim();
+  return runLimited('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', command], POWERSHELL_LIMIT_MS).trim();
 }
 
 describe('task scripts', () => {
+  // Each parse test checks its own limit (RV85-01): without PARSE_TEST_LIMIT_MS it falls back to Vitest's 5 s.
   it.runIf(onWindows)(
     'FIX-15: every script parses in Windows PowerShell',
-    () => {
+    ({ task }) => {
+      expect(task.timeout).toBeGreaterThan(POWERSHELL_LIMIT_MS);
       expect(parseErrors(scripts.map((f) => path.join(scriptsDir, f)))).toBe('');
     },
     PARSE_TEST_LIMIT_MS,
@@ -49,7 +49,8 @@ describe('task scripts', () => {
 
   it.runIf(onWindows)(
     'FIX-16: a script with a parse error still fails the parse check',
-    () => {
+    ({ task }) => {
+      expect(task.timeout).toBeGreaterThan(POWERSHELL_LIMIT_MS);
       const dir = mkdtempSync(path.join(tmpdir(), 'ts-parse-'));
       try {
         const broken = path.join(dir, 'broken.ps1');
@@ -62,14 +63,13 @@ describe('task scripts', () => {
     PARSE_TEST_LIMIT_MS,
   );
 
-  it('FIX-16: the parse test outlasts a slow PowerShell start, and PowerShell is stopped before the test', () => {
+  it("FIX-16: PowerShell's limit covers the slowest start measured under load", () => {
     expect(POWERSHELL_LIMIT_MS).toBeGreaterThan(3 * 7_848);
-    expect(PARSE_TEST_LIMIT_MS).toBeGreaterThan(POWERSHELL_LIMIT_MS);
   });
 
-  it('FIX-16: a PowerShell killed at its limit fails with the reason', () => {
-    const hung = spawnSync(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { encoding: 'utf8', timeout: 500 });
-    expect(() => finished(hung, 500)).toThrow(/did not finish within 0.5 s/);
+  // parseErrors runs PowerShell through runLimited, so this shows its spawn is killed at the limit (RV85-01).
+  it('FIX-16: a program killed at its limit fails with the reason', () => {
+    expect(() => runLimited(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], 500)).toThrow(/did not finish within 0.5 s/);
   });
 
   it('FIX-15: the program is stopped only by common.ps1, which the remove and restart scripts use', () => {

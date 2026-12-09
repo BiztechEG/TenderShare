@@ -90,6 +90,7 @@
 | 82 | APR-11 re-review of the batch 81 fixes (PR #81, commit `f7fe7b3`) | Codex (default model), on the second account (`~/.codex-work`) | triaged: 4 accepted and fixed |
 | 83 | APR-12 (PR #82, commit `bce6579`) | Codex (default model), on the second account (`~/.codex-work`) | triaged: 4 accepted and fixed, 1 rejected |
 | 84 | PUB-10 (PR #83, commit `0ebeebd`) | Codex (default model), on the second account (`~/.codex-work`) | triaged: 3 accepted and fixed (RV84-01 in part) |
+| 85 | FIX-16 (PR #84, commit `34378ba`) | Codex (default model), on the second account (`~/.codex-work`) | triaged: 1 accepted and fixed |
 
 <!-- One section per batch:
 
@@ -973,3 +974,11 @@ Codex could not run Git in the worktree and read the files as they were, which m
 | RV84-01 | accepted and fixed, in part | True for a page in another language: it opened, but its English names never show, so it was reloaded, called `PageDidNotOpen` and retried 5 minutes later, and the admin read "did not open" instead of the language note. When WhatsApp Web's first wait fails, its `html` `lang` is read first: another language fails at once as `NothingPublished` with the language note, no reload and no retry. Test "PUB-10: a page in another language ... (RV84-01)". Not changed: an English page whose names changed cannot be told apart from one still loading; it stays `PageDidNotOpen`, which costs at most one more attempt with nothing typed (nothing can go out), and the second failure tells the admin as before (ADR-067 allows a retry whenever nothing was typed) |
 | RV84-02 | accepted and fixed | True: the paths where the retry was not made (the post's time ran out during the wait, or the database could not record the retry) saved the target `failed` without the `PageDidNotOpen` screenshot, and the alert did not name it. The screenshot is now read once from the error, kept on the target and named in the alert on every path. Tests "PUB-10: the post's time ran out ..." (now checks the screenshot) and "PUB-10: a retry the database cannot record keeps the page's screenshot ... (RV84-02)" |
 | RV84-03 | accepted and fixed | True: the test checked the constant but ran with a 60 s wait. New test "PUB-10: the retry waits 5 minutes by default, not a moment less (RV84-03)": fake timers, no wait given, no second attempt at 299,999 ms, the second attempt at 300,000 ms; the stop has its own test |
+
+## Batch 85: FIX-16, the PowerShell parse test has its own time limit
+
+| Finding | Verdict | What was done |
+|---|---|---|
+| RV85-01 | accepted and fixed | True: the order test compared the constants only, so taking `PARSE_TEST_LIMIT_MS` off the parse test or `timeout` off the spawn left it green. Each parse test now checks its own `task.timeout` is above PowerShell's limit, and the spawn goes through `runLimited`, which the killed-child test uses too, so a missing spawn limit fails that test. Checked by removing both links: "FIX-15: every script parses" failed with "expected 5000 to be greater than 30000", and the killed-child test failed (it hung until its child was stopped, since `spawnSync` blocks Vitest's own limit; that is why the spawn's limit is the one that matters) |
+
+Fixes in the working tree, not committed yet; `node tools/checks/run-checks.mjs` passes.
