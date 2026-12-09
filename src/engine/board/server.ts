@@ -88,6 +88,7 @@ export function buildBoardServer(options: BoardOptions): FastifyInstance {
     platformSwitches: posts.platformSwitches,
     setUp,
     closesAt: posts.approvalClosesAt,
+    firstTime: posts.firstTime,
     status: actions.status?.bind(actions),
     publishedToday: posts.publishedToday,
     now: posts.now,

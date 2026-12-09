@@ -3,8 +3,9 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { BOARD_HOST, type BoardActions, buildBoardServer } from '../src/engine/board/server.ts';
-import { clock, duration, when } from '../src/engine/board/page.ts';
+import { clock, duration, leftText, when } from '../src/engine/board/page.ts';
 import { createPosts, type Post } from '../src/engine/posts/posts.ts';
+import { TENDER_KINDS } from '../src/tenders/kinds.ts';
 import { postsDb, publishedAt, ready, TEST_KINDS } from './fixtures/posts.ts';
 
 const cleanup: (() => unknown)[] = [];
@@ -491,11 +492,12 @@ describe('APR-05 review batch 44', () => {
     expect(html).toContain(`<p class="closes" data-closes="${new Date('2026-11-27T09:30').getTime()}"><span class="icon">🕓</span>`);
     expect(html).toContain('<span class="left">فاضل ساعة و30 دقيقة</span>');
     expect(html).toContain('setInterval(countDown, 30000)');
-    expect(html).toContain('const urgent = left < 60;');
-    // The page says the time left with the server's own words
+    expect(html).toContain('const urgent = Math.floor(ms / 60000) < 60;');
+    // The page says the time left with the server's own words, the last minute too (RV78-03)
     const script = html.slice(html.indexOf('function duration'), html.indexOf('const countDown'));
-    const duration = new Function(`${script}; return duration;`)() as (m: number) => string;
+    const [duration, left] = new Function(`${script}; return [duration, leftText];`)() as [(m: number) => string, (ms: number) => string];
     expect([40, 90, 190].map(duration)).toEqual(['40 دقيقة', 'ساعة و30 دقيقة', '3 ساعات و10 دقايق']);
+    expect([90_000, 30_000, 0].map(left)).toEqual(['فاضل دقيقة', 'فاضل أقل من دقيقة', 'قفلت']);
   });
 });
 
@@ -816,5 +818,112 @@ describe('CNT-14 the alt text on the board (ADR-053)', () => {
     expect(html).toContain('<p class="alt" dir="rtl">أرشيف مناقصات اليوم</p>');
     expect(html.match(/<p class="alt"/g)).toHaveLength(2);
     expect(posts.get(waiting)!.altText).toBe('مناقصة توريد <أجهزة> & شبكات');
+  });
+});
+
+describe('APR-13 a new time as soon as the approval allows (ADR-068)', () => {
+  function board(start: string) {
+    let now = new Date(start);
+    const posts = createPosts(postsDb(), { kinds: TENDER_KINDS, now: () => now });
+    const app = buildBoardServer({ version: 't', posts });
+    cleanup.push(() => app.close());
+    const get = async () => (await app.inject({ method: 'GET', url: '/' })).body;
+    const post = (url: string, form: Record<string, string>) =>
+      app.inject({ method: 'POST', url, headers: { 'content-type': 'application/x-www-form-urlencoded', 'hx-request': 'true' }, payload: new URLSearchParams(form).toString() });
+    return { posts, get, post, at: (t: string) => (now = new Date(t)) };
+  }
+  const selected = (html: string) => [...html.matchAll(/<option value="([^"]+)" selected>/g)].map((m) => m[1]);
+
+  it('APR-13: the board says approval closes a minute before the time', async () => {
+    const { posts, get } = board('2026-11-27T09:00');
+    posts.create(ready({ kind: 'free' }));
+    expect(await get()).toContain('الموافقة بتقفل <b>النهارده 9:59 ص</b>');
+  });
+
+  it('APR-13: a post whose time passed offers the first time, picked, and the board takes it (10:13 → 10:15)', async () => {
+    const { posts, get, post, at } = board('2026-11-27T08:00');
+    const id = posts.create(ready({ kind: 'free' }));
+    at('2026-11-27T10:13');
+    posts.expire();
+    const html = await get();
+    expect(html).toContain('<option value="10:15" selected>');
+    // Every form for the post's platforms picks it: the one for all of them and each platform's own.
+    expect(selected(html.slice(html.indexOf('times-again')))).toEqual(['2026-11-27', '10:15', '2026-11-27', '10:15', '2026-11-27', '10:15']);
+    // A minute sooner is refused for its closed approval, and changes nothing (RV78-05).
+    const late = await post(`/posts/${id}/times-again`, { revision: '1', day: '2026-11-27', time: '10:14' });
+    expect(late.body).toContain('ميعاد الموافقة على الميعاد 2026-11-27 10:14 فات (كان 2026-11-27 10:13)');
+    expect(posts.get(id)!.revision).toBe(1);
+    expect(posts.get(id)!.targets.map((t) => t.state)).toEqual(['expired', 'expired']);
+    const res = await post(`/posts/${id}/times-again`, { revision: '1', day: '2026-11-27', time: '10:15' });
+    expect(res.body).not.toContain('class="flash err"');
+    expect(posts.get(id)!.targets.map((t) => [t.state, t.at])).toEqual([
+      ['prepared', '2026-11-27T10:15'],
+      ['prepared', '2026-11-27T10:15'],
+    ]);
+  });
+
+  it('RV78-03: in its last minute the approval is not said closed: under a minute is left until the closing moment', async () => {
+    const { posts, get, at } = board('2026-11-27T09:58:30');
+    posts.create(ready({ kind: 'free' }));
+    expect(await get()).toContain('<span class="left">فاضل أقل من دقيقة</span>');
+    at('2026-11-27T09:58:00');
+    expect(await get()).toContain('<span class="left">فاضل دقيقة</span>');
+    expect([leftText(90_000), leftText(59_999), leftText(1), leftText(0), leftText(-5)]).toEqual(['فاضل دقيقة', 'فاضل أقل من دقيقة', 'فاضل أقل من دقيقة', 'قفلت', 'قفلت']);
+  });
+
+  it("RV78-04: after midnight the first time is offered too, though it is tomorrow's", async () => {
+    const { posts, get } = board('2026-11-27T23:59');
+    posts.create(ready({ kind: 'free', targets: [{ platform: 'telegram', at: '2026-11-28T10:00' }] }));
+    const html = await get();
+    expect(html).toContain('<option value="00:01">');
+    expect(html).toContain('<option value="10:00" selected>');
+  });
+
+  /** A post at 10:00 on Telegram, Facebook and Instagram with its story; at 10:13:40 its posts are out, and these stories failed */
+  async function storiesLeft(failed: ('facebook' | 'instagram')[]) {
+    const { posts, get, post, at } = board('2026-11-27T08:00');
+    const dir = mkdtempSync(path.join(tmpdir(), 'tendershare-first-'));
+    cleanup.push(() => rmSync(dir, { recursive: true, force: true }));
+    const storyImage = path.join(dir, '1-story.png');
+    writeFileSync(storyImage, Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a]));
+    const id = posts.create(ready({ kind: 'free', storyImage, targets: (['telegram', 'facebook', 'instagram'] as const).map((platform) => ({ platform, at: '2026-11-27T10:00' })) }));
+    posts.approve(id, 1, 'board', 'admin');
+    at('2026-11-27T10:13:40');
+    for (const t of posts.get(id)!.targets) {
+      posts.claim(t.id);
+      posts.settle(t.id, t.format === 'story' && failed.includes(t.platform as 'facebook' | 'instagram') ? { state: 'failed', error: 'رفض' } : { state: 'published', link: 'https://x' });
+    }
+    const html = await get();
+    return { posts, id, post, attention: html.split('<section class="group attention">')[1]!.split('</section>')[0]! };
+  }
+
+  it("RV79-02: a story alone, its post out, is offered a story's first time (10:16), and the board takes it", async () => {
+    const { posts, id, post, attention } = await storiesLeft(['facebook']);
+    expect(attention).toContain('<input type="hidden" name="format" value="story">');
+    expect(selected(attention)).toEqual(['2026-11-27', '10:16']);
+    expect((await post(`/posts/${id}/time`, { revision: '1', platform: 'facebook', format: 'story', day: '2026-11-27', time: '10:15' })).body).toContain('فات');
+    const res = await post(`/posts/${id}/time`, { revision: '1', platform: 'facebook', format: 'story', day: '2026-11-27', time: '10:16' });
+    expect(res.body).not.toContain('class="flash err"');
+    expect(posts.get(id)!.targets.find((t) => t.platform === 'facebook' && t.format === 'story')).toMatchObject({ state: 'prepared', at: '2026-11-27T10:16' });
+  });
+
+  it('RV79-02: stories left after their posts went out are offered 10:16 in every form, and one time for all of them takes it', async () => {
+    const { posts, id, post, attention } = await storiesLeft(['facebook', 'instagram']);
+    expect(attention).toContain('hx-post="/posts/1/times-again"');
+    expect(selected(attention)).toEqual(['2026-11-27', '10:16', '2026-11-27', '10:16', '2026-11-27', '10:16']);
+    const res = await post(`/posts/${id}/times-again`, { revision: '1', day: '2026-11-27', time: '10:16' });
+    expect(res.body).not.toContain('class="flash err"');
+    expect(posts.get(id)!.targets.filter((t) => t.format === 'story').map((t) => [t.platform, t.state, t.at])).toEqual([
+      ['facebook', 'prepared', '2026-11-27T10:16'],
+      ['instagram', 'prepared', '2026-11-27T10:16'],
+    ]);
+  });
+
+  it("APR-13: a waiting post keeps its own time picked, the first time offered beside the quarter hours", async () => {
+    const { posts, get } = board('2026-11-27T09:06');
+    posts.create(ready({ kind: 'free' }));
+    const html = await get();
+    expect(html).toContain('<option value="09:08">');
+    expect(html).toContain('<option value="10:00" selected>');
   });
 });

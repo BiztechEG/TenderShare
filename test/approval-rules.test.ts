@@ -22,13 +22,13 @@ const archive = (over = {}) =>
   ready({ kind: 'archive', endsAt: '2026-11-27T23:59', items: [{ kind: 'archive_day', id: '2026-11-27' }], targets: [{ platform: 'telegram', at: '2026-11-27T12:00' }], ...over });
 
 describe('APR-03 the tender kinds', () => {
-  it('free, paid, digest and lesson (EXT-04) wait for their time and close 30 minutes before it; archive goes out once approved', () => {
+  it('free, paid, digest and lesson (EXT-04) wait for their time and close 1 minute before it (APR-13); archive goes out once approved', () => {
     expect(TENDER_KINDS).toEqual({
-      free: { waitsForTime: true, closesBefore: 30 },
-      paid: { waitsForTime: true, closesBefore: 30 },
-      digest: { waitsForTime: true, closesBefore: 30 },
+      free: { waitsForTime: true, closesBefore: 1 },
+      paid: { waitsForTime: true, closesBefore: 1 },
+      digest: { waitsForTime: true, closesBefore: 1 },
       archive: { waitsForTime: false },
-      lesson: { waitsForTime: true, closesBefore: 30 },
+      lesson: { waitsForTime: true, closesBefore: 1 },
     });
   });
 
@@ -321,5 +321,143 @@ describe('APR-03 only an approved post reaches a publisher', () => {
     expect(() => posts.setTime(id, 1, 'telegram', '2026-11-27T20:00', 'board')).toThrow(/ينفع ميعاده يتغيّر/);
     posts.setTime(id, 1, 'facebook', '2026-11-27T20:00', 'board');
     expect(states(id)).toEqual({ telegram: 'published', facebook: 'prepared' });
+  });
+});
+
+describe('APR-13 approval until a minute before the time (ADR-068)', () => {
+  /** The tender idea's kinds on a clock the test moves */
+  function tenderPosts(start = '2026-11-27T08:00') {
+    let clock = new Date(start);
+    const posts = createPosts(postsDb(), { kinds: TENDER_KINDS, now: () => clock });
+    return { posts, at: (local: string) => (clock = new Date(local)) };
+  }
+  const free = (over = {}) => ready({ kind: 'free', ...over });
+
+  it('APR-13: a free post approved at 09:58 goes out at 10:00; one approved at 09:59 is refused and expired', () => {
+    const { posts, at } = tenderPosts();
+    const early = posts.create(free());
+    const late = posts.create(free({ items: [{ kind: 'tender', id: '502' }] }));
+    at('2026-11-27T09:58');
+    expect(posts.approve(early, 1, 'board', 'board').approved).toHaveLength(2);
+    at('2026-11-27T09:59');
+    const result = posts.approve(late, 1, 'bot', 'bot');
+    expect(result.approved).toEqual([]);
+    expect(result.expired.map((t) => t.platform)).toEqual(['telegram', 'facebook']);
+    at('2026-11-27T10:00');
+    expect(posts.due().map((d) => [d.postId, d.platform])).toEqual([
+      [early, 'telegram'],
+      [early, 'facebook'],
+    ]);
+  });
+
+  it('APR-13: each tender kind closes a minute before; the archive post still never closes before its end', () => {
+    const { posts, at } = tenderPosts();
+    const ids = (['free', 'paid', 'digest', 'lesson'] as const).map((kind, i) => posts.create(ready({ kind, items: [{ kind: 'tender', id: String(600 + i) }] })));
+    for (const id of ids) expect(posts.approvalClosesAt(posts.get(id)!)).toBe('2026-11-27T09:59');
+    const archive = posts.create(ready({ kind: 'archive', endsAt: '2026-11-27T23:59', items: [{ kind: 'archive_day', id: '2026-11-27' }], targets: [{ platform: 'telegram', at: '2026-11-27T10:00' }] }));
+    at('2026-11-27T12:00');
+    expect(posts.approve(archive, 1, 'board', 'board').approved).toHaveLength(1);
+  });
+
+  it("APR-13: a story closes with its feed post, a minute before the post's time", () => {
+    const { posts, at } = tenderPosts();
+    const id = posts.create(free({ storyImage: 'C:/data/images/2026-11-27/1-story.png', targets: [{ platform: 'facebook', at: '2026-11-27T10:00' }] }));
+    at('2026-11-27T09:59');
+    expect(posts.expire().map((e) => [e.target.format, e.target.at, e.closedAt])).toEqual([
+      ['feed', '2026-11-27T10:00', '2026-11-27T09:59'],
+      ['story', '2026-11-27T10:01', '2026-11-27T09:59'],
+    ]);
+    expect(posts.get(id)!.targets.map((t) => t.state)).toEqual(['expired', 'expired']);
+  });
+
+  it('APR-13: the first new time is the minute after now plus one (10:13 → 10:15); 10:14 is refused naming why', () => {
+    const { posts, at } = tenderPosts();
+    const id = posts.create(free());
+    at('2026-11-27T10:13:40');
+    posts.expire();
+    expect(posts.firstTime(posts.get(id)!)).toBe('2026-11-27T10:15');
+    expect(() => posts.setTimesAgain(id, 1, '2026-11-27T10:14', 'board')).toThrow('ميعاد الموافقة على الميعاد 2026-11-27 10:14 فات (كان 2026-11-27 10:13)');
+    posts.setTimesAgain(id, 1, '2026-11-27T10:15', 'board');
+    const moved = posts.get(id)!;
+    expect(moved.targets.map((t) => [t.platform, t.state, t.at])).toEqual([
+      ['telegram', 'prepared', '2026-11-27T10:15'],
+      ['facebook', 'prepared', '2026-11-27T10:15'],
+    ]);
+    expect(posts.approve(id, moved.revision, 'board', 'board').approved).toHaveLength(2);
+  });
+
+  it('RV78-01: a story alone gets its own first time, a minute later; a post whose story is held at its end gets none at the end', () => {
+    const { posts, at } = tenderPosts();
+    const story = 'C:/data/images/2026-11-27/1-story.png';
+    const alone = posts.create(free({ storyImage: story, targets: [{ platform: 'facebook', at: '2026-11-27T10:00' }] }));
+    const held = posts.create(free({ storyImage: story, endsAt: '2026-11-27T10:15', items: [{ kind: 'tender', id: '9' }], targets: [{ platform: 'facebook', at: '2026-11-27T10:00' }] }));
+    at('2026-11-27T10:13:40');
+    posts.expire();
+    expect(posts.firstTime(posts.get(alone)!, { save: 'time', platform: 'facebook', format: 'story' })).toBe('2026-11-27T10:16');
+    expect(() => posts.setTime(alone, 1, 'facebook', '2026-11-27T10:15', 'board', 'story')).toThrow(/فات/);
+    // At 10:15, the end, its story is held at 10:15 too and closes two minutes before: 10:13.
+    expect(posts.firstTime(posts.get(held)!, { save: 'again' })).toBeNull();
+    expect(() => posts.setTimesAgain(held, 1, '2026-11-27T10:15', 'board')).toThrow(/فات \(كان 2026-11-27 10:13\)/);
+  });
+
+  it('RV79-01: stories taken off do not count; the first time near the end is the one the saves take', () => {
+    const { posts, at } = tenderPosts();
+    const story = 'C:/data/images/2026-11-27/1-story.png';
+    const end = { storyImage: story, endsAt: '2026-11-27T10:15', targets: [{ platform: 'facebook' as const, at: '2026-11-27T10:00' }] };
+    const passed = posts.create(free(end));
+    const waiting = posts.create(free({ ...end, items: [{ kind: 'tender', id: '9' }], targets: [{ platform: 'facebook', at: '2026-11-27T10:15' }] }));
+    posts.dropStories(passed, 1, 'board');
+    posts.dropStories(waiting, 1, 'board');
+    at('2026-11-27T10:13:40');
+    posts.expire();
+    expect(posts.firstTime(posts.get(passed)!, { save: 'again' })).toBe('2026-11-27T10:15');
+    posts.setTimesAgain(passed, 2, '2026-11-27T10:15', 'board');
+    expect(posts.get(passed)!.targets.map((t) => [t.format, t.state, t.at])).toEqual([
+      ['feed', 'prepared', '2026-11-27T10:15'],
+      ['story', 'rejected', '2026-11-27T10:01'],
+    ]);
+    expect(posts.firstTime(posts.get(waiting)!)).toBe('2026-11-27T10:15');
+    expect(posts.firstTime(posts.get(waiting)!, { save: 'time', platform: 'facebook', format: 'feed' })).toBe('2026-11-27T10:15');
+  });
+
+  it("RV79-01: a platform with no story is not held back by another platform's story near the end", () => {
+    const { posts, at } = tenderPosts();
+    const id = posts.create(free({ storyImage: 'C:/data/images/2026-11-27/1-story.png', endsAt: '2026-11-27T10:15' }));
+    at('2026-11-27T10:13:40');
+    posts.expire();
+    const post = posts.get(id)!;
+    expect(post.targets.map((t) => `${t.platform} ${t.format}`)).toEqual(['telegram feed', 'facebook feed', 'facebook story']);
+    expect(posts.firstTime(post, { save: 'time', platform: 'telegram', format: 'feed' })).toBe('2026-11-27T10:15');
+    expect(posts.firstTime(post, { save: 'time', platform: 'facebook', format: 'feed' })).toBeNull();
+    expect(() => posts.setTime(id, 1, 'facebook', '2026-11-27T10:15', 'board')).toThrow(/فات \(كان 2026-11-27 10:13\)/);
+    posts.setTime(id, 1, 'telegram', '2026-11-27T10:15', 'board');
+    expect(posts.get(id)!.targets.map((t) => [t.platform, t.format, t.state, t.at])).toEqual([
+      ['telegram', 'feed', 'prepared', '2026-11-27T10:15'],
+      ['facebook', 'feed', 'expired', '2026-11-27T10:00'],
+      ['facebook', 'story', 'expired', '2026-11-27T10:01'],
+    ]);
+  });
+
+  it('RV78-02: in the hour Cairo repeats, the first time is the one the checks read as still open, then taken', () => {
+    const { posts, at } = tenderPosts('2026-10-29T12:00');
+    const id = posts.create(free({ endsAt: null, targets: [{ platform: 'telegram', at: '2026-10-29T23:30' }] }));
+    at('2026-10-29T20:13:40Z'); // the first 23:13
+    expect(posts.firstTime(posts.get(id)!)).toBe('2026-10-29T23:15');
+    at('2026-10-29T21:13:40Z'); // the second 23:13: every 23:xx is read as the first, long past
+    expect(posts.firstTime(posts.get(id)!)).toBe('2026-10-30T00:00');
+    posts.setTimes(id, 1, posts.firstTime(posts.get(id)!)!, 'board');
+    expect(posts.get(id)!.targets[0]!.at).toBe('2026-10-30T00:00');
+  });
+
+  it('APR-13: a waiting post moved to the first time too; none for a kind that does not wait, nor past the post\'s end', () => {
+    const { posts, at } = tenderPosts();
+    const id = posts.create(free());
+    at('2026-11-27T09:50');
+    expect(() => posts.setTimes(id, 1, '2026-11-27T09:51', 'board')).toThrow(/ميعاد الموافقة على الميعاد 2026-11-27 09:51 فات/);
+    posts.setTimes(id, 1, '2026-11-27T09:52', 'board');
+    expect(posts.get(id)!.targets.map((t) => t.at)).toEqual(['2026-11-27T09:52', '2026-11-27T09:52']);
+    expect(posts.firstTime({ kind: 'archive', endsAt: '2026-11-27T23:59', targets: [] })).toBeNull();
+    expect(posts.firstTime({ kind: 'free', endsAt: '2026-11-27T09:51', targets: [] })).toBeNull();
+    expect(posts.firstTime({ kind: 'free', endsAt: '2026-11-27T09:52', targets: [] })).toBe('2026-11-27T09:52');
   });
 });

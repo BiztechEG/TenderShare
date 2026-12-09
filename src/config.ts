@@ -215,7 +215,8 @@ export function loadConfig(env: Env, rootDir: string): Config {
     url: educationUrl,
     dailyCost,
   };
-  // Made from 07:00 on its weekday, its approval closing 30 minutes before its time: an earlier time leaves no room.
+  // Made from 07:00 on its weekday: an earlier time leaves the admin no room to see and approve it (its approval closes
+  // 1 minute before its time, APR-13).
   if (TIME.test(education.time) && education.time < '08:00') problems.push(`EDUCATION_TIME must be 08:00 or later, so the post is made and approved before it, got "${education.time}"`);
   // Each platform's limit, every post counted (ADR-039): the day's posts, Telegram's digest and the archive must fit
   // under it, or the approval of the last one would be refused every day. On Instagram and Facebook each of them has

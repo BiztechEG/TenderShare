@@ -242,22 +242,51 @@ Assumption: tried every minute, as the bot's approval messages are (`trying agai
 #### Log
 - 2026-12-09 [created] The supervisor's choice (S21) after the review of 2026-12-09's morning: alerts lost while the network was down
 
-## APR-12 · A reminder before an approval closes
-> status: todo | priority: P2 | layer: core | size: S | phase: 6 | depends: APR-03
+## APR-12 · A reminder before a post's time
+> status: todo | priority: P2 | layer: core | size: S | phase: 6 | depends: APR-03, APR-13
 
 From 2026-12-07 to 2026-12-09 (S21) the 09:00 digest passed its approval (08:30) three days running, and the 10:00
 post on two of them (post 38 twice on 2026-12-09); the admin gave them new times by hand. The posts are made at 07:01,
 so the digest has 90 minutes for approval.
 
-- [ ] 30 minutes before an approval closes (60 minutes before the post's time), the admin's chats get one Telegram message listing the posts still waiting whose approval closes then: post number, kind, time, platforms
+- [ ] 30 minutes before a post's time, the admin's chats get one Telegram message listing the posts still waiting for approval that are due then: post number, kind, time, platforms (approval closes 1 minute before the time, APR-13)
 - [ ] No message when all of them are approved or rejected
-- [ ] Posts with the same closing time are in one message
+- [ ] Posts with the same time are in one message
 - [ ] An archive post (no time, published on approval, ADR-008) gets no reminder
-- [ ] A post whose time is changed gets its reminder for the new closing time; a reminder whose moment passed while the program was off is not sent
+- [ ] A post whose time is changed gets its reminder for the new time; a reminder whose moment passed while the program was off is not sent
 - [ ] The message goes through APR-11's kept alerts when the network is down
-- [ ] Tests (names start "APR-12"): one waiting post, two with the same closing time, all approved, a time changed, the program started after the moment
+- [ ] Tests (names start "APR-12"): one waiting post, two with the same time, all approved, a time changed, the program started after the moment
 
 Assumption: 30 minutes and Telegram only (no board banner), not a setting.
 
 #### Log
 - 2026-12-09 [created] The supervisor's choice (S21): a reminder before an approval closes, after three days of late approvals
+- 2026-12-09 [note] With APR-13 (approval until 1 minute before), the reminder is 30 minutes before the post's time rather than before its approval closes
+
+## APR-13 · Approval until a minute before the post's time
+> status: done | priority: P1 | layer: core | size: S | phase: 6 | depends: APR-03
+
+The supervisor on 2026-12-09 (S22): a post that waits for its time (tender, paid teaser, digest, educational post)
+closes for approval 30 minutes before it (`APPROVAL_CLOSES_BEFORE_MINUTES` in `src/tenders/kinds.ts`, APR-03), and a
+new time must leave those 30 minutes, so a post that just passed its approval goes out half an hour later at the
+earliest. From 2026-12-07 to 2026-12-09 the 09:00 and 10:00 posts were given new times by hand most days. Approval is
+now taken until 1 minute before the time (ADR-068); the engine's rule per kind (`closesBefore`) does not change.
+
+- [x] A tender, paid teaser, digest or educational post can be approved, on the board and through the bot, until 1 minute before its time; at that minute it expires and the admin is alerted, as before
+- [x] A story closes with its feed post (ADR-052), 1 minute before the feed post's time
+- [x] A new time (one platform, all platforms, APR-10) is taken when it leaves that minute: the first minute after now plus one (now 10:13, 10:15 is the first); an earlier one is refused naming the reason. The board's picker offers that minute beside the quarter hours and picks it for a time that passed
+- [x] The morning's posts keep a time whose approval is still open at 07:00 (a time of 07:02 or later), and drop only those already closed
+- [x] The board's "الموافقة بتقفل" line and its countdown show the new closing time
+- [x] Nothing is published without approval (ADR-003): an approval at the closing minute or after is refused in the same transaction
+- [x] `EDUCATION_TIME` keeps its 08:00 lower bound (the post is made at 07:00, the admin needs time to see it); its reason and the docs (README, overview) say 1 minute
+- [x] Tests (names start "APR-13"): approved at T-2 and published at T; approved at T-1 refused; a new time of now+2 taken and now+1 refused; a story's closing; the morning's posts at 07:00 keep 07:02
+
+#### Log
+- 2026-12-09 [created] The supervisor's message (S22): approval until a minute before the time, and a new time as soon as possible
+- 2026-12-09 [start] Branch `APR-13-approval-a-minute-before` in the worktree `../TenderShare-APR-13`
+- 2026-12-09 [note] The board's picker had only the quarter hours, so "the first time after now" was not offered: the engine now gives it (`posts.firstTime`) and the picker adds it, picked when the post's own time is before it
+- 2026-12-09 [note] The morning's posts are dropped per target, not per slot: at 07:00 a slot at 07:01 keeps its LinkedIn and WhatsApp 10:00 times (test "APR-13: made at 07:00")
+- 2026-12-09 [done] Approval closes 1 minute before the time (`APPROVAL_CLOSES_BEFORE_MINUTES = 1`, `src/tenders/kinds.ts`), a new time from now+2, offered and picked on the board (`firstTime` in `src/engine/posts/posts.ts`, `timeInput` in `src/engine/board/page.ts`, `src/engine/board/server.ts`); ADR-068; README, overview, plan spec. Tests "APR-13" in `test/approval-rules.test.ts`, `test/board.test.ts`, `test/day-posts.test.ts`; 30-minute tests moved to 1 minute. How to test: `npm test`; live, on the board a post whose time passed shows the first time picked (now+2), "غيّر الميعاد" takes it, and an approval at 2 minutes before goes out at its time
+- 2026-12-09 [fix] Review batch 78 (5 accepted and fixed): the first time follows the save's own checks for a story alone, a story held at the post's end and the hour Cairo repeats (RV78-01, RV78-02); the board says "فاضل أقل من دقيقة" in the last minute, not "قفلت" (RV78-03); after midnight the first time is offered (RV78-04); the refused-time test checks the closing message (RV78-05). `run-checks` passes
+- 2026-12-09 [fix] Review batch 79 (2 accepted and fixed): the first time counts only the stories the form's save moves, so stories taken off or another platform's story no longer hold it back near the post's end (RV79-01); board tests for a story alone and for stories left after their posts went out, picking and saving 10:16 (RV79-02). `run-checks` passes
+- 2026-12-09 [approved] the supervisor, in the session; merged as pull request #79 (squash)

@@ -266,10 +266,10 @@ describe('EXT-04 the weekly educational post (ADR-057)', () => {
   });
 
   it('EXT-04: a weekday whose approval closed with no post is missed, and the next week takes the same lesson', async () => {
-    const { lessons, at, rows, logged } = setup({ at: `${DAY}T11:30` });
+    const { lessons, at, rows, logged } = setup({ at: `${DAY}T11:59` });
     expect(await lessons.check()).toEqual({ outcome: 'missed' });
     expect(rows()).toEqual([{ day: DAY, outcome: 'missed', lesson: null, post_id: null, reason: expect.stringContaining('when its approval closed') }]);
-    expect(logged.at(-1)).toMatch(/^No educational post for 2026-12-08: it was not made by 11:30/);
+    expect(logged.at(-1)).toMatch(/^No educational post for 2026-12-08: it was not made by 11:59/);
     expect(await lessons.check()).toEqual({ outcome: 'done' });
     at(`${NEXT_WEEK}T08:00`);
     expect(await lessons.check()).toMatchObject({ outcome: 'posted', lesson: LESSONS[0]!.id });
@@ -279,9 +279,9 @@ describe('EXT-04 the weekly educational post (ADR-057)', () => {
     const { lessons, posts, at, rows } = setup();
     for (const p of ['telegram', 'facebook', 'instagram'] as const) posts.setPlatformSwitch(p, false);
     expect(await lessons.check()).toEqual({ outcome: 'off' });
-    at(`${DAY}T11:30`);
+    at(`${DAY}T11:59`);
     expect(await lessons.check()).toEqual({ outcome: 'missed' });
-    expect(rows()).toMatchObject([{ reason: 'every educational platform was switched off on the board until 11:30' }]);
+    expect(rows()).toMatchObject([{ reason: 'every educational platform was switched off on the board until 11:59' }]);
   });
 
   it('EXT-04: a failed render alerts the admin once a day, leaves no image, and is tried again at the next check', async () => {
@@ -290,7 +290,7 @@ describe('EXT-04 the weekly educational post (ADR-057)', () => {
     expect(await lessons.check()).toEqual({ outcome: 'failed' });
     at(`${DAY}T08:00`);
     expect(await lessons.check()).toEqual({ outcome: 'failed' });
-    expect(alerts).toEqual(['البوست التعليمي بتاع الأسبوع ده ماتعملش، وهحاول تاني كل ساعة لحد 11:30: the browser did not open']);
+    expect(alerts).toEqual(['البوست التعليمي بتاع الأسبوع ده ماتعملش، وهحاول تاني كل ساعة لحد 11:59: the browser did not open']);
     expect(rows()).toEqual([]);
     expect(existsSync(path.join(dataDir, 'images', DAY)) ? readdirSync(path.join(dataDir, 'images', DAY)) : []).toEqual([]);
     fail = false;

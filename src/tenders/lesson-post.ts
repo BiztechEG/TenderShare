@@ -59,7 +59,7 @@ export const LESSON_FROM = '07:00';
 /**
  * The weekly educational post (EXT-04, ADR-057): on EDUCATION_DAY, from 07:00, the next lesson of the fixed library
  * becomes one post on the educational platforms not switched off on the board, due at EDUCATION_TIME and closing for
- * approval 30 minutes before it, as the day's posts do. A week (Sunday to Saturday) gets one at most: a weekday whose
+ * approval 1 minute before it, as the day's posts do (APR-13). A week (Sunday to Saturday) gets one at most: a weekday whose
  * approval has closed with none made is recorded as missed, and the next week takes the same lesson.
  */
 export function createLessonPost(options: LessonPostOptions): LessonPost {

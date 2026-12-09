@@ -83,6 +83,8 @@
 | 75 | FIX-13 (branch `FIX-13-whatsapp-confirm`, PR #76, commit `de7109d`) | Codex (default model), on the second account (`~/.codex-work`; the first had no week left) | triaged: 3 accepted and fixed |
 | 76 | FIX-14 (branch `FIX-14-linkedin-alt-text`, PR #77, commit `a15fd32`) | Codex (default model), on the second account (`~/.codex-work`; the first had no week left) | triaged: 1 accepted and fixed |
 | 77 | FIX-15 (branch `FIX-15-task-restart`, PR #78, commit `8368d71`) | Codex (default model), on the second account (`~/.codex-work`; the first had no week left) | triaged: 5 accepted and fixed |
+| 78 | APR-13 (branch `APR-13-approval-a-minute-before`, PR #79, commit `6c0f401`) | Codex (default model), on the second account (`~/.codex-work`) | triaged: 5 accepted and fixed |
+| 79 | APR-13 re-review of the batch 78 fixes (PR #79, commit `c87adcd`) | Codex (default model), on the second account (`~/.codex-work`) | triaged: 2 accepted and fixed |
 
 <!-- One section per batch:
 
@@ -904,3 +906,20 @@ No findings. The reviewer checked the call to action's height (102 pixels) and t
 | RV77-03 | accepted and fixed | True: any command line holding the path matched, so `node -e … <root>\src\main.ts` or `main.ts.other.ts` would be stopped. A process now matches only when its first argument after node is exactly this folder's `src\main.ts`, as the task starts it. Test: such a node holding the port with /health ok is left running and the restart fails naming it (was stopped before) |
 | RV77-04 | accepted and fixed | True: `src/config.ts` takes `Number(text)` as a whole number from 1024 to 65535, so `004300`, `4300.0` and `4.3e3` run, while the scripts refused them. `Get-TenderSharePort` now reads the value as a number the same way (decimal, exponent, sign, and JavaScript's 0x, 0o, 0b). Test: twelve values compared with the program's own rule (failed before on four) |
 | RV77-05 | accepted and fixed | True: the tests only read the scripts' text. New tests run `task-restart.ps1` and `task-remove.ps1` on a fake program in a folder of its own, the task cmdlets replaced by functions, `Stop-ScheduledTask` leaving node running as the real one does: two restarts in a row each give a new process that answers /health and the old one is gone. With the node stop removed from `Stop-TenderShare` the restart fails (exit 1) instead of saying it runs, and the test fails |
+
+## Batch 78: APR-13, approval until a minute before the post's time
+
+| Finding | Verdict | What was done |
+|---|---|---|
+| RV78-01 | accepted and fixed | True: `firstTime` counted a feed time only, while a story alone closes two minutes before its own time, and a story held at the post's end closes two minutes before the end; the board offered and picked a time the save then refused. `firstTime(post, format)` now walks the minutes from now and takes the first that the save's own checks pass: the feed time and its story (a minute later or held at the end), or a story's own time. The board passes the target's format, and `story` for the "all platforms" form when only stories wait. Tests: a story alone at 10:13:40 gets 10:16 and 10:15 is refused; a post ending 10:15 with a story gets none and 10:15 is refused naming 10:13 |
+| RV78-02 | accepted and fixed | True: in the hour Cairo repeats (2026-10-29 23:00-23:59), the text `23:15` is read back as the first 23:15, already past, so the time offered in the second hour was refused. The same walk reads each minute back as the checks do, so in the second hour the first is 00:00. Test: the first 23:13 gives 23:15, the second gives 2026-10-30 00:00, and that time is taken |
+| RV78-03 | accepted and fixed | True, and older than the change: the minutes left were floored, so under a minute read "قفلت" while approval was open; with a 1-minute closing that is the whole last minute. `leftText(ms)` says "فاضل أقل من دقيقة" below a minute and "قفلت" only at the closing moment; the page's countdown runs the same function. Tests: the board at 09:58:30 for a 10:00 post, and the function's edges in the server and in the page's script |
+| RV78-04 | accepted and fixed | True: the first time was added to the hours only when it was today, so at 23:59 tomorrow's 00:01 was missing. It is offered whatever its day; the day list already holds tomorrow. Test: at 23:59, 00:01 is offered and the post's own 10:00 stays picked |
+| RV78-05 | accepted and fixed | True: the second request ran after every target was prepared again, so it was refused for having no passed time before the time was checked. The refused 10:14 now goes first, on the expired post, and the test checks the closing message, the revision and the states unchanged |
+
+## Batch 79: APR-13, re-review of the batch 78 fixes
+
+| Finding | Verdict | What was done |
+|---|---|---|
+| RV79-01 | accepted and fixed | True: `firstTime` held a feed time back for any story of the post, while the saves move only some: `setTime` the open, expired or failed story on its own platform, `setTimes` the open stories, `setTimesAgain` the stories of its plan. Near the post's end it gave none where the save took the time. `firstTime(post, save)` now takes which save the form makes (`TimeSave`: one target's time, every waiting platform's, or the passed ones') and counts only the stories that save moves; `setTime` and `firstTime` share `movingStory`. The board passes the form's save. Tests: stories taken off (a passed post and a waiting one ending 10:15 get 10:15, and it is taken), and Telegram with no story beside Facebook's story (10:15 for Telegram and taken, none for Facebook and refused) |
+| RV79-02 | accepted and fixed | True: no board test caught the form's format being dropped. Two board tests at 10:13:40 with the posts out: one story failed (its own form picks 10:16, 10:15 is refused, 10:16 is taken), and two stories failed (every form picks 10:16, and "all platforms" takes it). Checked: with the board passing the feed's save instead, both fail |
