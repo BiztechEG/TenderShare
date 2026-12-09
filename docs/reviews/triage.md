@@ -91,6 +91,9 @@
 | 83 | APR-12 (PR #82, commit `bce6579`) | Codex (default model), on the second account (`~/.codex-work`) | triaged: 4 accepted and fixed, 1 rejected |
 | 84 | PUB-10 (PR #83, commit `0ebeebd`) | Codex (default model), on the second account (`~/.codex-work`) | triaged: 3 accepted and fixed (RV84-01 in part) |
 | 85 | FIX-16 (PR #84, commit `34378ba`) | Codex (default model), on the second account (`~/.codex-work`) | triaged: 1 accepted and fixed |
+| 86 | Review fixes merged without a second review: FIX-13, FIX-14, FIX-15, APR-13, CNT-20, APR-11, APR-12, PUB-10, FIX-16 (`tools/review/logs/batch-86-unreviewed.diff`) | Codex (`gpt-6-luna`, one-off: the first account `~/.codex` has no `gpt-6-astra`; the second had 17% left) | no findings |
+| 87 | Review fixes merged without a second review: CNT-13, CNT-15, CNT-16, CNT-17 (after batch 67), CNT-18 (`tools/review/logs/batch-87-unreviewed.diff`) | Codex (`gpt-6-luna`, one-off: the first account `~/.codex` has no `gpt-6-astra`; the second had 17% left) | triaged: 1 rejected |
+| 88 | Review fixes merged without a second review: PUB-02, APR-10, FIX-08, FIX-11, FIX-12, SRC-10 (`tools/review/logs/batch-88-unreviewed.diff`) | Codex (`gpt-6-luna`, one-off: the first account `~/.codex` has no `gpt-6-astra`; the second had 17% left) | no findings |
 
 <!-- One section per batch:
 
@@ -982,3 +985,13 @@ Codex could not run Git in the worktree and read the files as they were, which m
 | RV85-01 | accepted and fixed | True: the order test compared the constants only, so taking `PARSE_TEST_LIMIT_MS` off the parse test or `timeout` off the spawn left it green. Each parse test now checks its own `task.timeout` is above PowerShell's limit, and the spawn goes through `runLimited`, which the killed-child test uses too, so a missing spawn limit fails that test. Checked by removing both links: "FIX-15: every script parses" failed with "expected 5000 to be greater than 30000", and the killed-child test failed (it hung until its child was stopped, since `spawnSync` blocks Vitest's own limit; that is why the spawn's limit is the one that matters) |
 
 Fixes in the working tree, not committed yet; `node tools/checks/run-checks.mjs` passes.
+
+## Batches 86 to 88: review fixes merged without a second review
+
+Scope, asked by the supervisor on 2026-12-09: for every card whose review is tied to a commit (batch 31 on), the changes between the reviewed commit (for CNT-17, batch 67's `636210a`; for APR-13 and APR-11, their re-review commits) and the card's merge on `main`, code and tests only, other cards' merges taken out. APR-10's fixes came from the reflog (`3bfd77d..1cd048d`), CNT-15's and CNT-16's from their PR heads on GitHub (`5b587f9..47b28f2`, `ea433a4..9bd7b43`). Not covered: batches before 31 and the working-tree batches (no commit to measure from), CNT-19 (nothing changed after its review), EXT-05, EXT-06 and SRC-09 (their reviewed commits are in the new site's repository).
+
+| Finding | Verdict | What was done |
+|---|---|---|
+| Batch 86 | no findings | Nothing to do |
+| RV87-01 | rejected | Step 10 (`post_designs`) got `post_id` in CNT-15's review fixes (`f48c350`), on the branch, before the merge (`076eebc`, 2026-12-05 13:15 Cairo). The live database applied step 10 at 13:32 the same day, from the merged code: its `post_designs` has `post_id` (16 rows, all with it). No other install exists (PM-03 not done), and only the branch's own test databases could have had step 10 without it. A step 13 would change nothing |
+| Batch 88 | no findings | Nothing to do |

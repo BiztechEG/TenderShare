@@ -1,0 +1,9 @@
+Batch 87 (normal): review fixes that were merged without a second review, cards CNT-13, CNT-15, CNT-16, CNT-17,
+CNT-18 (post content and designs). Each card's earlier batch and its triage are in docs/reviews/triage.md (batches
+55, 63, 65, 66-67, 70); the cards are in docs/board/cards/.
+Diff: tools/review/logs/batch-87-unreviewed.diff, one "### <card>" section per card: the changes between the
+reviewed commit (for CNT-17, the batch 67 commit 636210a) and the card's merge on main (code, tests, templates).
+Read the current files on main for context.
+Look for: a fix that does not do what its triage row says, or breaks another rule of the card; a number or date
+not taken from the API (ADR-003); a caption or design rule broken; a test that passes without the rule it names.
+Skip docs wording and anything a later card already changed on main. Never open .env. Run no builds or tests.

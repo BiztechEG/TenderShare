@@ -1,0 +1,9 @@
+Batch 86 (normal): review fixes that were merged without a second review, cards FIX-13, FIX-14, FIX-15, APR-13,
+CNT-20, APR-11, APR-12, PUB-10, FIX-16 (2026-12-08/09). Each card's earlier batch and its triage are in
+docs/reviews/triage.md (batches 75 to 85); the cards are in docs/board/cards/.
+Diff: tools/review/logs/batch-86-unreviewed.diff, one "### <card>" section per card: the changes between the
+reviewed commit and the card's merge on main (code and tests only). Read the current files on main for context.
+Look for: a fix that does not do what its triage row says, or breaks another rule of the card; a new bug in the
+fixed code (a wrong condition, a lost error, a state left behind, a time not in Africa/Cairo); a test that passes
+without the rule it names; the engine (src/engine/) importing outside its folder.
+Skip docs wording and anything a later card already changed on main. Never open .env. Run no builds or tests.
