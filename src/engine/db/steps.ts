@@ -116,5 +116,23 @@ export const ENGINE_SCHEMA: SchemaOwner = {
       // A post's alt text (CNT-14, ADR-053); empty for one made before it, which publishes as before.
       sql: 'ALTER TABLE posts ADD COLUMN alt_text TEXT;',
     },
+    {
+      step: 6,
+      name: 'alerts',
+      // Each alert to each admin chat, kept until Telegram takes it (APR-11, ADR-070): `waiting` to be sent, `sending`
+      // while a send is under way, `sent`, or `unknown` when Telegram may have it and it is never sent again by itself.
+      // happened_at and sent_at are ISO stamps.
+      sql: `CREATE TABLE alerts (
+        id INTEGER PRIMARY KEY,
+        chat_id TEXT NOT NULL,
+        text TEXT NOT NULL,
+        happened_at TEXT NOT NULL,
+        state TEXT NOT NULL CHECK (state IN ('waiting', 'sending', 'sent', 'unknown')),
+        tries INTEGER NOT NULL DEFAULT 0,
+        last_error TEXT,
+        sent_at TEXT
+      );
+      CREATE INDEX alerts_state ON alerts (state, chat_id, id);`,
+    },
   ],
 };

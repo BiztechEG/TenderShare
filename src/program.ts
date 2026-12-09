@@ -115,7 +115,8 @@ export async function startProgram(options: ProgramOptions): Promise<Program> {
     log.warn(`The kill switch is on (${why.join('; ')}): nothing is published until it is off`);
   }
   const actions = options.actions?.({ db, posts, log });
-  // Made before expiry so the start's alerts reach the admin's chats; it takes presses only once the board listens.
+  // Made before expiry so the start's alerts are kept for the admin's chats; it takes presses and sends them only once
+  // the board listens (RV81-02).
   if (telegram) bot = createApprovalBot({ ...telegram, db, posts, actions, log });
   // Expiry runs before the board and the bot take any action, then every minute (APR-03).
   const expire = () => {
@@ -160,9 +161,13 @@ export async function startProgram(options: ProgramOptions): Promise<Program> {
   if (bot) {
     const approvalBot = bot;
     approvalBot.start();
-    // Posts waiting for approval are sent now, then every minute: a new post, or a new revision of one (APR-02).
+    // Posts waiting for approval are sent now, then every minute: a new post, or a new revision of one (APR-02). The
+    // alerts Telegram did not take yet, kept over a restart, have their own job, so a slow one never holds the other (APR-11).
     void approvalBot.offer();
+    approvalBot.openAlerts();
+    void approvalBot.sendKept();
     scheduler.add({ name: BOT_JOB, pattern: '* * * * *', run: () => approvalBot.offer() });
+    scheduler.add({ name: ALERT_JOB, pattern: '* * * * *', run: () => approvalBot.sendKept() });
   }
   // What is due goes out every minute, and at start (PUB-01). A run is not waited for: its retries wait minutes
   // (PUB-06), and the next minute's run must not be skipped for them; a target being sent is not due again.
@@ -234,6 +239,8 @@ export const BACKUP_JOB = 'database-backup';
 export const PUBLISH_JOB = 'publish';
 /** The one-minute job that sends the bot's chats the posts waiting for approval (APR-02) */
 export const BOT_JOB = 'telegram-offer';
+/** The one-minute job that sends the bot's chats the alerts Telegram did not take yet (APR-11) */
+export const ALERT_JOB = 'telegram-alerts';
 
 /** The admin's alert for a target found `publishing` at start, with no link saved (PUB-06) */
 export function interruptedText({ post, target }: Interrupted): string {
