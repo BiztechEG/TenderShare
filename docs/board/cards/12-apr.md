@@ -252,7 +252,7 @@ Assumption: tried every minute, as the bot's approval messages are (`trying agai
 - 2026-12-09 [approved] The supervisor approved the card and its merge after review batches 81 and 82
 
 ## APR-12 · A reminder before a post's time
-> status: review | priority: P2 | layer: core | size: S | phase: 6 | depends: APR-03, APR-13
+> status: done | priority: P2 | layer: core | size: S | phase: 6 | depends: APR-03, APR-13
 
 From 2026-12-07 to 2026-12-09 (S21) the 09:00 digest passed its approval (08:30) three days running, and the 10:00
 post on two of them (post 38 twice on 2026-12-09); the admin gave them new times by hand. The posts are made at 07:01,
@@ -275,6 +275,7 @@ Assumption: 30 minutes and Telegram only (no board banner), not a setting.
 - 2026-12-09 [note] A reminder kept by APR-11 while the network is down goes when Telegram answers, even past the post's time, as "⚠️ تنبيه متأخر، حصل …"; the message names the time, so it reads right late
 - 2026-12-09 [done] `src/engine/schedule/reminders.ts` (new): `createReminders` keeps the moment of its last run (the program's start at first) and each run sends one message per time whose moment (30 minutes before) falls since then, for the targets still `prepared` of a kind that waits for its time whose approval has not closed; a story counts under its post's time. `src/program.ts`: `REMINDER_JOB` (`approval-reminder`) every minute, sending through `alert` (kept by APR-11 when the bot is on, the log when it is off). Docs: overview (Scheduler, watching it), README. Test: `npx vitest run test/reminders.test.ts test/program.test.ts` ("APR-12"); on the running program, a post waiting for 10:00 brings at 09:30 on Telegram "⚠️ البوستات دي ميعادها … 10:00 ولسه مستنية موافقتك، والموافقة بتقفل 09:59:" with its line, none if it was approved
 - 2026-12-09 [fix] Review batch 83 (4 accepted and fixed, 1 rejected): a story given its own time is reminded at its own time (RV83-01); the closing shown and the cut-off are the engine's own deadline per target, `posts.targetDeadline` (RV83-02); a failed read keeps the window and a failed send does not stop the others (RV83-03); a program test keeps the reminder while Telegram is down and sends it once after (RV83-05). A duplicate after the clock goes back and a restart is accepted (RV83-04). `run-checks` passes
+- 2026-12-09 [approved] the supervisor, in the session; merged as pull request #82 (squash)
 
 ## APR-13 · Approval until a minute before the post's time
 > status: done | priority: P1 | layer: core | size: S | phase: 6 | depends: APR-03
