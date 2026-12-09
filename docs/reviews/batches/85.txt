@@ -1,0 +1,8 @@
+Batch 85 (small): card FIX-16, the PowerShell parse test times out on a slow CI runner
+(card at the end of docs/board/cards/03-fix.md; same pattern as FIX-12's limits in test/program.test.ts).
+Diff: `git diff main...FIX-16-powershell-test-timeout` (commit 34378ba): test/task-scripts.test.ts only
+(POWERSHELL_LIMIT_MS, PARSE_TEST_LIMIT_MS, finished(), parseErrors(), three new FIX-16 tests).
+Look for: a parse error that would no longer fail the test (output lost, wrong stream, quoting of paths with
+spaces or quotes); a hung or failed PowerShell that passes or fails without its reason; the spawn's limit not below
+the test's; a test that passes without the rule it names; a temp folder left behind; another test's limit changed.
+Skip docs wording. Never open .env. Run no builds or tests.
