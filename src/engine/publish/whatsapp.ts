@@ -2,7 +2,7 @@ import path from 'node:path';
 import type { Locator, Page } from 'playwright';
 import { type Browser, checkImage, humanPause, pageOf, publishClick, screenshot, squeeze, waitEnabled } from './browser.ts';
 import type { Logger } from '../logger.ts';
-import { checkCaptionFits, MayHavePublished, NothingPublished, type Publisher } from './publisher.ts';
+import { checkCaptionFits, MayHavePublished, NothingPublished, PageDidNotOpen, type Publisher } from './publisher.ts';
 
 export const WHATSAPP_SITE = 'https://web.whatsapp.com/';
 
@@ -67,7 +67,8 @@ export const LOGIN_NOTE = 'واتساب ويب طلب ربط الجهاز (QR co
  *    the same and the image is still there;
  * 4. asks the kill switch, then clicks Send and waits until the update shows in the channel as delivered.
  * Nothing is public before Send, so a failure in steps 1 to 3 is NothingPublished; after it, MayHavePublished. Each
- * failure leaves a screenshot. Never retried (ADR-016). WhatsApp Web shows no link to an update (only a copy button,
+ * failure leaves a screenshot. Never retried (ADR-016), but when WhatsApp Web did not load at all, its reload
+ * included (PageDidNotOpen: tried once more, PUB-10, ADR-067). WhatsApp Web shows no link to an update (only a copy button,
  * which would overwrite the admin's clipboard), so WhatsApp Web's address stands in for it.
  */
 export function createWhatsAppPublisher({ browser, channel, screenshotDir, pause = humanPause, now = () => new Date(), log, ...options }: WhatsAppPublisherOptions): Publisher {
@@ -97,23 +98,38 @@ export function createWhatsAppPublisher({ browser, channel, screenshotDir, pause
           const channels = page.getByRole('button', { name: WHATSAPP_UI.channels, exact: true });
           const loaded = channels.or(page.getByText(WHATSAPP_UI.login)).first();
           const started = Date.now();
-          await page.goto(WHATSAPP_SITE, { waitUntil: 'domcontentloaded', timeout: waits.step });
+          const notOpen = (err: unknown) => new PageDidNotOpen(`ما اتنشرش على واتساب: واتساب ويب مافتحش: ${err instanceof Error ? err.message : String(err)}`);
+          const lang = async () => (await page.locator('html').getAttribute('lang', { timeout: waits.step }).catch(() => null)) ?? '';
+          const notEnglish = (got: string) => new NothingPublished(`لغة واتساب ويب "${got}"، والبرنامج بيقرا الصفحة بالإنجليزي: خلّي لغة واتساب ويب English من Settings ← General ← Language`);
+          try {
+            await page.goto(WHATSAPP_SITE, { waitUntil: 'domcontentloaded', timeout: waits.step });
+          } catch (err) {
+            throw notOpen(err);
+          }
           // WhatsApp Web can stay on its loading page. Nothing is sent before Send, so it is reloaded once (FIX-11, ADR-055).
           try {
             await loaded.waitFor({ timeout: waits.load });
           } catch {
+            // A page in another language opened, but its English names never show: that is no page that did not open,
+            // and no reload or retry helps it (RV84-01).
+            const got = await lang();
+            if (got && !/^en/i.test(got)) throw notEnglish(got);
             log?.warn(`Post ${post.id} on WhatsApp: WhatsApp Web had not loaded in ${secondsSince(started)} s; reloading it once`);
-            await page.reload({ waitUntil: 'domcontentloaded', timeout: waits.step });
+            try {
+              await page.reload({ waitUntil: 'domcontentloaded', timeout: waits.step });
+            } catch (err) {
+              throw notOpen(err);
+            }
             try {
               await loaded.waitFor({ timeout: waits.load });
             } catch {
-              throw new NothingPublished(`واتساب ويب فضل بيحمّل ${secondsSince(started)} ثانية ومافتحش، حتى بعد reload مرة: اديله ميعاد جديد من البورد`);
+              throw new PageDidNotOpen(`واتساب ويب فضل بيحمّل ${secondsSince(started)} ثانية ومافتحش، حتى بعد reload مرة`);
             }
           }
           log?.info(`Post ${post.id} on WhatsApp: WhatsApp Web loaded in ${secondsSince(started)} s`);
           if (await linkGone()) throw new NothingPublished(LOGIN_NOTE);
-          const lang = (await page.locator('html').getAttribute('lang')) ?? '';
-          if (!/^en/i.test(lang)) throw new NothingPublished(`لغة واتساب ويب "${lang}"، والبرنامج بيقرا الصفحة بالإنجليزي: خلّي لغة واتساب ويب English من Settings ← General ← Language`);
+          const got = await lang();
+          if (!/^en/i.test(got)) throw notEnglish(got);
 
           await pause();
           await channels.click({ timeout: waits.step });
@@ -158,6 +174,7 @@ export function createWhatsAppPublisher({ browser, channel, screenshotDir, pause
           await waitEnabled(sendButton, waits.step, 'Send');
         } catch (err) {
           const why = err instanceof Error ? err.message : String(err);
+          if (err instanceof PageDidNotOpen) throw new PageDidNotOpen(why, await shot());
           const message = err instanceof NothingPublished ? why : (await linkGone()) ? LOGIN_NOTE : `ما اتنشرش على واتساب: ${why}`;
           throw new NothingPublished(message, await shot());
         }

@@ -9,7 +9,10 @@ export interface Publisher {
    * went out; any other error means it may have (a timeout, a lost answer: ADR-016).
    */
   publish(claimed: Claimed, stillGo?: StillGo): Promise<string>;
-  /** A browser publisher (LinkedIn, WhatsApp): never retried, its first failure is final (ADR-016) */
+  /**
+   * A browser publisher (LinkedIn, WhatsApp): its first failure is final (ADR-016), but a PageDidNotOpen is tried once
+   * more (ADR-067)
+   */
   browser?: boolean;
 }
 
@@ -56,6 +59,17 @@ export class TooLate extends NothingPublished {
   }
 }
 
+/**
+ * A browser publisher's first page did not load (it timed out or failed) before anything was typed or clicked in it
+ * (PUB-10, ADR-067): nothing can have gone out, so it is tried once more
+ */
+export class PageDidNotOpen extends NothingPublished {
+  constructor(message: string, screenshot?: string) {
+    super(message, screenshot);
+    this.name = 'PageDidNotOpen';
+  }
+}
+
 /** A browser publisher stopped after the step that makes the post public: it may have gone out (ADR-016, PUB-04) */
 export class MayHavePublished extends Error {
   /** The picture of the page when it stopped, a file path */
@@ -81,6 +95,9 @@ export function notSentCode(err: unknown): string | undefined {
 /** The waits before an API publisher's two retries (PUB-06, ADR-033): one minute, then five */
 export const RETRY_WAITS_MS: readonly number[] = [60_000, 300_000];
 
+/** The wait before a browser publisher's one retry, when its page did not open (PUB-10, ADR-067): five minutes */
+export const BROWSER_RETRY_WAIT_MS = 300_000;
+
 export interface PublishingOptions {
   posts: Posts;
   /** The platforms that can be published to now; a due target of another platform waits */
@@ -90,6 +107,8 @@ export interface PublishingOptions {
   alert: (text: string) => void;
   /** The wait before each retry; RETRY_WAITS_MS by default, its length the number of retries */
   retryWaits?: readonly number[];
+  /** The wait before a browser publisher's retry when its page did not open; BROWSER_RETRY_WAIT_MS by default */
+  browserRetryWait?: number;
 }
 
 export interface Publishing {
@@ -107,11 +126,12 @@ export interface Publishing {
  * one transaction, ADR-016) and sent; its answer is saved at once. An API publisher's target the platform refused
  * (nothing published) is tried twice more after a wait, each time only if the kill switch is still off; then it is
  * `failed`. One that may have gone out is `unknown` at once and never sent again by itself. A browser publisher's
- * failure is final. The admin is told of every failed and unknown target. An answer the database could not take
+ * failure is final, but when its page did not open it is tried once more after 5 minutes, through the same checks
+ * (PUB-10, ADR-067). The admin is told of every failed and unknown target. An answer the database could not take
  * (busy, say) is kept and saved again at the next run; the target is never sent again for it (RV29-01). Kept in
  * memory only: after a restart such a target is found in `publishing` and becomes unknown (`posts.interrupted`).
  */
-export function createPublishing({ posts, publishers, log, alert, retryWaits = RETRY_WAITS_MS }: PublishingOptions): Publishing {
+export function createPublishing({ posts, publishers, log, alert, retryWaits = RETRY_WAITS_MS, browserRetryWait = BROWSER_RETRY_WAIT_MS }: PublishingOptions): Publishing {
   const unsaved = new Map<number, Outcome>();
   const going = new Set<Promise<void>>();
   const waits = new Set<() => void>();
@@ -151,7 +171,13 @@ export function createPublishing({ posts, publishers, log, alert, retryWaits = R
     const { post, target } = claimed;
     const where = `البوست ${post.id} على ${targetName(target)} (ميعاده ${target.at.replace('T', ' ')})`;
     const on = target.format === 'story' ? `${target.platform} story` : target.platform;
-    const retries = publisher.browser ? [] : retryWaits;
+    /** The wait before the next attempt after this error, or undefined for none */
+    const waitAfter = (err: unknown, attempt: number): number | undefined => {
+      // Too late now is too late for a retry too (RV58-02).
+      if (err instanceof TooLate) return undefined;
+      if (publisher.browser) return err instanceof PageDidNotOpen && attempt === 1 ? browserRetryWait : undefined;
+      return retryWaits[attempt - 1];
+    };
     for (let attempt = 1; ; attempt++) {
       let link: string;
       try {
@@ -163,8 +189,11 @@ export function createPublishing({ posts, publishers, log, alert, retryWaits = R
         }
         const why = err instanceof Error ? err.message : String(err);
         const nothing = err instanceof NothingPublished;
-        // Too late now is too late for a retry too (RV58-02).
-        const next = err instanceof TooLate ? undefined : retries[attempt - 1];
+        // A browser publisher's page, kept on the target and named in the alert however it ends (RV84-02).
+        const screenshot = err instanceof NothingPublished || err instanceof MayHavePublished ? err.screenshot : undefined;
+        const shot = screenshot ? { screenshot } : {};
+        const picture = screenshot ? pictureOf({ state: 'failed', error: why, screenshot }) : '';
+        const next = waitAfter(err, attempt);
         if (nothing && next !== undefined) {
           log.error(`Post ${post.id} on ${on} was not published (attempt ${attempt}), trying again in ${Math.round(next / 1000)} s: ${why}`);
           // A database error here would leave the target `publishing`: it is saved failed instead, nothing having
@@ -179,7 +208,7 @@ export function createPublishing({ posts, publishers, log, alert, retryWaits = R
           } catch (dbErr) {
             const dbWhy = dbErr instanceof Error ? dbErr.message : String(dbErr);
             log.error(`Post ${post.id} on ${on}: its retry could not be recorded: ${dbWhy}`);
-            if (save(target.id, { state: 'failed', error: why }, where)) tell(`${where} ماتنشرش: ${why}. المحاولة التالية ماتعملتش (${dbWhy}): اديله ميعاد جديد من البورد لو عايزه يتبعت تاني`);
+            if (save(target.id, { state: 'failed', error: why, ...shot }, where)) tell(`${where} ماتنشرش: ${why}. المحاولة التالية ماتعملتش (${dbWhy}): اديله ميعاد جديد من البورد لو عايزه يتبعت تاني${picture}`);
             return;
           }
           if (decision === 'stopped') {
@@ -193,22 +222,20 @@ export function createPublishing({ posts, publishers, log, alert, retryWaits = R
           }
           if (decision === 'late') {
             // Not sent past the post's end or the missed hour (PUB-07, RV30-02): it failed with its last reason.
-            if (!save(target.id, { state: 'failed', error: why }, where)) return;
+            if (!save(target.id, { state: 'failed', error: why, ...shot }, where)) return;
             log.error(`Post ${post.id} on ${on} was not published, and its time ran out before a retry: ${why}`);
-            tell(`${where} ماتنشرش${attempt > 1 ? ` بعد ${attempt} محاولات` : ''}، ووقته خلص قبل المحاولة التالية: ${why}. اديله ميعاد جديد من البورد لو عايزه يتبعت تاني`);
+            tell(`${where} ماتنشرش${attempt > 1 ? ` بعد ${attempt} محاولات` : ''}، ووقته خلص قبل المحاولة التالية: ${why}. اديله ميعاد جديد من البورد لو عايزه يتبعت تاني${picture}`);
             return;
           }
           continue;
         }
-        const screenshot = err instanceof NothingPublished || err instanceof MayHavePublished ? err.screenshot : undefined;
-        if (!save(target.id, { state: nothing ? 'failed' : 'unknown', error: why, ...(screenshot ? { screenshot } : {}) }, where)) return;
+        if (!save(target.id, { state: nothing ? 'failed' : 'unknown', error: why, ...shot }, where)) return;
         log.error(`Post ${post.id} on ${on} ${nothing ? 'was not published' : 'may or may not have been published'} (attempt ${attempt}): ${why}`);
         const tries = attempt > 1 ? ` بعد ${attempt} محاولات` : '';
-        const picture = screenshot ? pictureOf({ state: 'failed', error: why, screenshot }) : '';
         tell(
           (nothing
             ? `${where} ماتنشرش${tries}: ${why}. اديله ميعاد جديد من البورد لو عايزه يتبعت تاني`
-            : `${where} مش معروف اتنشر ولا لأ (${why}): بص على ${targetName(target)}، ولو لقيته سجّل لينكه في البورد. مش هيتبعت تاني لوحده`) + picture,
+            : `${where} مش معروف اتنشر ولا لأ${attempt > 1 ? ` في المحاولة رقم ${attempt}` : ''} (${why}): بص على ${targetName(target)}، ولو لقيته سجّل لينكه في البورد. مش هيتبعت تاني لوحده`) + picture,
         );
         return;
       }

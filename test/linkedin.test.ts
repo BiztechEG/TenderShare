@@ -8,7 +8,7 @@ import { createBrowser } from '../src/engine/publish/browser.ts';
 import { CAPTION_LIMITS } from '../src/engine/caption-limits.ts';
 import { createLinkedInPublisher } from '../src/engine/publish/linkedin.ts';
 import { ALT_TEXT_MAX } from '../src/tenders/content/caption.ts';
-import { KillSwitchOn, MayHavePublished, NothingPublished } from '../src/engine/publish/publisher.ts';
+import { KillSwitchOn, MayHavePublished, NothingPublished, PageDidNotOpen } from '../src/engine/publish/publisher.ts';
 import { postsDb, ready, TEST_KINDS, withCaptions } from './fixtures/posts.ts';
 
 const PAGE = '145502081';
@@ -49,6 +49,8 @@ interface Site {
   oldPostLink?: boolean;
   /** The image editor's alt text (CNT-14): none, a panel whose Add does nothing, one whose field has another name (RV59-01), or one whose Add keeps it late (RV76-01) */
   altText?: 'none' | 'stuck' | 'unknown-field' | 'late';
+  /** How many loads of the admin page fail, as on 2026-12-09 with the network back but slow (PUB-10) */
+  pageFails?: number;
 }
 
 /**
@@ -150,6 +152,7 @@ document.getElementById('start').onclick = () => {
 };
 </script></body></html>`;
 
+  let failed = 0;
   const handle = async (route: Route) => {
     const url = new URL(route.request().url());
     if (url.pathname === '/__uncovered') {
@@ -161,6 +164,10 @@ document.getElementById('start').onclick = () => {
       return route.fulfill({ status: 204 });
     }
     if (url.pathname === `/company/${PAGE}/admin/page-posts/published/`) {
+      if (failed < (site.pageFails ?? 0)) {
+        failed++;
+        return route.abort('timedout');
+      }
       // LinkedIn sends a logged-out browser to its login page.
       if (site.loggedOut) return route.fulfill({ contentType: 'text/html; charset=utf-8', body: '<script>location.replace("https://www.linkedin.com/login?session_redirect=x")</script>' });
       return route.fulfill({ contentType: 'text/html; charset=utf-8', body: adminHtml() });
@@ -406,5 +413,28 @@ describe('CNT-14 the LinkedIn image alt text (ADR-053)', { timeout: 30_000 }, ()
     expect(squeeze(site.posted[0]!.text)).toBe(squeeze(CAPTION));
     expect(errors).toHaveLength(1);
     expect(errors[0]).toMatch(/^Post \d+ on LinkedIn: its image went without its alt text/);
+  });
+});
+
+describe('PUB-10 the LinkedIn admin page that did not open (ADR-067)', { timeout: 30_000 }, () => {
+  it('PUB-10: an admin page that does not load is PageDidNotOpen, with a screenshot, and nothing typed or posted', async () => {
+    const site = fakeLinkedIn({ pageFails: 1 });
+    const err = await failure(publisher(site.browser).publisher.publish(claimed(), () => true));
+    expect(err).toBeInstanceOf(PageDidNotOpen);
+    expect(err.message).toMatch(/^ما اتنشرش على لينكدإن: صفحة البوستات مافتحتش: /);
+    expect(existsSync((err as PageDidNotOpen).screenshot!)).toBe(true);
+    expect(site.posted).toEqual([]);
+    // The next attempt finds the page and posts.
+    expect(await publisher(site.browser).publisher.publish(claimed(), () => true)).toMatch(/^https:\/\/www\.linkedin\.com\/feed\/update\//);
+    expect(site.posted).toHaveLength(1);
+  });
+
+  it('PUB-10: a page that opened and then failed is not PageDidNotOpen: the login page, a missing media button', async () => {
+    const login = await failure(publisher(fakeLinkedIn({ loggedOut: true }).browser).publisher.publish(claimed(), () => true));
+    expect(login).toBeInstanceOf(NothingPublished);
+    expect(login).not.toBeInstanceOf(PageDidNotOpen);
+    const noMedia = await failure(publisher(fakeLinkedIn({ noMedia: true }).browser).publisher.publish(claimed(), () => true));
+    expect(noMedia).toBeInstanceOf(NothingPublished);
+    expect(noMedia).not.toBeInstanceOf(PageDidNotOpen);
   });
 });

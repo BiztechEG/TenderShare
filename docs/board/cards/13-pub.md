@@ -188,19 +188,27 @@ admin or content admin role on the page.
 - 2026-11-29 [blocked] Waits on LinkedIn's answer to the supervisor's request for the Community Management API
 
 ## PUB-10 · A browser publisher retries once when its page did not open
-> status: todo | priority: P2 | layer: core | size: S | phase: 6 | depends: PUB-04, PUB-05
+> status: done | priority: P2 | layer: core | size: S | phase: 6 | depends: PUB-04, PUB-05
 
 On 2026-12-09 at 11:32 (S21), with the network back but slow, the archive post (42) failed on LinkedIn and WhatsApp
 with `page.goto: Timeout 30000ms exceeded`, on the first page (`src/engine/publish/linkedin.ts`,
 `src/engine/publish/whatsapp.ts`); ADR-016 gives browser publishers no retry. Nothing had been typed, so nothing could
 have gone out. ADR-067 allows one retry for that case only.
 
-- [ ] A browser publisher tells "the page did not open" (the first page's load timed out or failed, nothing typed) apart from any other failure
-- [ ] That case tries once more 5 minutes later, through the publishing run's retries (ADR-033), the kill switch and the platform's switch checked again before it
-- [ ] The retry is dropped, and the target fails as today, when the post's time ran out meanwhile (TooLate)
-- [ ] Any failure after the page opened keeps ADR-016's rule: no retry, a screenshot and an alert; an unknown result stays `unknown`
-- [ ] The log and the alert say which attempt failed
-- [ ] Tests (names start "PUB-10"): the page not opening then opening, not opening twice, a failure after typing (no retry), the kill switch on before the retry
+- [x] A browser publisher tells "the page did not open" (the first page's load timed out or failed, nothing typed) apart from any other failure
+- [x] That case tries once more 5 minutes later, through the publishing run's retries (ADR-033), the kill switch and the platform's switch checked again before it
+- [x] The retry is dropped, and the target fails as today, when the post's time ran out meanwhile (TooLate)
+- [x] Any failure after the page opened keeps ADR-016's rule: no retry, a screenshot and an alert; an unknown result stays `unknown`
+- [x] The log and the alert say which attempt failed
+- [x] Tests (names start "PUB-10"): the page not opening then opening, not opening twice, a failure after typing (no retry), the kill switch on before the retry
 
 #### Log
 - 2026-12-09 [created] The supervisor's choice (S21): one retry when the page itself did not open (ADR-067)
+- 2026-12-09 [start] Branch `PUB-10-browser-retry` in the worktree `../TenderShare-PUB-10`. The publishers throw `PageDidNotOpen` (a NothingPublished) when their first page's load fails; the publishing run gives that case, on a browser publisher, one retry 5 minutes later through `posts.retry`
+- 2026-12-09 [done] `PageDidNotOpen` (a `NothingPublished`) in `src/engine/publish/publisher.ts`, thrown by `linkedin.ts` when the admin posts page's `goto` fails and by `whatsapp.ts` when WhatsApp Web's `goto` or its reload fails or it is still loading after the reload, each with its screenshot. The publishing run waits `BROWSER_RETRY_WAIT_MS` (5 minutes) after that error on a browser publisher's first attempt only, then goes through the same `posts.retry` (kill switch, platform switch, post's time; `TooLate` gets no retry); any other browser failure stays final, `MayHavePublished` stays `unknown`, and the unknown alert names the attempt ("في المحاولة رقم 2"). Docs: README, `docs/architecture/overview.md`. Tests: `test/retries.test.ts`, `test/linkedin.test.ts`, `test/whatsapp.test.ts` (15 "PUB-10" tests; the FIX-11 stuck-after-reload test now expects `PageDidNotOpen`). How to test: `npx vitest run -t "PUB-10"`; `node tools/checks/run-checks.mjs` passes
+- 2026-12-09 [note] PR #83, batch 84 (Codex): 3 findings, all accepted and fixed (RV84-01 in part), triage in `docs/reviews/triage.md`
+- 2026-12-09 [fix] RV84-01: WhatsApp Web in another language fails at once with the language note, not reloaded or retried as a page that did not open
+- 2026-12-09 [fix] RV84-02: the screenshot stays on the failed target and in the alert when the retry is not made (time ran out, or the database could not record it)
+- 2026-12-09 [fix] RV84-03: a test checks the 5-minute default wait with fake timers
+
+- 2026-12-09 [approved] The supervisor approved PUB-10 and asked to merge PR #83
