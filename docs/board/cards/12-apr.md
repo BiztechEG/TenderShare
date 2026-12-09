@@ -223,7 +223,7 @@ Assumption: the board only; the Telegram bot does not offer new times today and 
 - 2026-12-04 [approved] the supervisor, in the session; merged as pull request #60 (squash)
 
 ## APR-11 · Alerts kept until Telegram answers
-> status: review | priority: P2 | layer: core | size: M | phase: 6 | depends: APR-02
+> status: done | priority: P2 | layer: core | size: M | phase: 6 | depends: APR-02
 
 On 2026-12-09 (S21) the Wi-Fi was down from about 08:00 to 11:30: nine alerts (seven "ماتوافقش عليه" at 09:30, two
 earlier) logged "an alert could not be sent to chat …" and were lost, two more on 2026-12-06. The bot's `alert` tries
@@ -249,6 +249,7 @@ Assumption: tried every minute, as the bot's approval messages are (`trying agai
 - 2026-12-09 [fix] RV81-01, RV81-03, RV81-04: a `waiting` that could not be written is written at the next round; the single send for an alert that could not be kept waits in turn and the stop waits for it; a failing chat is logged once until a send works
 - 2026-12-09 [note] Review batch 82 (Codex, re-review of the batch 81 fixes): 4 findings, all accepted and fixed
 - 2026-12-09 [fix] RV82-01 to RV82-04: unmarked rows are written at the stop too and hold only their own chat; an alert that could not be kept waits for `openAlerts()`; tests for the claim taken by another program, logging again after a success, and `openAlerts()` twice or after the stop
+- 2026-12-09 [approved] The supervisor approved the card and its merge after review batches 81 and 82
 
 ## APR-12 · A reminder before a post's time
 > status: todo | priority: P2 | layer: core | size: S | phase: 6 | depends: APR-03, APR-13
