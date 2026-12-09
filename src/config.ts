@@ -15,7 +15,12 @@ export type ImageMode = (typeof IMAGE_MODES)[number];
 export const CAPTION_MODES = ['ai', 'template'] as const;
 export type CaptionMode = (typeof CAPTION_MODES)[number];
 /** A platform's public link and account name, for the line asking readers to follow it (CNT-11); null when not set */
-export type Follow = Record<Platform, { url: string | null; name: string | null }>;
+/**
+ * Each platform's public link and account name (CNT-11), and the page listing them all (`hub`, CNT-20): set, it is the
+ * whole line on every platform but Instagram, whose captions' links do not open.
+ */
+export type FollowAccounts = Record<Platform, { url: string | null; name: string | null }>;
+export type Follow = FollowAccounts & { hub?: string };
 
 /** OpenAI's image quality (ADR-026) */
 export const IMAGE_QUALITIES = ['low', 'medium', 'high', 'auto'] as const;
@@ -95,7 +100,8 @@ export interface Config {
   captions: { apiKey: string; model: string; perDay: number } | null;
   /**
    * Each platform's public link (`FOLLOW_<PLATFORM>`) and account name (`FOLLOW_NAME_<PLATFORM>`), named in every
-   * caption of the other platforms (CNT-11); Instagram's captions take the names, since their links do not open.
+   * caption of the other platforms (CNT-11); Instagram's captions take the names, since their links do not open. With
+   * `FOLLOW_HUB` (CNT-20), the other platforms' captions take that one link instead.
    */
   follow: Follow;
 }
@@ -310,14 +316,17 @@ export function loadConfig(env: Env, rootDir: string): Config {
   }
   const backupKeep = wholeNumber('BACKUP_KEEP', 14, 1, 365);
 
-  const follow = Object.fromEntries(
+  const follow: Follow = Object.fromEntries(
     PLATFORMS.map((p) => {
       const name = `FOLLOW_${p.toUpperCase()}`;
       const url = value(name) ?? null;
       if (url !== null && !isHttpUrl(url)) problems.push(`${name} must be a whole http:// or https:// address, got "${url}"`);
       return [p, { url, name: value(`FOLLOW_NAME_${p.toUpperCase()}`) ?? null }];
     }),
-  ) as Follow;
+  ) as FollowAccounts;
+  const hub = value('FOLLOW_HUB');
+  if (hub !== undefined && !isHttpUrl(hub)) problems.push(`FOLLOW_HUB must be a whole http:// or https:// address, got "${hub}"`);
+  else if (hub !== undefined) follow.hub = hub;
 
   if (problems.length > 0) throw new ConfigError(problems);
 
