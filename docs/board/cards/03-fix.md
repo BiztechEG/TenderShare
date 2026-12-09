@@ -360,3 +360,23 @@ before PowerShell has parsed anything. Each failure costs a CI rerun before a me
 - 2026-12-09 [done] Cause confirmed: the parse takes 0.3 s alone, 0.67 s in the full suite and 7.8 s under 24 busy loops (failed at 5 s). PowerShell now runs with `spawnSync` and its own 30 s limit, under the test's 40 s, and a kill names the limit; new tests: a broken script is still reported, the limits stay in order, a killed child fails with its reason. RV77-04's PowerShell call keeps the default limit (the card raises no other test's). Files: `test/task-scripts.test.ts`. Test: `npx vitest run test/task-scripts.test.ts` (passed at 5.1 s under 24 busy loops), `node tools/checks/run-checks.mjs`
 - 2026-12-09 [fix] RV85-01: each parse test checks its own limit and PowerShell runs through `runLimited`, which the killed-child test also uses, so removing either limit fails a test (checked by removing both)
 - 2026-12-09 [approved] The supervisor approved the merge of PR #84 once its CI passes
+
+## FIX-17 · Any test can time out at Vitest's default 5 s on a slow CI runner
+> status: todo | priority: P2 | layer: infra | size: S | phase: 6 | depends: FIX-16
+
+On 2026-12-09 `main`'s CI on `f5a3842` (a hand-off commit that changed only `NEXT.md` and `docs/history/`) failed on
+one test of 1241: "a time whose approval closes while the images are made is dropped then; the rest of the day is
+kept (RV20-02)" (`test/day-posts.test.ts:449`) timed out at 5000 ms (run 48371694717). The same code passed on
+`382640b` minutes before, and the test takes 75 ms locally: it has no real timer or wait (a fake clock and renderer).
+In the same run the PowerShell tests of `test/task-scripts.test.ts` took 69 s, so the runner was starved. FIX-12 and
+FIX-16 raised the limit of the tests that spawn a process, one at a time; this is the third timeout from load, now in a
+test that spawns nothing, so fixing tests one by one does not end it.
+
+- [ ] The cause is confirmed (the test's time measured alone and under load, as FIX-12 and FIX-16 did)
+- [ ] Vitest's default limit (`testTimeout` in `vitest.config.ts`) is raised to a value a starved runner stays under, with the reason in a comment; the tests that set their own limit (FIX-12, FIX-16) keep them in order (each spawn's limit under its test's)
+- [ ] A test that really hangs still fails, with Vitest's timeout naming it
+- [ ] `run-checks.mjs` passes locally, and the PR's CI passes
+
+#### Log
+- 2026-12-09 [created] Found after the hand-off `f5a3842`: RV20-02 in `test/day-posts.test.ts` timed out at 5 s on `main`'s CI (run 48371694717) with code that had just passed; the supervisor asked for a rerun and this card
+- 2026-12-09 [note] The rerun (run 48371694717, attempt 2) failed again at 5 s on another test of the same file that spawns nothing: "CNT-09 generated images in the day posts > spends no image on a tender whose post cannot show its text"; `npm test` took 225 s both times (about 160 s on earlier green runs) and `test/task-scripts.test.ts` 88 s, so `main`'s CI stays red until this card is done
