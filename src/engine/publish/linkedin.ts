@@ -1,6 +1,6 @@
 import type { Page } from 'playwright';
 import { type Browser, checkImage, humanPause, pageOf, publishClick, screenshot, squeeze, waitEnabled } from './browser.ts';
-import { checkCaptionFits, MayHavePublished, NothingPublished, type Publisher } from './publisher.ts';
+import { checkCaptionFits, MayHavePublished, NothingPublished, PageDidNotOpen, type Publisher } from './publisher.ts';
 
 export const LINKEDIN_SITE = 'https://www.linkedin.com';
 
@@ -71,7 +71,8 @@ export const LOGIN_NOTE = 'لينكدإن طلب تسجيل الدخول (أو �
  * 4. asks the kill switch, then clicks Post and waits for the composer to close;
  * 5. reads the post's link from the "View post" notice, or the page's newest post.
  * Nothing is public before Post, so a failure in steps 1 to 3 is NothingPublished; after it, MayHavePublished. Each
- * failure leaves a screenshot. Never retried (ADR-016).
+ * failure leaves a screenshot. Never retried (ADR-016), but when the admin posts page did not load at all
+ * (PageDidNotOpen: tried once more, PUB-10, ADR-067).
  */
 export function createLinkedInPublisher({ browser, pageId, screenshotDir, pause = humanPause, now = () => new Date(), log, ...options }: LinkedInPublisherOptions): Publisher {
   const waits = { ...LINKEDIN_WAITS, ...options.waits };
@@ -93,7 +94,11 @@ export function createLinkedInPublisher({ browser, pageId, screenshotDir, pause 
         const postButton = composer.getByRole('button', { name: LINKEDIN_UI.post, exact: true });
 
         try {
-          await page.goto(adminPosts, { waitUntil: 'domcontentloaded', timeout: waits.step });
+          try {
+            await page.goto(adminPosts, { waitUntil: 'domcontentloaded', timeout: waits.step });
+          } catch (err) {
+            throw new PageDidNotOpen(`ما اتنشرش على لينكدإن: صفحة البوستات مافتحتش: ${err instanceof Error ? err.message : String(err)}`);
+          }
           if (!onAdmin()) throw new NothingPublished(LOGIN_NOTE);
           const lang = (await page.locator('html').getAttribute('lang')) ?? '';
           if (!/^en/i.test(lang)) throw new NothingPublished(`لغة لينكدإن في الحساب ده "${lang}"، والبرنامج بيقرا الصفحة بالإنجليزي: خليها English من Settings ← Account preferences ← Language`);
@@ -131,6 +136,7 @@ export function createLinkedInPublisher({ browser, pageId, screenshotDir, pause 
           await waitEnabled(postButton, waits.step, 'Post');
         } catch (err) {
           const why = err instanceof Error ? err.message : String(err);
+          if (err instanceof PageDidNotOpen) throw new PageDidNotOpen(why, await shot());
           const message = err instanceof NothingPublished ? why : !onAdmin() ? LOGIN_NOTE : `ما اتنشرش على لينكدإن: ${why}`;
           throw new NothingPublished(message, await shot());
         }

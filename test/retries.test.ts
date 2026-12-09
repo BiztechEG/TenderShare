@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { buildBoardServer } from '../src/engine/board/server.ts';
 import type { Platform } from '../src/engine/platforms.ts';
 import { type Claimed, createPosts, INTERRUPTED_NOTE, type Posts } from '../src/engine/posts/posts.ts';
-import { createPublishing, NothingPublished, type Publisher } from '../src/engine/publish/publisher.ts';
+import { BROWSER_RETRY_WAIT_MS, createPublishing, MayHavePublished, NothingPublished, PageDidNotOpen, type Publisher } from '../src/engine/publish/publisher.ts';
 import { interruptedText } from '../src/program.ts';
 import { postsDb, ready, TEST_KINDS } from './fixtures/posts.ts';
 
@@ -17,7 +17,7 @@ afterEach(async () => {
  */
 function setup(
   answer: (attempt: number, claimed: Claimed, during: { setClock: (to: string) => void; posts: Posts }) => string | Error,
-  options: { waits?: readonly number[]; browser?: boolean } = {},
+  options: { waits?: readonly number[]; browser?: boolean; browserWait?: number } = {},
 ) {
   const db = postsDb();
   let clock = new Date('2026-11-27T08:00');
@@ -27,6 +27,7 @@ function setup(
   clock = new Date('2026-11-27T10:00');
   const sent: number[] = [];
   const alerts: string[] = [];
+  const lines: string[] = [];
   const publisher: Publisher = {
     publish: async (claimed) => {
       sent.push(claimed.post.id);
@@ -39,16 +40,112 @@ function setup(
   const publishing = createPublishing({
     posts,
     publishers: { telegram: publisher },
-    log: { info: () => {}, error: () => {} },
+    log: { info: (text) => lines.push(text), error: (text) => lines.push(text) },
     alert: (text) => alerts.push(text),
     retryWaits: options.waits ?? [0, 0],
+    browserRetryWait: options.browserWait ?? 0,
   });
   const target = (platform: Platform = 'telegram') => posts.get(id)!.targets.find((t) => t.platform === platform)!;
   const events = (action: string) => db.prepare('SELECT detail FROM events WHERE target_id = ? AND action = ? ORDER BY id').all(target().id, action) as { detail: string | null }[];
   const attempts = () => (db.prepare('SELECT attempts FROM post_targets WHERE id = ?').get(target().id) as { attempts: number }).attempts;
-  return { db, posts, id, publishing, sent, alerts, target, events, attempts, setClock: (to: string) => (clock = new Date(to)) };
+  return { db, posts, id, publishing, sent, alerts, lines, target, events, attempts, setClock: (to: string) => (clock = new Date(to)) };
 }
 const refused = () => new NothingPublished('تليجرام مش بيرد (ECONNREFUSED)');
+const notOpen = () => new PageDidNotOpen('ما اتنشرش على لينكدإن: صفحة البوستات مافتحتش: page.goto: Timeout 30000ms exceeded', 'shot.png');
+const NOT_OPEN = 'ما اتنشرش على لينكدإن: صفحة البوستات مافتحتش: page.goto: Timeout 30000ms exceeded';
+const WHERE = 'البوست 1 على تليجرام (ميعاده 2026-11-27 10:00)';
+
+describe('PUB-10 a browser publisher whose page did not open tries once more (ADR-067)', () => {
+  it('PUB-10: the page not opening, then opening: published at the second attempt, the admin not told', async () => {
+    const { publishing, sent, alerts, lines, target, events, attempts } = setup((attempt) => (attempt === 1 ? notOpen() : 'https://www.linkedin.com/feed/update/urn:li:share:1/'), { browser: true });
+    await publishing.run();
+    expect(sent).toEqual([1, 1]);
+    expect(target()).toMatchObject({ state: 'published', externalId: 'https://www.linkedin.com/feed/update/urn:li:share:1/' });
+    expect(attempts()).toBe(2);
+    expect(events('retrying')).toEqual([{ detail: JSON.stringify({ attempt: 2, error: NOT_OPEN }) }]);
+    expect(alerts).toEqual([]);
+    expect(lines).toEqual([`Post 1 on telegram was not published (attempt 1), trying again in 0 s: ${NOT_OPEN}`, 'Post 1 published on telegram (attempt 2): https://www.linkedin.com/feed/update/urn:li:share:1/']);
+  });
+
+  it('PUB-10: not opening twice: failed after 2 attempts, never a third, the alert says so with its screenshot', async () => {
+    const { publishing, sent, alerts, lines, target } = setup(() => notOpen(), { browser: true });
+    await publishing.run();
+    expect(sent).toEqual([1, 1]);
+    expect(target()).toMatchObject({ state: 'failed', lastError: NOT_OPEN });
+    expect(alerts).toEqual([`${WHERE} ماتنشرش بعد 2 محاولات: ${NOT_OPEN}. اديله ميعاد جديد من البورد لو عايزه يتبعت تاني\nصورة الصفحة ساعتها: shot.png`]);
+    expect(lines.at(-1)).toBe(`Post 1 on telegram was not published (attempt 2): ${NOT_OPEN}`);
+    await publishing.run();
+    expect(sent).toHaveLength(2);
+  });
+
+  it('PUB-10: a failure after the page opened is never retried: failed, or unknown when it may have gone out', async () => {
+    const typed = setup(() => new NothingPublished('ما اتنشرش على لينكدإن: الكابشن اللي اتكتب في لينكدإن مش زي الكابشن المعتمد', 'shot.png'), { browser: true });
+    await typed.publishing.run();
+    expect(typed.sent).toHaveLength(1);
+    expect(typed.target().state).toBe('failed');
+    expect(typed.events('retrying')).toEqual([]);
+    const clicked = setup(() => new MayHavePublished('لينكدإن ماأكدش النشر بعد زرار Post: Timeout', 'shot.png'), { browser: true });
+    await clicked.publishing.run();
+    expect(clicked.sent).toHaveLength(1);
+    expect(clicked.target().state).toBe('unknown');
+  });
+
+  it('PUB-10: a failure after the retry\'s page opened stays unknown, and the alert names the second attempt', async () => {
+    const { publishing, sent, alerts, target } = setup((attempt) => (attempt === 1 ? notOpen() : new MayHavePublished('لينكدإن ماأكدش النشر بعد زرار Post: Timeout')), { browser: true });
+    await publishing.run();
+    expect(sent).toHaveLength(2);
+    expect(target().state).toBe('unknown');
+    expect(alerts).toEqual([expect.stringMatching(/^البوست 1 على تليجرام \(ميعاده 2026-11-27 10:00\) مش معروف اتنشر ولا لأ في المحاولة رقم 2 \(/)]);
+  });
+
+  it('PUB-10: the kill switch on before the retry drops it: approved again, nothing more sent, the admin not told', async () => {
+    let switchOn: () => void = () => {};
+    const { posts, publishing, sent, target, events, alerts } = setup((attempt) => {
+      if (attempt > 1) return 'https://www.linkedin.com/feed/update/urn:li:share:2/';
+      switchOn();
+      return notOpen();
+    }, { browser: true });
+    switchOn = () => posts.setKillSwitch(true);
+    await publishing.run();
+    expect(sent).toHaveLength(1);
+    expect(target().state).toBe('approved');
+    expect(events('retry dropped')).toEqual([{ detail: JSON.stringify({ reason: 'kill switch', error: NOT_OPEN }) }]);
+    expect(alerts).toEqual([]);
+  });
+
+  it('PUB-10: the platform switched off before the retry drops it too', async () => {
+    const { posts, publishing, sent, target } = setup((attempt, _claimed, during) => (attempt === 1 ? (during.posts.setPlatformSwitch('telegram', false), notOpen()) : 'https://x/1'), { browser: true });
+    await publishing.run();
+    expect(sent).toHaveLength(1);
+    expect(target().state).toBe('approved');
+    expect(posts.platformSwitches().telegram.on).toBe(false);
+  });
+
+  it('PUB-10: the post\'s time ran out before the retry: failed with its reason and no retry (TooLate)', async () => {
+    const { publishing, sent, alerts, target } = setup((_attempt, _claimed, { setClock }) => (setClock('2026-11-27T11:01'), notOpen()), { browser: true });
+    await publishing.run();
+    expect(sent).toHaveLength(1);
+    expect(target()).toMatchObject({ state: 'failed', lastError: NOT_OPEN });
+    expect(alerts).toEqual([`${WHERE} ماتنشرش، ووقته خلص قبل المحاولة التالية: ${NOT_OPEN}. اديله ميعاد جديد من البورد لو عايزه يتبعت تاني`]);
+  });
+
+  it('PUB-10: the retry waits 5 minutes by default, and the stop cuts it off with the target approved again', async () => {
+    expect(BROWSER_RETRY_WAIT_MS).toBe(300_000);
+    const { publishing, sent, target } = setup(() => notOpen(), { browser: true, browserWait: 60_000 });
+    const run = publishing.run();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    await publishing.stop();
+    await run;
+    expect(sent).toHaveLength(1);
+    expect(target().state).toBe('approved');
+  });
+
+  it('PUB-10: an API publisher keeps its own retries for a PageDidNotOpen (three attempts)', async () => {
+    const { publishing, sent } = setup(() => notOpen());
+    await publishing.run();
+    expect(sent).toHaveLength(3);
+  });
+});
 
 describe('PUB-06 an API publisher retries twice, only when nothing was published (ADR-016)', () => {
   it('tries twice more after its waits, then marks the target failed and tells the admin once', async () => {

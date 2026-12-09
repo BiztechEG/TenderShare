@@ -5,7 +5,7 @@ import { type Browser as Chromium, type BrowserContext, chromium, type Route } f
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { type Claimed, createPosts } from '../src/engine/posts/posts.ts';
 import { createBrowser } from '../src/engine/publish/browser.ts';
-import { KillSwitchOn, MayHavePublished, NothingPublished } from '../src/engine/publish/publisher.ts';
+import { KillSwitchOn, MayHavePublished, NothingPublished, PageDidNotOpen } from '../src/engine/publish/publisher.ts';
 import { CAPTION_LIMITS } from '../src/engine/caption-limits.ts';
 import { createWhatsAppPublisher, WHATSAPP_SITE } from '../src/engine/publish/whatsapp.ts';
 import { postsDb, ready, TEST_KINDS, withCaptions } from './fixtures/posts.ts';
@@ -67,6 +67,8 @@ interface Site {
   photoDrops?: boolean;
   /** How many loads of the page stay on its loading page, as on 2026-12-04 (FIX-11) */
   loadsStuck?: number;
+  /** How many requests for the page fail, as on 2026-12-09 with the network back but slow (PUB-10) */
+  pageFails?: number;
 }
 
 /**
@@ -79,6 +81,7 @@ function fakeWhatsApp(site: Site = {}) {
   const sent: { text: string; file: string; byEnter: boolean }[] = [];
   let opens = 0;
   let loads = 0;
+  let failed = 0;
   let uncovered = false;
   const flag = (on: boolean | undefined) => (on ? 'true' : 'false');
   const html = (load: number) => `<!doctype html><html lang="${site.lang ?? 'en'}"><body><div id="app">Loading your chats</div>
@@ -213,6 +216,10 @@ async function send(file, byEnter) {
     if (url.pathname === '/__uncovered') {
       uncovered = true;
       return route.fulfill({ status: 204 });
+    }
+    if (url.pathname === '/' && failed < (site.pageFails ?? 0)) {
+      failed++;
+      return route.abort('timedout');
     }
     if (url.pathname === '/') return route.fulfill({ contentType: 'text/html; charset=utf-8', body: html(++loads) });
     return route.fulfill({ status: 404, body: '' });
@@ -441,11 +448,11 @@ describe('FIX-11 WhatsApp Web stuck on its loading page', { timeout: 30_000 }, (
     expect(lines[1]).toMatch(/WhatsApp Web loaded in \d+ s$/);
   });
 
-  it('publishes nothing, with a screenshot, when it is still loading after the reload; never a third load', async () => {
+  it('publishes nothing, with a screenshot, when it is still loading after the reload; never a third load (PUB-10: the page did not open)', async () => {
     const site = fakeWhatsApp({ loadsStuck: 2 });
     const err = await failure(stuckPublisher(site.browser, []).publish(claimed(), () => true));
-    expect(err).toBeInstanceOf(NothingPublished);
-    expect(err.message).toMatch(/^واتساب ويب فضل بيحمّل \d+ ثانية ومافتحش، حتى بعد reload مرة: اديله ميعاد جديد من البورد$/);
+    expect(err).toBeInstanceOf(PageDidNotOpen);
+    expect(err.message).toMatch(/^واتساب ويب فضل بيحمّل \d+ ثانية ومافتحش، حتى بعد reload مرة$/);
     expect(existsSync((err as NothingPublished).screenshot!)).toBe(true);
     expect(site.loads()).toBe(2);
     expect(site.sent).toEqual([]);
@@ -508,5 +515,53 @@ describe('FIX-13 WhatsApp confirms an update whose caption it shows as a list', 
     const err = await failure(publisher(site.browser).publisher.publish(archive(), () => true));
     expect(err).toBeInstanceOf(MayHavePublished);
     expect(site.sent).toHaveLength(1);
+  });
+});
+
+describe('PUB-10 WhatsApp Web that did not open (ADR-067)', { timeout: 30_000 }, () => {
+  it('PUB-10: WhatsApp Web that does not load is PageDidNotOpen, with a screenshot, and nothing typed or sent', async () => {
+    const site = fakeWhatsApp({ pageFails: 1 });
+    const err = await failure(publisher(site.browser).publisher.publish(claimed(), () => true));
+    expect(err).toBeInstanceOf(PageDidNotOpen);
+    expect(err.message).toMatch(/^ما اتنشرش على واتساب: واتساب ويب مافتحش: /);
+    expect(existsSync((err as PageDidNotOpen).screenshot!)).toBe(true);
+    expect(site.loads()).toBe(0);
+    expect(site.sent).toEqual([]);
+    // The next attempt finds it and sends.
+    expect(await publisher(site.browser).publisher.publish(claimed(), () => true)).toBe(WHATSAPP_SITE);
+    expect(site.sent).toHaveLength(1);
+  });
+
+  it('PUB-10: a reload that fails is PageDidNotOpen too', async () => {
+    // The first load stays on its loading page; the reload fails.
+    let first = true;
+    const err = await failure(
+      createWhatsAppPublisher({
+        browser: createBrowser(async () => {
+          const context = await chromiumBrowser.newContext();
+          await context.route('https://web.whatsapp.com/**', async (route) => {
+            if (new URL(route.request().url()).pathname === '/' && !first) return route.abort('timedout');
+            first = false;
+            return route.fulfill({ contentType: 'text/html; charset=utf-8', body: '<html lang="en"><body>Loading…</body></html>' });
+          });
+          return context;
+        }),
+        channel: CHANNEL,
+        screenshotDir: tempDir(),
+        pause: async () => {},
+        waits: { load: 500, step: 3_000, sent: 1_500 },
+      }).publish(claimed(), () => true),
+    );
+    expect(err).toBeInstanceOf(PageDidNotOpen);
+    expect(err.message).toMatch(/^ما اتنشرش على واتساب: واتساب ويب مافتحش: /);
+  });
+
+  it('PUB-10: a page that opened and then failed is not PageDidNotOpen: the QR code, an account that is not an admin', async () => {
+    const qr = await failure(publisher(fakeWhatsApp({ loggedOut: true }).browser).publisher.publish(claimed(), () => true));
+    expect(qr).toBeInstanceOf(NothingPublished);
+    expect(qr).not.toBeInstanceOf(PageDidNotOpen);
+    const notAdmin = await failure(publisher(fakeWhatsApp({ notAdmin: true }).browser).publisher.publish(claimed(), () => true));
+    expect(notAdmin).toBeInstanceOf(NothingPublished);
+    expect(notAdmin).not.toBeInstanceOf(PageDidNotOpen);
   });
 });

@@ -34,7 +34,7 @@ Needs Windows, Git and **Node.js 22.18 or later** (an LTS release; the program r
    3. Put the page's number from its admin link (`linkedin.com/company/<number>/admin`) in `LINKEDIN_PAGE_ID`, and start again. The start log says `LinkedIn posts go to company page …`.
    4. Check it once as for Facebook: a post a few minutes ahead, approved, is on the page at its time with its link on the board.
 
-   The window publishes off the screen, with pauses between the steps, and is never retried (ADR-016). When LinkedIn asks to log in again, or its page has changed, the post fails with an alert that names a screenshot in `<DATA_DIR>/screenshots/`; repeat step 2 if it asked to log in. LinkedIn's rules forbid automated posting, so the page may be restricted; it moves to LinkedIn's official API once granted (ADR-041, PUB-09).
+   The window publishes off the screen, with pauses between the steps, and is not retried (ADR-016), except when its first page did not open at all: then it tries once more 5 minutes later (ADR-067, PUB-10). When LinkedIn asks to log in again, or its page has changed, the post fails with an alert that names a screenshot in `<DATA_DIR>/screenshots/`; repeat step 2 if it asked to log in. LinkedIn's rules forbid automated posting, so the page may be restricted; it moves to LinkedIn's official API once granted (ADR-041, PUB-09).
 
    For publishing to the WhatsApp channel (PUB-05, ADR-040, ADR-043), through the same browser:
    1. Use a WhatsApp account that is an admin of the channel, with WhatsApp Web's language in **English**.
