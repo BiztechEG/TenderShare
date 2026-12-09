@@ -94,6 +94,7 @@
 | 86 | Review fixes merged without a second review: FIX-13, FIX-14, FIX-15, APR-13, CNT-20, APR-11, APR-12, PUB-10, FIX-16 (`tools/review/logs/batch-86-unreviewed.diff`) | Codex (`gpt-6-luna`, one-off: the first account `~/.codex` has no `gpt-6-astra`; the second had 17% left) | no findings |
 | 87 | Review fixes merged without a second review: CNT-13, CNT-15, CNT-16, CNT-17 (after batch 67), CNT-18 (`tools/review/logs/batch-87-unreviewed.diff`) | Codex (`gpt-6-luna`, one-off: the first account `~/.codex` has no `gpt-6-astra`; the second had 17% left) | triaged: 1 rejected |
 | 88 | Review fixes merged without a second review: PUB-02, APR-10, FIX-08, FIX-11, FIX-12, SRC-10 (`tools/review/logs/batch-88-unreviewed.diff`) | Codex (`gpt-6-luna`, one-off: the first account `~/.codex` has no `gpt-6-astra`; the second had 17% left) | no findings |
+| 89 | FIX-17 (PR #85, commit `a192caa`) | Codex (`gpt-6-luna`, one-off: the first account `~/.codex` has no `gpt-6-astra`; the second had 17% left) | no findings |
 
 <!-- One section per batch:
 
@@ -995,3 +996,12 @@ Scope, asked by the supervisor on 2026-12-09: for every card whose review is tie
 | Batch 86 | no findings | Nothing to do |
 | RV87-01 | rejected | Step 10 (`post_designs`) got `post_id` in CNT-15's review fixes (`f48c350`), on the branch, before the merge (`076eebc`, 2026-12-05 13:15 Cairo). The live database applied step 10 at 13:32 the same day, from the merged code: its `post_designs` has `post_id` (16 rows, all with it). No other install exists (PM-03 not done), and only the branch's own test databases could have had step 10 without it. A step 13 would change nothing |
 | Batch 88 | no findings | Nothing to do |
+
+## Batch 89: FIX-17, Vitest's default test limit raised to 60 s
+
+No findings. The reviewer could not run `git diff` (the worktree's `.git` is a file it could not follow) and read the
+changed files as they are instead; the diff is small (`vitest.config.ts`, `test/test-limits.test.ts`, comments in
+`test/task-scripts.test.ts`, `docs/testing.md`), so nothing was left unread. One effect the batch did not name, checked
+here: with the 60 s default, the FIX-12 and RV85-01 guards (`task.timeout` above the spawn's 30 s) also pass when a
+test's own limit is removed, since the default is above the spawn's limit too. The rule they guard, a test's limit
+above its spawn's, still holds and is still checked; the comment in `test/task-scripts.test.ts` says so.

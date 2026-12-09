@@ -1,0 +1,10 @@
+Batch 89 (small): card FIX-17, any test can time out at Vitest's default 5 s on a slow CI runner
+(card at the end of docs/board/cards/03-fix.md; FIX-12 and FIX-16 gave single spawn tests their own limits).
+Diff: `git diff main...FIX-17-default-test-timeout` (commits a192caa, and the card's last criterion after it):
+vitest.config.ts (TEST_LIMIT_MS, testTimeout and hookTimeout), new test/test-limits.test.ts, comments in
+test/task-scripts.test.ts, one line in docs/testing.md.
+Look for: a test or hook that still gets 5 s or 10 s; a limit that disables Vitest's timeout or lets a hang hold the
+CI job; a spawn's own limit no longer below its test's (test/program.test.ts, test/task-scripts.test.ts); a test in
+test-limits.test.ts that passes without the rule it names, or that importing vitest.config.ts breaks under Node's
+type stripping or tsc; a guard of FIX-12 or FIX-16 that no longer means what its comment says.
+Skip docs wording. Never open .env. Run no builds or tests.
