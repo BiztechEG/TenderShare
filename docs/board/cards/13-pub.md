@@ -188,7 +188,7 @@ admin or content admin role on the page.
 - 2026-11-29 [blocked] Waits on LinkedIn's answer to the supervisor's request for the Community Management API
 
 ## PUB-10 · A browser publisher retries once when its page did not open
-> status: review | priority: P2 | layer: core | size: S | phase: 6 | depends: PUB-04, PUB-05
+> status: done | priority: P2 | layer: core | size: S | phase: 6 | depends: PUB-04, PUB-05
 
 On 2026-12-09 at 11:32 (S21), with the network back but slow, the archive post (42) failed on LinkedIn and WhatsApp
 with `page.goto: Timeout 30000ms exceeded`, on the first page (`src/engine/publish/linkedin.ts`,
@@ -211,3 +211,4 @@ have gone out. ADR-067 allows one retry for that case only.
 - 2026-12-09 [fix] RV84-02: the screenshot stays on the failed target and in the alert when the retry is not made (time ran out, or the database could not record it)
 - 2026-12-09 [fix] RV84-03: a test checks the 5-minute default wait with fake timers
 
+- 2026-12-09 [approved] The supervisor approved PUB-10 and asked to merge PR #83
