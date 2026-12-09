@@ -362,7 +362,7 @@ before PowerShell has parsed anything. Each failure costs a CI rerun before a me
 - 2026-12-09 [approved] The supervisor approved the merge of PR #84 once its CI passes
 
 ## FIX-17 · Any test can time out at Vitest's default 5 s on a slow CI runner
-> status: todo | priority: P2 | layer: infra | size: S | phase: 6 | depends: FIX-16
+> status: done | priority: P2 | layer: infra | size: S | phase: 6 | depends: FIX-16
 
 On 2026-12-09 `main`'s CI on `f5a3842` (a hand-off commit that changed only `NEXT.md` and `docs/history/`) failed on
 one test of 1241: "a time whose approval closes while the images are made is dropped then; the rest of the day is
@@ -372,11 +372,15 @@ In the same run the PowerShell tests of `test/task-scripts.test.ts` took 69 s, s
 FIX-16 raised the limit of the tests that spawn a process, one at a time; this is the third timeout from load, now in a
 test that spawns nothing, so fixing tests one by one does not end it.
 
-- [ ] The cause is confirmed (the test's time measured alone and under load, as FIX-12 and FIX-16 did)
-- [ ] Vitest's default limit (`testTimeout` in `vitest.config.ts`) is raised to a value a starved runner stays under, with the reason in a comment; the tests that set their own limit (FIX-12, FIX-16) keep them in order (each spawn's limit under its test's)
-- [ ] A test that really hangs still fails, with Vitest's timeout naming it
-- [ ] `run-checks.mjs` passes locally, and the PR's CI passes
+- [x] The cause is confirmed (the test's time measured alone and under load, as FIX-12 and FIX-16 did)
+- [x] Vitest's default limit (`testTimeout` in `vitest.config.ts`) is raised to a value a starved runner stays under, with the reason in a comment; the tests that set their own limit (FIX-12, FIX-16) keep them in order (each spawn's limit under its test's)
+- [x] A test that really hangs still fails, with Vitest's timeout naming it
+- [x] `run-checks.mjs` passes locally, and the PR's CI passes (the CI is checked on the PR before the merge)
 
 #### Log
 - 2026-12-09 [created] Found after the hand-off `f5a3842`: RV20-02 in `test/day-posts.test.ts` timed out at 5 s on `main`'s CI (run 48371694717) with code that had just passed; the supervisor asked for a rerun and this card
 - 2026-12-09 [note] The rerun (run 48371694717, attempt 2) failed again at 5 s on another test of the same file that spawns nothing: "CNT-09 generated images in the day posts > spends no image on a tender whose post cannot show its text"; `npm test` took 225 s both times (about 160 s on earlier green runs) and `test/task-scripts.test.ts` 88 s, so `main`'s CI stays red until this card is done
+- 2026-12-09 [start] Branch `FIX-17-default-test-timeout` in the worktree `../TenderShare-FIX-17`: measure the test alone and under load, then raise Vitest's default limit in `vitest.config.ts`
+- 2026-12-09 [done] Cause confirmed: RV20-02 takes 0.08 s alone (its file's slowest 0.4 s); under 24 busy loops on 12 cores `test/day-posts.test.ts` alone failed 5 tests at 5 s (slowest 10.5 s), and the full suite 14 tests in 6 files (`day-posts`, `feed`, `own-image`, `scheduler`, `sector-images`, `task-scripts` RV77-04), the slowest with no limit of its own at 19.1 s, then 21.3 s; that load ran the suite in 573 s against 225 s on the failed CI runs. `vitest.config.ts`: `TEST_LIMIT_MS` 60 s for `testTimeout` and `hookTimeout` (a hook times out the same way), with the reason; the spawn tests keep their 40 s over their spawn's 30 s (FIX-12, FIX-16). New `test/test-limits.test.ts`: a test with no limit gets 60 s (fails with `--testTimeout=5000`), the limit is over 2.5 times the slowest measured and at most 120 s. A test that never ends failed with "Test timed out in 60000ms" and its name (a temporary file, removed). After it, `day-posts` under the same load passed 98 of 98. Files: `vitest.config.ts`, `test/test-limits.test.ts`, `test/task-scripts.test.ts` (comments), `docs/testing.md`. Test: `npx vitest run test/test-limits.test.ts`, `node tools/checks/run-checks.mjs`; the PR's CI
+- 2026-12-09 [note] The first local `run-checks.mjs` failed once in `test/whatsapp.test.ts:320` on Playwright's own 3 s click limit inside the test (not Vitest's), with the machine's memory nearly full; it passed alone (31 of 31) and in the next full run. If it fails on CI it gets its own card
+- 2026-12-09 [approved] The supervisor approved FIX-17 and the merge of PR #85 after review batch 89 (no findings) and a green CI

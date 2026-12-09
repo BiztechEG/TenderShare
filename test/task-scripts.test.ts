@@ -11,7 +11,7 @@ const scripts = readdirSync(scriptsDir).filter((f) => f.endsWith('.ps1'));
 const read = (name: string) => readFileSync(path.join(scriptsDir, name), 'utf8');
 const onWindows = process.platform === 'win32';
 
-// FIX-16: a cold powershell.exe on a busy Windows runner took 7.8 s, past Vitest's default 5 s.
+// FIX-16: a cold powershell.exe on a busy Windows runner took 7.8 s, past Vitest's default 5 s then.
 // PowerShell is killed at its own limit, below the test's, so a hung start fails with its reason.
 const POWERSHELL_LIMIT_MS = 30_000;
 const PARSE_TEST_LIMIT_MS = POWERSHELL_LIMIT_MS + 10_000;
@@ -37,7 +37,8 @@ function parseErrors(files: string[]): string {
 }
 
 describe('task scripts', () => {
-  // Each parse test checks its own limit (RV85-01): without PARSE_TEST_LIMIT_MS it falls back to Vitest's 5 s.
+  // Each parse test checks that its limit stays above PowerShell's (RV85-01), its own or the default of
+  // vitest.config.ts (FIX-17).
   it.runIf(onWindows)(
     'FIX-15: every script parses in Windows PowerShell',
     ({ task }) => {
