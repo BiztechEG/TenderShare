@@ -1,0 +1,11 @@
+Batch 83 (small): card APR-12, a Telegram reminder 30 minutes before a post's time (card in
+docs/board/cards/12-apr.md; rules APR-03, APR-13 closing 1 minute before, ADR-051/052 stories, ADR-008 archive post,
+APR-11 kept alerts via `alert`).
+Diff: `git diff main...APR-12-reminder` (commit bce6579): src/engine/schedule/reminders.ts (new), src/program.ts
+(REMINDER_JOB), tests in test/reminders.test.ts and test/program.test.ts; docs in overview.md and README.md.
+Look for: a reminder sent twice, or never, for a moment (late or early croner ticks, a clock going back, a restart,
+Cairo's clock change); a moment passed while the program was off being sent; a post with a new time not reminded or
+reminded for its old time; a story listed apart from its post or under a wrong time; a post whose approval already
+closed (its end, a kind closing 30+ minutes before) listed; an archive post listed; a send that throws stopping the
+other messages or the job; the engine importing outside src/engine/; a test passing without the rule it names.
+Skip docs wording. Never open .env. Run no builds or tests.

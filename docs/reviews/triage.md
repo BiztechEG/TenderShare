@@ -88,6 +88,7 @@
 | 80 | CNT-20 (PR #80, commit `b0f152f`) | Codex (default model), on the second account (`~/.codex-work`) | triaged: 1 accepted and fixed |
 | 81 | APR-11 (PR #81, commit `167645b`) | Codex (default model), on the second account (`~/.codex-work`) | triaged: 5 accepted and fixed |
 | 82 | APR-11 re-review of the batch 81 fixes (PR #81, commit `f7fe7b3`) | Codex (default model), on the second account (`~/.codex-work`) | triaged: 4 accepted and fixed |
+| 83 | APR-12 (PR #82, commit `bce6579`) | Codex (default model), on the second account (`~/.codex-work`) | triaged: 4 accepted and fixed, 1 rejected |
 
 <!-- One section per batch:
 
@@ -953,3 +954,13 @@ Codex could not run Git in the worktree and read the files as they were, which m
 | RV82-02 | accepted and fixed | True: the single send for an alert that could not be kept did not check whether sending was open, so a second program could send it before stopping at its port. Such alerts are now held in memory until `openAlerts()` sends them; a stop before that logs them as not sent. Test "APR-11 RV82-02" covers both cases |
 | RV82-03 | accepted and fixed | True: one row that still could not be marked stopped the round for every chat. Unmarked rows now carry their chat, and only that chat waits. Test "APR-11 RV82-03" (a trigger refuses chat 111 only) failed without the fix |
 | RV82-04 | accepted and fixed | True: no test failed when the `state = 'waiting'` claim or clearing the failure mark was removed. New tests: a row another program took mid-claim leaves the summary it was in whole (rolled back) while the other chat goes on; failure, then success, then failure logs twice; `openAlerts()` twice settles once, and after the stop it does nothing. Each fails when its line is removed |
+
+## Batch 83: APR-12, a reminder before a post's time
+
+| Finding | Verdict | What was done |
+|---|---|---|
+| RV83-01 | accepted and fixed | True: a story always counted under its feed's time, so a story given its own time (ADR-052, for example moved to 14:01 after the feed went out at 10:00) got no reminder for its new time. A story now counts under the feed's time only while it is at the time the feed gives it (`storyTime`); otherwise under its own. Test "APR-12 RV83-01" failed before the fix |
+| RV83-02 | accepted and fixed | True: the reminder counted the closing as `time - closesBefore`, capped by the post's end, but a story's approval closes one more minute before its time (`posts.ts` `deadline`), so a story held at the post's end showed 09:59 for 09:58, and a late tick could list a story already closed. `posts.targetDeadline(post, target)` now gives the engine's own deadline per target; the reminder lists a target only while it is ahead and shows the earliest one of the group. Test "APR-12 RV83-02" |
+| RV83-03 | accepted and fixed | True: `since` moved forward before the posts were read, so a failed read lost that window's reminders. The texts are now made first and `since` moves only after; a send that fails no longer stops the others (each is tried, the first error is thrown for the job's log). Tests "APR-12 RV83-03" (a read fails at 09:30, 09:31 sends) and "RV83-05" (one send throws, the next goes) |
+| RV83-04 | rejected | It needs the machine's clock to go back across a reminder's moment and a restart in that window; the only harm is the same reminder twice, which names its time and asks nothing new. Keeping sent reminders would add a table and its upkeep for that case, with no reason recorded (CLAUDE.md: keep it simple). The clock is synced by Windows; a restart after it moves forward already sends nothing for the moments it missed |
+| RV83-05 | accepted and fixed | True: the program test ran the job on an empty database and sent the alert by hand. New program test "APR-12 RV83-05": a post waiting for 10:00, the clock at 09:30 with `sendMessage` failing (ENOTFOUND), `REMINDER_JOB` keeps the reminder as a `waiting` alert; once the network is back `ALERT_JOB` sends it once (late form allowed) and the row is `sent`. `program.ts` takes a `now` for the reminders' clock |

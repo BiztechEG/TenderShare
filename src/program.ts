@@ -43,6 +43,8 @@ export interface ProgramOptions {
   dailyLimits?: Partial<Record<Platform, number>>;
   /** The waits before an API publisher's retries (PUB-06); RETRY_WAITS_MS by default, shorter in tests */
   retryWaits?: readonly number[];
+  /** The reminders' clock (APR-12); the tests give their own */
+  now?: () => Date;
 }
 
 export interface Program {
@@ -184,17 +186,14 @@ export async function startProgram(options: ProgramOptions): Promise<Program> {
   if (Object.keys(publishers).length > 0) void scheduler.runNow(PUBLISH_JOB);
   // The posts still waiting 30 minutes before their time are told every minute, through the alerts, so a message
   // Telegram does not take now is kept (APR-12, APR-11); counted from now, none for a moment passed while off.
+  // A message that fails is logged by the job, after the others went (RV83-05).
   const reminders = createReminders({
     list: () => posts.list(),
     kinds,
+    deadline: (post, target) => posts.targetDeadline(post, target),
     describe: actions?.describe ? (post) => actions.describe!(post) : undefined,
-    send: (text) => {
-      try {
-        alert(text);
-      } catch (err) {
-        log.error(`A reminder could not be sent: ${reason(err)}`);
-      }
-    },
+    send: (text) => alert(text),
+    now: options.now,
   });
   scheduler.add({ name: REMINDER_JOB, pattern: '* * * * *', run: () => reminders.run() });
   if (options.backup) {

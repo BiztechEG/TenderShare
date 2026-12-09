@@ -723,6 +723,14 @@ export function createPosts(db: Db, options: PostsOptions) {
     },
 
     /**
+     * The moment approval of one target closes, as the checks count it (a story's too, held at the post's end); null when
+     * it never closes. The reminder lists a target only while this is ahead (APR-12, RV83-02).
+     */
+    targetDeadline(post: Post, target: Target): number | null {
+      return deadline(post, target.at, target.format);
+    },
+
+    /**
      * When approval of the post closes for the admin (APR-03, APR-05): the first deadline of its targets waiting for
      * approval, local time; null when none waits, or a kind that never closes waits.
      */

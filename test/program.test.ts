@@ -12,6 +12,7 @@ import type { Logger } from '../src/engine/logger.ts';
 import { INTERRUPTED_NOTE, MISSED_NOTE, createPosts } from '../src/engine/posts/posts.ts';
 import { NothingPublished } from '../src/engine/publish/publisher.ts';
 import { ALERT_JOB, BACKUP_JOB, BOT_JOB, EXPIRY_JOB, type Program, PUBLISH_JOB, REMINDER_JOB, StartError, startProgram } from '../src/program.ts';
+import { TENDER_KINDS } from '../src/tenders/kinds.ts';
 import { ready, TEST_KINDS } from './fixtures/posts.ts';
 import { BOT_INFO, TOKEN } from './fixtures/telegram.ts';
 
@@ -307,6 +308,49 @@ function fakeTelegram() {
   };
   return { calls, fetch: fetch as unknown as typeof globalThis.fetch };
 }
+
+describe('APR-12 the reminder in the program', () => {
+  it('RV83-05: a post waiting at 09:30 for 10:00 is kept as an alert while the network is down, then sent once', async () => {
+    const d = new Date(Date.now() + 24 * 3600_000);
+    const day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    let clock = new Date(`${day}T09:00`);
+    let down = false;
+    const telegram = fakeTelegram();
+    const fetch = (async (url: string, init: { body?: unknown; signal?: AbortSignal }) => {
+      if (down && String(url).endsWith('/sendMessage')) throw Object.assign(new Error('getaddrinfo ENOTFOUND api.telegram.org'), { code: 'ENOTFOUND' });
+      return telegram.fetch(url, init as RequestInit);
+    }) as unknown as typeof globalThis.fetch;
+    const program = await startProgram({
+      dataDir: tempDir(),
+      boardPort: await freePort(),
+      version: 't',
+      log: quiet,
+      kinds: TENDER_KINDS,
+      telegram: { token: TOKEN, chatIds: ['111'], config: { botInfo: BOT_INFO, client: { fetch } } },
+      now: () => clock,
+    });
+    cleanup.push(() => program.board.server.listening && program.stop());
+    const id = program.posts.create(ready({ kind: 'free', endsAt: null, targets: [{ platform: 'telegram', at: `${day}T10:00` }] }));
+    down = true;
+    clock = new Date(`${day}T09:30`);
+    await program.scheduler.runNow(REMINDER_JOB);
+    await program.scheduler.runNow(ALERT_JOB);
+    const kept = program.db.prepare('SELECT text, state FROM alerts').all() as { text: string; state: string }[];
+    expect(kept).toHaveLength(1);
+    expect(kept[0]!.state).toBe('waiting');
+    expect(kept[0]!.text).toContain(`البوستات دي ميعادها ${day} 10:00 ولسه مستنية موافقتك`);
+    expect(kept[0]!.text).toContain(`• بوست ${id} · `);
+
+    down = false;
+    await program.scheduler.runNow(ALERT_JOB);
+    await program.scheduler.runNow(REMINDER_JOB);
+    await program.scheduler.runNow(ALERT_JOB);
+    const reminders = telegram.calls.filter((c) => c.method === 'sendMessage' && String(c.body!.text).includes('ولسه مستنية موافقتك'));
+    expect(reminders).toHaveLength(1);
+    expect(String(reminders[0]!.body!.text)).toMatch(/^⚠️ (تنبيه متأخر، حصل [^\n]+:\n)?البوستات دي ميعادها/);
+    expect((program.db.prepare('SELECT state FROM alerts').all() as { state: string }[]).map((r) => r.state)).toEqual(['sent']);
+  });
+});
 
 describe('PUB-01 publishing in the program', () => {
   it('publishes what is due at start and every minute, through the publisher of its platform', async () => {
