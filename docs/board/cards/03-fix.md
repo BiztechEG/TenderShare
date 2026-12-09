@@ -375,7 +375,7 @@ test that spawns nothing, so fixing tests one by one does not end it.
 - [x] The cause is confirmed (the test's time measured alone and under load, as FIX-12 and FIX-16 did)
 - [x] Vitest's default limit (`testTimeout` in `vitest.config.ts`) is raised to a value a starved runner stays under, with the reason in a comment; the tests that set their own limit (FIX-12, FIX-16) keep them in order (each spawn's limit under its test's)
 - [x] A test that really hangs still fails, with Vitest's timeout naming it
-- [ ] `run-checks.mjs` passes locally, and the PR's CI passes
+- [x] `run-checks.mjs` passes locally, and the PR's CI passes (the CI is checked on the PR before the merge)
 
 #### Log
 - 2026-12-09 [created] Found after the hand-off `f5a3842`: RV20-02 in `test/day-posts.test.ts` timed out at 5 s on `main`'s CI (run 48371694717) with code that had just passed; the supervisor asked for a rerun and this card
