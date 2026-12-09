@@ -189,6 +189,10 @@ export function createPublishing({ posts, publishers, log, alert, retryWaits = R
         }
         const why = err instanceof Error ? err.message : String(err);
         const nothing = err instanceof NothingPublished;
+        // A browser publisher's page, kept on the target and named in the alert however it ends (RV84-02).
+        const screenshot = err instanceof NothingPublished || err instanceof MayHavePublished ? err.screenshot : undefined;
+        const shot = screenshot ? { screenshot } : {};
+        const picture = screenshot ? pictureOf({ state: 'failed', error: why, screenshot }) : '';
         const next = waitAfter(err, attempt);
         if (nothing && next !== undefined) {
           log.error(`Post ${post.id} on ${on} was not published (attempt ${attempt}), trying again in ${Math.round(next / 1000)} s: ${why}`);
@@ -204,7 +208,7 @@ export function createPublishing({ posts, publishers, log, alert, retryWaits = R
           } catch (dbErr) {
             const dbWhy = dbErr instanceof Error ? dbErr.message : String(dbErr);
             log.error(`Post ${post.id} on ${on}: its retry could not be recorded: ${dbWhy}`);
-            if (save(target.id, { state: 'failed', error: why }, where)) tell(`${where} ماتنشرش: ${why}. المحاولة التالية ماتعملتش (${dbWhy}): اديله ميعاد جديد من البورد لو عايزه يتبعت تاني`);
+            if (save(target.id, { state: 'failed', error: why, ...shot }, where)) tell(`${where} ماتنشرش: ${why}. المحاولة التالية ماتعملتش (${dbWhy}): اديله ميعاد جديد من البورد لو عايزه يتبعت تاني${picture}`);
             return;
           }
           if (decision === 'stopped') {
@@ -218,18 +222,16 @@ export function createPublishing({ posts, publishers, log, alert, retryWaits = R
           }
           if (decision === 'late') {
             // Not sent past the post's end or the missed hour (PUB-07, RV30-02): it failed with its last reason.
-            if (!save(target.id, { state: 'failed', error: why }, where)) return;
+            if (!save(target.id, { state: 'failed', error: why, ...shot }, where)) return;
             log.error(`Post ${post.id} on ${on} was not published, and its time ran out before a retry: ${why}`);
-            tell(`${where} ماتنشرش${attempt > 1 ? ` بعد ${attempt} محاولات` : ''}، ووقته خلص قبل المحاولة التالية: ${why}. اديله ميعاد جديد من البورد لو عايزه يتبعت تاني`);
+            tell(`${where} ماتنشرش${attempt > 1 ? ` بعد ${attempt} محاولات` : ''}، ووقته خلص قبل المحاولة التالية: ${why}. اديله ميعاد جديد من البورد لو عايزه يتبعت تاني${picture}`);
             return;
           }
           continue;
         }
-        const screenshot = err instanceof NothingPublished || err instanceof MayHavePublished ? err.screenshot : undefined;
-        if (!save(target.id, { state: nothing ? 'failed' : 'unknown', error: why, ...(screenshot ? { screenshot } : {}) }, where)) return;
+        if (!save(target.id, { state: nothing ? 'failed' : 'unknown', error: why, ...shot }, where)) return;
         log.error(`Post ${post.id} on ${on} ${nothing ? 'was not published' : 'may or may not have been published'} (attempt ${attempt}): ${why}`);
         const tries = attempt > 1 ? ` بعد ${attempt} محاولات` : '';
-        const picture = screenshot ? pictureOf({ state: 'failed', error: why, screenshot }) : '';
         tell(
           (nothing
             ? `${where} ماتنشرش${tries}: ${why}. اديله ميعاد جديد من البورد لو عايزه يتبعت تاني`

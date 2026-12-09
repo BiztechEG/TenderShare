@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { buildBoardServer } from '../src/engine/board/server.ts';
 import type { Platform } from '../src/engine/platforms.ts';
 import { type Claimed, createPosts, INTERRUPTED_NOTE, type Posts } from '../src/engine/posts/posts.ts';
@@ -17,7 +17,7 @@ afterEach(async () => {
  */
 function setup(
   answer: (attempt: number, claimed: Claimed, during: { setClock: (to: string) => void; posts: Posts }) => string | Error,
-  options: { waits?: readonly number[]; browser?: boolean; browserWait?: number } = {},
+  options: { waits?: readonly number[]; browser?: boolean; browserWait?: number | 'default' } = {},
 ) {
   const db = postsDb();
   let clock = new Date('2026-11-27T08:00');
@@ -43,12 +43,13 @@ function setup(
     log: { info: (text) => lines.push(text), error: (text) => lines.push(text) },
     alert: (text) => alerts.push(text),
     retryWaits: options.waits ?? [0, 0],
-    browserRetryWait: options.browserWait ?? 0,
+    ...(options.browserWait === 'default' ? {} : { browserRetryWait: options.browserWait ?? 0 }),
   });
   const target = (platform: Platform = 'telegram') => posts.get(id)!.targets.find((t) => t.platform === platform)!;
   const events = (action: string) => db.prepare('SELECT detail FROM events WHERE target_id = ? AND action = ? ORDER BY id').all(target().id, action) as { detail: string | null }[];
+  const screenshot = () => (db.prepare('SELECT screenshot FROM post_targets WHERE id = ?').get(target().id) as { screenshot: string | null }).screenshot;
   const attempts = () => (db.prepare('SELECT attempts FROM post_targets WHERE id = ?').get(target().id) as { attempts: number }).attempts;
-  return { db, posts, id, publishing, sent, alerts, lines, target, events, attempts, setClock: (to: string) => (clock = new Date(to)) };
+  return { db, posts, id, publishing, sent, alerts, lines, target, events, attempts, screenshot, setClock: (to: string) => (clock = new Date(to)) };
 }
 const refused = () => new NothingPublished('تليجرام مش بيرد (ECONNREFUSED)');
 const notOpen = () => new PageDidNotOpen('ما اتنشرش على لينكدإن: صفحة البوستات مافتحتش: page.goto: Timeout 30000ms exceeded', 'shot.png');
@@ -122,15 +123,44 @@ describe('PUB-10 a browser publisher whose page did not open tries once more (AD
   });
 
   it('PUB-10: the post\'s time ran out before the retry: failed with its reason and no retry (TooLate)', async () => {
-    const { publishing, sent, alerts, target } = setup((_attempt, _claimed, { setClock }) => (setClock('2026-11-27T11:01'), notOpen()), { browser: true });
+    const { publishing, sent, alerts, target, screenshot } = setup((_attempt, _claimed, { setClock }) => (setClock('2026-11-27T11:01'), notOpen()), { browser: true });
     await publishing.run();
     expect(sent).toHaveLength(1);
     expect(target()).toMatchObject({ state: 'failed', lastError: NOT_OPEN });
-    expect(alerts).toEqual([`${WHERE} ماتنشرش، ووقته خلص قبل المحاولة التالية: ${NOT_OPEN}. اديله ميعاد جديد من البورد لو عايزه يتبعت تاني`]);
+    // Its page is kept and named however it ends (RV84-02).
+    expect(screenshot()).toBe('shot.png');
+    expect(alerts).toEqual([`${WHERE} ماتنشرش، ووقته خلص قبل المحاولة التالية: ${NOT_OPEN}. اديله ميعاد جديد من البورد لو عايزه يتبعت تاني
+صورة الصفحة ساعتها: shot.png`]);
   });
 
-  it('PUB-10: the retry waits 5 minutes by default, and the stop cuts it off with the target approved again', async () => {
+  it("PUB-10: a retry the database cannot record keeps the page's screenshot on the failed target and in the alert (RV84-02)", async () => {
+    const { posts, publishing, sent, alerts, target, screenshot } = setup(() => notOpen(), { browser: true });
+    posts.retry = (() => {
+      throw new Error('database is locked');
+    }) as unknown as typeof posts.retry;
+    await publishing.run();
+    expect(sent).toHaveLength(1);
+    expect(target()).toMatchObject({ state: 'failed', lastError: NOT_OPEN });
+    expect(screenshot()).toBe('shot.png');
+    expect(alerts).toEqual([`${WHERE} ماتنشرش: ${NOT_OPEN}. المحاولة التالية ماتعملتش (database is locked): اديله ميعاد جديد من البورد لو عايزه يتبعت تاني
+صورة الصفحة ساعتها: shot.png`]);
+  });
+
+  it('PUB-10: the retry waits 5 minutes by default, not a moment less (RV84-03)', async () => {
     expect(BROWSER_RETRY_WAIT_MS).toBe(300_000);
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    cleanup.push(() => vi.useRealTimers());
+    const { publishing, sent, target } = setup((attempt) => (attempt === 1 ? notOpen() : 'https://x/1'), { browser: true, browserWait: 'default' });
+    const run = publishing.run();
+    await vi.advanceTimersByTimeAsync(299_999);
+    expect(sent).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(1);
+    await run;
+    expect(sent).toHaveLength(2);
+    expect(target().state).toBe('published');
+  });
+
+  it("PUB-10: the stop cuts the retry's wait off, the target approved again", async () => {
     const { publishing, sent, target } = setup(() => notOpen(), { browser: true, browserWait: 60_000 });
     const run = publishing.run();
     await new Promise((resolve) => setTimeout(resolve, 20));

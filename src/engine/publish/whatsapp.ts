@@ -99,6 +99,8 @@ export function createWhatsAppPublisher({ browser, channel, screenshotDir, pause
           const loaded = channels.or(page.getByText(WHATSAPP_UI.login)).first();
           const started = Date.now();
           const notOpen = (err: unknown) => new PageDidNotOpen(`ما اتنشرش على واتساب: واتساب ويب مافتحش: ${err instanceof Error ? err.message : String(err)}`);
+          const lang = async () => (await page.locator('html').getAttribute('lang', { timeout: waits.step }).catch(() => null)) ?? '';
+          const notEnglish = (got: string) => new NothingPublished(`لغة واتساب ويب "${got}"، والبرنامج بيقرا الصفحة بالإنجليزي: خلّي لغة واتساب ويب English من Settings ← General ← Language`);
           try {
             await page.goto(WHATSAPP_SITE, { waitUntil: 'domcontentloaded', timeout: waits.step });
           } catch (err) {
@@ -108,6 +110,10 @@ export function createWhatsAppPublisher({ browser, channel, screenshotDir, pause
           try {
             await loaded.waitFor({ timeout: waits.load });
           } catch {
+            // A page in another language opened, but its English names never show: that is no page that did not open,
+            // and no reload or retry helps it (RV84-01).
+            const got = await lang();
+            if (got && !/^en/i.test(got)) throw notEnglish(got);
             log?.warn(`Post ${post.id} on WhatsApp: WhatsApp Web had not loaded in ${secondsSince(started)} s; reloading it once`);
             try {
               await page.reload({ waitUntil: 'domcontentloaded', timeout: waits.step });
@@ -122,8 +128,8 @@ export function createWhatsAppPublisher({ browser, channel, screenshotDir, pause
           }
           log?.info(`Post ${post.id} on WhatsApp: WhatsApp Web loaded in ${secondsSince(started)} s`);
           if (await linkGone()) throw new NothingPublished(LOGIN_NOTE);
-          const lang = (await page.locator('html').getAttribute('lang')) ?? '';
-          if (!/^en/i.test(lang)) throw new NothingPublished(`لغة واتساب ويب "${lang}"، والبرنامج بيقرا الصفحة بالإنجليزي: خلّي لغة واتساب ويب English من Settings ← General ← Language`);
+          const got = await lang();
+          if (!/^en/i.test(got)) throw notEnglish(got);
 
           await pause();
           await channels.click({ timeout: waits.step });

@@ -1,0 +1,12 @@
+Batch 84 (small): card PUB-10, a browser publisher (LinkedIn, WhatsApp) retries once when its first page did not open
+(card in docs/board/cards/13-pub.md; ADR-067, which replaces only that case of ADR-016; ADR-033 retries in the run;
+ADR-055 WhatsApp reload once).
+Diff: `git diff main...PUB-10-browser-retry` (commit 0ebeebd): src/engine/publish/publisher.ts (PageDidNotOpen,
+BROWSER_RETRY_WAIT_MS, waitAfter), linkedin.ts, whatsapp.ts; tests in test/retries.test.ts, test/linkedin.test.ts,
+test/whatsapp.test.ts; docs in README.md and overview.md.
+Look for: PageDidNotOpen thrown after anything was typed or clicked (a post that may be out retried); a retry made
+twice or more, or on an API publisher's path changed; the kill switch, platform switch or post's time not checked
+before the retry; a stop during the 5-minute wait leaving the target `publishing`; the screenshot lost on the
+rewrap; a login or changed page wrongly called PageDidNotOpen; alerts or logs naming the wrong attempt; the engine
+importing outside src/engine/; a test passing without the rule it names.
+Skip docs wording. Never open .env. Run no builds or tests.

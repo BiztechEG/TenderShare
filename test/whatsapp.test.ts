@@ -556,6 +556,32 @@ describe('PUB-10 WhatsApp Web that did not open (ADR-067)', { timeout: 30_000 },
     expect(err.message).toMatch(/^ما اتنشرش على واتساب: واتساب ويب مافتحش: /);
   });
 
+  it('PUB-10: a page in another language whose English names never show is not PageDidNotOpen, and is not reloaded (RV84-01)', async () => {
+    let loads = 0;
+    const err = await failure(
+      createWhatsAppPublisher({
+        browser: createBrowser(async () => {
+          const context = await chromiumBrowser.newContext();
+          await context.route('https://web.whatsapp.com/**', async (route) => {
+            if (new URL(route.request().url()).pathname === '/') loads++;
+            return route.fulfill({ contentType: 'text/html; charset=utf-8', body: '<html lang="ar"><body><button>القنوات</button></body></html>' });
+          });
+          return context;
+        }),
+        channel: CHANNEL,
+        screenshotDir: tempDir(),
+        pause: async () => {},
+        waits: { load: 500, step: 3_000, sent: 1_500 },
+      }).publish(claimed(), () => true),
+    );
+    expect(err).toBeInstanceOf(NothingPublished);
+    expect(err).not.toBeInstanceOf(PageDidNotOpen);
+    expect(err.message).toContain('"ar"');
+    expect(err.message).toContain('English');
+    expect(existsSync((err as NothingPublished).screenshot!)).toBe(true);
+    expect(loads).toBe(1);
+  });
+
   it('PUB-10: a page that opened and then failed is not PageDidNotOpen: the QR code, an account that is not an admin', async () => {
     const qr = await failure(publisher(fakeWhatsApp({ loggedOut: true }).browser).publisher.publish(claimed(), () => true));
     expect(qr).toBeInstanceOf(NothingPublished);

@@ -89,6 +89,7 @@
 | 81 | APR-11 (PR #81, commit `167645b`) | Codex (default model), on the second account (`~/.codex-work`) | triaged: 5 accepted and fixed |
 | 82 | APR-11 re-review of the batch 81 fixes (PR #81, commit `f7fe7b3`) | Codex (default model), on the second account (`~/.codex-work`) | triaged: 4 accepted and fixed |
 | 83 | APR-12 (PR #82, commit `bce6579`) | Codex (default model), on the second account (`~/.codex-work`) | triaged: 4 accepted and fixed, 1 rejected |
+| 84 | PUB-10 (PR #83, commit `0ebeebd`) | Codex (default model), on the second account (`~/.codex-work`) | triaged: 3 accepted and fixed (RV84-01 in part) |
 
 <!-- One section per batch:
 
@@ -964,3 +965,11 @@ Codex could not run Git in the worktree and read the files as they were, which m
 | RV83-03 | accepted and fixed | True: `since` moved forward before the posts were read, so a failed read lost that window's reminders. The texts are now made first and `since` moves only after; a send that fails no longer stops the others (each is tried, the first error is thrown for the job's log). Tests "APR-12 RV83-03" (a read fails at 09:30, 09:31 sends) and "RV83-05" (one send throws, the next goes) |
 | RV83-04 | rejected | It needs the machine's clock to go back across a reminder's moment and a restart in that window; the only harm is the same reminder twice, which names its time and asks nothing new. Keeping sent reminders would add a table and its upkeep for that case, with no reason recorded (CLAUDE.md: keep it simple). The clock is synced by Windows; a restart after it moves forward already sends nothing for the moments it missed |
 | RV83-05 | accepted and fixed | True: the program test ran the job on an empty database and sent the alert by hand. New program test "APR-12 RV83-05": a post waiting for 10:00, the clock at 09:30 with `sendMessage` failing (ENOTFOUND), `REMINDER_JOB` keeps the reminder as a `waiting` alert; once the network is back `ALERT_JOB` sends it once (late form allowed) and the row is `sent`. `program.ts` takes a `now` for the reminders' clock |
+
+## Batch 84: PUB-10, a browser publisher retries once when its page did not open
+
+| Finding | Verdict | What was done |
+|---|---|---|
+| RV84-01 | accepted and fixed, in part | True for a page in another language: it opened, but its English names never show, so it was reloaded, called `PageDidNotOpen` and retried 5 minutes later, and the admin read "did not open" instead of the language note. When WhatsApp Web's first wait fails, its `html` `lang` is read first: another language fails at once as `NothingPublished` with the language note, no reload and no retry. Test "PUB-10: a page in another language ... (RV84-01)". Not changed: an English page whose names changed cannot be told apart from one still loading; it stays `PageDidNotOpen`, which costs at most one more attempt with nothing typed (nothing can go out), and the second failure tells the admin as before (ADR-067 allows a retry whenever nothing was typed) |
+| RV84-02 | accepted and fixed | True: the paths where the retry was not made (the post's time ran out during the wait, or the database could not record the retry) saved the target `failed` without the `PageDidNotOpen` screenshot, and the alert did not name it. The screenshot is now read once from the error, kept on the target and named in the alert on every path. Tests "PUB-10: the post's time ran out ..." (now checks the screenshot) and "PUB-10: a retry the database cannot record keeps the page's screenshot ... (RV84-02)" |
+| RV84-03 | accepted and fixed | True: the test checked the constant but ran with a 60 s wait. New test "PUB-10: the retry waits 5 minutes by default, not a moment less (RV84-03)": fake timers, no wait given, no second attempt at 299,999 ms, the second attempt at 300,000 ms; the stop has its own test |
