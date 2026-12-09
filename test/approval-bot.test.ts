@@ -663,7 +663,7 @@ describe('APR-11 alerts are kept until Telegram answers (ADR-070)', () => {
   it('APR-11 RV82-04 a row another program took is not sent; the summary it was in is left whole, and the other chat goes on', async () => {
     const { db, approval, of, at } = setup();
     for (const [chat, text, state] of [['111', 'قديم ١', 'waiting'], ['111', 'قديم ٢', 'sending'], ['222', 'للتاني', 'waiting']] as const) {
-      db.prepare('INSERT INTO alerts (chat_id, text, happened_at, state) VALUES (?, ?, ?, ?)').run(chat, text, '2026-11-25T07:00:00.000Z', state);
+      db.prepare('INSERT INTO alerts (chat_id, text, happened_at, state) VALUES (?, ?, ?, ?)').run(chat, text, new Date('2026-11-25T09:00').toISOString(), state);
     }
     db.prepare("UPDATE alerts SET state = 'waiting' WHERE text = 'قديم ٢'").run();
     // Read as waiting, then taken by another program before this one claims it.

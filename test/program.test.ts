@@ -505,7 +505,7 @@ describe('APR-02 the bot in the program', () => {
     expect(program.scheduler.nextRun(BOT_JOB)).not.toBeNull();
     // APR-11: the alerts Telegram did not take are sent again every minute, by their own job (RV81-05).
     expect(program.scheduler.nextRun(ALERT_JOB)).not.toBeNull();
-    program.db.prepare("INSERT INTO alerts (chat_id, text, happened_at, state) VALUES ('111', 'مستني من بدري', '2026-01-01T08:00:00.000Z', 'waiting')").run();
+    program.db.prepare("INSERT INTO alerts (chat_id, text, happened_at, state) VALUES ('111', 'مستني من بدري', ?, 'waiting')").run(new Date('2026-01-01T10:00').toISOString());
     await program.scheduler.runNow(ALERT_JOB);
     expect(telegram.calls.filter((c) => c.method === 'sendMessage').map((c) => String(c.body!.text)).at(-1)).toBe('⚠️ تنبيه متأخر، حصل 2026-01-01 10:00:\nمستني من بدري');
 
