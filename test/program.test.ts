@@ -11,7 +11,7 @@ import { ENGINE_SCHEMA } from '../src/engine/db/steps.ts';
 import type { Logger } from '../src/engine/logger.ts';
 import { INTERRUPTED_NOTE, MISSED_NOTE, createPosts } from '../src/engine/posts/posts.ts';
 import { NothingPublished } from '../src/engine/publish/publisher.ts';
-import { ALERT_JOB, BACKUP_JOB, BOT_JOB, EXPIRY_JOB, type Program, PUBLISH_JOB, StartError, startProgram } from '../src/program.ts';
+import { ALERT_JOB, BACKUP_JOB, BOT_JOB, EXPIRY_JOB, type Program, PUBLISH_JOB, REMINDER_JOB, StartError, startProgram } from '../src/program.ts';
 import { ready, TEST_KINDS } from './fixtures/posts.ts';
 import { BOT_INFO, TOKEN } from './fixtures/telegram.ts';
 
@@ -520,6 +520,10 @@ describe('APR-02 the bot in the program', () => {
     expect(program.bot).toBeNull();
     expect(() => program.scheduler.nextRun(BOT_JOB)).toThrow(`No job named "${BOT_JOB}"`);
     expect(() => program.scheduler.nextRun(ALERT_JOB)).toThrow(`No job named "${ALERT_JOB}"`);
+    // APR-12: the reminder runs every minute without the bot too, its message going to the log as the alerts do.
+    expect(program.scheduler.nextRun(REMINDER_JOB)!.getTime() - Date.now()).toBeLessThanOrEqual(60_000);
+    await program.scheduler.runNow(REMINDER_JOB);
+    expect(warnings).toEqual([]);
     program.alert('الجلب فشل');
     expect(warnings).toEqual(['Alert: الجلب فشل']);
   });

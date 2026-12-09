@@ -10,6 +10,7 @@ import { PLATFORM_NAMES, type Platform, targetName } from './engine/platforms.ts
 import type { IdeaActions } from './engine/posts/actions.ts';
 import { createPosts, type Expired, type Interrupted, type KindRule, type Posts } from './engine/posts/posts.ts';
 import { createPublishing, type Publisher } from './engine/publish/publisher.ts';
+import { createReminders } from './engine/schedule/reminders.ts';
 import { createScheduler, type Scheduler } from './engine/schedule/scheduler.ts';
 import { type ApprovalBot, type ApprovalBotOptions, createApprovalBot } from './engine/telegram/bot.ts';
 
@@ -181,6 +182,21 @@ export async function startProgram(options: ProgramOptions): Promise<Program> {
     },
   });
   if (Object.keys(publishers).length > 0) void scheduler.runNow(PUBLISH_JOB);
+  // The posts still waiting 30 minutes before their time are told every minute, through the alerts, so a message
+  // Telegram does not take now is kept (APR-12, APR-11); counted from now, none for a moment passed while off.
+  const reminders = createReminders({
+    list: () => posts.list(),
+    kinds,
+    describe: actions?.describe ? (post) => actions.describe!(post) : undefined,
+    send: (text) => {
+      try {
+        alert(text);
+      } catch (err) {
+        log.error(`A reminder could not be sent: ${reason(err)}`);
+      }
+    },
+  });
+  scheduler.add({ name: REMINDER_JOB, pattern: '* * * * *', run: () => reminders.run() });
   if (options.backup) {
     // A copy at start, then a check every hour until one succeeds that day (ADR-014). A failure is logged each time
     // and told once a day; it never stops the program.
@@ -241,6 +257,8 @@ export const PUBLISH_JOB = 'publish';
 export const BOT_JOB = 'telegram-offer';
 /** The one-minute job that sends the bot's chats the alerts Telegram did not take yet (APR-11) */
 export const ALERT_JOB = 'telegram-alerts';
+/** The one-minute job that reminds the admin of the posts still waiting 30 minutes before their time (APR-12) */
+export const REMINDER_JOB = 'approval-reminder';
 
 /** The admin's alert for a target found `publishing` at start, with no link saved (PUB-06) */
 export function interruptedText({ post, target }: Interrupted): string {
