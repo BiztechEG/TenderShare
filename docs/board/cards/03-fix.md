@@ -268,7 +268,7 @@ request.
 - 2026-12-06 [approved] The supervisor approved FIX-12 and its merge after review batch 72 (1 finding, fixed)
 
 ## FIX-13 · WhatsApp confirms an update that did go out
-> status: review | priority: P2 | layer: core | size: S | phase: 6 | depends: PUB-05, FIX-11
+> status: done | priority: P2 | layer: core | size: S | phase: 6 | depends: PUB-05, FIX-11
 
 Post 24 (the archive post, 2026-12-06 12:12) was sent to the WhatsApp channel, but the publisher saved it as `unknown`
 ("may or may not have been published": "الرسالة الجديدة ماظهرتش في القناة") and asked the admin to look; the
@@ -281,7 +281,7 @@ did not hold on the real page. A false `unknown` makes the admin check the chann
 - [x] The cause is found from the real page (the update's id attribute, its row and its text as WhatsApp shows them) and said in the log
 - [x] A test with that page's shape fails first, then passes: such an update is confirmed and its link saved
 - [x] An update that really did not appear still ends `unknown` (RV38-01: an older update is never taken for it)
-- [ ] Seen live: the next WhatsApp post is saved `published` with its link, with no message to the admin
+- [x] Seen live: the next WhatsApp post is saved `published` with its link, with no message to the admin
 
 #### Log
 - 2026-12-06 [created] From post 24: the supervisor confirmed it reached the WhatsApp channel though the program saved it `unknown`
@@ -291,9 +291,10 @@ did not hold on the real page. A false `unknown` makes the admin check the chann
 - 2026-12-06 [done] `plain` in `src/engine/publish/whatsapp.ts` keeps letters and digits only, after a line's `1. `; the fake WhatsApp in `test/whatsapp.test.ts` shows "• " lines as the real page does, and three FIX-13 tests use post 24's caption (confirmed and its link returned, failing first; no update after Send still `unknown`; an older delivered update with the same caption never taken, RV38-01). The link stays WhatsApp Web's address (ADR-043). Files: `whatsapp.ts`, `whatsapp.test.ts`, ADR-066, overview. Test: `npx vitest run test/whatsapp.test.ts`; live: the next archive post on WhatsApp ends `published` with no message to the admin
 - 2026-12-06 [fix] Review batch 75: RV75-01 a WhatsApp caption with no letter or digit is refused before the browser (any new update would pass for it); RV75-02 a numbered list's `1. ` is left out of the caption only, so a number a list line holds still matches; RV75-03 the no-update test now closes the preview and shows no update (`noUpdate`), with an earlier delivered one with the caption. ADR-066 says the first two
 - 2026-12-06 [note] The supervisor approved the merge of PR #76 after review batch 75; the live criterion waits on the next WhatsApp post after the program is restarted from `main`, then the card is `done`
+- 2026-12-09 [approved] Live criterion met and approved by the supervisor: posts 27, 31, 33, 37 (2026-12-07, 08) and 42 (2026-12-09, after its new time) saved `published` on WhatsApp with no message to the admin (archive posts 31, 37, 42 open with the bullets that hid the match before)
 
 ## FIX-14 · LinkedIn's image gets its alt text
-> status: review | priority: P2 | layer: core | size: S | phase: 6 | depends: PUB-04, CNT-14
+> status: done | priority: P2 | layer: core | size: S | phase: 6 | depends: PUB-04, CNT-14
 
 CNT-14 sends the alt text through LinkedIn's image editor in the browser, with the field names guessed, not read
 from the real page (its log). Posts 23 and 24 (the archive posts of 2026-12-05 and 2026-12-06), the only LinkedIn posts
@@ -303,7 +304,7 @@ exceeded.)". The post itself still went out, as built (RV59-01). So the alt text
 - [x] LinkedIn's alt text button and field are read from the real company-page editor (`npm run browser:login -- linkedin` profile, the program stopped, nothing posted) and said in the log
 - [x] The publisher uses them: a test with that page's shape fails first, then passes
 - [x] A failure there still never stops the post (RV59-01) and is still logged
-- [ ] Seen live: the next LinkedIn post with an alt text shows it on the published image, with no error in the log
+- [x] Seen live: the next LinkedIn post with an alt text shows it on the published image, with no error in the log
 
 #### Log
 - 2026-12-06 [created] From the log of posts 23 and 24: LinkedIn's alt text step timed out both days
@@ -312,6 +313,7 @@ exceeded.)". The post itself still went out, as built (RV59-01). So the alt text
 - 2026-12-06 [done] `LINKEDIN_UI` in `src/engine/publish/linkedin.ts` holds the real names (the "Editor" dialog, "Alternative text", the "Add alt text" panel, the "Alt text*" field, the panel's "Add" and "Back"); `addAltText` looks only inside the Editor dialog, clicks Add after the field is filled, and clicks Back only while the panel's heading shows (the editor's own Back would drop the image). The fake LinkedIn in `test/linkedin.test.ts` now has the real page's shape (the panel takes the editor's place, Add disabled while empty, the editor's own Add and Back); the CNT-14 test failed first, then passed, with a FIX-14 test for a 400-character alt text; the three failure cases (no button, Add does nothing, another field name) still post without it and log why. A dry run of the worktree's publisher on the real page with the kill switch on: the alt text set with no error, Next, the caption, then it stopped before Post; nothing posted. Files: `linkedin.ts`, `linkedin.test.ts`, overview. Test: `npx vitest run test/linkedin.test.ts`; live: the next LinkedIn archive post logs no "went without its alt text" and its image shows the alt text
 - 2026-12-06 [fix] Review batch 76: RV76-01 the panel's Back is looked for only beside its "Add alt text" heading (read from the real page: they share a header), so a panel closed meanwhile by a late Add never leads to the editor's own Back, which drops the image; test: a late Add still posts with the image (failed before)
 - 2026-12-06 [note] The supervisor approved the merge of PR #77 after review batch 76; the live criterion waits on the next LinkedIn post after the program is restarted from `main`, then the card is `done`
+- 2026-12-09 [approved] Live criterion met by the log and approved by the supervisor: posts 27, 31, 33, 37 (2026-12-07, 08) and 42 (2026-12-09, after its new time) published on LinkedIn, each with its alt text (172 to 211 characters), and no "went without its alt text" line; the published images were not opened in a browser
 
 ## FIX-15 · A restart that really restarts the program
 > status: done | priority: P2 | layer: infra | size: S | phase: 6 | depends: ENV-01

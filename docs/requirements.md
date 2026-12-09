@@ -30,6 +30,7 @@ Every requirement of TenderShare with a stable ID. Format: [conventions.md](conv
 | S18 | Conversation with the supervisor after the EXT-04 samples: every post's design redone, fewer details and a call to comment, no subscriber wording, the image and the caption made by AI as settings, every link short; the three design directions taken in turn and compared by clicks | 2026-12-04 |
 | S19 | The supervisor's message: no post went out on 2026-12-06; the 07:10 alert said the site did not answer (the PC's Wi-Fi was down from about 06:11 to 12:03) | 2026-12-06 |
 | S20 | The supervisor's message with design B's post of 2026-12-06 (a land sale in Beni Suef): the governorate box and the balance and spacing need work | 2026-12-06 |
+| S21 | Conversation with the supervisor reviewing the program's first live days (2026-12-07 to 2026-12-09): the Wi-Fi down from about 08:00 to 11:30 on 2026-12-09 lost the admin's alerts and failed the archive post on LinkedIn and WhatsApp; the 09:00 and 10:00 posts approved late most days; the follow line through the company's Linktree page | 2026-12-09 |
 
 ## SRC · Site data API
 
@@ -69,6 +70,7 @@ Every requirement of TenderShare with a stable ID. Format: [conventions.md](conv
 | CNT-17 | The caption's mode is a setting: written by AI from the post's values, or the current templates; with AI off or failing, the template | feature | S18 | agreed |
 | CNT-18 | The three designs are compared by the clicks on their posts' short links, so the supervisor can keep the best one | feature | S18 | agreed |
 | CNT-19 | Design B's tender post and story are rebalanced: the governorate no longer takes a large box of its own beside the deadline, and the space is shared evenly from the photo to the call to action, with no empty band | change | S20 | agreed |
+| CNT-20 | The follow line (CNT-11) is one link to the company's Linktree page (`https://linktr.ee/tenderegypt`, a setting) on Telegram, Facebook, LinkedIn and WhatsApp, every kind of post; Instagram keeps the account names; the site's links (`/s/<id>`, `/s/a/<date>`) and the WhatsApp contact line stay as they are | change | S21 | agreed |
 
 ## APR · Approval
 
@@ -84,6 +86,8 @@ Every requirement of TenderShare with a stable ID. Format: [conventions.md](conv
 | APR-08 | On the board the admin replaces a post's image with one of their own (PNG or JPEG, up to 8 MB); the post waits for approval again, as after any edit, and the board warns when the image does not fit Instagram | feature | S11 | agreed |
 | APR-09 | The install puts an icon on the admin's desktop, with the company's mark, that opens the board in the browser; removing the program removes it | feature | S13 | agreed |
 | APR-10 | A post whose time passed on several platforms (missed, approval passed, or failed) is given one new time for all of them at once on the board, and waits for approval again; one platform can still be given its own time | feature | S15 | agreed |
+| APR-11 | An alert to the admin that Telegram did not take (the network down) is kept and sent once Telegram answers again, in order, saying when it happened; none is lost to a restart | feature | S21 | agreed |
+| APR-12 | 30 minutes before a post's approval closes (APR-03), the admin gets one reminder on Telegram listing the posts still waiting whose approval closes then; none when all are decided | feature | S21 | agreed |
 
 ## PUB · Publishing
 
@@ -98,6 +102,7 @@ Every requirement of TenderShare with a stable ID. Format: [conventions.md](conv
 | PUB-07 | When the machine was off, a post more than one hour past its time is not published late; it goes back to the board for a new time | feature | S1 | agreed |
 | PUB-08 | How does Instagram get the image at a public URL: an unpublished Facebook photo (proposed) or an upload endpoint in both sites? Answer: an unpublished Facebook photo (ADR-006) | question | S1 | agreed |
 | PUB-09 | Once LinkedIn grants the Community Management API, approved LinkedIn posts go out through it instead of the browser, behind the same publisher interface (ADR-041) | feature | S8 | agreed |
+| PUB-10 | A browser publisher (LinkedIn, WhatsApp) whose page did not open, nothing typed in it, tries once more 5 minutes later; any later failure keeps PUB-06's rule (no retry, an alert); ADR-067 | change | S21 | agreed |
 
 ## EXT · Later
 

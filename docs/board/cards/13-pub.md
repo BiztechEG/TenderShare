@@ -186,3 +186,21 @@ admin or content admin role on the page.
 #### Log
 - 2026-11-29 [created] ADR-041: the supervisor chose the browser now and the official API once LinkedIn grants it
 - 2026-11-29 [blocked] Waits on LinkedIn's answer to the supervisor's request for the Community Management API
+
+## PUB-10 · A browser publisher retries once when its page did not open
+> status: todo | priority: P2 | layer: core | size: S | phase: 6 | depends: PUB-04, PUB-05
+
+On 2026-12-09 at 11:32 (S21), with the network back but slow, the archive post (42) failed on LinkedIn and WhatsApp
+with `page.goto: Timeout 30000ms exceeded`, on the first page (`src/engine/publish/linkedin.ts`,
+`src/engine/publish/whatsapp.ts`); ADR-016 gives browser publishers no retry. Nothing had been typed, so nothing could
+have gone out. ADR-067 allows one retry for that case only.
+
+- [ ] A browser publisher tells "the page did not open" (the first page's load timed out or failed, nothing typed) apart from any other failure
+- [ ] That case tries once more 5 minutes later, through the publishing run's retries (ADR-033), the kill switch and the platform's switch checked again before it
+- [ ] The retry is dropped, and the target fails as today, when the post's time ran out meanwhile (TooLate)
+- [ ] Any failure after the page opened keeps ADR-016's rule: no retry, a screenshot and an alert; an unknown result stays `unknown`
+- [ ] The log and the alert say which attempt failed
+- [ ] Tests (names start "PUB-10"): the page not opening then opening, not opening twice, a failure after typing (no retry), the kill switch on before the retry
+
+#### Log
+- 2026-12-09 [created] The supervisor's choice (S21): one retry when the page itself did not open (ADR-067)

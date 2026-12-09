@@ -221,3 +221,43 @@ Assumption: the board only; the Telegram bot does not offer new times today and 
 - 2026-12-04 [fix] The supervisor's `/code-review` (findings 1 to 4; 5, `NEXT.md`, waits for the hand-off): stories alone, their posts out already, take the time as given and are checked as a story's own time (10:01 stayed 10:01, 23:59 no longer 00:00); one list of what moves, `timesAgainOf` in `posts.ts`, used by the board and `setTimesAgain` (which returns it); the board's hint and answer name what moved, an unknown one left as it is, and an approved platform not moved that waits for approval again; `targetNames` moved from `history.ts` to `platforms.ts` for both. Test: `npx vitest run test/times-again.test.ts`
 - 2026-12-04 [fix] RV60-01 and RV60-02 (review batch 60): `setTimesAgain` checks every story it moves (one held at the post's end closes a minute before its post), and clears the approval fields of every target it sends again. Tests: the two "RV60" ones in `test/times-again.test.ts`. The same gaps in `setTime` and `setTimes`: card FIX-10
 - 2026-12-04 [approved] the supervisor, in the session; merged as pull request #60 (squash)
+
+## APR-11 · Alerts kept until Telegram answers
+> status: todo | priority: P2 | layer: core | size: M | phase: 6 | depends: APR-02
+
+On 2026-12-09 (S21) the Wi-Fi was down from about 08:00 to 11:30: nine alerts (seven "ماتوافقش عليه" at 09:30, two
+earlier) logged "an alert could not be sent to chat …" and were lost, two more on 2026-12-06. The bot's `alert` tries
+once; the admin learns nothing even after the network is back.
+
+- [ ] An alert Telegram did not take is kept in the database, per chat, with its time
+- [ ] Kept alerts are sent once Telegram answers again, in the order they happened, each saying it is late and when it happened
+- [ ] A restart keeps the alerts not yet sent
+- [ ] An alert is sent once per chat: a send whose answer was lost is not repeated by itself
+- [ ] The log says how many alerts waited and when they went out
+- [ ] Tests (names start "APR-11"): network down then back, a restart between, two chats with one failing
+
+Assumption: tried every minute, as the bot's approval messages are (`trying again in a minute`); an alert kept more than
+24 hours is sent in one summary message instead of one by one.
+
+#### Log
+- 2026-12-09 [created] The supervisor's choice (S21) after the review of 2026-12-09's morning: alerts lost while the network was down
+
+## APR-12 · A reminder before an approval closes
+> status: todo | priority: P2 | layer: core | size: S | phase: 6 | depends: APR-03
+
+From 2026-12-07 to 2026-12-09 (S21) the 09:00 digest passed its approval (08:30) three days running, and the 10:00
+post on two of them (post 38 twice on 2026-12-09); the admin gave them new times by hand. The posts are made at 07:01,
+so the digest has 90 minutes for approval.
+
+- [ ] 30 minutes before an approval closes (60 minutes before the post's time), the admin's chats get one Telegram message listing the posts still waiting whose approval closes then: post number, kind, time, platforms
+- [ ] No message when all of them are approved or rejected
+- [ ] Posts with the same closing time are in one message
+- [ ] An archive post (no time, published on approval, ADR-008) gets no reminder
+- [ ] A post whose time is changed gets its reminder for the new closing time; a reminder whose moment passed while the program was off is not sent
+- [ ] The message goes through APR-11's kept alerts when the network is down
+- [ ] Tests (names start "APR-12"): one waiting post, two with the same closing time, all approved, a time changed, the program started after the moment
+
+Assumption: 30 minutes and Telegram only (no board banner), not a setting.
+
+#### Log
+- 2026-12-09 [created] The supervisor's choice (S21): a reminder before an approval closes, after three days of late approvals

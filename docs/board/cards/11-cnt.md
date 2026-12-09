@@ -443,3 +443,25 @@ Assumption: only design B's tender post and story; the photo and its "صورة �
 - 2026-12-06 [done] Design B's tender post and story rebalanced: the governorate a line under the title, the deadline one card across the page, even gaps down to the call to action. Files: `templates/b/tender.html`. Test: `npm run feed:samples`, then `data/samples/b/feed-*.png` and `story-*.png` (a short title, a long one, no governorate, a paid teaser); `npx vitest run test/feed.test.ts` (every design fits, a long city kept whole)
 - 2026-12-06 [approved] the supervisor, merge of PR #75 on GitHub after review batch 74
 - 2026-12-06 [note] The supervisor looked at design B's new posts on the board, and at designs A and C and the AI captions: all fit, nothing to change
+
+## CNT-20 · The follow line is one Linktree link
+> status: todo | priority: P2 | layer: core | size: S | phase: 6 | depends: CNT-11
+
+The supervisor on 2026-12-09 (S21): the follow line ("تابعنا كمان على: …", `followLine` in
+`src/tenders/content/caption.ts`) lists up to four long links (about 120 characters at the end of every caption), and
+LinkedIn's (`/company/145502081`) opens only when logged in. One link to the company's Linktree page lists them all,
+and a new platform (the WhatsApp channel once announced) is added there with no `.env` change or restart.
+
+- [ ] A new setting (`FOLLOW_HUB`, in `src/config.ts`, `.env.example` and its test) takes the page's whole `http(s)` address; empty keeps today's line
+- [ ] Set, the follow line on Telegram, Facebook, LinkedIn and WhatsApp is one line with that link, on every kind of post (tender, paid teaser, digest, archive, educational)
+- [ ] Instagram keeps today's line with the account names (links do not open in its captions)
+- [ ] The site's links (`/s/<id>`, `/s/a/<date>`, with `s=<platform>`) and the `wa.me` contact line do not change
+- [ ] Captions made before the change keep their line; the change shows from the next posts made
+- [ ] Tests (names start "CNT-20"): the line per platform with the setting set and empty, a bad address refused at start
+
+Assumption: the line reads "تابعنا على كل منصاتنا: <link>"; the supervisor may give other wording.
+Assumption: on the Linktree page, the WhatsApp link is fixed by the supervisor to `wa.me/201211117218` (it reads
+`wa.me/01211117218`, which WhatsApp refuses) before `FOLLOW_HUB` is set; the program does not check the page.
+
+#### Log
+- 2026-12-09 [created] The supervisor's choice (S21) after the review of the first live days: the follow line through `https://linktr.ee/tenderegypt`, the site's links unchanged
