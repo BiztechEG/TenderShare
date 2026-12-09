@@ -338,3 +338,21 @@ is no way to restart without removing the task, and the README does not say how.
 - 2026-12-06 [approved] The supervisor approved the merge of FIX-15 (pull request #78, squash) after review batch 77 (5 findings, fixed) and green CI; the status stays `review` until the live criterion: two restarts in a row on the admin's machine
 - 2026-12-07 [note] Live criterion met: in the live folder `scripts	ask-restart.ps1` twice in a row, each exit code 0: `Stopped 'TenderShare' (process 17696)` then `runs: process 34912` with the startup log lines (01:28:56); then `Stopped 'TenderShare' (process 34912)` then `runs: process 8328` (01:29:06). Afterwards only node 8328 runs `src\main.ts` and holds port 4300. Waits for the supervisor's approval to close
 - 2026-12-07 [approved] The supervisor approved closing FIX-15 after the two live restarts
+
+## FIX-16 · The PowerShell parse test times out on a slow CI runner
+> status: todo | priority: P2 | layer: infra | size: S | phase: 6 | depends: FIX-15
+
+On 2026-12-09 the CI's Windows runner was slower than usual (`npm test` 177 s and 189 s against about 160 s), and
+"FIX-15: every script parses in Windows PowerShell" (`test/task-scripts.test.ts:15`) failed twice in a row with
+Vitest's "Test timed out in 5000ms" (runs 48350762037 on PR #83 and 48353057594 on `main` `b92800e`); a rerun passed.
+The test starts `powershell.exe` cold with `execFileSync` and keeps Vitest's default 5 s, so a slow start fails it
+before PowerShell has parsed anything. Each failure costs a CI rerun before a merge (FIX-12 was the same for main).
+
+- [ ] The cause is confirmed (the time `powershell.exe` takes for the parse measured, alone and under the full suite's load)
+- [ ] The test has a time limit above what a slow start takes, with the spawn's own limit below it, so a PowerShell that hangs fails with a clear reason; no other test's limit is raised
+- [ ] A script with a parse error still fails the test
+- [ ] `run-checks.mjs` passes locally, and the PR's CI passes
+
+#### Log
+- 2026-12-09 [created] Found after PUB-10's merge: the FIX-15 parse test timed out at 5 s on CI twice on 2026-12-09 (PR #83 and `main`), and a rerun passed
+- 2026-12-09 [note] Priority P2 (the supervisor): the rerun on `main` `b92800e` failed again on this test alone, so `main`'s CI stays red until it is fixed
