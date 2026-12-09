@@ -1,0 +1,10 @@
+Batch 80 (small): card CNT-20 (ADR-069; ADR-050 for the line it replaces). The follow line becomes one link
+(`FOLLOW_HUB`) on every platform but Instagram.
+Diff: `git diff main...CNT-20-follow-linktree` (commit b0f152f): src/config.ts (FOLLOW_HUB read and checked, Follow
+type), src/tenders/content/caption.ts (followLine), .env.example, tests in test/config.test.ts, test/caption.test.ts,
+test/day-posts.test.ts, test/archive-post.test.ts, test/lesson-post.test.ts, docs (ADR-069, card, overview).
+Read the callers of followLine (day-posts, archive-post, lesson-post) and the caption length checks only to judge.
+Look for: a kind of post or platform that misses the hub line or gets it on Instagram; the hub line breaking a caption
+limit or the place of the line before the hashtags; a FOLLOW_HUB value accepted that is not a whole http(s) address
+(or a good one refused); the site's links or the wa.me line changing; a test passing without the change.
+Skip docs wording. Never open .env. Run no builds or tests.
