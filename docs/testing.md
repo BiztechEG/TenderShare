@@ -5,6 +5,7 @@ What gets tested in TenderShare, with which tools, and what must pass before a p
 ## 1. Test levels and tools
 
 - **Unit and integration tests:** Vitest (ADR-009), files in `test/*.test.ts`, run with `npm test`. Each `describe` or test name starts with the requirement or card ID (`CNT-05 entity name setting`).
+- **Time limits:** a test or hook gets 60 s unless it sets its own (`TEST_LIMIT_MS` in `vitest.config.ts`, FIX-17), so a starved CI runner does not fail a fast test; a test that spawns a process gives the spawn its own limit and itself a higher one, so a hung child fails with its reason (FIX-12, FIX-16).
 - **HTTP routes of the board:** Fastify's `inject` in Vitest, no real port.
 - **Type check:** `npm run typecheck` (`tsc`, strict); it is a check like the tests.
 - **Site API:** tests use recorded answers shaped like [specs/api-contract.md](specs/api-contract.md), never the live site. The live comparison of both systems is `npm run contract:check` (SRC-03).
