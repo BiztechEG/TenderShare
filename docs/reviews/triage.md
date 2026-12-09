@@ -84,6 +84,7 @@
 | 76 | FIX-14 (branch `FIX-14-linkedin-alt-text`, PR #77, commit `a15fd32`) | Codex (default model), on the second account (`~/.codex-work`; the first had no week left) | triaged: 1 accepted and fixed |
 | 77 | FIX-15 (branch `FIX-15-task-restart`, PR #78, commit `8368d71`) | Codex (default model), on the second account (`~/.codex-work`; the first had no week left) | triaged: 5 accepted and fixed |
 | 78 | APR-13 (branch `APR-13-approval-a-minute-before`, PR #79, commit `6c0f401`) | Codex (default model), on the second account (`~/.codex-work`) | triaged: 5 accepted and fixed |
+| 79 | APR-13 re-review of the batch 78 fixes (PR #79, commit `c87adcd`) | Codex (default model), on the second account (`~/.codex-work`) | triaged: 2 accepted and fixed |
 
 <!-- One section per batch:
 
@@ -915,3 +916,10 @@ No findings. The reviewer checked the call to action's height (102 pixels) and t
 | RV78-03 | accepted and fixed | True, and older than the change: the minutes left were floored, so under a minute read "قفلت" while approval was open; with a 1-minute closing that is the whole last minute. `leftText(ms)` says "فاضل أقل من دقيقة" below a minute and "قفلت" only at the closing moment; the page's countdown runs the same function. Tests: the board at 09:58:30 for a 10:00 post, and the function's edges in the server and in the page's script |
 | RV78-04 | accepted and fixed | True: the first time was added to the hours only when it was today, so at 23:59 tomorrow's 00:01 was missing. It is offered whatever its day; the day list already holds tomorrow. Test: at 23:59, 00:01 is offered and the post's own 10:00 stays picked |
 | RV78-05 | accepted and fixed | True: the second request ran after every target was prepared again, so it was refused for having no passed time before the time was checked. The refused 10:14 now goes first, on the expired post, and the test checks the closing message, the revision and the states unchanged |
+
+## Batch 79: APR-13, re-review of the batch 78 fixes
+
+| Finding | Verdict | What was done |
+|---|---|---|
+| RV79-01 | accepted and fixed | True: `firstTime` held a feed time back for any story of the post, while the saves move only some: `setTime` the open, expired or failed story on its own platform, `setTimes` the open stories, `setTimesAgain` the stories of its plan. Near the post's end it gave none where the save took the time. `firstTime(post, save)` now takes which save the form makes (`TimeSave`: one target's time, every waiting platform's, or the passed ones') and counts only the stories that save moves; `setTime` and `firstTime` share `movingStory`. The board passes the form's save. Tests: stories taken off (a passed post and a waiting one ending 10:15 get 10:15, and it is taken), and Telegram with no story beside Facebook's story (10:15 for Telegram and taken, none for Facebook and refused) |
+| RV79-02 | accepted and fixed | True: no board test caught the form's format being dropped. Two board tests at 10:13:40 with the posts out: one story failed (its own form picks 10:16, 10:15 is refused, 10:16 is taken), and two stories failed (every form picks 10:16, and "all platforms" takes it). Checked: with the board passing the feed's save instead, both fail |

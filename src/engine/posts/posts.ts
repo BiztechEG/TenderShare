@@ -273,6 +273,17 @@ export const waitsForNewTime = (t: Pick<Target, 'state' | 'lastError'>): boolean
 /** A target whose time passed without it going out: expired (missed, held back, not approved in time) or failed */
 const passedTime = (t: Pick<Target, 'state'>): boolean => t.state === 'expired' || t.state === 'failed';
 
+/**
+ * The story a post's new time on a platform moves with it (ADR-052): open, or passed and sent again. An unknown story
+ * may have gone out: only the admin sends it again, by its own time.
+ */
+function movingStory(post: Pick<Post, 'targets'>, platform: Platform): Target | undefined {
+  return post.targets.find((t) => t.platform === platform && t.format === 'story' && (OPEN.includes(t.state) || passedTime(t)));
+}
+
+/** Which save a first new time is for (APR-13, RV79-01): one target's own, every waiting platform's, or the passed ones' */
+export type TimeSave = { save: 'time'; platform: Platform; format: Format } | { save: 'times' } | { save: 'again' };
+
 /** What one new time for every platform whose time passed moves and leaves (APR-10); the board and the posts share it */
 export interface TimesAgain {
   /** The posts on their platforms, sent again */
@@ -722,15 +733,28 @@ export function createPosts(db: Db, options: PostsOptions) {
     },
 
     /**
-     * The first whole minute a post can be given as its new time (APR-13), by the same checks the new time meets: a
-     * feed time with its stories a minute later or held at the post's end, or a story's own time (`format` story),
-     * whose approval closes a minute sooner (now 10:13, closing 1 minute before: a post 10:15, a story alone 10:16).
-     * The local text is read back as the checks read it, so in the hour Cairo repeats in autumn the first is the one
-     * after it (RV78-02). Null for a kind that does not wait for its time, or when no minute is left before the end.
+     * The first whole minute a post can be given as its new time (APR-13), by the same checks the save it is for makes
+     * (RV79-01): one target's time (`setTime`), every waiting platform's (`setTimes`) or the passed ones'
+     * (`setTimesAgain`). A feed time counts its stories only when that save moves them, a minute later or held at the
+     * post's end; a story's own time, and stories alone, close a minute sooner (now 10:13, closing 1 minute before: a
+     * post 10:15, a story alone 10:16). The local text is read back as the checks read it, so in the hour Cairo
+     * repeats in autumn the first is the one after it (RV78-02). Null for a kind that does not wait for its time, or
+     * when no minute is left before the end.
      */
-    firstTime(post: Pick<Post, 'kind' | 'endsAt' | 'targets'>, format: Format = 'feed'): string | null {
+    firstTime(post: Pick<Post, 'kind' | 'endsAt' | 'targets'>, save: TimeSave = { save: 'times' }): string | null {
       if (!ruleOf(post.kind).waitsForTime) return null;
-      const withStory = format === 'feed' && post.targets.some((t) => t.format === 'story');
+      let format: Format = 'feed';
+      let withStory: boolean;
+      if (save.save === 'time') {
+        format = save.format;
+        withStory = format === 'feed' && movingStory(post, save.platform) !== undefined;
+      } else if (save.save === 'times') {
+        withStory = post.targets.some((t) => t.format === 'story' && OPEN.includes(t.state));
+      } else {
+        const plan = timesAgainOf(post);
+        if (plan.feeds.length === 0) format = 'story';
+        withStory = plan.feeds.length > 0 && plan.stories.length > 0;
+      }
       const end = post.endsAt === null ? null : instant(post.endsAt);
       // Two hours of minutes is more than the repeated hour and any closing a kind has.
       for (let minute = Math.floor(now().getTime() / 60_000) + 1, last = minute + 180; minute <= last; minute++) {
@@ -1177,8 +1201,7 @@ export function createPosts(db: Db, options: PostsOptions) {
       if (again && format === 'story') storyImageOf(post);
       else if (again) checkCaption(platform, post.captions[platform], post.image);
       // An unknown story may have gone out: only the admin sends it again, by its own time.
-      const story =
-        format === 'feed' ? post.targets.find((t) => t.platform === platform && t.format === 'story' && (OPEN.includes(t.state) || t.state === 'expired' || t.state === 'failed')) : undefined;
+      const story = format === 'feed' ? movingStory(post, platform) : undefined;
       const storyTo = story ? storyAt(post, at) : null;
       const storyAgain = story !== undefined && AGAIN.includes(story.state);
       if (target.at === at && !again && (!story || (story.at === storyTo && !storyAgain))) return;

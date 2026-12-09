@@ -12,6 +12,7 @@ import {
   type Target,
   timesAgainOf,
   type TargetState,
+  type TimeSave,
   UNSETTLED,
 } from '../posts/posts.ts';
 
@@ -53,7 +54,7 @@ export interface PageOptions {
   /** When approval of a post closes, local time (APR-03); without it the board does not say */
   closesAt?: ((post: Post) => string | null) | undefined;
   /** The first time a post can be given, local (APR-13); without it the times offered are the quarter hours only */
-  firstTime?: ((post: Post, format?: Format) => string | null) | undefined;
+  firstTime?: ((post: Post, save?: TimeSave) => string | null) | undefined;
   /** What the idea shows in the status bar, such as its last fetch (APR-05) */
   status?: (() => StatusNote[]) | undefined;
   /** The targets that went out today (RV44-02); without it, those whose time is today */
@@ -325,9 +326,9 @@ const DAYS_AHEAD = 14;
  * the post can be given is offered too, and picked when the current one is before it (APR-13). The board puts the two
  * together (`day`, `time`, server.ts).
  */
-function timeInput(post: Post, current: string, view: View, format: Format = 'feed'): string {
+function timeInput(post: Post, current: string, view: View, save: TimeSave): string {
   const today = view.today;
-  const first = view.options.firstTime?.(post, format) ?? null;
+  const first = view.options.firstTime?.(post, save) ?? null;
   const at = first !== null && current < first ? first : current;
   const lastDay = post.endsAt && post.endsAt.slice(0, 10) < nextDay(today, DAYS_AHEAD) ? post.endsAt.slice(0, 10) : nextDay(today, DAYS_AHEAD);
   const day = at.slice(0, 10) >= today ? at.slice(0, 10) : today;
@@ -366,7 +367,7 @@ const meta = (post: Post) => `<p class="meta">بوست ${post.id} · نسخة ${
 function timeForm(post: Post, t: Target, view: View, label = 'غيّر الميعاد'): string {
   // An unknown target may be out already: the admin is asked first (PUB-06, ADR-016).
   const confirm = t.state === 'unknown' ? ` hx-confirm="اتأكدت إنه مش على ${esc(targetName(t))}؟ لو كان اتنشر هيتنشر مرتين."` : '';
-  return `<form hx-post="/posts/${post.id}/time" class="inline"${confirm}>${hidden(post, t)}${timeInput(post, t.at, view, t.format)}<button>${esc(label)}</button></form>`;
+  return `<form hx-post="/posts/${post.id}/time" class="inline"${confirm}>${hidden(post, t)}${timeInput(post, t.at, view, { save: 'time', platform: t.platform, format: t.format })}<button>${esc(label)}</button></form>`;
 }
 
 /**
@@ -388,7 +389,7 @@ function editForms(post: Post, view: View): { times: string; captions: string } 
   const times = `<details class="change"><summary>✎ غيّر الميعاد أو المنصات</summary><div class="panel">
 ${
     feeds.length > 0
-      ? `<div class="row"><span class="rl">الميعاد</span><form hx-post="/posts/${post.id}/times" class="inline">${hidden(post)}${timeInput(post, first, view)}<button>${feeds.length > 1 ? 'غيّر لكل المنصات' : 'غيّر الميعاد'}</button></form></div>`
+      ? `<div class="row"><span class="rl">الميعاد</span><form hx-post="/posts/${post.id}/times" class="inline">${hidden(post)}${timeInput(post, first, view, { save: 'times' })}<button>${feeds.length > 1 ? 'غيّر لكل المنصات' : 'غيّر الميعاد'}</button></form></div>`
       : `<div class="row"><span class="rl">الميعاد</span><ul class="own">${own}</ul></div>`
   }
 <div class="row"><span class="rl">المنصات</span>${platforms}</div>
@@ -571,7 +572,7 @@ function attentionItem(post: Post, targets: Target[], view: View): string {
   const reapproved = plan.reapproved.length > 0 ? `، و${esc(targetNames(plan.reapproved))} هيرجع يستنى موافقتك هو كمان عشان البوست هيتغيّر` : '';
   const all =
     plan.lines.length > 1
-      ? `<div class="all-again"><form hx-post="/posts/${post.id}/times-again" class="inline">${hidden(post)}${timeInput(post, plan.lines.map((t) => t.at).sort()[0]!, view, plan.feeds.length === 0 ? 'story' : 'feed')}<button>غيّر الميعاد لكل المنصات</button></form><span class="hint">${esc(
+      ? `<div class="all-again"><form hx-post="/posts/${post.id}/times-again" class="inline">${hidden(post)}${timeInput(post, plan.lines.map((t) => t.at).sort()[0]!, view, { save: 'again' })}<button>غيّر الميعاد لكل المنصات</button></form><span class="hint">${esc(
           targetNames(plan.lines),
         )}: كلهم يستنوا موافقتك تاني${reapproved}</span></div>`
       : '';

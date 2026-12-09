@@ -879,6 +879,46 @@ describe('APR-13 a new time as soon as the approval allows (ADR-068)', () => {
     expect(html).toContain('<option value="10:00" selected>');
   });
 
+  /** A post at 10:00 on Telegram, Facebook and Instagram with its story; at 10:13:40 its posts are out, and these stories failed */
+  async function storiesLeft(failed: ('facebook' | 'instagram')[]) {
+    const { posts, get, post, at } = board('2026-11-27T08:00');
+    const dir = mkdtempSync(path.join(tmpdir(), 'tendershare-first-'));
+    cleanup.push(() => rmSync(dir, { recursive: true, force: true }));
+    const storyImage = path.join(dir, '1-story.png');
+    writeFileSync(storyImage, Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a]));
+    const id = posts.create(ready({ kind: 'free', storyImage, targets: (['telegram', 'facebook', 'instagram'] as const).map((platform) => ({ platform, at: '2026-11-27T10:00' })) }));
+    posts.approve(id, 1, 'board', 'admin');
+    at('2026-11-27T10:13:40');
+    for (const t of posts.get(id)!.targets) {
+      posts.claim(t.id);
+      posts.settle(t.id, t.format === 'story' && failed.includes(t.platform as 'facebook' | 'instagram') ? { state: 'failed', error: 'رفض' } : { state: 'published', link: 'https://x' });
+    }
+    const html = await get();
+    return { posts, id, post, attention: html.split('<section class="group attention">')[1]!.split('</section>')[0]! };
+  }
+
+  it("RV79-02: a story alone, its post out, is offered a story's first time (10:16), and the board takes it", async () => {
+    const { posts, id, post, attention } = await storiesLeft(['facebook']);
+    expect(attention).toContain('<input type="hidden" name="format" value="story">');
+    expect(selected(attention)).toEqual(['2026-11-27', '10:16']);
+    expect((await post(`/posts/${id}/time`, { revision: '1', platform: 'facebook', format: 'story', day: '2026-11-27', time: '10:15' })).body).toContain('فات');
+    const res = await post(`/posts/${id}/time`, { revision: '1', platform: 'facebook', format: 'story', day: '2026-11-27', time: '10:16' });
+    expect(res.body).not.toContain('class="flash err"');
+    expect(posts.get(id)!.targets.find((t) => t.platform === 'facebook' && t.format === 'story')).toMatchObject({ state: 'prepared', at: '2026-11-27T10:16' });
+  });
+
+  it('RV79-02: stories left after their posts went out are offered 10:16 in every form, and one time for all of them takes it', async () => {
+    const { posts, id, post, attention } = await storiesLeft(['facebook', 'instagram']);
+    expect(attention).toContain('hx-post="/posts/1/times-again"');
+    expect(selected(attention)).toEqual(['2026-11-27', '10:16', '2026-11-27', '10:16', '2026-11-27', '10:16']);
+    const res = await post(`/posts/${id}/times-again`, { revision: '1', day: '2026-11-27', time: '10:16' });
+    expect(res.body).not.toContain('class="flash err"');
+    expect(posts.get(id)!.targets.filter((t) => t.format === 'story').map((t) => [t.platform, t.state, t.at])).toEqual([
+      ['facebook', 'prepared', '2026-11-27T10:16'],
+      ['instagram', 'prepared', '2026-11-27T10:16'],
+    ]);
+  });
+
   it("APR-13: a waiting post keeps its own time picked, the first time offered beside the quarter hours", async () => {
     const { posts, get } = board('2026-11-27T09:06');
     posts.create(ready({ kind: 'free' }));

@@ -21,7 +21,7 @@ The supervisor decided (S22): approval until a minute before the time, and a new
   it goes out as soon as it is approved, until the end of its day (ADR-008).
 - A new time is taken when its approval would still be open: with the time in whole minutes, the first one is two
   minutes after the current minute (at 10:13, 10:15; a story alone, a minute later). The engine gives it (`firstTime`, by
-  the save's own checks), and the board's time picker,
+  the checks of the save the form makes, counting only the stories that save moves), and the board's time picker,
   which offers the quarter hours, offers that minute too and picks it when the post's own time is before it.
 - Everything else in APR-03 stands: nothing is published without approval (ADR-003), the refusal is in the same
   transaction as the approval, an approval is for one revision, and an expired target alerts the admin.

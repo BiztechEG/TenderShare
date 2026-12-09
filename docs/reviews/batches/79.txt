@@ -1,0 +1,11 @@
+Batch 79 (small re-review): the fixes of batch 78 on card APR-13 (ADR-068). Read docs/reviews/batch-78.md and the
+Batch 78 section of docs/reviews/triage.md for what each fix answers.
+Diff: `git diff 6c0f401 c87adcd` only: src/engine/posts/posts.ts (firstTime now walks the minutes with the save's own
+checks, takes a format), src/engine/board/page.ts (timeInput passes the format, the first time offered whatever its day,
+leftText for the countdown in the server and the page's script), tests in test/approval-rules.test.ts and
+test/board.test.ts. Read closed/deadline/storyAt/checkTime/setTime/setTimesAgain/timesAgainOf in posts.ts only to judge.
+Look for: a time firstTime returns that setTime, setTimes or setTimesAgain then refuses (or a time they take that
+firstTime skips) for a feed with or without stories, a story alone, a post with an end, the hour Cairo repeats and the
+hour it skips; a loop that can end too soon or return null wrongly; the format the board passes not matching what the
+form's save does; leftText broken inside the page's script (it is embedded with toString); a test passing without the fix.
+Skip docs wording. Never open .env. Run no builds or tests.
