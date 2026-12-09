@@ -658,6 +658,26 @@ describe('CNT-11 the line asking to follow the other platforms, in the archive p
     expect(captions.instagram!.split('\n').at(-2)).toBe('تابعنا كمان على: تليجرام @TenderEgyptEG | فيسبوك www.facebook.com/TenderEgypt');
   });
 
+  it("CNT-20 with the page listing every platform, the archive caption takes that one link but on Instagram", async () => {
+    const FOLLOW: Config['follow'] = {
+      telegram: { url: 'https://t.me/TenderEgyptEG', name: '@TenderEgyptEG' },
+      facebook: { url: 'https://www.facebook.com/TenderEgypt', name: null },
+      instagram: { url: null, name: null },
+      linkedin: { url: null, name: null },
+      whatsapp: { url: null, name: null },
+      hub: 'https://linktr.ee/tenderegypt',
+    };
+    const { archive, posts } = setup({ follow: FOLLOW });
+    await archive.check();
+    const { captions } = posts.list()[0]!;
+    for (const platform of RULES.platforms) {
+      expect(captions[platform], platform).toBe(captionFor(on(platform, followLine(platform, FOLLOW)), platform));
+      if (platform !== 'instagram') expect(captions[platform]!.split('\n'), platform).toContain('تابعنا على كل منصاتنا: https://linktr.ee/tenderegypt');
+    }
+    expect(captions.telegram!).toContain('s=telegram');
+    expect(captions.instagram!.split('\n').at(-2)).toBe('تابعنا كمان على: تليجرام @TenderEgyptEG | فيسبوك www.facebook.com/TenderEgypt');
+  });
+
   it("RV56-03 an archive caption over a limit only with the line is not posted, and the day is not marked done", async () => {
     const FOLLOW: Config['follow'] = {
       telegram: { url: null, name: null },

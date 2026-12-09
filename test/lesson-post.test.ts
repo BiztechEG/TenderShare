@@ -338,6 +338,24 @@ describe('EXT-04 the weekly educational post (ADR-057)', () => {
     expect(await lessons.check()).toMatchObject({ outcome: 'posted', lesson: LESSONS[6]!.id });
   });
 
+  it('CNT-20: with the page listing every platform, the lesson caption takes that one link but on Instagram', async () => {
+    const { made, posts } = setup();
+    const follow: Config['follow'] = {
+      telegram: { url: 'https://t.me/TenderEgyptEG', name: '@TenderEgyptEG' },
+      facebook: { url: null, name: null },
+      instagram: { url: null, name: null },
+      linkedin: { url: null, name: null },
+      whatsapp: { url: null, name: null },
+      hub: 'https://linktr.ee/tenderegypt',
+    };
+    expect(await made({}, { follow }).check()).toMatchObject({ outcome: 'posted' });
+    const { captions } = posts.get(1)!;
+    expect(captions.telegram!.split('\n')).toContain('تابعنا على كل منصاتنا: https://linktr.ee/tenderegypt');
+    expect(captions.facebook!.split('\n')).toContain('تابعنا على كل منصاتنا: https://linktr.ee/tenderegypt');
+    expect(captions.instagram!.split('\n')).toContain('تابعنا كمان على: تليجرام @TenderEgyptEG');
+    expect(captions.instagram!).not.toContain('linktr.ee');
+  });
+
   it('EXT-04 RV64-02: a week keeps one post when EDUCATION_DAY changes after it went out', async () => {
     const { lessons, made, posts, at } = setup();
     expect(await lessons.check()).toMatchObject({ outcome: 'posted' });

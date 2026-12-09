@@ -612,4 +612,20 @@ describe('CNT-11 the links and names to follow', () => {
     expect(() => loadConfig({ ...valid, FOLLOW_FACEBOOK: 'https:facebook.com/TenderEgypt' }, root)).toThrow('FOLLOW_FACEBOOK must be a whole http:// or https:// address, got "https:facebook.com/TenderEgypt"');
     expect(() => loadConfig({ ...valid, FOLLOW_LINKEDIN: 'https://www.linkedin.com/company/tender egypt' }, root)).toThrow('FOLLOW_LINKEDIN must be a whole http:// or https:// address');
   });
+
+  it('CNT-20 reads the page listing every platform, trimmed; unset or empty, there is none', () => {
+    expect(loadConfig({ ...valid, FOLLOW_HUB: ' https://linktr.ee/tenderegypt ' }, root).follow.hub).toBe('https://linktr.ee/tenderegypt');
+    expect(loadConfig(valid, root).follow.hub).toBeUndefined();
+    expect(loadConfig({ ...valid, FOLLOW_HUB: '' }, root).follow.hub).toBeUndefined();
+  });
+
+  it('CNT-20 refuses at start a page that is not a whole http:// or https:// address', () => {
+    expect(() => loadConfig({ ...valid, FOLLOW_HUB: 'linktr.ee/tenderegypt' }, root)).toThrow('FOLLOW_HUB must be a whole http:// or https:// address, got "linktr.ee/tenderegypt"');
+    expect(() => loadConfig({ ...valid, FOLLOW_HUB: 'https://linktr.ee/tender egypt' }, root)).toThrow('FOLLOW_HUB must be a whole http:// or https:// address');
+    // RV80-01: URL would mend these (an empty host before the path, backslashes), but the caption shows them as written.
+    for (const bad of ['https:///linktr.ee/tenderegypt', 'https:\\\\linktr.ee\\tenderegypt', 'https://\\linktr.ee/tenderegypt', 'https://linktr.ee\\tenderegypt', 'https://?x', 'https://#x']) {
+      expect(() => loadConfig({ ...valid, FOLLOW_HUB: bad }, root), bad).toThrow('FOLLOW_HUB must be a whole http:// or https:// address');
+    }
+    expect(loadConfig({ ...valid, FOLLOW_HUB: 'http://linktr.ee/tenderegypt?utm=x#top' }, root).follow.hub).toBe('http://linktr.ee/tenderegypt?utm=x#top');
+  });
 });

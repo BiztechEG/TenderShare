@@ -15,7 +15,12 @@ export type ImageMode = (typeof IMAGE_MODES)[number];
 export const CAPTION_MODES = ['ai', 'template'] as const;
 export type CaptionMode = (typeof CAPTION_MODES)[number];
 /** A platform's public link and account name, for the line asking readers to follow it (CNT-11); null when not set */
-export type Follow = Record<Platform, { url: string | null; name: string | null }>;
+/**
+ * Each platform's public link and account name (CNT-11), and the page listing them all (`hub`, CNT-20): set, it is the
+ * whole line on every platform but Instagram, whose captions' links do not open.
+ */
+export type FollowAccounts = Record<Platform, { url: string | null; name: string | null }>;
+export type Follow = FollowAccounts & { hub?: string };
 
 /** OpenAI's image quality (ADR-026) */
 export const IMAGE_QUALITIES = ['low', 'medium', 'high', 'auto'] as const;
@@ -95,7 +100,8 @@ export interface Config {
   captions: { apiKey: string; model: string; perDay: number } | null;
   /**
    * Each platform's public link (`FOLLOW_<PLATFORM>`) and account name (`FOLLOW_NAME_<PLATFORM>`), named in every
-   * caption of the other platforms (CNT-11); Instagram's captions take the names, since their links do not open.
+   * caption of the other platforms (CNT-11); Instagram's captions take the names, since their links do not open. With
+   * `FOLLOW_HUB` (CNT-20), the other platforms' captions take that one link instead.
    */
   follow: Follow;
 }
@@ -310,14 +316,17 @@ export function loadConfig(env: Env, rootDir: string): Config {
   }
   const backupKeep = wholeNumber('BACKUP_KEEP', 14, 1, 365);
 
-  const follow = Object.fromEntries(
+  const follow: Follow = Object.fromEntries(
     PLATFORMS.map((p) => {
       const name = `FOLLOW_${p.toUpperCase()}`;
       const url = value(name) ?? null;
       if (url !== null && !isHttpUrl(url)) problems.push(`${name} must be a whole http:// or https:// address, got "${url}"`);
       return [p, { url, name: value(`FOLLOW_NAME_${p.toUpperCase()}`) ?? null }];
     }),
-  ) as Follow;
+  ) as FollowAccounts;
+  const hub = value('FOLLOW_HUB');
+  if (hub !== undefined && !isHttpUrl(hub)) problems.push(`FOLLOW_HUB must be a whole http:// or https:// address, got "${hub}"`);
+  else if (hub !== undefined) follow.hub = hub;
 
   if (problems.length > 0) throw new ConfigError(problems);
 
@@ -411,9 +420,12 @@ const DEFAULT_DAILY_LIMITS: Partial<Record<Platform, number>> = { instagram: 10,
 /** PUB-01: 10:00, 14:30 and 20:00; LinkedIn's and WhatsApp's one post is the day's first, at 10:00 (CNT-10, the supervisor on 2026-11-27). */
 const DEFAULT_POST_TIMES: Record<Platform, string> = { telegram: '10:00,14:30,20:00', facebook: '10:00,14:30,20:00', instagram: '10:00,14:30,20:00', linkedin: '10:00', whatsapp: '10:00' };
 
-/** A whole http or https address, written out: "https:host" is refused though URL would mend it (RV56-02). */
+/**
+ * A whole http or https address, written out: "https:host", "https:///host" and backslashes are refused though URL
+ * would mend them (RV56-02, RV80-01).
+ */
 function isHttpUrl(text: string): boolean {
-  if (!/^https?:\/\/\S+$/i.test(text)) return false;
+  if (!/^https?:\/\/[^\s/\\?#][^\s\\]*$/i.test(text)) return false;
   try {
     const url = new URL(text);
     return (url.protocol === 'http:' || url.protocol === 'https:') && url.hostname !== '';

@@ -445,23 +445,26 @@ Assumption: only design B's tender post and story; the photo and its "صورة �
 - 2026-12-06 [note] The supervisor looked at design B's new posts on the board, and at designs A and C and the AI captions: all fit, nothing to change
 
 ## CNT-20 · The follow line is one Linktree link
-> status: todo | priority: P2 | layer: core | size: S | phase: 6 | depends: CNT-11
+> status: done | priority: P2 | layer: core | size: S | phase: 6 | depends: CNT-11
 
 The supervisor on 2026-12-09 (S21): the follow line ("تابعنا كمان على: …", `followLine` in
 `src/tenders/content/caption.ts`) lists up to four long links (about 120 characters at the end of every caption), and
 LinkedIn's (`/company/145502081`) opens only when logged in. One link to the company's Linktree page lists them all,
 and a new platform (the WhatsApp channel once announced) is added there with no `.env` change or restart.
 
-- [ ] A new setting (`FOLLOW_HUB`, in `src/config.ts`, `.env.example` and its test) takes the page's whole `http(s)` address; empty keeps today's line
-- [ ] Set, the follow line on Telegram, Facebook, LinkedIn and WhatsApp is one line with that link, on every kind of post (tender, paid teaser, digest, archive, educational)
-- [ ] Instagram keeps today's line with the account names (links do not open in its captions)
-- [ ] The site's links (`/s/<id>`, `/s/a/<date>`, with `s=<platform>`) and the `wa.me` contact line do not change
-- [ ] Captions made before the change keep their line; the change shows from the next posts made
-- [ ] Tests (names start "CNT-20"): the line per platform with the setting set and empty, a bad address refused at start
+- [x] A new setting (`FOLLOW_HUB`, in `src/config.ts`, `.env.example` and its test) takes the page's whole `http(s)` address; empty keeps today's line
+- [x] Set, the follow line on Telegram, Facebook, LinkedIn and WhatsApp is one line with that link, on every kind of post (tender, paid teaser, digest, archive, educational)
+- [x] Instagram keeps today's line with the account names (links do not open in its captions)
+- [x] The site's links (`/s/<id>`, `/s/a/<date>`, with `s=<platform>`) and the `wa.me` contact line do not change
+- [x] Captions made before the change keep their line; the change shows from the next posts made
+- [x] Tests (names start "CNT-20"): the line per platform with the setting set and empty, a bad address refused at start
 
-Assumption: the line reads "تابعنا على كل منصاتنا: <link>"; the supervisor may give other wording.
-Assumption: on the Linktree page, the WhatsApp link is fixed by the supervisor to `wa.me/201211117218` (it reads
-`wa.me/01211117218`, which WhatsApp refuses) before `FOLLOW_HUB` is set; the program does not check the page.
+Assumption (kept, ADR-069): the line reads "تابعنا على كل منصاتنا: <link>"; the supervisor may give other wording.
 
 #### Log
 - 2026-12-09 [created] The supervisor's choice (S21) after the review of the first live days: the follow line through `https://linktr.ee/tenderegypt`, the site's links unchanged
+- 2026-12-09 [note] The supervisor fixed the Linktree page's WhatsApp link to `wa.me/201211117218` (it read `wa.me/01211117218`); that assumption is dropped
+- 2026-12-09 [start] Branch `CNT-20-follow-linktree`; the line is built in one place (`followLine`), so every kind of post takes it
+- 2026-12-09 [done] `FOLLOW_HUB` (src/config.ts, refused at start unless a whole http(s) address) and one branch in `followLine` (src/tenders/content/caption.ts): set, every caption but Instagram's ends with "تابعنا على كل منصاتنا: <link>"; Instagram keeps the names; captions are stored when the post is made, so posts already made keep their line. ADR-069, `.env.example`, overview. Tests "CNT-20" in config, caption, day-posts, archive-post and lesson-post. Test: `npm test -- -t CNT-20`; live: set `FOLLOW_HUB=https://linktr.ee/tenderegypt` in `.env`, run `scripts	ask-restart.ps1`, and the next day's captions on the board end with the Linktree line except Instagram's
+- 2026-12-09 [fix] RV80-01: an address setting written `https:///host` or with backslashes is refused at start (`isHttpUrl`, src/config.ts), not mended by URL and shown as written
+- 2026-12-09 [approved] The supervisor approved the merge of PR #80 after review batch 80 (RV80-01 fixed)

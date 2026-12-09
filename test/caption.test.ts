@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { captionOver } from '../src/engine/caption-limits.ts';
-import type { Follow } from '../src/config.ts';
+import type { Follow, FollowAccounts } from '../src/config.ts';
 import { PLATFORM_NAMES } from '../src/engine/platforms.ts';
 import {
   ALT_TEXT_MAX,
@@ -12,6 +12,7 @@ import {
   cityHashtag,
   buildDigestCaption,
   CTA_LINE,
+  FOLLOW_HUB_OPENING,
   FOLLOW_OPENING,
   followLine,
   GENERIC_ENTITY,
@@ -412,12 +413,27 @@ describe('CNT-11 the line asking to follow the other platforms', () => {
     expect(followLine('instagram', FOLLOW)).toBe(`${FOLLOW_OPENING} تليجرام @TenderEgyptEG | فيسبوك TenderEgypt | لينكدإن www.linkedin.com/company/tenderegypt | واتساب مناقصات مصر`);
   });
 
+  it('CNT-20 with the page listing every platform, Telegram, Facebook, LinkedIn and WhatsApp take that one link; Instagram keeps the names', () => {
+    const hub: Follow = { ...FOLLOW, hub: 'https://linktr.ee/tenderegypt' };
+    expect(FOLLOW_HUB_OPENING).toBe('تابعنا على كل منصاتنا:');
+    for (const platform of ['telegram', 'facebook', 'linkedin', 'whatsapp'] as const) {
+      expect(followLine(platform, hub), platform).toBe('تابعنا على كل منصاتنا: https://linktr.ee/tenderegypt');
+    }
+    expect(followLine('instagram', hub)).toBe(followLine('instagram', FOLLOW));
+    // Without the page, the line is the platforms' as before.
+    expect(followLine('telegram', FOLLOW)).toContain(FOLLOW_OPENING);
+    // The page makes the line with no platform set; Instagram, with no names, still has none.
+    const none: Follow = { ...(Object.fromEntries(Object.keys(FOLLOW).map((p) => [p, { url: null, name: null }])) as FollowAccounts), hub: 'https://linktr.ee/tenderegypt' };
+    expect(followLine('facebook', none)).toBe('تابعنا على كل منصاتنا: https://linktr.ee/tenderegypt');
+    expect(followLine('instagram', none)).toBeNull();
+  });
+
   it('CNT-11 leaves out a platform with nothing set, and gives no line when none is left', () => {
     const some: Follow = { ...FOLLOW, facebook: { url: null, name: null }, linkedin: { url: null, name: 'tenderegypt' } };
     expect(followLine('whatsapp', some)).toBe(`${FOLLOW_OPENING} تليجرام https://t.me/TenderEgyptEG | إنستجرام https://www.instagram.com/tenderegypt`);
     // A name with no link shows only on Instagram.
     expect(followLine('instagram', some)).toContain('لينكدإن tenderegypt');
-    const none = Object.fromEntries(Object.keys(FOLLOW).map((p) => [p, { url: null, name: null }])) as Follow;
+    const none = Object.fromEntries(Object.keys(FOLLOW).map((p) => [p, { url: null, name: null }])) as FollowAccounts;
     expect(followLine('facebook', none)).toBeNull();
     expect(followLine('facebook', { ...none, facebook: FOLLOW.facebook })).toBeNull();
     expect(followLine('facebook', undefined)).toBeNull();

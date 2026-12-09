@@ -60,14 +60,18 @@ const wordingOf = (sector: string | null) => {
 };
 /** The call to follow the other platforms (CNT-11) */
 export const FOLLOW_OPENING = 'تابعنا كمان على:';
+/** The call to follow them through the one page listing them all (CNT-20) */
+export const FOLLOW_HUB_OPENING = 'تابعنا على كل منصاتنا:';
 
 /**
  * The line asking a reader on one platform to follow the others (CNT-11): each other platform's name and its link, or
  * on Instagram, where a caption's links do not open, its account name (its link as text when no name is set). A platform
- * with nothing to show is left out; null when none is left.
+ * with nothing to show is left out; null when none is left. With the page listing them all (CNT-20), every platform but
+ * Instagram takes that one link instead.
  */
 export function followLine(platform: Platform, follow: Follow | undefined): string | null {
   if (!follow) return null;
+  if (follow.hub && platform !== 'instagram') return `${FOLLOW_HUB_OPENING} ${follow.hub}`;
   const parts = PLATFORMS.filter((p) => p !== platform).flatMap((p) => {
     const { url, name } = follow[p];
     const shown = platform === 'instagram' ? (name ?? url?.replace(/^https?:\/\//i, '')) : url;

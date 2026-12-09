@@ -1383,6 +1383,34 @@ describe('CNT-11 the line asking to follow the other platforms, in the day posts
     expect(digest.captions.telegram!.endsWith(`\n${followLine('telegram', FOLLOW)}`)).toBe(true);
   });
 
+  it("CNT-20 with the page listing every platform, every caption but Instagram's, free and paid, and the digest end with that one link", async () => {
+    const hub: Config['follow'] = { ...FOLLOW, hub: 'https://linktr.ee/tenderegypt' };
+    const { day, posts } = setup({ tenders: [...FIVE, ...PAID], rules: { ...RULES, digestSize: 3, follow: hub } });
+    await day.prepare();
+    const singles = posts.list().filter((p) => p.kind !== DIGEST_KIND);
+    expect(singles.map((p) => p.kind)).toContain('paid');
+    const seen = new Set<Platform>();
+    for (const post of singles) {
+      for (const [platform, caption] of Object.entries(post.captions) as [Platform, string][]) {
+        seen.add(platform);
+        const lines = caption.split('\n');
+        if (platform === 'instagram') {
+          expect(lines, `${post.id} ${platform}`).toContain(followLine('instagram', FOLLOW));
+          expect(caption).not.toContain('linktr.ee');
+        } else {
+          expect(lines, `${post.id} ${platform}`).toContain('تابعنا على كل منصاتنا: https://linktr.ee/tenderegypt');
+          expect(caption).not.toContain('تابعنا كمان على');
+        }
+        // The site's link and the WhatsApp contact stay as they are.
+        expect(caption).toContain(`s=${platform}`);
+        expect(caption).toContain('wa.me/');
+      }
+    }
+    expect([...seen].sort()).toEqual(['facebook', 'instagram', 'linkedin', 'telegram', 'whatsapp']);
+    const digest = posts.list().find((p) => p.kind === DIGEST_KIND)!;
+    expect(digest.captions.telegram!.endsWith('\nتابعنا على كل منصاتنا: https://linktr.ee/tenderegypt')).toBe(true);
+  });
+
   it('CNT-11 the line counts in the limits (FIX-01): a tender whose WhatsApp caption fits only without it is passed over', async () => {
     const line = followLine('whatsapp', FOLLOW)!;
     const base = FIVE[0]!;

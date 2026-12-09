@@ -85,6 +85,7 @@
 | 77 | FIX-15 (branch `FIX-15-task-restart`, PR #78, commit `8368d71`) | Codex (default model), on the second account (`~/.codex-work`; the first had no week left) | triaged: 5 accepted and fixed |
 | 78 | APR-13 (branch `APR-13-approval-a-minute-before`, PR #79, commit `6c0f401`) | Codex (default model), on the second account (`~/.codex-work`) | triaged: 5 accepted and fixed |
 | 79 | APR-13 re-review of the batch 78 fixes (PR #79, commit `c87adcd`) | Codex (default model), on the second account (`~/.codex-work`) | triaged: 2 accepted and fixed |
+| 80 | CNT-20 (PR #80, commit `b0f152f`) | Codex (default model), on the second account (`~/.codex-work`) | triaged: 1 accepted and fixed |
 
 <!-- One section per batch:
 
@@ -923,3 +924,9 @@ No findings. The reviewer checked the call to action's height (102 pixels) and t
 |---|---|---|
 | RV79-01 | accepted and fixed | True: `firstTime` held a feed time back for any story of the post, while the saves move only some: `setTime` the open, expired or failed story on its own platform, `setTimes` the open stories, `setTimesAgain` the stories of its plan. Near the post's end it gave none where the save took the time. `firstTime(post, save)` now takes which save the form makes (`TimeSave`: one target's time, every waiting platform's, or the passed ones') and counts only the stories that save moves; `setTime` and `firstTime` share `movingStory`. The board passes the form's save. Tests: stories taken off (a passed post and a waiting one ending 10:15 get 10:15, and it is taken), and Telegram with no story beside Facebook's story (10:15 for Telegram and taken, none for Facebook and refused) |
 | RV79-02 | accepted and fixed | True: no board test caught the form's format being dropped. Two board tests at 10:13:40 with the posts out: one story failed (its own form picks 10:16, 10:15 is refused, 10:16 is taken), and two stories failed (every form picks 10:16, and "all platforms" takes it). Checked: with the board passing the feed's save instead, both fail |
+
+## Batch 80: CNT-20, the follow line is one Linktree link
+
+| Finding | Verdict | What was done |
+|---|---|---|
+| RV80-01 | accepted and fixed | True: `isHttpUrl` took `https:///linktr.ee/tenderegypt` (URL mends the empty host, but the caption shows the setting as written, and a platform may not make it a link). The check now wants a host character right after `//` (no `/`, `\`, `?` or `#`) and no backslash anywhere; it is shared by every address setting (`SITE_API_URL`, `EDUCATION_URL`, `FOLLOW_URL_*`, `FOLLOW_HUB`, `CHECK_*`), which all gain the same refusal. Test: the CNT-20 refusal test refuses `https:///…`, backslash forms, `https://?x` and `https://#x`, and still takes `http://…?utm=x#top`; it failed before the fix |
