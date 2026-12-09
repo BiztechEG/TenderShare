@@ -214,8 +214,8 @@ describe('PUB-01 the 09:00 Telegram digest (ADR-032)', () => {
     expect(digestOf(posts)!.items.map((i) => i.id)).toEqual(['101', '102', '103']);
   });
 
-  it('is not made once its approval has closed (08:30), nor with fewer than 3 tenders; the single posts are', async () => {
-    const late = setup({ at: '08:31', rules: { ...RULES, digestSize: 5 } });
+  it('is not made once its approval has closed (08:59, APR-13), nor with fewer than 3 tenders; the single posts are', async () => {
+    const late = setup({ at: '08:59', rules: { ...RULES, digestSize: 5 } });
     expect(await late.day.prepare()).toBe(3);
     expect(digestOf(late.posts)).toBeUndefined();
     expect(late.logged.at(-1)).toContain('; no 09:00 digest (its approval has closed, or fewer than 3 tenders)');
@@ -307,7 +307,7 @@ describe('CNT-10 the day posts', () => {
   });
 
   it('drops a slot whose approval has closed; the best tenders take the slots still open', async () => {
-    const { day, made, logged } = setup({ at: '09:30' });
+    const { day, made, logged } = setup({ at: '09:59' });
     expect(await day.prepare()).toBe(2);
     expect(made()).toEqual([
       { tender: 101, targets: ['telegram 14:30', 'facebook 14:30', 'instagram 14:30'] },
@@ -316,8 +316,21 @@ describe('CNT-10 the day posts', () => {
     expect(logged).toContain("Today's posts made: 2; 1 whose times had passed were dropped");
   });
 
+  it("APR-13: made at 07:00, the morning's posts keep a 07:02 time and drop only the 07:01 ones, whose approval has closed", async () => {
+    const early = ['07:01', '07:02', '10:00'];
+    const rules = { ...RULES, postTimes: { ...RULES.postTimes, telegram: early, facebook: early, instagram: early } };
+    const { day, made } = setup({ at: '07:00', rules });
+    expect(await day.prepare()).toBe(3);
+    // The first slot keeps only its LinkedIn and WhatsApp 10:00 times.
+    expect(made()).toEqual([
+      { tender: 102, targets: ['telegram 07:02', 'facebook 07:02', 'instagram 07:02'] },
+      { tender: 101, targets: ['linkedin 10:00', 'whatsapp 10:00'] },
+      { tender: 103, targets: ['telegram 10:00', 'facebook 10:00', 'instagram 10:00'] },
+    ]);
+  });
+
   it('a day started after its last slot closed makes no post, opens no browser, and is done', async () => {
-    const { day, made, db, browsers } = setup({ at: '19:30' });
+    const { day, made, db, browsers } = setup({ at: '19:59' });
     expect(await day.prepare()).toBe(0);
     expect(made()).toEqual([]);
     expect(browsers.opened).toBe(0);
@@ -436,9 +449,9 @@ describe('CNT-10 review batch 20', () => {
   it('a time whose approval closes while the images are made is dropped then; the rest of the day is kept (RV20-02)', async () => {
     let renders = 0;
     const t = setup({
-      at: '09:25',
+      at: '09:55',
       onRender: () => {
-        if (++renders === 1) t.at('09:31');
+        if (++renders === 1) t.at('09:59');
       },
     });
     expect(await t.day.prepare()).toBe(2);
@@ -1572,14 +1585,14 @@ describe('CNT-17 the caption mode in the day posts (ADR-059, ADR-062)', () => {
     expect(asked).toEqual([101]);
     expect(made().map((m) => m.tender)).toEqual([101]);
 
-    // While 101 is asked the clock passes 14:00: the 10:00 and 14:30 posts' approvals close, the 20:00 one's is open.
+    // While 101 is asked the clock reaches 14:29: the 10:00 and 14:30 posts' approvals close (APR-13), the 20:00 one's is open.
     let late = () => {};
     const timed = fakeText((id) => {
       if (id === 101) late();
       return aiLines(id);
     });
     const other = setup({ captionMode: 'ai', captioned: captionedBy(timed.api) });
-    late = () => other.at('14:10');
+    late = () => other.at('14:29');
     await other.day.prepare();
     expect(timed.asked).toEqual([101, 103]);
     expect(other.made().map((m) => m.tender)).toEqual([103]);

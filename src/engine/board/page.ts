@@ -52,6 +52,8 @@ export interface PageOptions {
   setUp?: readonly Platform[] | undefined;
   /** When approval of a post closes, local time (APR-03); without it the board does not say */
   closesAt?: ((post: Post) => string | null) | undefined;
+  /** The first time a post can be given, local (APR-13); without it the times offered are the quarter hours only */
+  firstTime?: ((post: Post) => string | null) | undefined;
   /** What the idea shows in the status bar, such as its last fetch (APR-05) */
   status?: (() => StatusNote[]) | undefined;
   /** The targets that went out today (RV44-02); without it, those whose time is today */
@@ -310,10 +312,14 @@ const DAYS_AHEAD = 14;
 
 /**
  * A time picked in Arabic (FIX-07), in place of the browser's own field, which shows its own language: the day from
- * today to the post's last day, and the time every 15 minutes, the current one kept if it is between. The board puts
- * the two together (`day`, `time`, server.ts).
+ * today to the post's last day, and the time every 15 minutes, the current one kept if it is between. The first time
+ * the post can be given is offered too, and picked when the current one is before it (APR-13). The board puts the two
+ * together (`day`, `time`, server.ts).
  */
-function timeInput(post: Post, at: string, today: string): string {
+function timeInput(post: Post, current: string, view: View): string {
+  const today = view.today;
+  const first = view.options.firstTime?.(post) ?? null;
+  const at = first !== null && current < first ? first : current;
   const lastDay = post.endsAt && post.endsAt.slice(0, 10) < nextDay(today, DAYS_AHEAD) ? post.endsAt.slice(0, 10) : nextDay(today, DAYS_AHEAD);
   const day = at.slice(0, 10) >= today ? at.slice(0, 10) : today;
   const days: string[] = [];
@@ -322,6 +328,7 @@ function timeInput(post: Post, at: string, today: string): string {
   const time = at.slice(11, 16) || '10:00';
   const times = Array.from({ length: 96 }, (_, i) => `${String(Math.floor(i / 4)).padStart(2, '0')}:${String((i % 4) * 15).padStart(2, '0')}`);
   if (!times.includes(time)) times.push(time);
+  if (first !== null && first.slice(0, 10) === today && !times.includes(first.slice(11, 16))) times.push(first.slice(11, 16));
   times.sort();
   const option = (value: string, label: string, selected: boolean) => `<option value="${value}"${selected ? ' selected' : ''}>${esc(label)}</option>`;
   const dayLabel = (d: string) => (d === today ? 'النهارده' : d === nextDay(today, 1) ? 'بكرة' : fullDay(d));
@@ -346,10 +353,10 @@ export const image = (post: Post, cls: string, allCaptions = false) => {
 const meta = (post: Post) => `<p class="meta">بوست ${post.id} · نسخة ${post.revision}${post.endsAt ? ` · آخره ${esc(post.endsAt.replace('T', ' '))}` : ''}</p>`;
 
 /** One target's own time; the button says what it does for a target that failed or expired */
-function timeForm(post: Post, t: Target, today: string, label = 'غيّر الميعاد'): string {
+function timeForm(post: Post, t: Target, view: View, label = 'غيّر الميعاد'): string {
   // An unknown target may be out already: the admin is asked first (PUB-06, ADR-016).
   const confirm = t.state === 'unknown' ? ` hx-confirm="اتأكدت إنه مش على ${esc(targetName(t))}؟ لو كان اتنشر هيتنشر مرتين."` : '';
-  return `<form hx-post="/posts/${post.id}/time" class="inline"${confirm}>${hidden(post, t)}${timeInput(post, t.at, today)}<button>${esc(label)}</button></form>`;
+  return `<form hx-post="/posts/${post.id}/time" class="inline"${confirm}>${hidden(post, t)}${timeInput(post, t.at, view)}<button>${esc(label)}</button></form>`;
 }
 
 /**
@@ -361,7 +368,7 @@ function editForms(post: Post, view: View): { times: string; captions: string } 
   const open = post.targets.filter((t) => t.state === 'prepared' || t.state === 'approved');
   const feeds = open.filter((t) => t.format === 'feed');
   const first = feeds.map((t) => t.at).sort()[0] ?? post.targets[0]?.at ?? '';
-  const own = (feeds.length > 0 ? feeds : open).map((t) => `<li>${targetLabel(t)}${timeForm(post, t, view.today)}</li>`).join('');
+  const own = (feeds.length > 0 ? feeds : open).map((t) => `<li>${targetLabel(t)}${timeForm(post, t, view)}</li>`).join('');
   // The platforms as toggles in their colours (FIX-07); one the post has no caption for cannot be added here.
   const platforms = `<form hx-post="/posts/${post.id}/platforms" class="toggles">${hidden(post)}${PLATFORMS.map((p) => {
     const on = post.targets.some((t) => t.platform === p && live(t));
@@ -371,7 +378,7 @@ function editForms(post: Post, view: View): { times: string; captions: string } 
   const times = `<details class="change"><summary>✎ غيّر الميعاد أو المنصات</summary><div class="panel">
 ${
     feeds.length > 0
-      ? `<div class="row"><span class="rl">الميعاد</span><form hx-post="/posts/${post.id}/times" class="inline">${hidden(post)}${timeInput(post, first, view.today)}<button>${feeds.length > 1 ? 'غيّر لكل المنصات' : 'غيّر الميعاد'}</button></form></div>`
+      ? `<div class="row"><span class="rl">الميعاد</span><form hx-post="/posts/${post.id}/times" class="inline">${hidden(post)}${timeInput(post, first, view)}<button>${feeds.length > 1 ? 'غيّر لكل المنصات' : 'غيّر الميعاد'}</button></form></div>`
       : `<div class="row"><span class="rl">الميعاد</span><ul class="own">${own}</ul></div>`
   }
 <div class="row"><span class="rl">المنصات</span>${platforms}</div>
@@ -543,7 +550,7 @@ function attentionItem(post: Post, targets: Target[], view: View): string {
       t.format === 'story' && t.state !== 'unknown' && post.targets.some((f) => f.platform === t.platform && f.format === 'feed' && (f.state === 'expired' || f.state === 'failed'));
     const next = withPost
       ? '<span class="hint">بتتبعت مع البوست لما تديله ميعاد</span>'
-      : `<details class="again"><summary>${label}</summary>${timeForm(post, t, view.today, again ? 'ابعته تاني في الميعاد ده' : 'غيّر الميعاد')}</details>`;
+      : `<details class="again"><summary>${label}</summary>${timeForm(post, t, view, again ? 'ابعته تاني في الميعاد ده' : 'غيّر الميعاد')}</details>`;
     return `<li><b>${targetLabel(t)}</b> · ${esc(when(t.at, view.today))}<span class="state">${stateMark(t.state)} ${esc(STATE_NAMES[t.state])}${why}</span>${found}${next}</li>`;
   });
   // One new time for every platform whose time passed (APR-10), as the posts move them: a story going with its post
@@ -553,7 +560,7 @@ function attentionItem(post: Post, targets: Target[], view: View): string {
   const reapproved = plan.reapproved.length > 0 ? `، و${esc(targetNames(plan.reapproved))} هيرجع يستنى موافقتك هو كمان عشان البوست هيتغيّر` : '';
   const all =
     plan.lines.length > 1
-      ? `<div class="all-again"><form hx-post="/posts/${post.id}/times-again" class="inline">${hidden(post)}${timeInput(post, plan.lines.map((t) => t.at).sort()[0]!, view.today)}<button>غيّر الميعاد لكل المنصات</button></form><span class="hint">${esc(
+      ? `<div class="all-again"><form hx-post="/posts/${post.id}/times-again" class="inline">${hidden(post)}${timeInput(post, plan.lines.map((t) => t.at).sort()[0]!, view)}<button>غيّر الميعاد لكل المنصات</button></form><span class="hint">${esc(
           targetNames(plan.lines),
         )}: كلهم يستنوا موافقتك تاني${reapproved}</span></div>`
       : '';

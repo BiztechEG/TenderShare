@@ -31,6 +31,7 @@ Every requirement of TenderShare with a stable ID. Format: [conventions.md](conv
 | S19 | The supervisor's message: no post went out on 2026-12-06; the 07:10 alert said the site did not answer (the PC's Wi-Fi was down from about 06:11 to 12:03) | 2026-12-06 |
 | S20 | The supervisor's message with design B's post of 2026-12-06 (a land sale in Beni Suef): the governorate box and the balance and spacing need work | 2026-12-06 |
 | S21 | Conversation with the supervisor reviewing the program's first live days (2026-12-07 to 2026-12-09): the Wi-Fi down from about 08:00 to 11:30 on 2026-12-09 lost the admin's alerts and failed the archive post on LinkedIn and WhatsApp; the 09:00 and 10:00 posts approved late most days; the follow line through the company's Linktree page | 2026-12-09 |
+| S22 | The supervisor's message: approval is taken until a minute before the post's time, not 30 minutes, and a post can be given the first time after now | 2026-12-09 |
 
 ## SRC · Site data API
 
@@ -87,7 +88,8 @@ Every requirement of TenderShare with a stable ID. Format: [conventions.md](conv
 | APR-09 | The install puts an icon on the admin's desktop, with the company's mark, that opens the board in the browser; removing the program removes it | feature | S13 | agreed |
 | APR-10 | A post whose time passed on several platforms (missed, approval passed, or failed) is given one new time for all of them at once on the board, and waits for approval again; one platform can still be given its own time | feature | S15 | agreed |
 | APR-11 | An alert to the admin that Telegram did not take (the network down) is kept and sent once Telegram answers again, in order, saying when it happened; none is lost to a restart | feature | S21 | agreed |
-| APR-12 | 30 minutes before a post's approval closes (APR-03), the admin gets one reminder on Telegram listing the posts still waiting whose approval closes then; none when all are decided | feature | S21 | agreed |
+| APR-12 | 30 minutes before a post's time, the admin gets one reminder on Telegram listing the posts still waiting for approval that are due then; none when all are decided (approval closes 1 minute before, APR-13) | feature | S21 | agreed |
+| APR-13 | A post that waits for its time can be approved until 1 minute before it, not 30 (changes APR-03's 30 minutes); a new time can be any minute that leaves that minute, the first after now included; ADR-068 | change | S22 | agreed |
 
 ## PUB · Publishing
 

@@ -722,6 +722,18 @@ export function createPosts(db: Db, options: PostsOptions) {
     },
 
     /**
+     * The first whole minute a post can be given as its new time (APR-13): the first whose approval is still open, so
+     * the minute after now plus `closesBefore` (now 10:13, closing 1 minute before: 10:15). Null for a kind that does
+     * not wait for its time, or once that minute is past the post's end.
+     */
+    firstTime(post: Pick<Post, 'kind' | 'endsAt'>): string | null {
+      const rule = ruleOf(post.kind);
+      if (!rule.waitsForTime) return null;
+      const first = (Math.floor(now().getTime() / 60_000) + rule.closesBefore + 1) * 60_000;
+      return post.endsAt !== null && first > instant(post.endsAt) ? null : localTime(new Date(first));
+    },
+
+    /**
      * The history page's posts (APR-06), newest first: those whose first time is within the days asked, or built on
      * one of the items asked whatever their day; only those with a target on the platform and in the states asked.
      */

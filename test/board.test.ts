@@ -5,6 +5,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { BOARD_HOST, type BoardActions, buildBoardServer } from '../src/engine/board/server.ts';
 import { clock, duration, when } from '../src/engine/board/page.ts';
 import { createPosts, type Post } from '../src/engine/posts/posts.ts';
+import { TENDER_KINDS } from '../src/tenders/kinds.ts';
 import { postsDb, publishedAt, ready, TEST_KINDS } from './fixtures/posts.ts';
 
 const cleanup: (() => unknown)[] = [];
@@ -816,5 +817,52 @@ describe('CNT-14 the alt text on the board (ADR-053)', () => {
     expect(html).toContain('<p class="alt" dir="rtl">أرشيف مناقصات اليوم</p>');
     expect(html.match(/<p class="alt"/g)).toHaveLength(2);
     expect(posts.get(waiting)!.altText).toBe('مناقصة توريد <أجهزة> & شبكات');
+  });
+});
+
+describe('APR-13 a new time as soon as the approval allows (ADR-068)', () => {
+  function board(start: string) {
+    let now = new Date(start);
+    const posts = createPosts(postsDb(), { kinds: TENDER_KINDS, now: () => now });
+    const app = buildBoardServer({ version: 't', posts });
+    cleanup.push(() => app.close());
+    const get = async () => (await app.inject({ method: 'GET', url: '/' })).body;
+    const post = (url: string, form: Record<string, string>) =>
+      app.inject({ method: 'POST', url, headers: { 'content-type': 'application/x-www-form-urlencoded', 'hx-request': 'true' }, payload: new URLSearchParams(form).toString() });
+    return { posts, get, post, at: (t: string) => (now = new Date(t)) };
+  }
+  const selected = (html: string) => [...html.matchAll(/<option value="([^"]+)" selected>/g)].map((m) => m[1]);
+
+  it('APR-13: the board says approval closes a minute before the time', async () => {
+    const { posts, get } = board('2026-11-27T09:00');
+    posts.create(ready({ kind: 'free' }));
+    expect(await get()).toContain('الموافقة بتقفل <b>النهارده 9:59 ص</b>');
+  });
+
+  it('APR-13: a post whose time passed offers the first time, picked, and the board takes it (10:13 → 10:15)', async () => {
+    const { posts, get, post, at } = board('2026-11-27T08:00');
+    const id = posts.create(ready({ kind: 'free' }));
+    at('2026-11-27T10:13');
+    posts.expire();
+    const html = await get();
+    expect(html).toContain('<option value="10:15" selected>');
+    // Every form for the post's platforms picks it: the one for all of them and each platform's own.
+    expect(selected(html.slice(html.indexOf('times-again')))).toEqual(['2026-11-27', '10:15', '2026-11-27', '10:15', '2026-11-27', '10:15']);
+    const res = await post(`/posts/${id}/times-again`, { revision: '1', day: '2026-11-27', time: '10:15' });
+    expect(res.body).not.toContain('class="flash err"');
+    expect(posts.get(id)!.targets.map((t) => [t.state, t.at])).toEqual([
+      ['prepared', '2026-11-27T10:15'],
+      ['prepared', '2026-11-27T10:15'],
+    ]);
+    const late = await post(`/posts/${id}/times-again`, { revision: '2', day: '2026-11-27', time: '10:14' });
+    expect(late.body).toContain('class="flash err"');
+  });
+
+  it("APR-13: a waiting post keeps its own time picked, the first time offered beside the quarter hours", async () => {
+    const { posts, get } = board('2026-11-27T09:06');
+    posts.create(ready({ kind: 'free' }));
+    const html = await get();
+    expect(html).toContain('<option value="09:08">');
+    expect(html).toContain('<option value="10:00" selected>');
   });
 });
