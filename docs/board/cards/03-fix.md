@@ -340,7 +340,7 @@ is no way to restart without removing the task, and the README does not say how.
 - 2026-12-07 [approved] The supervisor approved closing FIX-15 after the two live restarts
 
 ## FIX-16 · The PowerShell parse test times out on a slow CI runner
-> status: review | priority: P2 | layer: infra | size: S | phase: 6 | depends: FIX-15
+> status: done | priority: P2 | layer: infra | size: S | phase: 6 | depends: FIX-15
 
 On 2026-12-09 the CI's Windows runner was slower than usual (`npm test` 177 s and 189 s against about 160 s), and
 "FIX-15: every script parses in Windows PowerShell" (`test/task-scripts.test.ts:15`) failed twice in a row with
@@ -359,3 +359,4 @@ before PowerShell has parsed anything. Each failure costs a CI rerun before a me
 - 2026-12-09 [start] Branch `FIX-16-powershell-test-timeout` in the worktree `../TenderShare-FIX-16`: measure the parse's time, then give the test its own limit above the spawn's, as FIX-12 did for main
 - 2026-12-09 [done] Cause confirmed: the parse takes 0.3 s alone, 0.67 s in the full suite and 7.8 s under 24 busy loops (failed at 5 s). PowerShell now runs with `spawnSync` and its own 30 s limit, under the test's 40 s, and a kill names the limit; new tests: a broken script is still reported, the limits stay in order, a killed child fails with its reason. RV77-04's PowerShell call keeps the default limit (the card raises no other test's). Files: `test/task-scripts.test.ts`. Test: `npx vitest run test/task-scripts.test.ts` (passed at 5.1 s under 24 busy loops), `node tools/checks/run-checks.mjs`
 - 2026-12-09 [fix] RV85-01: each parse test checks its own limit and PowerShell runs through `runLimited`, which the killed-child test also uses, so removing either limit fails a test (checked by removing both)
+- 2026-12-09 [approved] The supervisor approved the merge of PR #84 once its CI passes
