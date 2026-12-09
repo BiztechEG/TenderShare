@@ -252,25 +252,30 @@ Assumption: tried every minute, as the bot's approval messages are (`trying agai
 - 2026-12-09 [approved] The supervisor approved the card and its merge after review batches 81 and 82
 
 ## APR-12 · A reminder before a post's time
-> status: todo | priority: P2 | layer: core | size: S | phase: 6 | depends: APR-03, APR-13
+> status: done | priority: P2 | layer: core | size: S | phase: 6 | depends: APR-03, APR-13
 
 From 2026-12-07 to 2026-12-09 (S21) the 09:00 digest passed its approval (08:30) three days running, and the 10:00
 post on two of them (post 38 twice on 2026-12-09); the admin gave them new times by hand. The posts are made at 07:01,
 so the digest has 90 minutes for approval.
 
-- [ ] 30 minutes before a post's time, the admin's chats get one Telegram message listing the posts still waiting for approval that are due then: post number, kind, time, platforms (approval closes 1 minute before the time, APR-13)
-- [ ] No message when all of them are approved or rejected
-- [ ] Posts with the same time are in one message
-- [ ] An archive post (no time, published on approval, ADR-008) gets no reminder
-- [ ] A post whose time is changed gets its reminder for the new time; a reminder whose moment passed while the program was off is not sent
-- [ ] The message goes through APR-11's kept alerts when the network is down
-- [ ] Tests (names start "APR-12"): one waiting post, two with the same time, all approved, a time changed, the program started after the moment
+- [x] 30 minutes before a post's time, the admin's chats get one Telegram message listing the posts still waiting for approval that are due then: post number, kind, time, platforms (approval closes 1 minute before the time, APR-13)
+- [x] No message when all of them are approved or rejected
+- [x] Posts with the same time are in one message
+- [x] An archive post (no time, published on approval, ADR-008) gets no reminder
+- [x] A post whose time is changed gets its reminder for the new time; a reminder whose moment passed while the program was off is not sent
+- [x] The message goes through APR-11's kept alerts when the network is down
+- [x] Tests (names start "APR-12"): one waiting post, two with the same time, all approved, a time changed, the program started after the moment
 
 Assumption: 30 minutes and Telegram only (no board banner), not a setting.
 
 #### Log
 - 2026-12-09 [created] The supervisor's choice (S21): a reminder before an approval closes, after three days of late approvals
 - 2026-12-09 [note] With APR-13 (approval until 1 minute before), the reminder is 30 minutes before the post's time rather than before its approval closes
+- 2026-12-09 [start] Branch `APR-12-reminder`. A one-minute job in the program that tells the admin, through `alert` (APR-11's kept alerts), of the waiting posts due in 30 minutes; the moments it covers are those since its last run, from the program's start, so one passed while the program was off is not sent
+- 2026-12-09 [note] A reminder kept by APR-11 while the network is down goes when Telegram answers, even past the post's time, as "⚠️ تنبيه متأخر، حصل …"; the message names the time, so it reads right late
+- 2026-12-09 [done] `src/engine/schedule/reminders.ts` (new): `createReminders` keeps the moment of its last run (the program's start at first) and each run sends one message per time whose moment (30 minutes before) falls since then, for the targets still `prepared` of a kind that waits for its time whose approval has not closed; a story counts under its post's time. `src/program.ts`: `REMINDER_JOB` (`approval-reminder`) every minute, sending through `alert` (kept by APR-11 when the bot is on, the log when it is off). Docs: overview (Scheduler, watching it), README. Test: `npx vitest run test/reminders.test.ts test/program.test.ts` ("APR-12"); on the running program, a post waiting for 10:00 brings at 09:30 on Telegram "⚠️ البوستات دي ميعادها … 10:00 ولسه مستنية موافقتك، والموافقة بتقفل 09:59:" with its line, none if it was approved
+- 2026-12-09 [fix] Review batch 83 (4 accepted and fixed, 1 rejected): a story given its own time is reminded at its own time (RV83-01); the closing shown and the cut-off are the engine's own deadline per target, `posts.targetDeadline` (RV83-02); a failed read keeps the window and a failed send does not stop the others (RV83-03); a program test keeps the reminder while Telegram is down and sends it once after (RV83-05). A duplicate after the clock goes back and a restart is accepted (RV83-04). `run-checks` passes
+- 2026-12-09 [approved] the supervisor, in the session; merged as pull request #82 (squash)
 
 ## APR-13 · Approval until a minute before the post's time
 > status: done | priority: P1 | layer: core | size: S | phase: 6 | depends: APR-03
