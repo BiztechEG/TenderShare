@@ -264,7 +264,7 @@ Assumption: 30 minutes and Telegram only (no board banner), not a setting.
 - 2026-12-09 [note] With APR-13 (approval until 1 minute before), the reminder is 30 minutes before the post's time rather than before its approval closes
 
 ## APR-13 · Approval until a minute before the post's time
-> status: review | priority: P1 | layer: core | size: S | phase: 6 | depends: APR-03
+> status: done | priority: P1 | layer: core | size: S | phase: 6 | depends: APR-03
 
 The supervisor on 2026-12-09 (S22): a post that waits for its time (tender, paid teaser, digest, educational post)
 closes for approval 30 minutes before it (`APPROVAL_CLOSES_BEFORE_MINUTES` in `src/tenders/kinds.ts`, APR-03), and a
@@ -289,3 +289,4 @@ now taken until 1 minute before the time (ADR-068); the engine's rule per kind (
 - 2026-12-09 [done] Approval closes 1 minute before the time (`APPROVAL_CLOSES_BEFORE_MINUTES = 1`, `src/tenders/kinds.ts`), a new time from now+2, offered and picked on the board (`firstTime` in `src/engine/posts/posts.ts`, `timeInput` in `src/engine/board/page.ts`, `src/engine/board/server.ts`); ADR-068; README, overview, plan spec. Tests "APR-13" in `test/approval-rules.test.ts`, `test/board.test.ts`, `test/day-posts.test.ts`; 30-minute tests moved to 1 minute. How to test: `npm test`; live, on the board a post whose time passed shows the first time picked (now+2), "غيّر الميعاد" takes it, and an approval at 2 minutes before goes out at its time
 - 2026-12-09 [fix] Review batch 78 (5 accepted and fixed): the first time follows the save's own checks for a story alone, a story held at the post's end and the hour Cairo repeats (RV78-01, RV78-02); the board says "فاضل أقل من دقيقة" in the last minute, not "قفلت" (RV78-03); after midnight the first time is offered (RV78-04); the refused-time test checks the closing message (RV78-05). `run-checks` passes
 - 2026-12-09 [fix] Review batch 79 (2 accepted and fixed): the first time counts only the stories the form's save moves, so stories taken off or another platform's story no longer hold it back near the post's end (RV79-01); board tests for a story alone and for stories left after their posts went out, picking and saving 10:16 (RV79-02). `run-checks` passes
+- 2026-12-09 [approved] the supervisor, in the session; merged as pull request #79 (squash)
