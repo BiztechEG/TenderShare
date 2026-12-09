@@ -1,4 +1,4 @@
-import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync, type SpawnSyncReturns } from 'node:child_process';
 import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -11,15 +11,65 @@ const scripts = readdirSync(scriptsDir).filter((f) => f.endsWith('.ps1'));
 const read = (name: string) => readFileSync(path.join(scriptsDir, name), 'utf8');
 const onWindows = process.platform === 'win32';
 
+// FIX-16: a cold powershell.exe on a busy Windows runner took 7.8 s, past Vitest's default 5 s.
+// PowerShell is killed at its own limit, below the test's, so a hung start fails with its reason.
+const POWERSHELL_LIMIT_MS = 30_000;
+const PARSE_TEST_LIMIT_MS = POWERSHELL_LIMIT_MS + 10_000;
+
+function finished(result: SpawnSyncReturns<string>, limitMs: number): string {
+  if (result.error || result.signal) {
+    throw new Error(`PowerShell did not finish within ${limitMs / 1000} s (${result.error?.message ?? result.signal}): ${result.stderr}`);
+  }
+  if (result.status !== 0) throw new Error(`PowerShell exited with status ${result.status}: ${result.stderr}`);
+  return result.stdout;
+}
+
+/** One line per parse error in the given files; empty when they all parse. */
+function parseErrors(files: string[]): string {
+  const list = files.map((f) => `'${f.replace(/'/g, "''")}'`).join(',');
+  const command =
+    `foreach ($f in @(${list})) { $e = $null; ` +
+    `[void][System.Management.Automation.Language.Parser]::ParseFile($f, [ref]$null, [ref]$e); ` +
+    `foreach ($x in $e) { Write-Output "$f $($x.Extent.StartLineNumber): $($x.Message)" } }`;
+  const result = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', command], {
+    encoding: 'utf8',
+    timeout: POWERSHELL_LIMIT_MS,
+  });
+  return finished(result, POWERSHELL_LIMIT_MS).trim();
+}
+
 describe('task scripts', () => {
-  it.runIf(onWindows)('FIX-15: every script parses in Windows PowerShell', () => {
-    const files = scripts.map((f) => `'${path.join(scriptsDir, f).replace(/'/g, "''")}'`).join(',');
-    const command =
-      `foreach ($f in @(${files})) { $e = $null; ` +
-      `[void][System.Management.Automation.Language.Parser]::ParseFile($f, [ref]$null, [ref]$e); ` +
-      `foreach ($x in $e) { Write-Output "$f $($x.Extent.StartLineNumber): $($x.Message)" } }`;
-    const out = execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', command], { encoding: 'utf8' });
-    expect(out.trim()).toBe('');
+  it.runIf(onWindows)(
+    'FIX-15: every script parses in Windows PowerShell',
+    () => {
+      expect(parseErrors(scripts.map((f) => path.join(scriptsDir, f)))).toBe('');
+    },
+    PARSE_TEST_LIMIT_MS,
+  );
+
+  it.runIf(onWindows)(
+    'FIX-16: a script with a parse error still fails the parse check',
+    () => {
+      const dir = mkdtempSync(path.join(tmpdir(), 'ts-parse-'));
+      try {
+        const broken = path.join(dir, 'broken.ps1');
+        writeFileSync(broken, 'function Get-Thing {\n  Write-Output "open"\n');
+        expect(parseErrors([broken])).toContain(`${broken} `);
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    },
+    PARSE_TEST_LIMIT_MS,
+  );
+
+  it('FIX-16: the parse test outlasts a slow PowerShell start, and PowerShell is stopped before the test', () => {
+    expect(POWERSHELL_LIMIT_MS).toBeGreaterThan(3 * 7_848);
+    expect(PARSE_TEST_LIMIT_MS).toBeGreaterThan(POWERSHELL_LIMIT_MS);
+  });
+
+  it('FIX-16: a PowerShell killed at its limit fails with the reason', () => {
+    const hung = spawnSync(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { encoding: 'utf8', timeout: 500 });
+    expect(() => finished(hung, 500)).toThrow(/did not finish within 0.5 s/);
   });
 
   it('FIX-15: the program is stopped only by common.ps1, which the remove and restart scripts use', () => {

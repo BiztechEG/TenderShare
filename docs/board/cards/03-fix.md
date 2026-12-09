@@ -340,7 +340,7 @@ is no way to restart without removing the task, and the README does not say how.
 - 2026-12-07 [approved] The supervisor approved closing FIX-15 after the two live restarts
 
 ## FIX-16 · The PowerShell parse test times out on a slow CI runner
-> status: todo | priority: P2 | layer: infra | size: S | phase: 6 | depends: FIX-15
+> status: review | priority: P2 | layer: infra | size: S | phase: 6 | depends: FIX-15
 
 On 2026-12-09 the CI's Windows runner was slower than usual (`npm test` 177 s and 189 s against about 160 s), and
 "FIX-15: every script parses in Windows PowerShell" (`test/task-scripts.test.ts:15`) failed twice in a row with
@@ -348,11 +348,13 @@ Vitest's "Test timed out in 5000ms" (runs 48350762037 on PR #83 and 48353057594 
 The test starts `powershell.exe` cold with `execFileSync` and keeps Vitest's default 5 s, so a slow start fails it
 before PowerShell has parsed anything. Each failure costs a CI rerun before a merge (FIX-12 was the same for main).
 
-- [ ] The cause is confirmed (the time `powershell.exe` takes for the parse measured, alone and under the full suite's load)
-- [ ] The test has a time limit above what a slow start takes, with the spawn's own limit below it, so a PowerShell that hangs fails with a clear reason; no other test's limit is raised
-- [ ] A script with a parse error still fails the test
-- [ ] `run-checks.mjs` passes locally, and the PR's CI passes
+- [x] The cause is confirmed (the time `powershell.exe` takes for the parse measured, alone and under the full suite's load)
+- [x] The test has a time limit above what a slow start takes, with the spawn's own limit below it, so a PowerShell that hangs fails with a clear reason; no other test's limit is raised
+- [x] A script with a parse error still fails the test
+- [x] `run-checks.mjs` passes locally, and the PR's CI passes (the CI is checked on the PR before the merge)
 
 #### Log
 - 2026-12-09 [created] Found after PUB-10's merge: the FIX-15 parse test timed out at 5 s on CI twice on 2026-12-09 (PR #83 and `main`), and a rerun passed
 - 2026-12-09 [note] Priority P2 (the supervisor): the rerun on `main` `b92800e` failed again on this test alone, so `main`'s CI stays red until it is fixed
+- 2026-12-09 [start] Branch `FIX-16-powershell-test-timeout` in the worktree `../TenderShare-FIX-16`: measure the parse's time, then give the test its own limit above the spawn's, as FIX-12 did for main
+- 2026-12-09 [done] Cause confirmed: the parse takes 0.3 s alone, 0.67 s in the full suite and 7.8 s under 24 busy loops (failed at 5 s). PowerShell now runs with `spawnSync` and its own 30 s limit, under the test's 40 s, and a kill names the limit; new tests: a broken script is still reported, the limits stay in order, a killed child fails with its reason. RV77-04's PowerShell call keeps the default limit (the card raises no other test's). Files: `test/task-scripts.test.ts`. Test: `npx vitest run test/task-scripts.test.ts` (passed at 5.1 s under 24 busy loops), `node tools/checks/run-checks.mjs`
