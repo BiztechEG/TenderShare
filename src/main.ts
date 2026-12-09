@@ -23,6 +23,7 @@ import { createGeneratedImages, openAiImages } from './tenders/render/generated-
 import { programCaptions } from './tenders/content/ai-captions.ts';
 import { libraryWarning } from './tenders/render/sector-images.ts';
 import { createLessonPost, LESSON_KIND, type LessonPost } from './tenders/lesson-post.ts';
+import { createClicksPage } from './tenders/clicks-page.ts';
 import { getClicks } from './tenders/site/client.ts';
 import { createDailyFetch, FETCH_JOB, lastFetchNote, REQUEST_TIMEOUT_MS } from './tenders/site/daily-fetch.ts';
 import { createWeeklyReport } from './tenders/weekly-report.ts';
@@ -63,6 +64,8 @@ const sameDisk = backupWarning(config);
 if (sameDisk) log.warn(sameDisk);
 
 let program: Program;
+// A range's clicks from the site (EXT-06, ADR-063), never from its database: for the weekly report and the board's clicks page.
+const siteClicks = ({ from, until }: { from: string; until: string }) => getClicks({ baseUrl: config.siteApiUrl, secret: config.socialApiSecret, timeoutMs: REQUEST_TIMEOUT_MS, fetchFn: fetch, from, to: until });
 // The program's browser profile, shared by the browser publishers so it opens in one place at a time (ADR-040).
 const browser = createBrowser(() => openProfile(profileDir(config.dataDir), { visible: false }), log);
 // Made with the posts, so the board and the bot have its "swap" and "new image" from the start (CNT-10).
@@ -125,6 +128,8 @@ try {
     restoreItems: RESTORE_ITEMS,
     // The history page finds every post a tender, or a day's archive, was in, by the same IDs (APR-06).
     searchLabel: 'رقم المناقصة أو يوم الأرشيف',
+    // The clicks on every tracked link per platform, design and sector, read from the site when it opens (EXT-07, ADR-071).
+    pages: ({ db, posts }) => [createClicksPage({ db, posts, log, clicks: siteClicks })],
     // The channel (PUB-01): the approval bot's token, the bot an admin there with posting rights only.
     publishers: {
       ...(config.telegram?.channel ? { telegram: createTelegramPublisher({ token: config.telegram.token, channel: config.telegram.channel }) } : {}),
@@ -221,8 +226,7 @@ const weeklyReport = createWeeklyReport({
   posts: program.posts,
   log,
   tell: program.tell,
-  // The week's clicks from the site (EXT-06, ADR-063), never from its database.
-  clicks: ({ from, until }) => getClicks({ baseUrl: config.siteApiUrl, secret: config.socialApiSecret, timeoutMs: REQUEST_TIMEOUT_MS, fetchFn: fetch, from, to: until }),
+  clicks: siteClicks,
 });
 program.scheduler.add(weeklyReport.job);
 void weeklyReport.check().catch((err: unknown) => log.error(`The weekly report could not be checked: ${err instanceof Error ? err.message : String(err)}`));

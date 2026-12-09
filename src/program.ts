@@ -1,6 +1,6 @@
 import path from 'node:path';
 import type { FastifyInstance } from 'fastify';
-import { BOARD_HOST, buildBoardServer } from './engine/board/server.ts';
+import { BOARD_HOST, type BoardPage, buildBoardServer } from './engine/board/server.ts';
 import type { RestoreItem } from './engine/board/page.ts';
 import { createBackup } from './engine/db/backup.ts';
 import { type Db, openDatabase, runSchemaSteps, type SchemaOwner } from './engine/db/database.ts';
@@ -37,6 +37,8 @@ export interface ProgramOptions {
   restoreItems?: readonly RestoreItem[];
   /** How the history page's search names an item's ID (APR-06), such as "رقم المناقصة"; it reads the IDs as restoreItems do */
   searchLabel?: string;
+  /** The idea's own read-only pages on the board, such as its clicks report, made once the posts exist (ADR-071) */
+  pages?: (engine: { db: Db; posts: Posts; log: Logger }) => readonly BoardPage[];
   /** The platforms published to (PUB-01 to PUB-05); a due target of a platform with none waits, and is missed after an hour */
   publishers?: Partial<Record<Platform, Publisher>>;
   /** The most targets a platform may have on one Cairo day (PUB-04, ADR-039); a platform not named has no limit */
@@ -118,6 +120,7 @@ export async function startProgram(options: ProgramOptions): Promise<Program> {
     log.warn(`The kill switch is on (${why.join('; ')}): nothing is published until it is off`);
   }
   const actions = options.actions?.({ db, posts, log });
+  const pages = options.pages?.({ db, posts, log });
   // Made before expiry so the start's alerts are kept for the admin's chats; it takes presses and sends them only once
   // the board listens (RV81-02).
   if (telegram) bot = createApprovalBot({ ...telegram, db, posts, actions, log });
@@ -133,7 +136,7 @@ export async function startProgram(options: ProgramOptions): Promise<Program> {
     throw new StartError(`Expired approvals could not be closed: ${reason(err)}`);
   }
   scheduler.add({ name: EXPIRY_JOB, pattern: '* * * * *', run: expire });
-  const board = buildBoardServer({ version, posts, log, ...(actions ? { actions } : {}), ...(options.restoreItems ? { restoreItems: options.restoreItems } : {}), ...(options.searchLabel ? { searchLabel: options.searchLabel } : {}), setUp: Object.keys(options.publishers ?? {}) as Platform[], imageDir: path.join(dataDir, 'images', 'own') });
+  const board = buildBoardServer({ version, posts, log, ...(actions ? { actions } : {}), ...(options.restoreItems ? { restoreItems: options.restoreItems } : {}), ...(options.searchLabel ? { searchLabel: options.searchLabel } : {}), ...(pages ? { pages } : {}), setUp: Object.keys(options.publishers ?? {}) as Platform[], imageDir: path.join(dataDir, 'images', 'own') });
   try {
     await board.listen({ host: BOARD_HOST, port: boardPort });
   } catch (err) {

@@ -4,13 +4,26 @@ import { PLATFORM_NAMES, PLATFORMS } from '../engine/platforms.ts';
 import type { Post, Posts, Target } from '../engine/posts/posts.ts';
 import type { Job } from '../engine/schedule/scheduler.ts';
 import { ARCHIVE_KIND } from './archive-post.ts';
-import { longDate, text } from './content/caption.ts';
-import { sectorKey } from './content/sector-names.ts';
+import {
+  botOpens,
+  bySectorOrder,
+  clicksByLook,
+  clicksByPlatform,
+  clicksByPost,
+  clicksBySector,
+  type Look,
+  LOOK_NAMES,
+  looksOf,
+  NO_SECTOR,
+  peopleClicks,
+  SYSTEM_NAMES,
+  tendersOf,
+} from './clicks.ts';
+import { longDate } from './content/caption.ts';
 import { addDays, inCairo } from './dates.ts';
 import { DIGEST_KIND, DIGEST_TIME, TENDER_ITEM } from './day-posts.ts';
 import { LESSON_KIND } from './lesson-post.ts';
-import { DESIGN_NAMES, DESIGNS, type Design } from './render/designs.ts';
-import type { ArchiveClickRow, ClicksAnswer } from './site/contract.ts';
+import type { ClicksAnswer } from './site/contract.ts';
 
 export interface WeeklyReportOptions {
   db: Db;
@@ -37,19 +50,11 @@ export const WEEKLY_REPORT_JOB = 'weekly-report';
  */
 export const WEEKLY_REPORT_PATTERN = '0 * * * *';
 const REPORT_HOUR = 10;
-const NO_SECTOR = 'من غير قطاع';
 /** A feed post's kind in the per-platform line, in this order; another kind is named as it is */
 const KIND_NAMES: Readonly<Record<string, string>> = { free: 'مجانية', paid: 'مدفوعة', [DIGEST_KIND]: 'ملخص', [ARCHIVE_KIND]: 'أرشيف', [LESSON_KIND]: 'تعليمي' };
 /** The report's clicks when the site did not answer them (ADR-063): the report still goes out */
 export const ARCHIVE_CLICKS = 'الكليكات على لينك الأرشيف';
 export const NO_CLICKS_LINE = 'الكليكات: الموقع ماردّش عليها الأسبوع ده، فمش في التقرير (التفاصيل في اللوج).';
-const SYSTEM_NAMES: Readonly<Record<ClicksAnswer['meta']['system'], string>> = { legacy: 'الموقع القديم', new: 'الموقع الجديد' };
-
-/** What a tender post showed (ADR-061, ADR-064): a design, the AI's whole image, or another image (the admin's own, or one made before CNT-15) */
-export type Look = Design | 'full' | 'other';
-/** The looks in the report's order, and how it names them */
-const LOOKS: readonly Look[] = [...DESIGNS, 'full', 'other'];
-const LOOK_NAMES: Readonly<Record<Look, string>> = { ...DESIGN_NAMES, full: 'صورة AI كاملة', other: 'صورة تانية (من الأدمن أو قبل التصميمات)' };
 
 /** The week the latest report is about, by Cairo dates: its Sunday (the report's day) and the seven days before it */
 export function reportWeek(instant: Date): { sunday: string; from: string; until: string } {
@@ -127,35 +132,11 @@ export function buildReport(
  * has a design or the AI's whole image.
  */
 function lookLines(published: readonly { post: Post; target: Target }[], lookOf: (image: string) => Look, answer: ClicksAnswer): string[] {
-  const inDigest = new Set(published.filter((p) => p.post.kind === DIGEST_KIND).flatMap((p) => p.post.items.filter((i) => i.kind === TENDER_ITEM).map((i) => i.id)));
-  const tenderPosts = new Map<number, { tender: string; look: Look; platforms: Set<string> }>();
-  for (const { post, target } of published) {
-    const tender = post.kind === DIGEST_KIND || post.kind === ARCHIVE_KIND ? undefined : post.items.find((i) => i.kind === TENDER_ITEM);
-    if (!tender) continue;
-    const entry = tenderPosts.get(post.id) ?? { tender: tender.id, look: lookOf(post.image), platforms: new Set<string>() };
-    entry.platforms.add(target.platform);
-    tenderPosts.set(post.id, entry);
-  }
-  if (![...tenderPosts.values()].some((p) => p.look !== 'other')) return [];
-  const byLook = new Map<Look, { posts: number; clicks: number }>();
-  let digestClicks = 0;
-  for (const { tender, look, platforms } of tenderPosts.values()) {
-    const sum = byLook.get(look) ?? { posts: 0, clicks: 0 };
-    sum.posts += 1;
-    for (const row of answer.rows) {
-      if (String(row.id) !== tender) continue;
-      // The digest's tender: its Telegram clicks go on the digest's line, whether or not the post went out there (RV70-01).
-      if (row.platform === 'telegram' && inDigest.has(tender)) digestClicks += row.clicks;
-      else if (platforms.has(row.platform)) sum.clicks += row.clicks;
-    }
-    byLook.set(look, sum);
-  }
+  const { posts, digest } = clicksByPost(published, lookOf, answer);
+  if (!posts.some((p) => p.look !== 'other')) return [];
   const lines = ['', 'الكليكات حسب شكل البوست (بوستات المناقصات اللي اتنشرت الأسبوع ده، وكليكاتها في الأسبوع):'];
-  for (const look of LOOKS) {
-    const sum = byLook.get(look);
-    if (sum) lines.push(`• ${LOOK_NAMES[look]}: ${sum.posts} بوست، ${sum.clicks} كليك (${Number((sum.clicks / sum.posts).toFixed(1))} للبوست)`);
-  }
-  if (digestClicks > 0) lines.push(`وكليكات تليجرام على مناقصات كانت كمان في ملخص ${DIGEST_TIME} (مش محسوبة للتصميمات): ${digestClicks}`);
+  for (const sum of clicksByLook(posts)) lines.push(`• ${LOOK_NAMES[sum.look]}: ${sum.posts} بوست، ${sum.clicks} كليك (${sum.perPost} للبوست)`);
+  if (digest > 0) lines.push(`وكليكات تليجرام على مناقصات كانت كمان في ملخص ${DIGEST_TIME} (مش محسوبة للتصميمات): ${digest}`);
   return lines;
 }
 
@@ -165,47 +146,30 @@ function lookLines(published: readonly { post: Post; target: Target }[], lookOf:
  * counted; the system that answered is named, since each counts only its own clicks.
  */
 function clicksLines(answer: ClicksAnswer, looks: readonly string[]): string[] {
-  const people = answer.rows.filter((r) => r.clicks > 0);
-  const total = people.reduce((sum, r) => sum + r.clicks, 0);
-  const archives = answer.archives ?? [];
-  const bots = [...answer.rows, ...archives].reduce((sum, r) => sum + r.bots, 0);
+  const total = peopleClicks(answer);
+  const bots = botOpens(answer);
   const lines = [`الكليكات على لينكات المناقصات (من ${SYSTEM_NAMES[answer.meta.system]}): ${total === 0 ? 'مفيش ولا كليك الأسبوع ده.' : total}`];
+  const byPlatform = clicksByPlatform(answer);
   if (total > 0) {
-    for (const platform of PLATFORMS) {
-      const here = people.filter((r) => r.platform === platform);
-      const count = (access: 'free' | 'paid') => here.filter((r) => r.access === access).reduce((sum, r) => sum + r.clicks, 0);
-      const [free, paid] = [count('free'), count('paid')];
+    for (const { platform, free, paid } of byPlatform) {
       const parts = [free > 0 ? `مجانية ${free}` : '', paid > 0 ? `مدفوعة ${paid}` : ''].filter(Boolean).join('، ');
       lines.push(`• ${PLATFORM_NAMES[platform]}: ${free + paid === 0 ? 'مفيش' : `${free + paid} (${parts})`}`);
     }
-    const bySector = new Map<string, number>();
-    for (const row of people) {
-      const name = text(row.sector);
-      const sector = sectorKey(name) ?? name ?? NO_SECTOR;
-      bySector.set(sector, (bySector.get(sector) ?? 0) + row.clicks);
-    }
     lines.push('', 'الكليكات حسب القطاع:');
-    for (const [sector, count] of bySectorOrder(bySector)) lines.push(`• ${sector}: ${count}`);
+    for (const [sector, count] of clicksBySector(answer)) lines.push(`• ${sector}: ${count}`);
   }
   lines.push(...looks);
-  if (answer.archives) lines.push('', archiveLine(answer.archives));
+  if (answer.archives) lines.push('', archiveLine(byPlatform));
   if (bots > 0) lines.push(`وفتحات بوتات معاينة اللينك (مش محسوبة فوق): ${bots}`);
   return lines;
 }
 
 /** The visitors' clicks on the archive post's link, per platform (EXT-05, ADR-065) */
-function archiveLine(rows: readonly ArchiveClickRow[]): string {
-  const total = rows.reduce((sum, r) => sum + r.clicks, 0);
+function archiveLine(byPlatform: ReturnType<typeof clicksByPlatform>): string {
+  const total = byPlatform.reduce((sum, p) => sum + p.archive, 0);
   if (total === 0) return `${ARCHIVE_CLICKS}: مفيش ولا كليك الأسبوع ده.`;
-  const parts = PLATFORMS.map((p) => [p, rows.filter((r) => r.platform === p).reduce((sum, r) => sum + r.clicks, 0)] as const)
-    .filter(([, count]) => count > 0)
-    .map(([p, count]) => `${PLATFORM_NAMES[p]} ${count}`);
+  const parts = byPlatform.filter((p) => p.archive > 0).map((p) => `${PLATFORM_NAMES[p.platform]} ${p.archive}`);
   return `${ARCHIVE_CLICKS}: ${total} (${parts.join('، ')})`;
-}
-
-/** The most first; equal counts by name, the ones with no sector last */
-function bySectorOrder(bySector: ReadonlyMap<string, number>): [string, number][] {
-  return [...bySector].sort(([a, m], [b, n]) => (a === NO_SECTOR ? 1 : b === NO_SECTOR ? -1 : n - m || (a < b ? -1 : a > b ? 1 : 0)));
 }
 
 /**
@@ -217,19 +181,9 @@ export function createWeeklyReport(options: WeeklyReportOptions): WeeklyReport {
   const sent = db.prepare('SELECT 1 FROM weekly_reports WHERE week = ?');
   const anyWeek = db.prepare('SELECT 1 FROM weekly_reports LIMIT 1');
   const record = db.prepare('INSERT INTO weekly_reports (week, outcome, at) VALUES (?, ?, ?)');
-  const recordOf = db.prepare('SELECT record FROM tenders WHERE id = ?');
-  const sectorOf = (tenderId: string): string | null => {
-    const row = recordOf.get(Number(tenderId)) as { record: string } | undefined;
-    const sector = row ? text((JSON.parse(row.record) as { sector?: string | null }).sector ?? null) : null;
-    return sectorKey(sector) ?? sector;
-  };
-  const imageModeOf = db.prepare('SELECT image_mode FROM rendered_images WHERE file = ?');
-  const designOf = db.prepare('SELECT design FROM post_designs WHERE file = ?');
-  /** A post image's look: the AI's whole image records no design (ADR-061); one with neither record is another image */
-  const lookOf = (image: string): Look => {
-    if ((imageModeOf.get(image) as { image_mode: string | null } | undefined)?.image_mode === 'full') return 'full';
-    return (designOf.get(image) as { design: Design } | undefined)?.design ?? 'other';
-  };
+  const tenderOf = tendersOf(db);
+  const sectorOf = (tenderId: string): string | null => tenderOf(tenderId)?.sector ?? null;
+  const lookOf = looksOf(db);
 
   async function checkOnce(): Promise<'sent' | 'done' | 'failed'> {
     const week = reportWeek(now());

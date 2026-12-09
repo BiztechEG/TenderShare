@@ -60,6 +60,8 @@ export interface PageOptions {
   /** The targets that went out today (RV44-02); without it, those whose time is today */
   publishedToday?: (() => Set<number>) | undefined;
   now?: (() => Date) | undefined;
+  /** The idea's own pages, linked in the header (ADR-071) */
+  links?: readonly BoardLink[] | undefined;
 }
 
 /** A waiting post stands out once less than this is left before its approval closes (APR-05) */
@@ -119,19 +121,29 @@ export function leftText(ms: number): string {
 
 /** The whole page: htmx sends every action's answer, the board again, into #board */
 export function page(posts: Post[], options: PageOptions, flash?: Flash): string {
-  return shell('بورد الموافقة', 'board', board(posts, options, flash));
+  return shell('بورد الموافقة', 'board', board(posts, options, flash), '', options.links);
 }
 
-/** The pages the header links to (APR-06) */
-const NAV = [
+/** A page the header links to */
+export interface BoardLink {
+  href: string;
+  title: string;
+}
+
+/** The engine's pages the header links to (APR-06); the idea's own come after them (ADR-071) */
+const NAV: readonly BoardLink[] = [
   { href: '/', title: 'بورد الموافقة' },
   { href: '/history', title: 'التاريخ' },
 ];
 
-/** A page of the board: htmx puts every action's answer into the element `target`; the header links the pages (APR-06) */
-export function shell(title: string, target: string, body: string, style = ''): string {
-  const links = NAV.map((n) => `<a href="${n.href}"${n.title === title ? ' class="here" aria-current="page"' : ''}>${esc(n.title)}</a>`).join('');
-  const own = NAV.some((n) => n.title === title) ? '' : `<span class="here">${esc(title)}</span>`;
+/**
+ * A page of the board: htmx puts every action's answer into the element `target`; the header links the engine's pages
+ * (APR-06) and the idea's own (`more`, ADR-071)
+ */
+export function shell(title: string, target: string, body: string, style = '', more: readonly BoardLink[] = []): string {
+  const nav = [...NAV, ...more];
+  const links = nav.map((n) => `<a href="${esc(n.href)}"${n.title === title ? ' class="here" aria-current="page"' : ''}>${esc(n.title)}</a>`).join('');
+  const own = nav.some((n) => n.title === title) ? '' : `<span class="here">${esc(title)}</span>`;
   return `<!doctype html>
 <html lang="ar" dir="rtl">
 <head>
@@ -617,11 +629,13 @@ export interface RestoreView {
   describe?: ((post: Post) => string) | undefined;
   /** What a recorded post can be built on (the idea's); without any, only the copy's posts are recorded */
   items?: readonly RestoreItem[] | undefined;
+  /** The idea's own pages, linked in the header (ADR-071) */
+  links?: readonly BoardLink[] | undefined;
 }
 
 /** The restore page (ENV-06, ADR-014 step 5) */
 export function restorePage(view: RestoreView, flash?: Flash): string {
-  return shell('صفحة الاسترجاع', 'restore', restoreBody(view, flash));
+  return shell('صفحة الاسترجاع', 'restore', restoreBody(view, flash), '', view.links);
 }
 
 export function restoreBody(view: RestoreView, flash?: Flash): string {

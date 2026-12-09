@@ -32,6 +32,7 @@ Every requirement of TenderShare with a stable ID. Format: [conventions.md](conv
 | S20 | The supervisor's message with design B's post of 2026-12-06 (a land sale in Beni Suef): the governorate box and the balance and spacing need work | 2026-12-06 |
 | S21 | Conversation with the supervisor reviewing the program's first live days (2026-12-07 to 2026-12-09): the Wi-Fi down from about 08:00 to 11:30 on 2026-12-09 lost the admin's alerts and failed the archive post on LinkedIn and WhatsApp; the 09:00 and 10:00 posts approved late most days; the follow line through the company's Linktree page | 2026-12-09 |
 | S22 | The supervisor's message: approval is taken until a minute before the post's time, not 30 minutes, and a post can be given the first time after now | 2026-12-09 |
+| S23 | Conversation with the supervisor: the clicks on every tracked link, per design and per platform, as a report inside the program, not only the weekly Telegram message | 2026-12-09 |
 
 ## SRC · Site data API
 
@@ -116,3 +117,4 @@ Every requirement of TenderShare with a stable ID. Format: [conventions.md](conv
 | EXT-04 | Educational posts from a fixed content library: tips on tenders and the subscription's benefits (a cost a day, never the price), one a week (S17) | feature | S2, S17 | agreed |
 | EXT-05 | The archive post's link is a short, tracked link like the tenders' (`/s/…?s=<platform>`), in both site systems; deferred by the supervisor on 2026-12-01 | feature | S12 | agreed |
 | EXT-06 | The sites answer the clicks recorded in `social_clicks` through the API (`GET /api/social/clicks`), the same in both systems; the weekly report (EXT-02) adds them | feature | S16 | agreed |
+| EXT-07 | A clicks report on the board: for a range of days, the people's clicks on every tracked link (each tender post's short link and the archive link), per platform (the traffic source), per design (CNT-18) and per sector, from `GET /api/social/clicks` only | feature | S23 | agreed |
