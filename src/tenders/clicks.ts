@@ -48,14 +48,15 @@ export interface ClicksByPost {
 /**
  * The clicks per tender post (CNT-18, ADR-064): each tender post published in the range, once, with the people's clicks
  * of the range on its tender from the platforms it went out on then. A Telegram click on a tender also in the range's
- * digest counts for the digest, whether or not the post went out on Telegram (RV70-01).
+ * digest counts for the digest, whether or not the post went out on Telegram (RV70-01). A story carries no link
+ * (ADR-051): only the post's feed targets say where its link went (RV90-01).
  */
 export function clicksByPost(published: Published, lookOf: (image: string) => Look, answer: ClicksAnswer): ClicksByPost {
   const inDigest = new Set(published.filter((p) => p.post.kind === DIGEST_KIND).flatMap((p) => p.post.items.filter((i) => i.kind === TENDER_ITEM).map((i) => i.id)));
   const tenderPosts = new Map<number, { post: Post; tender: string; platforms: Set<string> }>();
   for (const { post, target } of published) {
     const tender = post.kind === DIGEST_KIND || post.kind === ARCHIVE_KIND ? undefined : post.items.find((i) => i.kind === TENDER_ITEM);
-    if (!tender) continue;
+    if (!tender || target.format === 'story') continue;
     const entry = tenderPosts.get(post.id) ?? { post, tender: tender.id, platforms: new Set<string>() };
     entry.platforms.add(target.platform);
     tenderPosts.set(post.id, entry);

@@ -1,0 +1,12 @@
+Batch 90 (normal): card EXT-07, a clicks report page on the board (card in docs/board/cards/14-ext.md, ADR-071).
+Diff: `git diff main...EXT-07-clicks-report` (commit 6f28fda).
+New: src/tenders/clicks.ts (counting shared with the weekly report), src/tenders/clicks-page.ts (the /clicks page),
+test/clicks-page.test.ts. Changed: src/tenders/weekly-report.ts (now uses clicks.ts; output must be unchanged),
+src/engine/board/{server,page,history}.ts (generic `pages` option, header links), src/program.ts, src/main.ts,
+test/board.test.ts, test/program.test.ts.
+Look for: a count that differs from the weekly report's rule (ADR-064: posts once each, Telegram click on a tender in
+the digest goes to the digest, look from image_mode/post_designs) or a weekly-report output that changed; a range that
+can exceed 92 days, an invalid or reversed date accepted, a wrong Cairo day boundary; unescaped text from the API or DB
+in the HTML (XSS); a page error that leaks details or breaks the board; the engine importing src/tenders, config.ts or
+log.ts (ADR-017); a number shown when the site did not answer; a test that passes without the rule it names.
+Skip docs wording. Never open .env. Run no builds or tests.

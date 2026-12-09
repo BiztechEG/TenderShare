@@ -244,6 +244,37 @@ describe('EXT-07 clicks page: what it shows', () => {
     ]);
   });
 
+  it('EXT-07, RV90-01: a story carries no link (ADR-051): a post whose feed failed and whose story went out takes no click from that platform', async () => {
+    const { posts, at, tender, shows, siteAnswers, render } = setup();
+    tender(5, 'توريد كابلات', BUILDING);
+    shows('a5.png', 5, 'a');
+    at('2026-12-02T06:00');
+    const id = posts.create({
+      kind: 'free',
+      endsAt: '2026-12-02T23:59',
+      captions: { telegram: 'كابشن', instagram: 'كابشن' },
+      image: 'a5.png',
+      storyImage: 'a5-story.png',
+      items: [{ kind: 'tender', id: '5' }],
+      targets: [
+        { platform: 'telegram', at: '2026-12-02T10:00' },
+        { platform: 'instagram', at: '2026-12-02T10:00' },
+      ],
+    });
+    posts.approve(id, 1, 'board', 'board');
+    for (const t of posts.get(id)!.targets) {
+      at(t.at);
+      expect(posts.claim(t.id)).not.toBeNull();
+      const feedFailed = t.platform === 'instagram' && t.format === 'feed';
+      posts.settle(t.id, feedFailed ? { state: 'failed', error: 'رفض' } : { state: 'published', link: `https://example.test/${t.id}` });
+    }
+    expect(posts.get(id)!.targets.some((t) => t.platform === 'instagram' && t.format === 'story' && t.state === 'published')).toBe(true);
+    siteAnswers(answer([click(5, BUILDING, 'telegram', 'free', 2), click(5, BUILDING, 'instagram', 'free', 3)]));
+    const html = await render();
+    expect(rows(section(html, 'كل لينك'))[1]).toEqual(['الأربع 2 ديسمبر', '', 'مناقصة 5 · توريد كابلات · تصميم A', '2', '—', '—', '—', '—', '2']);
+    expect(rows(section(html, 'كليكات تانية'))[1]).toEqual(['مناقصة 5 · توريد كابلات', BUILDING, '0', '0', '3', '0', '0', '3']);
+  });
+
   it("EXT-07, EXT-05: the archive link's clicks per day, the newest first, and the clicks per sector", async () => {
     const { html } = await week();
     expect(rows(section(html, 'لينك الأرشيف: كليكات كل يوم'))).toEqual([
