@@ -1,11 +1,11 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { Bot, type BotConfig, type Context, GrammyError, InlineKeyboard, InputFile } from 'grammy';
+import { Bot, type BotConfig, type Context, GrammyError, HttpError, InlineKeyboard, InputFile } from 'grammy';
 import type { Db } from '../db/database.ts';
 import type { Logger } from '../logger.ts';
 import { PLATFORM_NAMES, targetName } from '../platforms.ts';
 import { adminActions, type IdeaActions } from '../posts/actions.ts';
-import { type Post, PostRefused, type Posts } from '../posts/posts.ts';
+import { localTime, type Post, PostRefused, type Posts } from '../posts/posts.ts';
 
 export interface ApprovalBotOptions {
   /** The bot's token from BotFather; a secret, never logged */
@@ -18,6 +18,8 @@ export interface ApprovalBotOptions {
   log: Logger;
   /** grammY's own settings; the tests give the bot's details and a fetch that answers for Telegram */
   config?: BotConfig<Context> | undefined;
+  /** The clock of the kept alerts (APR-11); the tests give their own */
+  now?: (() => Date) | undefined;
 }
 
 export type ApprovalBot = ReturnType<typeof createApprovalBot>;
@@ -30,6 +32,19 @@ const CUT = '\n… (الباقي على البورد)';
 const BUTTON = /^(approve|ask-reject|reject|back|swap):(\d+):(\d+)$/;
 const START_AGAIN_MS = 5 * 60_000;
 const UNEXPECTED = 'حصل خطأ مش متوقع والبوست متغيّرش. التفاصيل في اللوج.';
+/** An alert sent this long after it happened says it is late (APR-11) */
+const LATE_AFTER_MS = 60_000;
+/** Alerts kept longer than this go together in one summary message (APR-11) */
+const SUMMARY_AFTER_MS = 24 * 60 * 60_000;
+const SUMMARY_CUT = '\n… (الباقي في اللوج)';
+/** A network failure before any connection to Telegram was made: the message surely did not reach it (ADR-070) */
+const NOT_CONNECTED = new Set(['ENOTFOUND', 'EAI_AGAIN', 'ECONNREFUSED', 'ENETUNREACH', 'EHOSTUNREACH', 'ENETDOWN']);
+
+interface AlertRow {
+  id: number;
+  text: string;
+  happened_at: string;
+}
 
 interface MessageRow {
   id: number;
@@ -46,7 +61,7 @@ interface MessageRow {
  * also carries the program's alerts.
  */
 export function createApprovalBot(options: ApprovalBotOptions) {
-  const { token, db, posts, actions = {}, log, config } = options;
+  const { token, db, posts, actions = {}, log, config, now = () => new Date() } = options;
   const chats = new Set(options.chatIds);
   const bot = new Bot(token, config);
   const admin = adminActions(posts, actions, 'bot');
@@ -248,14 +263,102 @@ export function createApprovalBot(options: ApprovalBotOptions) {
     return reached;
   }
 
+  // Every alert is kept per chat before it is sent, so a network down or a restart loses none (APR-11, ADR-070).
+  const keep = db.prepare("INSERT INTO alerts (chat_id, text, happened_at, state) VALUES (?, ?, ?, 'waiting')");
+  const waitingFor = db.prepare("SELECT id, text, happened_at FROM alerts WHERE chat_id = ? AND state = 'waiting' ORDER BY id");
+  const sending = db.prepare("UPDATE alerts SET state = 'sending', tries = tries + 1 WHERE id = ?");
+  const sentAt = db.prepare("UPDATE alerts SET state = 'sent', sent_at = ? WHERE id = ?");
+  const failed = db.prepare('UPDATE alerts SET state = ?, last_error = ? WHERE id = ?');
+  const each = db.transaction((rows: AlertRow[], mark: (id: number) => void) => {
+    for (const row of rows) mark(row.id);
+  });
+  const shown = (iso: string) => localTime(new Date(iso)).replace('T', ' ');
+  const waited = (row: AlertRow, at: Date) => at.getTime() - Date.parse(row.happened_at) >= LATE_AFTER_MS;
+
+  // An alert left `sending` by a stop may have reached Telegram: never sent again by itself.
+  for (const row of db.prepare("SELECT id, chat_id, text FROM alerts WHERE state = 'sending' ORDER BY id").all() as (AlertRow & { chat_id: string })[]) {
+    failed.run('unknown', 'the program stopped while it was sent', row.id);
+    log.warn(`Telegram: an alert to chat ${row.chat_id} was being sent when the program stopped, and may have reached it or not; not sent again by itself: ${row.text}`);
+  }
+
+  /** One message: an alert as it is, or saying when it happened when it waited; several kept past a day in one summary */
+  function alertMessage(rows: AlertRow[], at: Date): string {
+    const [first] = rows as [AlertRow];
+    if (rows.length === 1) {
+      const text = waited(first, at) ? `⚠️ تنبيه متأخر، حصل ${shown(first.happened_at)}:\n${first.text}` : `⚠️ ${first.text}`;
+      return text.length > TEXT_LIMIT ? text.slice(0, TEXT_LIMIT) : text;
+    }
+    const text = [`⚠️ تنبيهات اتأخرت أكتر من يوم (${rows.length}):`, ...rows.map((row) => `${shown(row.happened_at)}: ${row.text}`)].join('\n\n');
+    return text.length > TEXT_LIMIT ? text.slice(0, TEXT_LIMIT - SUMMARY_CUT.length) + SUMMARY_CUT : text;
+  }
+
+  /** True when Telegram surely did not take a send: it answered with an error, or no connection was made (ADR-070) */
+  const notTaken = (err: unknown) => err instanceof GrammyError || (err instanceof HttpError && NOT_CONNECTED.has(String((err.error as { code?: unknown } | null)?.code)));
+
+  /** Sends each chat's kept alerts in the order they happened; a chat stops at its first failure, to keep that order */
+  async function sendKept(): Promise<void> {
+    for (const chat of chats) {
+      try {
+        const rows = waitingFor.all(chat) as AlertRow[];
+        if (rows.length === 0) continue;
+        const at = now();
+        const old = rows.filter((row) => at.getTime() - Date.parse(row.happened_at) > SUMMARY_AFTER_MS);
+        const recent = rows.filter((row) => !old.includes(row));
+        const messages = old.length > 1 ? [old, ...recent.map((row) => [row])] : rows.map((row) => [row]);
+        const late: AlertRow[] = [];
+        for (const message of messages) {
+          const text = alertMessage(message, at);
+          each(message, (id) => sending.run(id));
+          try {
+            await bot.api.sendMessage(chat, text);
+          } catch (err) {
+            if (notTaken(err)) {
+              each(message, (id) => failed.run('waiting', problem(err), id));
+              report(`alert ${chat}`, `Telegram: an alert could not be sent to chat ${chat}; kept and tried again every minute: ${problem(err)}`);
+            } else {
+              each(message, (id) => failed.run('unknown', problem(err), id));
+              log.error(`Telegram: an alert to chat ${chat} may have reached it or not (${problem(err)}); not sent again by itself: ${text}`);
+            }
+            break;
+          }
+          each(message, (id) => sentAt.run(new Date().toISOString(), id));
+          failing.delete(`alert ${chat}`);
+          late.push(...message.filter((row) => waited(row, at)));
+        }
+        if (late.length > 0) log.info(`Telegram: ${late.length} alert(s) kept since ${shown(late[0]!.happened_at)} went to chat ${chat} at ${shown(at.toISOString())}`);
+      } catch (err) {
+        log.error(`Telegram: the kept alerts of chat ${chat} could not be sent; trying again in a minute: ${problem(err)}`);
+      }
+    }
+  }
+  // One round at a time, so an alert is never sent twice by two rounds; none after the stop.
+  let alerting: Promise<void> = Promise.resolve();
+  const sendKeptInTurn = (): Promise<void> => (closed ? alerting : (alerting = alerting.then(sendKept)));
+
   return {
     bot,
     start,
     offer,
-    /** Sends the admin an alert in every chat; a chat it cannot reach is logged (overview §1) */
+    /**
+     * Sends the admin an alert in every chat (overview §1). It is kept first, so one Telegram does not take now goes
+     * with the next round, in its order and saying when it happened (APR-11)
+     */
     async alert(text: string): Promise<void> {
-      await sendText(`⚠️ ${text}`, 'an alert');
+      if (closed) return void log.warn(`Telegram: an alert came after the bot stopped and was not sent: ${text}`);
+      const at = now().toISOString();
+      try {
+        db.transaction(() => {
+          for (const chat of chats) keep.run(chat, text, at);
+        })();
+      } catch (err) {
+        log.error(`Telegram: an alert could not be kept, so it is sent once only: ${problem(err)}`);
+        await sendText(`⚠️ ${text}`, 'an alert');
+        return;
+      }
+      await sendKeptInTurn();
     },
+    /** Sends the alerts kept for Telegram, every minute and at start (APR-11) */
+    sendKept: sendKeptInTurn,
     /**
      * Sends the admin a plain message in every chat, such as the weekly report (EXT-02); a chat it cannot reach is
      * logged. True when a chat got it or there is none to send to, false when every chat failed.
@@ -278,6 +381,7 @@ export function createApprovalBot(options: ApprovalBotOptions) {
       await polling;
       closed = true;
       await syncing;
+      await alerting;
     },
   };
 }

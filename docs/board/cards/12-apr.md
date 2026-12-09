@@ -223,24 +223,27 @@ Assumption: the board only; the Telegram bot does not offer new times today and 
 - 2026-12-04 [approved] the supervisor, in the session; merged as pull request #60 (squash)
 
 ## APR-11 · Alerts kept until Telegram answers
-> status: todo | priority: P2 | layer: core | size: M | phase: 6 | depends: APR-02
+> status: review | priority: P2 | layer: core | size: M | phase: 6 | depends: APR-02
 
 On 2026-12-09 (S21) the Wi-Fi was down from about 08:00 to 11:30: nine alerts (seven "ماتوافقش عليه" at 09:30, two
 earlier) logged "an alert could not be sent to chat …" and were lost, two more on 2026-12-06. The bot's `alert` tries
 once; the admin learns nothing even after the network is back.
 
-- [ ] An alert Telegram did not take is kept in the database, per chat, with its time
-- [ ] Kept alerts are sent once Telegram answers again, in the order they happened, each saying it is late and when it happened
-- [ ] A restart keeps the alerts not yet sent
-- [ ] An alert is sent once per chat: a send whose answer was lost is not repeated by itself
-- [ ] The log says how many alerts waited and when they went out
-- [ ] Tests (names start "APR-11"): network down then back, a restart between, two chats with one failing
+- [x] An alert Telegram did not take is kept in the database, per chat, with its time
+- [x] Kept alerts are sent once Telegram answers again, in the order they happened, each saying it is late and when it happened
+- [x] A restart keeps the alerts not yet sent
+- [x] An alert is sent once per chat: a send whose answer was lost is not repeated by itself
+- [x] The log says how many alerts waited and when they went out
+- [x] Tests (names start "APR-11"): network down then back, a restart between, two chats with one failing
 
 Assumption: tried every minute, as the bot's approval messages are (`trying again in a minute`); an alert kept more than
 24 hours is sent in one summary message instead of one by one.
 
 #### Log
 - 2026-12-09 [created] The supervisor's choice (S21) after the review of 2026-12-09's morning: alerts lost while the network was down
+- 2026-12-09 [start] Branch `APR-11-alerts-kept` in the worktree `../TenderShare-APR-11`
+- 2026-12-09 [decision] ADR-070: alerts kept per chat before sending; tried again only when Telegram surely did not take one (its error answer, or no connection made), otherwise `unknown` and never sent again
+- 2026-12-09 [done] Every alert is kept per chat in `alerts` (engine step 6) before it is sent, then sent in order at once and every minute (`ALERT_JOB`), a late one saying when it happened, those past 24 hours in one summary; tried again only when Telegram surely did not take it, else `unknown` (ADR-070). `src/engine/telegram/bot.ts`, `src/engine/db/steps.ts`, `src/program.ts`, overview, README. Tests "APR-11" in `test/approval-bot.test.ts`, `test/database.test.ts`, `test/program.test.ts`. How to test: `npm test`; live, with the Wi-Fi off an alert waits in `alerts` (`waiting`), and comes "تنبيه متأخر، حصل …" within a minute of the Wi-Fi coming back
 
 ## APR-12 · A reminder before a post's time
 > status: todo | priority: P2 | layer: core | size: S | phase: 6 | depends: APR-03, APR-13

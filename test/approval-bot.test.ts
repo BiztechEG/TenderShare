@@ -1,8 +1,10 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { HttpError } from 'grammy';
 import type { Update } from 'grammy/types';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { Db } from '../src/engine/db/database.ts';
 import type { Logger } from '../src/engine/logger.ts';
 import type { IdeaActions } from '../src/engine/posts/actions.ts';
 import { createPosts } from '../src/engine/posts/posts.ts';
@@ -27,13 +29,13 @@ afterEach(() => {
  * A bot on a fake Telegram: every call is recorded and answered; `refused` makes Telegram refuse a method for a chat
  * (403 unless `codes` gives another), `incoming` holds the updates its polling gets next
  */
-function setup(options: { actions?: IdeaActions; image?: boolean; chats?: number[] } = {}) {
-  const db = postsDb();
+function setup(options: { actions?: IdeaActions; image?: boolean; chats?: number[]; db?: Db } = {}) {
+  const db = options.db ?? postsDb();
   let clock = new Date('2026-11-27T08:00');
   const posts = createPosts(db, { kinds: TEST_KINDS, now: () => clock });
   const logs: string[] = [];
   const log: Logger = { info: (m) => logs.push(`info ${m}`), warn: (m) => logs.push(`warn ${m}`), error: (m) => logs.push(`error ${m}`) };
-  const approval = createApprovalBot({ token: TOKEN, chatIds: (options.chats ?? [ADMIN, OTHER_ADMIN]).map(String), db, posts, actions: options.actions, log, config: { botInfo: BOT_INFO } });
+  const approval = createApprovalBot({ token: TOKEN, chatIds: (options.chats ?? [ADMIN, OTHER_ADMIN]).map(String), db, posts, actions: options.actions, log, config: { botInfo: BOT_INFO }, now: () => clock });
 
   const calls: Call[] = [];
   const refused = new Map<string, string>();
@@ -314,7 +316,7 @@ describe('APR-02 when Telegram fails', () => {
       ['111', '⚠️ الجلب فشل'],
       ['222', '⚠️ الجلب فشل'],
     ]);
-    expect(logs).toEqual(["error Telegram: an alert could not be sent to chat 222: Call to 'sendMessage' failed! (403: Bad Request: chat not found)"]);
+    expect(logs).toEqual(["error Telegram: an alert could not be sent to chat 222; kept and tried again every minute: Call to 'sendMessage' failed! (403: Bad Request: chat not found)"]);
   });
 
   it('EXT-02: a plain message goes to every admin chat with no alert mark; it is taken while any chat got it', async () => {
@@ -482,5 +484,139 @@ describe("EXT-01 the bot shows a post's story (ADR-051, ADR-052)", () => {
       'instagram feed approved bot',
       'instagram story approved bot',
     ]);
+  });
+});
+
+/** A network failure as grammY gives it, with node-fetch's system error inside */
+const offline = (code: string) => new HttpError("Network request for 'sendMessage' failed!", Object.assign(new Error(`request failed, reason: ${code}`), { code }));
+const alertRows = (db: Db) => db.prepare('SELECT chat_id AS chat, text, state, tries FROM alerts ORDER BY id').all();
+
+describe('APR-11 alerts are kept until Telegram answers (ADR-070)', () => {
+  it('APR-11 network down then back: kept, logged once, then sent in order, each saying it is late and when it happened', async () => {
+    const { db, approval, logs, of, at, goDown, clear } = setup({ chats: [ADMIN] });
+    goDown(offline('ENOTFOUND'));
+    at('2026-11-27T08:30');
+    await approval.alert('الأول');
+    at('2026-11-27T09:30');
+    await approval.alert('التاني');
+    await approval.alert('التالت');
+    await approval.sendKept();
+    expect(alertRows(db)).toEqual([
+      { chat: '111', text: 'الأول', state: 'waiting', tries: 4 },
+      { chat: '111', text: 'التاني', state: 'waiting', tries: 0 },
+      { chat: '111', text: 'التالت', state: 'waiting', tries: 0 },
+    ]);
+    expect(logs).toEqual(["error Telegram: an alert could not be sent to chat 111; kept and tried again every minute: Network request for 'sendMessage' failed!"]);
+
+    goDown(null);
+    clear();
+    at('2026-11-27T11:30');
+    await approval.sendKept();
+    expect(of('sendMessage').map((c) => c.payload.text)).toEqual([
+      '⚠️ تنبيه متأخر، حصل 2026-11-27 08:30:\nالأول',
+      '⚠️ تنبيه متأخر، حصل 2026-11-27 09:30:\nالتاني',
+      '⚠️ تنبيه متأخر، حصل 2026-11-27 09:30:\nالتالت',
+    ]);
+    expect(logs.at(-1)).toBe('info Telegram: 3 alert(s) kept since 2026-11-27 08:30 went to chat 111 at 2026-11-27 11:30');
+    expect(alertRows(db).map((r) => (r as { state: string }).state)).toEqual(['sent', 'sent', 'sent']);
+
+    clear();
+    await approval.sendKept();
+    await approval.alert('جديد');
+    expect(of('sendMessage').map((c) => c.payload.text)).toEqual(['⚠️ جديد']);
+  });
+
+  it('APR-11 a restart between: the alerts not sent go after it; one the stop cut off while sending is never sent again', async () => {
+    const first = setup({ chats: [ADMIN] });
+    first.goDown(offline('EAI_AGAIN'));
+    first.at('2026-11-27T09:30');
+    await first.approval.alert('قبل الريستارت');
+    await first.approval.alert('اتقطع وهو بيتبعت');
+    first.db.prepare("UPDATE alerts SET state = 'sending' WHERE text = 'اتقطع وهو بيتبعت'").run();
+    await first.approval.stop();
+    await first.approval.alert('بعد الوقفة');
+    expect(first.logs.at(-1)).toBe('warn Telegram: an alert came after the bot stopped and was not sent: بعد الوقفة');
+
+    const second = setup({ chats: [ADMIN], db: first.db });
+    expect(second.logs).toEqual([
+      'warn Telegram: an alert to chat 111 was being sent when the program stopped, and may have reached it or not; not sent again by itself: اتقطع وهو بيتبعت',
+    ]);
+    second.at('2026-11-27T10:00');
+    await second.approval.sendKept();
+    expect(second.of('sendMessage').map((c) => c.payload.text)).toEqual(['⚠️ تنبيه متأخر، حصل 2026-11-27 09:30:\nقبل الريستارت']);
+    expect(alertRows(first.db).map((r) => (r as { state: string }).state)).toEqual(['sent', 'unknown']);
+  });
+
+  it('APR-11 two chats with one failing: the other gets it at once; the failing one is logged once and gets it when it works', async () => {
+    const { db, approval, logs, of, refused, codes, at, clear } = setup();
+    refused.set('sendMessage 222', 'Too Many Requests: retry after 30');
+    codes.set('sendMessage 222', 429);
+    at('2026-11-27T09:30');
+    await approval.alert('الجلب فشل');
+    at('2026-11-27T09:31');
+    await approval.sendKept();
+    await approval.sendKept();
+    expect(of('sendMessage').filter((c) => c.payload.chat_id === '111').map((c) => c.payload.text)).toEqual(['⚠️ الجلب فشل']);
+    expect(logs.filter((l) => l.startsWith('error'))).toHaveLength(1);
+
+    refused.clear();
+    clear();
+    at('2026-11-27T09:40');
+    await approval.sendKept();
+    expect(of('sendMessage').map((c) => [c.payload.chat_id, c.payload.text])).toEqual([['222', '⚠️ تنبيه متأخر، حصل 2026-11-27 09:30:\nالجلب فشل']]);
+    expect(alertRows(db)).toEqual([
+      { chat: '111', text: 'الجلب فشل', state: 'sent', tries: 1 },
+      { chat: '222', text: 'الجلب فشل', state: 'sent', tries: 4 },
+    ]);
+  });
+
+  it('APR-11 a send whose answer was lost is not repeated by itself; the next alert still goes', async () => {
+    for (const lost of [offline('ECONNRESET'), new Error("Request to 'sendMessage' timed out after 500 seconds")]) {
+      const { db, approval, logs, of, at, goDown, clear } = setup({ chats: [ADMIN] });
+      at('2026-11-27T09:30');
+      goDown(lost);
+      await approval.alert('يمكن وصل');
+      goDown(null);
+      clear();
+      await approval.sendKept();
+      expect(of('sendMessage')).toEqual([]);
+      expect(logs.at(-1)).toMatch(/^error Telegram: an alert to chat 111 may have reached it or not \(.+\); not sent again by itself: ⚠️ يمكن وصل$/);
+      await approval.alert('بعده');
+      expect(of('sendMessage').map((c) => c.payload.text)).toEqual(['⚠️ بعده']);
+      expect(alertRows(db).map((r) => (r as { state: string }).state)).toEqual(['unknown', 'sent']);
+    }
+  });
+
+  it('APR-11 alerts kept more than 24 hours go in one summary message, the newer ones one by one after it', async () => {
+    const { approval, of, at, goDown, clear } = setup({ chats: [ADMIN] });
+    goDown(offline('ENETUNREACH'));
+    at('2026-11-26T09:00');
+    await approval.alert('قديم ١');
+    at('2026-11-26T09:30');
+    await approval.alert('قديم ٢');
+    at('2026-11-27T09:00');
+    await approval.alert('جديد');
+    goDown(null);
+    clear();
+    at('2026-11-27T09:45');
+    await approval.sendKept();
+    expect(of('sendMessage').map((c) => c.payload.text)).toEqual([
+      '⚠️ تنبيهات اتأخرت أكتر من يوم (2):\n\n2026-11-26 09:00: قديم ١\n\n2026-11-26 09:30: قديم ٢',
+      '⚠️ تنبيه متأخر، حصل 2026-11-27 09:00:\nجديد',
+    ]);
+  });
+
+  it('APR-11 a summary longer than a Telegram message is cut and says the rest is in the log', async () => {
+    const { approval, of, at, goDown, clear } = setup({ chats: [ADMIN] });
+    goDown(offline('ENOTFOUND'));
+    at('2026-11-25T09:00');
+    for (let i = 0; i < 3; i++) await approval.alert('ن'.repeat(2000));
+    goDown(null);
+    clear();
+    at('2026-11-27T09:00');
+    await approval.sendKept();
+    const [text] = of('sendMessage').map((c) => String(c.payload.text));
+    expect(text).toHaveLength(4096);
+    expect(text!.endsWith('\n… (الباقي في اللوج)')).toBe(true);
   });
 });
