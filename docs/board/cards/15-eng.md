@@ -100,7 +100,7 @@ The program reads the comments on its own posts and sorts them, so the next card
 - [x] A question or thanks gets a reply with ENG-02's rules, sent within Meta's 24-hour window; a reply that would be late is not sent and the admin is told
 - [x] A message the program cannot answer, or a negative one, goes to the admin on Telegram with its text and a link to the conversation
 - [x] Tests for each rule, with `ENG-05` in their names
-- Needs: the page token with `pages_messaging` and `instagram_manage_messages` (the supervisor; Meta may ask for App Review)
+- Needs: the page token with `pages_messaging` and `pages_manage_metadata`, and `instagram_basic` and `instagram_manage_messages` for Instagram (the supervisor; Meta may ask for App Review)
 - Assumption: a message names no tender: the reply uses the site's general facts only, or the message goes to the admin
 
 #### Log
@@ -109,7 +109,8 @@ The program reads the comments on its own posts and sorts them, so the next card
 - 2026-12-10 [decision] ADR-075: replies wait for approval by `REPLY_APPROVAL`, apart from the posts' `APPROVAL`
 - 2026-12-10 [start] Branch `ENG-05-reply-messages` (worktree `../TenderShare-ENG-05`)
 - 2026-12-10 [decision] ADR-081: messages read in the comments' job through `/{page}/conversations`, a question answered only from a tender it links to, every message reply waits for the press (a sent message cannot be deleted), `late` 10 minutes before the 24-hour window closes
-- 2026-12-10 [done] Messenger's and Instagram's messages of the last 24 hours are read in the comments' job, kept once in `messages` (engine step 10), sorted like the comments, and answered through the comments' reply flow made generic (`createReplyFlow`), with `dm-` buttons and always the admin's press; a question gets the AI's answer only when it links to a tender the program has (`tenderMessageReplies`), otherwise it goes to the admin with the conversation's link; a reply past the window is `late` and told. Files: `src/engine/comments/messages.ts`, `replies.ts`, `meta.ts`, `src/engine/db/steps.ts`, `src/tenders/replies.ts`, `src/program.ts`, `src/main.ts`; tests in `test/messages.test.ts`, `test/tender-replies.test.ts`, `test/database.test.ts`. Test: `npm test`; live, with `pages_messaging` on the page token, send the page a message with a tender's link and press "انشر الرد ✅" on the bot
+- 2026-12-10 [done] Messenger's and Instagram's messages of the last 24 hours are read in the comments' job, kept once in `messages` (engine step 10), sorted like the comments, and answered through the comments' reply flow made generic (`createReplyFlow`), with `dm-` buttons and always the admin's press; a question gets the AI's answer only when it links to a tender the program has (`tenderMessageReplies`), otherwise it goes to the admin with a link to the page's inbox; a reply past the window is `late` and told. Files: `src/engine/comments/messages.ts`, `replies.ts`, `meta.ts`, `src/engine/db/steps.ts`, `src/tenders/replies.ts`, `src/program.ts`, `src/main.ts`; tests in `test/messages.test.ts`, `test/tender-replies.test.ts`, `test/database.test.ts`. Test: `npm test`; live, with `pages_messaging` on the page token, send the page a message with a tender's link and press "انشر الرد ✅" on the bot
+- 2026-12-10 [fix] RV97-01: Messenger's conversations have no `link` field, so the listing no longer asks for it and each message links to the page's inbox; RV97-02: the permissions named are now `pages_messaging`, `pages_manage_metadata`, `instagram_basic` and `instagram_manage_messages`
 
 ## ENG-06 · Comments and replies on the board
 > status: todo | priority: P3 | layer: ui | size: M | phase: 6 | depends: ENG-02, ENG-03, ENG-04, ENG-05

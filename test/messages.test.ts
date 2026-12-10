@@ -162,13 +162,13 @@ const keys = (call: Call) => (call.payload.reply_markup as { inline_keyboard: { 
 const messenger = (...messages: ReturnType<typeof said>[]) => ({
   id: 't_1',
   updated_time: messages[0]?.created_time ?? '2026-11-27T11:00:00+0000',
-  link: '/1000001/inbox/555/?section=messages',
   messages: { data: messages },
 });
-const LINK = 'https://www.facebook.com/1000001/inbox/555/?section=messages';
+// Meta's conversations have no link: each points to the page's inbox (RV97-01).
+const LINK = INBOX;
 
 describe('ENG-05 the messages are read and kept once', () => {
-  it("ENG-05: Messenger's messages of the last 24 hours are kept once with their sender and link; the page's own and older ones are left out", async () => {
+  it("ENG-05: Messenger's messages of the last 24 hours are kept once with their sender and the inbox's link; the page's own and older ones are left out", async () => {
     const s = setup({ instagram: false });
     s.meta.conversations.messenger = [
       messenger(
@@ -187,7 +187,7 @@ describe('ENG-05 the messages are read and kept once', () => {
     ]);
     const listed = s.meta.calls.filter((c) => c.path === `${PAGE}/conversations`);
     expect(listed[0]!.query.get('platform')).toBe('messenger');
-    expect(listed[0]!.query.get('fields')).toBe('id,updated_time,link,messages.limit(20){id,message,created_time,from}');
+    expect(listed[0]!.query.get('fields')).toBe('id,updated_time,messages.limit(20){id,message,created_time,from}');
     expect(s.logs.filter((l) => l.startsWith('info Messages: '))).toEqual(['info Messages: 2 new on facebook']);
   });
 

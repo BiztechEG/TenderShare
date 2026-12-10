@@ -103,12 +103,11 @@ export function createMessages(options: MessagesOptions) {
   /** Keeps the messages of the last 24 hours of the conversations changed in the last day; how many were new */
   async function read(platform: MessagePlatform, graph: Graph, own: (from: Item | undefined) => boolean): Promise<number> {
     const since = new Date(now().getTime() - REPLY_WITHIN_MS);
-    const fields = `id,updated_time${platform === 'facebook' ? ',link' : ''},messages.limit(${MESSAGES_PER_CONVERSATION}){id,message,created_time,from}`;
+    const fields = `id,updated_time,messages.limit(${MESSAGES_PER_CONVERSATION}){id,message,created_time,from}`;
     const listed = await list(graph, `${pageId}/conversations?platform=${platform === 'facebook' ? 'messenger' : 'instagram'}&fields=${fields}&limit=${PAGE_SIZE}`, 'updated_time', since);
     let added = 0;
     for (const conversation of listed) {
       if (typeof conversation.id !== 'string') continue;
-      const link = linkOf(conversation.link) ?? inbox;
       // Meta lists the newest first; kept oldest first, so the replies follow the conversation's order.
       for (const m of rows((conversation.messages as Item | undefined)?.data).reverse()) {
         const from = m.from as Item | undefined;
@@ -116,16 +115,10 @@ export function createMessages(options: MessagesOptions) {
         if (!(timeOf(m.created_time) >= since.getTime())) continue;
         const name = typeof from.name === 'string' ? from.name : typeof from.username === 'string' ? from.username : null;
         const text = typeof m.message === 'string' ? m.message : '';
-        if (insert.run(platform, m.id, conversation.id, from.id, name, text, link, isoOf(m.created_time), stamp()).changes === 1) added++;
+        if (insert.run(platform, m.id, conversation.id, from.id, name, text, inbox, isoOf(m.created_time), stamp()).changes === 1) added++;
       }
     }
     return added;
-  }
-
-  /** Messenger's link to the conversation, made whole; null when Meta gave none */
-  function linkOf(value: unknown): string | null {
-    if (typeof value !== 'string' || value === '') return null;
-    return value.startsWith('/') ? `https://www.facebook.com${value}` : value;
   }
 
   // A passing failure (no network, too many calls) is logged once until the platform reads again.

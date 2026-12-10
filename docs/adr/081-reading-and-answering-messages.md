@@ -27,9 +27,10 @@ Meta's API has no call that deletes a message the page sent (checked 2026-12-10)
     followed until a conversation was last updated more than a day before the window.
   - Only messages of the last 24 hours are kept: an older one can no longer be answered.
   - The page's and the account's own messages are left out.
-  - Each message is kept once by its platform's ID in `messages`, with its sender and its conversation's link, oldest
+  - Each message is kept once by its platform's ID in `messages`, with its sender and where to answer it, oldest
     first, so the replies follow the conversation's order.
-  - A token without `pages_messaging` (Facebook) or `instagram_manage_messages` (Instagram) is told once per platform,
+  - A token without `pages_messaging` and `pages_manage_metadata` (Facebook), or without `instagram_basic` and
+    `instagram_manage_messages` too (Instagram), is told once per platform,
     as the comments are (ADR-078); the comments go on.
 - **Sorting:** the comments' AI sorter, told the text is a private message to the page; the same 3 tries.
 - **What gets a reply, 10 a check:**
@@ -46,8 +47,7 @@ Meta's API has no call that deletes a message the page sent (checked 2026-12-10)
   - This narrows only ADR-075's "messages" under `off`; the rest of it stands.
 - **The admin's message:** the platform, the sender's name, the time, the message's text (cut to 1000 characters), why
   it came to the admin, the reply when there is one, and a link to the conversation:
-  - Messenger's `link` when Meta gives one;
-  - otherwise the page's inbox in Meta Business Suite.
+  - the page's inbox in Meta Business Suite, as Meta's conversations have no link of their own.
 - **Sending:**
   - `POST /{page}/messages` with `recipient={"id": <sender>}`, `message={"text": …}` and `messaging_type=RESPONSE`.
   - The window closes 24 hours after the sender's newest message kept.
@@ -67,6 +67,6 @@ Meta's API has no call that deletes a message the page sent (checked 2026-12-10)
 - A question about a tender named only by its title or number goes to the admin; ENG-05 does not search for it.
 - A conversation with more than 20 new messages between two checks loses the older ones, which is unlikely every few
   minutes.
-- The page token needs `pages_messaging` and `instagram_manage_messages`; Meta may ask for App Review.
+- The page token needs `pages_messaging` and `pages_manage_metadata` on the page token (with the comments' `pages_read_engagement`), and `instagram_basic` and `instagram_manage_messages` for Instagram's, asked by someone with the page's messaging task (Meta may ask for App Review).
 - Several messages from one sender each get their own reply.
 - Three more tables in the database (step 10).
