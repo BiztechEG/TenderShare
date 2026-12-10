@@ -29,15 +29,18 @@ The program reads the comments on its own posts and sorts them, so the next card
 
 - [ ] A question gets a reply under the comment, written by AI from the post's tender: every number, date and link in it comes from the API (ADR-003); a thanks gets a short reply
 - [ ] The reply is checked before it goes (no number, date or link that is not in the tender's data; length; language); one that fails is not published and goes to the admin on Telegram with the comment, to answer from the bot
-- [ ] With approval on (APR-15), the reply waits for a press on the bot; with it off, it goes at once
+- [ ] `REPLY_APPROVAL` in `.env` (`on` by default, `off`), apart from the posts' `APPROVAL`, in `src/config.ts`, `.env.example` and its test; the start log says which
+- [ ] With it on, the reply waits for a press on the bot; with it off, it goes at once and the admin gets it on Telegram with a "امسح" button that asks first, then deletes the reply; the kill switch (APR-04) stops the replies too
 - [ ] A cap a day on AI replies (a setting); over it, the comment goes to the admin
 - [ ] Each reply is recorded with its comment, and a comment gets one reply at most
 - [ ] Tests for each rule, with `ENG-02` in their names
 - Decision: replies by AI from the tender's data, checked; the supervisor, 2026-12-10 (ADR-074)
+- Decision: replies have their own approval setting, apart from the posts'; the supervisor, 2026-12-10 (ADR-075)
 
 #### Log
 - 2026-12-10 [created] From the supervisor's request in the session (S25)
 - 2026-12-10 [decision] ADR-074: AI replies from the tender's data to questions and thanks, negative comments hidden, LinkedIn through the browser, polling
+- 2026-12-10 [decision] ADR-075: replies wait for approval by `REPLY_APPROVAL`, apart from the posts' `APPROVAL`
 
 ## ENG-03 · Hide negative comments and spam
 > status: todo | priority: P2 | layer: core | size: S | phase: 6 | depends: ENG-01
@@ -64,6 +67,7 @@ The program reads the comments on its own posts and sorts them, so the next card
 #### Log
 - 2026-12-10 [created] From the supervisor's request in the session (S25)
 - 2026-12-10 [decision] ADR-074: AI replies from the tender's data to questions and thanks, negative comments hidden, LinkedIn through the browser, polling
+- 2026-12-10 [decision] ADR-075: replies wait for approval by `REPLY_APPROVAL`, apart from the posts' `APPROVAL`
 
 ## ENG-05 · Reply to Facebook and Instagram messages
 > status: todo | priority: P2 | layer: core | size: M | phase: 6 | depends: ENG-02
@@ -78,6 +82,7 @@ The program reads the comments on its own posts and sorts them, so the next card
 #### Log
 - 2026-12-10 [created] From the supervisor's request in the session (S25)
 - 2026-12-10 [decision] ADR-074: AI replies from the tender's data to questions and thanks, negative comments hidden, LinkedIn through the browser, polling
+- 2026-12-10 [decision] ADR-075: replies wait for approval by `REPLY_APPROVAL`, apart from the posts' `APPROVAL`
 
 ## ENG-06 · Comments and replies on the board
 > status: todo | priority: P3 | layer: ui | size: M | phase: 6 | depends: ENG-02, ENG-03
@@ -88,3 +93,4 @@ The program reads the comments on its own posts and sorts them, so the next card
 
 #### Log
 - 2026-12-10 [created] From the supervisor's request in the session (S25)
+- 2026-12-10 [decision] ADR-075: hiding a comment waits for no approval; it is undone here

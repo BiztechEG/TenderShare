@@ -94,7 +94,7 @@ Every requirement of TenderShare with a stable ID. Format: [conventions.md](conv
 | APR-12 | 30 minutes before a post's time, the admin gets one reminder on Telegram listing the posts still waiting for approval that are due then; none when all are decided (approval closes 1 minute before, APR-13) | feature | S21 | agreed |
 | APR-13 | A post that waits for its time can be approved until 1 minute before it, not 30 (changes APR-03's 30 minutes); a new time can be any minute that leaves that minute, the first after now included; ADR-068 | change | S22 | agreed |
 | APR-14 | An approval, rejection or swap through the Telegram bot records who pressed it: the person's Telegram name and @username as they were at the press, and the chat ID; the history shows the name beside "من تليجرام" | feature | S24 | agreed |
-| APR-15 | A setting (`APPROVAL`, on by default) turns approval off: then every post, and every comment or message reply (ENG), is published at its time with no approval, and the admin gets each one on Telegram as it goes out with a button that deletes it; with it on, APR-03 stands; ADR-073 | change | S25 | agreed |
+| APR-15 | A setting (`APPROVAL`, on by default) turns approval off for the posts: then every post is published at its time with no approval, and the admin gets each one on Telegram as it goes out with a button that deletes it; with it on, APR-03 stands; the replies have their own setting (ENG-02); ADR-073, ADR-075 | change | S25 | agreed |
 
 ## PUB · Publishing
 
@@ -128,7 +128,7 @@ Every requirement of TenderShare with a stable ID. Format: [conventions.md](conv
 | ID | Requirement | Type | Source | Status |
 |---|---|---|---|---|
 | ENG-01 | Every few minutes the program reads the new comments on its own posts on Telegram (the channel's linked discussion group), Facebook and Instagram, and sorts each one: a question, thanks, negative or spam, or other | feature | S25 | agreed |
-| ENG-02 | A question or thanks gets a reply under the comment, written by AI from the post's tender: numbers, dates and links only from the API (ADR-003), checked before it goes; a reply the checks do not pass is not published and goes to the admin on Telegram to answer; ADR-074 | feature | S25 | agreed |
+| ENG-02 | A question or thanks gets a reply under the comment, written by AI from the post's tender: numbers, dates and links only from the API (ADR-003), checked before it goes; a reply the checks do not pass is not published and goes to the admin on Telegram to answer; a setting of its own (`REPLY_APPROVAL`, on by default), apart from the posts' `APPROVAL`: on, a reply waits for a press on the bot; off, it goes at once and the admin gets it with a delete button; ADR-074, ADR-075 | feature | S25 | agreed |
 | ENG-03 | A negative comment or spam is hidden (deleted where the platform cannot hide it, its text kept in the program), and the admin is told with its text | feature | S25 | agreed |
 | ENG-04 | LinkedIn comments on the company page's posts are read, answered and hidden through the program's browser, with ENG-01 to ENG-03's rules, until LinkedIn's API (PUB-09) | feature | S25 | agreed |
 | ENG-05 | Messages to the Facebook page (Messenger) and the Instagram account get the same replies as comments (ENG-02's rules), within Meta's 24-hour window; a message the program cannot answer, or one that is negative, goes to the admin on Telegram | feature | S25 | agreed |

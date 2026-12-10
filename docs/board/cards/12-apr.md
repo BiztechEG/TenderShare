@@ -332,7 +332,7 @@ more than one account the supervisor wants to know who did (S24).
 > status: todo | priority: P2 | layer: core, ui, docs | size: M | phase: 6 | depends: APR-03, APR-04
 
 Approval before publishing (APR-03) was meant to hold until the program is stable. The supervisor wants a setting that
-turns it off: then posts and the replies of the ENG module go out by themselves, and the admin fixes a problem
+turns it off: then posts go out by themselves, and the admin fixes a problem
 afterwards (S25).
 
 - [ ] `APPROVAL` in `.env` (`on` by default, `off`), in `src/config.ts`, `.env.example` and its test; the start log says which
@@ -344,8 +344,9 @@ afterwards (S25).
 - [ ] Tests for each rule, with `APR-15` in their names
 - Decision: approval can be turned off by a setting; the supervisor, 2026-12-10 (ADR-073)
 - Assumption: Instagram's API may not delete a published post: the button then gives its link to delete by hand (checked in the card)
-- Assumption: the replies of the ENG module follow the same setting: with approval on, a reply waits for a press on the bot
+- Decision: the ENG replies have their own setting, `REPLY_APPROVAL` (ENG-02); `APPROVAL` is for the posts only; the supervisor, 2026-12-10 (ADR-075)
 
 #### Log
 - 2026-12-10 [created] From the supervisor's request in the session (S25): approval was only until the program is stable
 - 2026-12-10 [decision] ADR-073: `APPROVAL` in `.env`, on by default; off publishes posts and replies by themselves, the admin gets each with a delete button
+- 2026-12-10 [decision] ADR-075: `APPROVAL` is for the posts only; the replies have `REPLY_APPROVAL` (ENG-02)
