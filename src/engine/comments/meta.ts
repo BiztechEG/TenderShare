@@ -125,14 +125,33 @@ export async function readInstagram({ graph, store, log, published, since }: Met
       });
     };
     const fields = 'id,text,timestamp,username,from{id,username}';
+    // A comment's replies come with it a page at most; the rest are read through the replies' own paging (RV94-01).
+    const moreReplies: { parentId: string; after: string }[] = [];
     const pages = await follow(graph, `${item.id}/comments?fields=${fields},replies.limit(${PAGE_SIZE}){${fields}}&limit=${PAGE_SIZE}`, (page) => {
       for (const c of page) {
         add(c, null);
-        for (const reply of rows((c.replies as Item | undefined)?.data)) add(reply, typeof c.id === 'string' ? c.id : null);
+        if (typeof c.id !== 'string') continue;
+        const replies = c.replies as Item | undefined;
+        for (const reply of rows(replies?.data)) add(reply, c.id);
+        const after = nextCursor(replies);
+        if (after !== null) moreReplies.push({ parentId: c.id, after });
       }
       return true;
     });
     if (pages.cut) log.warn(`Instagram: post ${found.post.id} has over ${COMMENT_PAGES * PAGE_SIZE} comments; the rest are not read`);
+    for (const { parentId, after } of moreReplies) {
+      const replyPages = await follow(
+        graph,
+        `${parentId}/replies?fields=${fields}&limit=${PAGE_SIZE}`,
+        (page) => {
+          for (const reply of page) add(reply, parentId);
+          return true;
+        },
+        COMMENT_PAGES,
+        after,
+      );
+      if (replyPages.cut) log.warn(`Instagram: comment ${parentId} on post ${found.post.id} has over ${(COMMENT_PAGES + 1) * PAGE_SIZE} replies; the rest are not read`);
+    }
     added += store.keepRead(comments, found.target.id, mark);
   }
   return added;
@@ -172,18 +191,27 @@ async function list(graph: Graph, path: string, timeField: string, since: Date):
   return items;
 }
 
-/** Reads page after page by the `after` cursor while `more` says so and there is a next one; `cut` when it stopped at the limit */
-async function follow(graph: Graph, path: string, more: (page: Item[]) => boolean, limit = COMMENT_PAGES): Promise<{ cut: boolean }> {
-  let after: string | null = null;
+/**
+ * Reads page after page by the `after` cursor (from `start` when given) while `more` says so and there is a next one;
+ * `cut` when it stopped at the limit
+ */
+async function follow(graph: Graph, path: string, more: (page: Item[]) => boolean, limit = COMMENT_PAGES, start: string | null = null): Promise<{ cut: boolean }> {
+  let after = start;
   for (let read = 0; read < limit; read++) {
     const body = await get(graph, after === null ? path : `${path}&after=${encodeURIComponent(after)}`);
     const goOn = more(rows(body.data));
-    const paging = body.paging as Item | undefined;
-    const cursor = (paging?.cursors as Item | undefined)?.after;
-    if (!goOn || typeof paging?.next !== 'string' || typeof cursor !== 'string') return { cut: false };
+    const cursor = nextCursor(body);
+    if (!goOn || cursor === null) return { cut: false };
     after = cursor;
   }
   return { cut: true };
+}
+
+/** A listing's cursor to its next page; null when it has none */
+function nextCursor(listing: Item | undefined): string | null {
+  const paging = listing?.paging as Item | undefined;
+  const cursor = (paging?.cursors as Item | undefined)?.after;
+  return typeof paging?.next === 'string' && typeof cursor === 'string' ? cursor : null;
 }
 
 /** One GET: Meta's refusal is NotSetUp (a missing permission, a token that no longer works), but for too many calls */

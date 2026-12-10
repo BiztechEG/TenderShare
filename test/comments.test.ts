@@ -453,6 +453,22 @@ describe('ENG-01 Instagram comments', () => {
     expect(rows(w.db).map((r) => r.comment_id)).toEqual(['i1', 'i3', 'i4', 'i5']);
   });
 
+  it("ENG-01: a comment's replies past their first page are read through the replies' own paging (RV94-01)", async () => {
+    const w = world();
+    const { comments, meta } = reader(w, { instagram: true });
+    igListing(meta, 4);
+    meta.answer(`${MEDIA}/comments`, page([igComment('i1', 'السعر؟', { replies: page([igComment('i2', 'ألف جنيه؟')], 'r2') })]));
+    meta.answer('i1/replies@r2', page([igComment('i3', 'في اللينك')], 'r3'));
+    meta.answer('i1/replies@r3', page([igComment('i4', 'شكرا')]));
+    await comments.check();
+    expect(rows(w.db).map((r) => [r.comment_id, r.parent_id])).toEqual([
+      ['i1', null],
+      ['i2', 'i1'],
+      ['i3', 'i1'],
+      ['i4', 'i1'],
+    ]);
+  });
+
   it('ENG-01: a post published as a media ID link is found by its ID', async () => {
     const w = world();
     w.db.prepare('UPDATE post_targets SET external_id = ? WHERE id = ?').run(`https://www.instagram.com/?media=${MEDIA}`, w.target('instagram').id);
