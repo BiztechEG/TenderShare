@@ -14,9 +14,9 @@ export function telegramMessage(id: string): { chat: string; message: number } {
   return { chat: id.slice(0, at), message: Number(id.slice(at + 1)) };
 }
 
-/** Telegram's answer to deleting a message that is not there any more */
+/** Telegram's answer to deleting a message that is not there any more; a chat not found is a refusal (RV96-01) */
 export function telegramGone(err: unknown): boolean {
-  return err instanceof GrammyError && err.error_code === 400 && /not found/i.test(err.description);
+  return err instanceof GrammyError && err.error_code === 400 && /message to delete not found/i.test(err.description);
 }
 
 /** A failed Telegram call as NotReached or Refused; any other error is left as it is (its answer was lost) */

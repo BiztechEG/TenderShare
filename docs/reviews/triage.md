@@ -101,6 +101,7 @@
 | 93 | The same as batch 92, the diff given in a file | Codex (`gpt-6-luna`, `~/.codex`) | triaged: 5 accepted and fixed, 2 supervisor decisions (ADR-076, ADR-077) |
 | 94 | ENG-01 (PR #88, commit `75043ab`), the diff given in a file | Codex (`gpt-6-luna`, one-off: the first account `~/.codex` has no `gpt-6-astra`) | triaged: 1 accepted and fixed |
 | 95 | ENG-02 (PR #89, commit `55c8f4f`), the diff given in a file | Codex (`gpt-6-luna`, `~/.codex`) | triaged: 1 accepted and fixed, 1 rejected (its test added) |
+| 96 | ENG-03 (PR #90, commit `d495d52`), the diff given in a file | Codex (`gpt-6-luna`, `~/.codex`) | triaged: 2 accepted and fixed |
 
 <!-- One section per batch:
 
@@ -1054,3 +1055,10 @@ Batch 92 reviewed nothing: Git refused the repository (`dubious ownership`), so 
 |---|---|---|
 | RV95-01 | rejected (its test added) | No window: in `sendApproved` nothing is awaited from the reads of the kill switch and the platform switch to the platform's call (`claim` is a synchronous SQLite write), so no board press or bot message can run in between; and both are read again for each reply, after the last one's send. `goOn` exists in publishing because uploads are awaited between the start and the step that makes the post public; a reply is one call. The test the finding asks for was added: the kill switch, then the platform switch, turned while a reply is sent hold the next ones of the same round (RV95-01); it fails when the per-reply read is taken out. A comment in the loop says why |
 | RV95-02 | accepted and fixed | True: only Facebook's delete was tested. A test deletes an Instagram reply: one `DELETE /<reply ID>`, the token in the header and never in the address, the reply `deleted`, the admin told (RV95-02) |
+
+## Batch 96: ENG-03, hiding negative comments and spam
+
+| Finding | Verdict | Notes |
+|---|---|---|
+| RV96-01 | accepted and fixed | True: `telegramGone` took any 400 with "not found", so "chat not found" (the group gone or the bot out of it) made the comment `gone` with no alert. It now matches only "message to delete not found", as ADR-080 says; any other 400 is a refusal: `failed` and told. A failing test first: "chat not found" leaves the comment `failed` and the admin told (RV96-01). The replies' delete uses the same check and keeps its test |
+| RV96-02 | accepted and fixed | True: the 20 were taken before the switches and settings were read, so 20 comments of a platform turned off, not set up or not reached came back each check and held the others. The check now reads the comments in pages after the last one seen and counts only the platforms' calls, up to 20; a held platform's comments are passed over. A failing test first: 20 on Facebook turned off and 20 on Instagram with no settings, then a Telegram one: it is deleted in the same check (RV96-02) |

@@ -1,0 +1,11 @@
+Review card ENG-03 (hide comments sorted negative or spam) and ADR-080, on branch ENG-03-hide-comments.
+The diff of commit d495d52 against main is saved in tools/review/logs/batch-96.diff (Git may refuse to run here: read that file).
+Main files: src/engine/comments/hides.ts (new), src/engine/comments/calls.ts (new, failure sorting moved out of replies.ts),
+src/engine/comments/comments.ts (wiring), src/engine/comments/replies.ts, src/engine/comments/telegram.ts,
+src/engine/db/steps.ts (step 9), test/hides.test.ts, test/comments.test.ts, test/database.test.ts,
+docs/adr/080-hiding-negative-comments-and-spam.md, docs/board/cards/15-eng.md (ENG-03 criteria).
+Check: each ENG-03 criterion is met and tested; a comment is hidden at most once and never one not sorted negative or spam;
+failures sorted right (not reached waits, refused fails, lost answer retried 3 times, Telegram "not found"); the Graph
+calls match Meta's comment-hiding API (Facebook is_hidden, Instagram hide); the kill switch, platform switches and stop;
+the replies behave as before after the calls.ts move; the engine boundary (ADR-017: src/engine imports nothing local
+outside it); the docs agree with the code. Skip the rest of the repo except to confirm a fact. Run no builds or tests.

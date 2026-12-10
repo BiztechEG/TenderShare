@@ -267,6 +267,16 @@ describe('ENG-03 when a platform fails', () => {
     expect(s.alerts).toHaveLength(3);
   });
 
+  it('ENG-03: Telegram not finding the group is a refusal, told to the admin, not a comment deleted before (RV96-01)', async () => {
+    const s = setup();
+    const c = s.comment({ platform: 'telegram' });
+    s.tg.fails.set('deleteMessage', { code: 400, description: 'Bad Request: chat not found' });
+    await s.hides.check();
+    expect(stateOf(s, c.id)).toBe('failed');
+    expect(s.alerts).toHaveLength(1);
+    expect(s.alerts[0]).toMatch(/^ماقدرتش أمسح تعليق سلبي على تليجرام: تليجرام رفض: Bad Request: chat not found\./);
+  });
+
   it('ENG-03: Telegram asking to wait (429) keeps the comment waiting with no try counted', async () => {
     const s = setup();
     const c = s.comment({ platform: 'telegram' });
@@ -392,5 +402,16 @@ describe('ENG-03 what holds the hides', () => {
     expect(hideRows(s).map((r) => r.comment_id)).toEqual(ids.slice(0, 20));
     await s.hides.check();
     expect(hideRows(s)).toHaveLength(22);
+  });
+
+  it('ENG-03: 20 comments held by a platform turned off do not hold the others back (RV96-02)', async () => {
+    const s = setup({ without: ['instagram'] });
+    for (let i = 0; i < 20; i++) s.comment();
+    for (let i = 0; i < 20; i++) s.comment({ platform: 'instagram' });
+    const tg = s.comment({ platform: 'telegram' });
+    s.posts.setPlatformSwitch('facebook', false);
+    await s.hides.check();
+    expect(stateOf(s, tg.id)).toBe('hidden');
+    expect(s.meta.calls).toEqual([]);
   });
 });

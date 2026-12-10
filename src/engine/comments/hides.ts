@@ -64,7 +64,7 @@ export function createHides(options: HidesOptions) {
   const toHide = db.prepare(
     `SELECT c.id, c.platform, c.comment_id, c.post_id, c.target_id, c.author_name, c.text, c.created_at, c.sort, COALESCE(h.tries, 0) AS tries
      FROM comments c LEFT JOIN comment_hides h ON h.comment_id = c.id
-     WHERE c.sort IN ('negative', 'spam') AND (h.id IS NULL OR h.state = 'waiting')
+     WHERE c.sort IN ('negative', 'spam') AND (h.id IS NULL OR h.state = 'waiting') AND c.id > ?
      ORDER BY c.id LIMIT ?`,
   );
   const record = db.prepare(
@@ -142,45 +142,62 @@ export function createHides(options: HidesOptions) {
     alert(`ماقدرتش ${what[0]} تعليق ${SORT_NAMES[c.sort]} على ${name}: ${why}. ${what[1]}، مش هحاول تاني\n${where(c)}`);
   }
 
-  /** Hides the comments sorted negative or spam, oldest first; the kill switch and each platform's switch read before each */
+  /**
+   * Hides the comments sorted negative or spam, oldest first, up to 20 calls a check; the kill switch and each platform's
+   * switch read before each. The comments of a platform held now are passed over, so they never hold the others (RV96-02).
+   */
   async function hideWaiting(): Promise<void> {
     const skip = new Set<Platform>();
-    for (const c of toHide.all(HIDE_PER_CHECK) as HideRow[]) {
-      // Nothing is awaited from these reads to the platform's call, so a switch turned during the last hide holds this one.
-      if (stopped || posts.killSwitch().on) return;
-      if (skip.has(c.platform) || !posts.platformSwitches()[c.platform].on) continue;
-      const hide = hiders[c.platform];
-      if (!hide) {
-        once(`hider ${c.platform}`, `Hides: the comments on ${c.platform} cannot be hidden, its settings are missing; they wait`);
-        continue;
+    let after = 0;
+    let calls = 0;
+    for (;;) {
+      const page = toHide.all(after, HIDE_PER_CHECK) as HideRow[];
+      if (page.length === 0) return;
+      for (const c of page) {
+        after = c.id;
+        if (calls >= HIDE_PER_CHECK) return;
+        if (stopped || posts.killSwitch().on) return;
+        await hideOne(c, skip, () => calls++);
       }
-      let done: 'hidden' | 'gone';
-      try {
-        done = await hide(c.comment_id);
-      } catch (err) {
-        const why = reason(err);
-        if (err instanceof NotReached) {
-          skip.add(c.platform);
-          once(`hide ${c.platform}`, `Hides: ${c.platform} could not be reached; the comments wait for the next check: ${why}`);
-        } else if (err instanceof Refused) {
-          failed(c, c.tries, why);
-        } else if (c.tries + 1 >= HIDE_TRIES) {
-          failed(c, c.tries + 1, why);
-        } else {
-          // Hiding twice does no harm: tried again at the next check.
-          set(c, 'waiting', c.tries + 1, why);
-          log.warn(`Hides: comment ${c.id} on post ${c.post_id} (${c.platform}) may be hidden or not; trying again at the next check: ${why}`);
-        }
-        continue;
+    }
+  }
+
+  /** One comment: held, waiting for its settings, or hidden (`called` counts the platform's call) */
+  async function hideOne(c: HideRow, skip: Set<Platform>, called: () => void): Promise<void> {
+    // Nothing is awaited from these reads to the platform's call, so a switch turned during the last hide holds this one.
+    if (skip.has(c.platform) || !posts.platformSwitches()[c.platform].on) return;
+    const hide = hiders[c.platform];
+    if (!hide) {
+      once(`hider ${c.platform}`, `Hides: the comments on ${c.platform} cannot be hidden, its settings are missing; they wait`);
+      return;
+    }
+    let done: 'hidden' | 'gone';
+    called();
+    try {
+      done = await hide(c.comment_id);
+    } catch (err) {
+      const why = reason(err);
+      if (err instanceof NotReached) {
+        skip.add(c.platform);
+        once(`hide ${c.platform}`, `Hides: ${c.platform} could not be reached; the comments wait for the next check: ${why}`);
+      } else if (err instanceof Refused) {
+        failed(c, c.tries, why);
+      } else if (c.tries + 1 >= HIDE_TRIES) {
+        failed(c, c.tries + 1, why);
+      } else {
+        // Hiding twice does no harm: tried again at the next check.
+        set(c, 'waiting', c.tries + 1, why);
+        log.warn(`Hides: comment ${c.id} on post ${c.post_id} (${c.platform}) may be hidden or not; trying again at the next check: ${why}`);
       }
-      told.delete(`hide ${c.platform}`);
-      if (done === 'hidden') hidden(c);
-      // An earlier try whose answer was lost most likely deleted it; otherwise its author or a group admin did.
-      else if (c.tries > 0) hidden(c);
-      else {
-        set(c, 'gone', 0, null);
-        log.info(`Hides: comment ${c.id} on post ${c.post_id} (${c.platform}) was deleted before it could be`);
-      }
+      return;
+    }
+    told.delete(`hide ${c.platform}`);
+    if (done === 'hidden') hidden(c);
+    // An earlier try whose answer was lost most likely deleted it; otherwise its author or a group admin did.
+    else if (c.tries > 0) hidden(c);
+    else {
+      set(c, 'gone', 0, null);
+      log.info(`Hides: comment ${c.id} on post ${c.post_id} (${c.platform}) was deleted before it could be`);
     }
   }
 
