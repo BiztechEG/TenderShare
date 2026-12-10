@@ -92,6 +92,7 @@ The program reads the comments on its own posts and sorts them, so the next card
 - 2026-12-10 [decision] ADR-074: AI replies from the tender's data to questions and thanks, negative comments hidden, LinkedIn through the browser, polling
 - 2026-12-10 [decision] ADR-075: replies wait for approval by `REPLY_APPROVAL`, apart from the posts' `APPROVAL`
 - 2026-12-10 [decision] ADR-076: through the browser with a small daily cap, a security check stops all LinkedIn work (RV93-01)
+- 2026-12-11 [issue] Not started: a read-only look at the company page in the program's browser (the program stopped and restarted, the supervisor's approval) found no comments on any post (1 follower), so a comment's reply, delete and hide controls could not be read; waits for a test comment from another account on a page post
 
 ## ENG-05 · Reply to Facebook and Instagram messages
 > status: done | priority: P2 | layer: core | size: M | phase: 6 | depends: ENG-02
