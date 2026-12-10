@@ -19,6 +19,15 @@ export interface TelegramPublisherOptions {
 export function createTelegramPublisher({ token, channel, client }: TelegramPublisherOptions): Publisher & { api: Api } {
   const api = new Api(token, { timeoutSeconds: 120, ...client });
   const hide = (text: string) => text.split(token).join('<token>');
+  /** The channel as Telegram names it, asked once (APR-15): a link is checked against it before its delete */
+  let chat: Promise<{ id: number; username?: string | undefined }> | undefined;
+  const channelChat = () => {
+    chat ??= api.getChat(channel).catch((err: unknown) => {
+      chat = undefined;
+      throw err;
+    });
+    return chat;
+  };
 
   return {
     /** grammY's client; the tests answer for Telegram on it */
@@ -45,6 +54,24 @@ export function createTelegramPublisher({ token, channel, client }: TelegramPubl
         if (err instanceof GrammyError) throw new NothingPublished(`تليجرام رفض: ${hide(err.description)}`);
         if (err instanceof HttpError && notSentCode(err.error)) throw new NothingPublished(`تليجرام مش بيرد (${notSentCode(err.error)})`);
         // A timeout or a lost answer: it may have gone out.
+        throw new Error(hide(err instanceof Error ? err.message : String(err)));
+      }
+    },
+    async remove({ link }) {
+      const id = Number(/\/(\d+)$/.exec(link)?.[1]);
+      if (!Number.isSafeInteger(id)) return false;
+      try {
+        // Only a message of this channel, by the very link its publish gave (APR-15).
+        if (messageLink(await channelChat(), id) !== link) return false;
+        await api.deleteMessage(channel, id);
+        return true;
+      } catch (err) {
+        if (err instanceof GrammyError) {
+          if (/message to delete not found/i.test(err.description)) return true;
+          if (/message can't be deleted/i.test(err.description)) throw new Error('تليجرام مش بيسيب البوت يمسح رسالة عدّى عليها أكتر من 48 ساعة');
+          throw new Error(`تليجرام رفض: ${hide(err.description)}`);
+        }
+        if (err instanceof HttpError) throw new Error('تليجرام مش بيرد');
         throw new Error(hide(err instanceof Error ? err.message : String(err)));
       }
     },

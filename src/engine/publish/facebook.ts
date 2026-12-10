@@ -40,6 +40,13 @@ export function createFacebookPublisher({ pageId, ...options }: FacebookPublishe
       }
       throw graph.refused(answer) ?? graph.failed(answer);
     },
+    // Only a page post, by the link its publish gave: a story's link is deleted by hand (APR-15, ADR-082).
+    async remove({ link, format }) {
+      const id = format === 'feed' ? /^https:\/\/www\.facebook\.com\/(\d+(?:_\d+)?)$/.exec(link)?.[1] : undefined;
+      if (!id) return false;
+      await graph.remove(id);
+      return true;
+    },
   };
 }
 

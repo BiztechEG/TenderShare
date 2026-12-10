@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Db } from '../src/engine/db/database.ts';
 import type { Logger } from '../src/engine/logger.ts';
 import type { IdeaActions } from '../src/engine/posts/actions.ts';
-import { createPosts } from '../src/engine/posts/posts.ts';
+import { createPosts, type Post } from '../src/engine/posts/posts.ts';
 import { createApprovalBot, whoOf } from '../src/engine/telegram/bot.ts';
 import { postsDb, ready, TEST_KINDS } from './fixtures/posts.ts';
 import { BOT_INFO, TOKEN } from './fixtures/telegram.ts';
@@ -30,13 +30,16 @@ afterEach(() => {
  * (403 unless `codes` gives another), `incoming` holds the updates its polling gets next, `hold` keeps every sendMessage
  * waiting until the function it returns is called. Alerts are sent as once the program's board listens, unless `held`.
  */
-function setup(options: { actions?: IdeaActions; image?: boolean; chats?: number[]; db?: Db; held?: boolean } = {}) {
+function setup(options: { actions?: IdeaActions; image?: boolean; chats?: number[]; db?: Db; held?: boolean; selfApprove?: true | ((post: Post) => string | null) } = {}) {
   const db = options.db ?? postsDb();
   let clock = new Date('2026-11-27T08:00');
   const posts = createPosts(db, { kinds: TEST_KINDS, now: () => clock });
   const logs: string[] = [];
   const log: Logger = { info: (m) => logs.push(`info ${m}`), warn: (m) => logs.push(`warn ${m}`), error: (m) => logs.push(`error ${m}`) };
-  const approval = createApprovalBot({ token: TOKEN, chatIds: (options.chats ?? [ADMIN, OTHER_ADMIN]).map(String), db, posts, actions: options.actions, log, config: { botInfo: BOT_INFO }, now: () => clock });
+  const holds = options.selfApprove;
+  // APPROVAL=off (APR-15): the program approves what it can before each offer, held by `selfApprove` when it is a function.
+  const selfApprove = holds ? { selfApprove: () => void posts.selfApprove(holds === true ? undefined : holds) } : {};
+  const approval = createApprovalBot({ token: TOKEN, chatIds: (options.chats ?? [ADMIN, OTHER_ADMIN]).map(String), db, posts, actions: options.actions, log, config: { botInfo: BOT_INFO }, now: () => clock, ...selfApprove });
 
   const calls: Call[] = [];
   const refused = new Map<string, string>();
@@ -864,5 +867,122 @@ describe('APR-11 alerts are kept until Telegram answers (ADR-070)', () => {
         expect(logs.at(-1)).toBe('warn Telegram: an alert that could not be kept came before sending was opened, and was not sent: مبكر');
       }
     }
+  });
+});
+
+describe('APR-15 the bot with APPROVAL=off (ADR-082)', () => {
+  const swap = { swap: async () => ({ items: [{ kind: 'tender', id: '777' }], captions: { telegram: 'بديل', facebook: 'بديل' } }) };
+
+  it('offers a post the program approved by itself once, with reject and swap only, saying it goes at its time unless rejected', async () => {
+    const { db, approval, of, keys, states, create, press, clear } = setup({ chats: [ADMIN], selfApprove: true, actions: swap });
+    const id = create();
+    await approval.offer();
+    await approval.offer();
+    expect(states(id)).toEqual({ telegram: 'approved', facebook: 'approved' });
+    expect(db.prepare("SELECT DISTINCT source FROM events WHERE action = 'approved'").all()).toEqual([{ source: 'scheduler' }]);
+    const sent = of('sendMessage');
+    expect(sent).toHaveLength(1);
+    const text = String(sent[0]!.payload.text).split('\n');
+    expect(text[0]).toBe(`بوست ${id} · نسخة 1: اتوافق عليه لوحده، وهيتنشر في ميعاده لو مارفضتوش`);
+    expect(text).toContain('تليجرام: 2026-11-27 10:00');
+    expect(keys(sent[0]!)).toEqual([`ask-reject:${id}:1`, `swap:${id}:1`]);
+    expect(db.prepare('SELECT self_approved FROM bot_messages').all()).toEqual([{ self_approved: 1 }]);
+
+    clear();
+    await press(`ask-reject:${id}:1`);
+    expect(keys(of('editMessageReplyMarkup')[0]!)).toEqual([`reject:${id}:1`, `back:${id}:1`]);
+    await press(`back:${id}:1`);
+    expect(keys(of('editMessageReplyMarkup')[1]!)).toEqual([`ask-reject:${id}:1`, `swap:${id}:1`]);
+    await press(`reject:${id}:1`);
+    expect(states(id)).toEqual({ telegram: 'rejected', facebook: 'rejected' });
+    expect(of('answerCallbackQuery').at(-1)!.payload.text).toBe(`البوست ${id} اترفض`);
+  });
+
+  it('offers a post it held with the approve button, saying why it waits for the admin', async () => {
+    const { approval, of, keys, states, create } = setup({ chats: [ADMIN], selfApprove: () => 'الصورة كلها معمولة بالـ AI' });
+    const id = create();
+    await approval.offer();
+    expect(states(id)).toEqual({ telegram: 'prepared', facebook: 'prepared' });
+    const text = String(of('sendMessage')[0]!.payload.text).split('\n');
+    expect(text.slice(0, 2)).toEqual([`بوست ${id} · نسخة 1: مستني موافقتك`, 'ماتوافقش عليه لوحده: الصورة كلها معمولة بالـ AI']);
+    expect(keys(of('sendMessage')[0]!)).toEqual([`approve:${id}:1`, `ask-reject:${id}:1`]);
+  });
+
+  it('replaces a message sent while the post waited once the program approves it, and the other way once its approval is taken back', async () => {
+    let hold: string | null = 'وصل للحد اليومي';
+    const { db, approval, of, keys, create, clear } = setup({ chats: [ADMIN], selfApprove: () => hold });
+    const id = create();
+    await approval.offer();
+    hold = null;
+    clear();
+    await approval.offer();
+    expect(of('editMessageReplyMarkup').map((c) => c.payload.message_id)).toEqual([500]);
+    expect(of('sendMessage')).toHaveLength(1);
+    expect(keys(of('sendMessage')[0]!)).toEqual([`ask-reject:${id}:1`]);
+    expect(String(of('sendMessage')[0]!.payload.text)).not.toContain('ماتوافقش عليه لوحده');
+
+    // APPROVAL back on: the start took the program's approvals back, and the bot approves nothing by itself.
+    const on = setup({ chats: [ADMIN], db });
+    on.posts.takeBackSelfApprovals();
+    await on.approval.offer();
+    expect(on.of('editMessageReplyMarkup').map((c) => c.payload.message_id)).toEqual([501]);
+    expect(on.keys(on.of('sendMessage')[0]!)).toEqual([`approve:${id}:1`, `ask-reject:${id}:1`]);
+    expect(String(on.of('sendMessage')[0]!.payload.text).split('\n')[0]).toBe(`بوست ${id} · نسخة 1: مستني موافقتك`);
+  });
+
+  it('sends the post again the other way only once the old buttons are off, and once only', async () => {
+    let hold: string | null = 'وصل للحد اليومي';
+    const { db, approval, of, refused, codes, create, clear } = setup({ chats: [ADMIN], selfApprove: () => hold });
+    const id = create();
+    await approval.offer();
+    hold = null;
+    refused.set(`editMessageReplyMarkup ${ADMIN}`, 'Too Many Requests: retry after 5');
+    codes.set(`editMessageReplyMarkup ${ADMIN}`, 429);
+    clear();
+    await approval.offer();
+    expect(of('editMessageReplyMarkup')).toHaveLength(1);
+    expect(of('sendMessage')).toEqual([]);
+    refused.clear();
+    await approval.offer();
+    await approval.offer();
+    expect(of('editMessageReplyMarkup').map((c) => c.payload.message_id)).toEqual([500, 500]);
+    expect(of('sendMessage')).toHaveLength(1);
+    expect(db.prepare('SELECT post_id, revision, message_id, self_approved, closed_at FROM bot_messages').all()).toEqual([
+      { post_id: id, revision: 1, message_id: 501, self_approved: 1, closed_at: null },
+    ]);
+  });
+
+  it('logs a self-approval that failed once, and still offers what waits', async () => {
+    const { approval, posts, logs, of, create } = setup({ chats: [ADMIN], selfApprove: true });
+    const id = create();
+    posts.selfApprove = () => {
+      throw new Error('database is locked');
+    };
+    await approval.offer();
+    await approval.offer();
+    expect(logs.filter((l) => l.includes('could not be approved by the program itself'))).toEqual([
+      'error The posts could not be approved by the program itself; trying again in a minute: database is locked',
+    ]);
+    expect(String(of('sendMessage')[0]!.payload.text).split('\n')[0]).toBe(`بوست ${id} · نسخة 1: مستني موافقتك`);
+  });
+
+  it('hands a press it does not know to each taker in turn, until one takes it', async () => {
+    const { approval, of, press } = setup({ chats: [ADMIN] });
+    const got: string[] = [];
+    approval.takeReplies(
+      async (p) => {
+        got.push(`replies ${p.data}`);
+        return false;
+      },
+      async () => false,
+    );
+    approval.takePresses(async (p) => {
+      got.push(`published ${p.data} ${p.chat} ${p.messageId}`);
+      await p.answer('تمام');
+      return true;
+    });
+    await press('pub-ask:7', ADMIN, 640);
+    expect(got).toEqual(['replies pub-ask:7', `published pub-ask:7 ${ADMIN} 640`]);
+    expect(of('answerCallbackQuery').map((c) => c.payload.text)).toEqual(['تمام']);
   });
 });

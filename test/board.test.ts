@@ -991,3 +991,64 @@ describe("EXT-07 the idea's own pages on the board (ADR-071)", () => {
     expect((await app.inject({ method: 'GET', url: '/clicks' })).statusCode).toBe(404);
   });
 });
+
+describe('APR-15 the board with APPROVAL=off (ADR-082)', () => {
+  function board(selfApproving: boolean) {
+    let now = new Date('2026-11-27T08:00');
+    const posts = createPosts(postsDb(), { kinds: TEST_KINDS, now: () => now });
+    const app = buildBoardServer({ version: 't', posts, ...(selfApproving ? { selfApproving: true } : {}) });
+    cleanup.push(() => app.close());
+    const get = async () => (await app.inject({ method: 'GET', url: '/' })).body;
+    return { posts, get, at: (t: string) => (now = new Date(t)) };
+  }
+  /** The post's card or line on the board */
+  const itemOf = (html: string, id: number) => {
+    const start = html.lastIndexOf('<', html.indexOf(`data-post="${id}"`));
+    const tag = html.startsWith('<article', start) ? '</article>' : '</li>';
+    return html.slice(start, html.indexOf(tag, start));
+  };
+  /** A post the program held, one it approved, and one the admin approved */
+  function three(selfApproving: boolean) {
+    const { posts, get } = board(selfApproving);
+    const held = posts.create(ready({ items: [{ kind: 'tender', id: '501' }] }));
+    const self = posts.create(ready({ items: [{ kind: 'tender', id: '502' }] }));
+    posts.selfApprove((post) => (post.id === held ? 'الصورة <b>كلها</b> AI' : null));
+    const admin = posts.create(ready({ items: [{ kind: 'tender', id: '503' }] }));
+    posts.approve(admin, 1, 'board', 'admin');
+    return { get, held, self, admin };
+  }
+
+  it('APR-15 a waiting post the program held says why, escaped; an approved post says the program approved it, not one the admin approved', async () => {
+    const { get, held, self, admin } = three(true);
+    const html = await get();
+    expect(itemOf(html, held)).toContain('<p class="warn held">✋ ماتوافقش عليه لوحده: الصورة &lt;b&gt;كلها&lt;/b&gt; AI</p>');
+    expect(itemOf(html, held)).toContain('✓ موافقة');
+    expect(html).not.toContain('<b>كلها');
+    expect(itemOf(html, self)).toContain(' · اتوافق عليه لوحده');
+    expect(itemOf(html, admin)).not.toContain('اتوافق عليه لوحده');
+  });
+
+  it('APR-15 with approval on, the board says nothing of the program\'s approval', async () => {
+    const { get } = three(false);
+    const html = await get();
+    expect(html).not.toContain('ماتوافقش عليه لوحده');
+    expect(html).not.toContain('اتوافق عليه لوحده');
+  });
+
+  it('APR-15 a published post deleted from the bot says so on its line, and its link is gone', async () => {
+    const { posts, get, at } = board(true);
+    const id = posts.create(ready());
+    posts.approve(id, 1, 'board', 'admin');
+    at('2026-11-27T10:13');
+    for (const t of posts.get(id)!.targets) {
+      posts.claim(t.id);
+      posts.settle(t.id, { state: 'published', link: `https://x.test/${t.platform}` });
+    }
+    posts.markDeleted(posts.get(id)!.targets.find((t) => t.platform === 'telegram')!.id, 'bot');
+    const item = itemOf(await get(), id);
+    expect(item).toContain('<span class="mark m-ok" aria-hidden="true">✓</span> 10:00 ص · <span class="pn p-facebook">فيسبوك</span><br>');
+    expect(item).toContain('<span class="mark m-off" aria-hidden="true">✗</span> 10:00 ص · <span class="pn p-telegram">تليجرام</span> · اتمسح');
+    expect(item).not.toContain('https://x.test/telegram');
+    expect(item).toContain('<a class="p-facebook" href="https://x.test/facebook" target="_blank" rel="noreferrer">اللينك</a>');
+  });
+});

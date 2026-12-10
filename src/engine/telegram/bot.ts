@@ -6,7 +6,7 @@ import type { Db } from '../db/database.ts';
 import type { Logger } from '../logger.ts';
 import { PLATFORM_NAMES, targetName } from '../platforms.ts';
 import { adminActions, type IdeaActions } from '../posts/actions.ts';
-import { localTime, type Post, PostRefused, type Posts, type Who } from '../posts/posts.ts';
+import { localTime, type Post, PostRefused, type Posts, SELF_APPROVED, type Target, type Who } from '../posts/posts.ts';
 
 export interface ApprovalBotOptions {
   /** The bot's token from BotFather; a secret, never logged */
@@ -21,6 +21,11 @@ export interface ApprovalBotOptions {
   config?: BotConfig<Context> | undefined;
   /** The clock of the kept alerts (APR-11); the tests give their own */
   now?: (() => Date) | undefined;
+  /**
+   * APPROVAL=off (APR-15, ADR-082): the program approves by itself what it can, run before each offer. The posts it
+   * approved are offered with reject and swap only, and one it held says why it waits for the admin.
+   */
+  selfApprove?: (() => void) | undefined;
 }
 
 export type ApprovalBot = ReturnType<typeof createApprovalBot>;
@@ -82,7 +87,15 @@ interface MessageRow {
   revision: number;
   chat_id: string;
   message_id: number;
+  self_approved: number;
 }
+
+/** A target the program approved by itself and has not sent yet (APR-15): the admin may still reject it */
+const selfApproved = (t: Target) => t.state === 'approved' && t.approvedBy === SELF_APPROVED;
+/** True when the post waits for the admin's approval; false when the program approved it by itself (APR-15) */
+const waitsForAdmin = (post: Post) => post.targets.some((t) => t.state === 'prepared');
+/** A post the admin is offered: one waiting for approval (APR-02), or one approved by the program itself (APR-15) */
+const offered = (post: Post) => post.targets.some((t) => t.state === 'prepared' || selfApproved(t));
 
 /**
  * The Telegram approval bot (APR-02): sends each post waiting for approval to the admin's chats, once per revision,
@@ -104,7 +117,7 @@ export function whoOf(ctx: Pick<Context, 'from' | 'chat'>): Who {
 }
 
 export function createApprovalBot(options: ApprovalBotOptions) {
-  const { token, db, posts, actions = {}, log, config, now = () => new Date() } = options;
+  const { token, db, posts, actions = {}, log, config, now = () => new Date(), selfApprove } = options;
   const chats = new Set(options.chatIds);
   const bot = new Bot(token, config);
   // grammY keeps the token out of its error messages; this is a second guard for anything else that is logged.
@@ -112,16 +125,25 @@ export function createApprovalBot(options: ApprovalBotOptions) {
 
   const describe = (post: Post) => (actions.describe ? actions.describe(post) : `${post.kind} · ${post.items.map((i) => `${i.kind} ${i.id}`).join('، ')}`);
   const data = (action: string, post: Post) => `${action}:${post.id}:${post.revision}`;
+  // A post the program approved by itself has no approve button: only its rejection or swap is left (APR-15).
   const buttons = (post: Post) => {
-    const keyboard = new InlineKeyboard().text('موافقة ✅', data('approve', post)).text('رفض', data('ask-reject', post));
+    const keyboard = waitsForAdmin(post) ? new InlineKeyboard().text('موافقة ✅', data('approve', post)) : new InlineKeyboard();
+    keyboard.text('رفض', data('ask-reject', post));
     return actions.swap ? keyboard.text('بدّل بغيره', data('swap', post)) : keyboard;
   };
   const confirmReject = (post: Post) => new InlineKeyboard().text('أيوه، ارفضه', data('reject', post)).text('رجوع', data('back', post));
 
-  /** The post as the admin approves it: what it is, each waiting platform's time and its story's (EXT-01), and its captions */
+  /**
+   * The post as the admin approves it: what it is, each waiting platform's time and its story's (EXT-01), and its
+   * captions. One the program approved by itself says so; one it held says why (APR-15).
+   */
   function postText(post: Post, imageMissing: boolean): string {
-    const waiting = post.targets.filter((t) => t.state === 'prepared');
-    const head = [`بوست ${post.id} · نسخة ${post.revision}: مستني موافقتك`, describe(post)];
+    const asking = waitsForAdmin(post);
+    const waiting = post.targets.filter((t) => (asking ? t.state === 'prepared' : selfApproved(t)));
+    const head = [`بوست ${post.id} · نسخة ${post.revision}: ${asking ? 'مستني موافقتك' : 'اتوافق عليه لوحده، وهيتنشر في ميعاده لو مارفضتوش'}`];
+    const held = asking && selfApprove ? posts.heldReason(post) : null;
+    if (held) head.push(`ماتوافقش عليه لوحده: ${held}`);
+    head.push(describe(post));
     for (const t of waiting) head.push(`${targetName(t)}: ${t.at.replace('T', ' ')}`);
     if (post.endsAt) head.push(`آخره ${post.endsAt.replace('T', ' ')}`);
     if (imageMissing) head.push('(صورة البوست مش موجودة على الجهاز: بص عليه في البورد)');
@@ -165,7 +187,18 @@ export function createApprovalBot(options: ApprovalBotOptions) {
       photosSent.add(key);
     }
     const message = await bot.api.sendMessage(chat, postText(post, image === null && post.image !== ''), { reply_markup: buttons(post) });
-    db.prepare('INSERT INTO bot_messages (post_id, revision, chat_id, message_id, sent_at) VALUES (?, ?, ?, ?, ?)').run(post.id, post.revision, chat, message.message_id, new Date().toISOString());
+    // One row per revision and chat: a message sent again the other way (APR-15) takes the place of the closed one.
+    db.prepare(
+      `INSERT INTO bot_messages (post_id, revision, chat_id, message_id, sent_at, self_approved) VALUES (?, ?, ?, ?, ?, ?)
+       ON CONFLICT (post_id, revision, chat_id) DO UPDATE SET message_id = excluded.message_id, sent_at = excluded.sent_at, self_approved = excluded.self_approved, closed_at = NULL`,
+    ).run(
+      post.id,
+      post.revision,
+      chat,
+      message.message_id,
+      new Date().toISOString(),
+      waitsForAdmin(post) ? 0 : 1,
+    );
     photosSent.delete(key);
   }
 
@@ -183,19 +216,32 @@ export function createApprovalBot(options: ApprovalBotOptions) {
     }
   }
 
-  /** Takes the buttons off messages whose post changed or has nothing waiting, then sends what has not been sent */
+  /**
+   * Takes the buttons off messages whose post changed or has nothing waiting, then sends what has not been sent. With
+   * APPROVAL=off the program first approves what it can (APR-15); a message sent before that, or before the approval
+   * was taken back, is replaced, so its buttons always match the post.
+   */
   async function sync(): Promise<void> {
+    if (selfApprove) {
+      try {
+        selfApprove();
+        failing.delete('self-approve');
+      } catch (err) {
+        report('self-approve', `The posts could not be approved by the program itself; trying again in a minute: ${problem(err)}`);
+      }
+    }
     try {
-      const open = db.prepare('SELECT id, post_id, revision, chat_id, message_id FROM bot_messages WHERE closed_at IS NULL ORDER BY id').all() as MessageRow[];
+      const open = db.prepare('SELECT id, post_id, revision, chat_id, message_id, self_approved FROM bot_messages WHERE closed_at IS NULL ORDER BY id').all() as MessageRow[];
       for (const row of open) {
         const post = posts.get(row.post_id);
-        if (post && post.revision === row.revision && post.targets.some((t) => t.state === 'prepared')) continue;
+        if (post && post.revision === row.revision && offered(post) && row.self_approved === (waitsForAdmin(post) ? 0 : 1)) continue;
         if (await takeButtonsOff(row.chat_id, row.message_id)) close.run(new Date().toISOString(), row.id);
       }
-      const sent = db.prepare('SELECT 1 FROM bot_messages WHERE post_id = ? AND revision = ? AND chat_id = ?');
-      for (const post of posts.list().filter((p) => p.targets.some((t) => t.state === 'prepared'))) {
+      // A message the other way whose buttons are still on waits for them to come off before its replacement is sent.
+      const sent = db.prepare('SELECT 1 FROM bot_messages WHERE post_id = ? AND revision = ? AND chat_id = ? AND (self_approved = ? OR closed_at IS NULL)');
+      for (const post of posts.list().filter(offered)) {
         for (const chat of chats) {
-          if (sent.get(post.id, post.revision, chat)) continue;
+          if (sent.get(post.id, post.revision, chat, waitsForAdmin(post) ? 0 : 1)) continue;
           try {
             await send(post, chat);
             failing.delete(chat);
@@ -223,9 +269,9 @@ export function createApprovalBot(options: ApprovalBotOptions) {
 
   // A group's messages go to the comments first (ENG-01): the channel's discussion group holds the comments on its posts.
   let groupMessages: ((message: Message) => boolean) | null = null;
-  // The other buttons and the admin's replies to the bot's messages go to the comments' replies (ENG-02); each says
-  // true when it knew what it got.
-  let presses: ((press: Press) => Promise<boolean>) | null = null;
+  // The other buttons go to the comments' replies (ENG-02) and the published posts' messages (APR-15), the admin's
+  // replies to the bot's messages to the comments' replies; each says true when it knew what it got.
+  const presses: ((press: Press) => Promise<boolean>)[] = [];
   let adminTexts: ((text: AdminText) => Promise<boolean>) | null = null;
 
   // Only the admin's chats are answered; another chat's ID is logged so it can be added to the settings (APR-02).
@@ -260,7 +306,7 @@ export function createApprovalBot(options: ApprovalBotOptions) {
         who: whoOf(ctx),
         answer: async (text) => void (await ctx.answerCallbackQuery(text === undefined ? undefined : { text: text.slice(0, ANSWER_LIMIT) })),
       };
-      if (presses && (await presses(press))) return;
+      for (const take of presses) if (await take(press)) return;
       return void (await ctx.answerCallbackQuery());
     }
     const [, action, idText, revisionText] = match as unknown as [string, string, string, string];
@@ -274,7 +320,7 @@ export function createApprovalBot(options: ApprovalBotOptions) {
         const post = posts.get(id);
         if (!post || post.revision !== revision) return void (await ctx.answerCallbackQuery({ text: `البوست ${id} اتغيّر: بص على آخر رسالة ليه` }));
         // A message whose buttons were taken off (its post approved meanwhile, say) never gets them back.
-        if (messageId === undefined || !openMessage.get(id, revision, chat, messageId) || !post.targets.some((t) => t.state === 'prepared')) {
+        if (messageId === undefined || !openMessage.get(id, revision, chat, messageId) || !offered(post)) {
           await ctx.answerCallbackQuery({ text: `البوست ${id} مبقاش مستني موافقتك` });
           if (messageId !== undefined) await takeButtonsOff(chat, messageId);
           return;
@@ -481,8 +527,12 @@ export function createApprovalBot(options: ApprovalBotOptions) {
      * to the comments' replies (ENG-02); each says true when it knew what it got
      */
     takeReplies(press: (press: Press) => Promise<boolean>, text: (text: AdminText) => Promise<boolean>): void {
-      presses = press;
+      presses.push(press);
       adminTexts = text;
+    },
+    /** Hands the presses on buttons the approval does not know to `take` too (APR-15); it says true when they are its own */
+    takePresses(take: (press: Press) => Promise<boolean>): void {
+      presses.push(take);
     },
     /**
      * Sends the admin an alert in every chat (overview §1). It is kept first, so one Telegram does not take now goes

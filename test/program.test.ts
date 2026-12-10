@@ -10,7 +10,7 @@ import { createBackup } from '../src/engine/db/backup.ts';
 import { DB_FILE, openDatabase, runSchemaSteps } from '../src/engine/db/database.ts';
 import { ENGINE_SCHEMA } from '../src/engine/db/steps.ts';
 import type { Logger } from '../src/engine/logger.ts';
-import { INTERRUPTED_NOTE, MISSED_NOTE, createPosts } from '../src/engine/posts/posts.ts';
+import { INTERRUPTED_NOTE, MISSED_NOTE, SELF_APPROVED, createPosts } from '../src/engine/posts/posts.ts';
 import { NothingPublished } from '../src/engine/publish/publisher.ts';
 import { ALERT_JOB, BACKUP_JOB, BOT_JOB, COMMENTS_JOB, EXPIRY_JOB, type Program, PUBLISH_JOB, REMINDER_JOB, StartError, startProgram } from '../src/program.ts';
 import { TENDER_KINDS } from '../src/tenders/kinds.ts';
@@ -93,6 +93,7 @@ describe('ENV-05 the program starts on a ready database', () => {
       { step: 8, name: 'comment_replies and reply_messages' },
       { step: 9, name: 'comment_hides' },
       { step: 10, name: 'messages, message_replies and message_reply_messages' },
+      { step: 11, name: 'post_targets.deleted_at, bot_messages.self_approved and published_messages' },
     ]);
     expect(await answers(port)).toBe(true);
 
@@ -146,10 +147,10 @@ describe('ENV-05 a database that is not ready stops the start', () => {
     const dir = tempDir();
     const db = openDatabase(dir);
     db.exec("CREATE TABLE schema_steps (owner TEXT, step INTEGER, name TEXT, applied_at TEXT, PRIMARY KEY (owner, step))");
-    db.exec("INSERT INTO schema_steps VALUES ('engine', 11, 'from a newer version', 'then')");
+    db.exec("INSERT INTO schema_steps VALUES ('engine', 12, 'from a newer version', 'then')");
     db.close();
     const port = await freePort();
-    await expect(start(dir, port)).rejects.toThrow(/could not be prepared: The database has engine step 11 "from a newer version"/);
+    await expect(start(dir, port)).rejects.toThrow(/could not be prepared: The database has engine step 12 "from a newer version"/);
     expect(await answers(port)).toBe(false);
     expect(closed(dir)).toBe(true);
   });
@@ -847,5 +848,93 @@ describe("EXT-07 the idea's pages on the program's board (ADR-071)", () => {
     const html = await (await fetch(`http://127.0.0.1:${port}/clicks`)).text();
     expect(html).toContain('<main id="page"><p>0 posts</p></main>');
     expect(await (await fetch(`http://127.0.0.1:${port}/`)).text()).toContain('<a href="/clicks">الإحصائيات</a>');
+  });
+});
+
+describe('APR-15 APPROVAL in the program (ADR-073, ADR-082)', () => {
+  const tomorrow = () => {
+    const d = new Date(Date.now() + 24 * 3600_000);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  };
+  /** A database with two posts waiting for tomorrow at 10:00 on Telegram, the second built on tender 2 */
+  function twoWaiting() {
+    const day = tomorrow();
+    const dir = tempDir();
+    const db = openDatabase(dir);
+    runSchemaSteps(db, [ENGINE_SCHEMA]);
+    const maker = createPosts(db, { kinds: TEST_KINDS, now: () => new Date(`${day}T08:00`) });
+    const first = maker.create(ready({ endsAt: null, targets: [{ platform: 'telegram', at: `${day}T10:00` }] }));
+    const second = maker.create(ready({ endsAt: null, items: [{ kind: 'tender', id: '2' }], targets: [{ platform: 'telegram', at: `${day}T10:00` }] }));
+    return { day, dir, db, maker, first, second };
+  }
+  const logged = () => {
+    const lines: string[] = [];
+    return { lines, log: { info: (m: string) => lines.push(`info ${m}`), warn: (m: string) => lines.push(`warn ${m}`), error: (m: string) => lines.push(`error ${m}`) } };
+  };
+
+  it('APR-15: off, the program approves what it can at start, holds what the idea names, offers both on the bot, and tells the admin of each post once out', async () => {
+    const { dir, db, maker, first, second } = twoWaiting();
+    // An archive post goes out as soon as it is approved: here by the program, at start.
+    const now = new Date();
+    const minute = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}T${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+    const archive = maker.create(ready({ kind: 'archive', endsAt: null, items: [{ kind: 'tender', id: '3' }], targets: [{ platform: 'telegram', at: minute }] }));
+    db.close();
+    const telegram = fakeTelegram();
+    const { lines, log } = logged();
+    const program = await startProgram({
+      dataDir: dir,
+      boardPort: await freePort(),
+      version: 't',
+      log,
+      kinds: TEST_KINDS,
+      telegram: { token: TOKEN, chatIds: ['111'], config: { botInfo: BOT_INFO, client: { fetch: telegram.fetch } } },
+      approval: { on: false, holds: (post) => (post.items[0]?.id === '2' ? 'صورة كلها AI' : null) },
+      publishers: { telegram: { publish: async () => 'https://t.me/tenders/7' } },
+      retryWaits: [],
+    });
+    cleanup.push(() => program.board.server.listening && program.stop());
+    expect(program.posts.get(first)!.targets[0]).toMatchObject({ state: 'approved', approvedBy: SELF_APPROVED });
+    expect(program.posts.get(second)!.targets[0]!.state).toBe('prepared');
+    expect(lines).toContain(`info Post ${first} was approved by the program itself (APPROVAL=off)`);
+    expect(lines).toContain(`info Post ${second} waits for the admin's approval (APPROVAL=off): صورة كلها AI`);
+    // The board says why the second waits.
+    expect((await program.board.inject({ method: 'GET', url: '/' })).body).toContain('✋ ماتوافقش عليه لوحده: صورة كلها AI');
+
+    await program.bot!.offer();
+    const texts = () => telegram.calls.filter((c) => c.method === 'sendMessage').map((c) => String(c.body!.text));
+    expect(texts().some((t) => t.startsWith(`بوست ${first} · نسخة 1: اتوافق عليه لوحده`))).toBe(true);
+    expect(texts().some((t) => t.startsWith(`بوست ${second} · نسخة 1: مستني موافقتك`) && t.includes('ماتوافقش عليه لوحده: صورة كلها AI'))).toBe(true);
+
+    for (let i = 0; i < 200 && !texts().some((t) => t.startsWith(`✅ اتنشر: بوست ${archive}`)); i++) await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(program.posts.get(archive)!.targets[0]).toMatchObject({ state: 'published', approvedBy: SELF_APPROVED });
+    const notice = telegram.calls.find((c) => c.method === 'sendMessage' && String(c.body!.text).startsWith(`✅ اتنشر: بوست ${archive}`));
+    expect(String(notice?.body!.text)).toContain('تليجرام: https://t.me/tenders/7');
+    expect(JSON.stringify(notice?.body!.reply_markup)).toContain(`pub-ask:${archive}`);
+  });
+
+  it('APR-15: on again, what the program approved by itself and has not sent waits for the admin, and the log says so; what the admin approved stays', async () => {
+    const { dir, db, maker, first, second } = twoWaiting();
+    maker.approve(second, 1, 'board', 'admin');
+    expect(maker.selfApprove().approved.map((p) => p.id)).toEqual([first]);
+    db.close();
+    const { lines, log } = logged();
+    const program = await startProgram({ dataDir: dir, boardPort: await freePort(), version: 't', log, kinds: TEST_KINDS, approval: { on: true } });
+    cleanup.push(() => program.board.server.listening && program.stop());
+    expect(program.posts.get(first)!.targets[0]).toMatchObject({ state: 'prepared', approvedBy: null });
+    expect(program.posts.get(second)!.targets[0]).toMatchObject({ state: 'approved', approvedBy: 'admin' });
+    expect(lines).toContain("warn APPROVAL=on: 1 target(s) the program had approved by itself wait for the admin's approval again");
+    // The expiry job does not approve it again.
+    await program.scheduler.runNow(EXPIRY_JOB);
+    expect(program.posts.get(first)!.targets[0]!.state).toBe('prepared');
+  });
+
+  it('APR-15: off without the bot, the posts still go by themselves, and the log says no delete button reaches the admin', async () => {
+    const { dir, db, first } = twoWaiting();
+    db.close();
+    const { lines, log } = logged();
+    const program = await startProgram({ dataDir: dir, boardPort: await freePort(), version: 't', log, kinds: TEST_KINDS, approval: { on: false } });
+    cleanup.push(() => program.board.server.listening && program.stop());
+    expect(program.posts.get(first)!.targets[0]!.state).toBe('approved');
+    expect(lines).toContain('warn APPROVAL=off without the Telegram bot and TELEGRAM_CHAT_IDS: the posts go out by themselves and no delete button reaches the admin');
   });
 });

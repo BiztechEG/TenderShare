@@ -35,6 +35,12 @@ export interface Config {
   boardPort: number;
   /** The kill switch in the settings (APR-04, ADR-027): on stops all publishing, whatever the board says */
   killSwitch: boolean;
+  /**
+   * Whether each post waits for the admin's approval (`APPROVAL`, APR-03, ADR-073): off, the program approves it by
+   * itself and publishes it at its time, and the admin gets each with a delete button (APR-15, ADR-082); a post with a
+   * full AI image still waits (ADR-077)
+   */
+  approval: boolean;
   entityNameMode: EntityNameMode;
   /** The design of the posts' images (CNT-15, ADR-060): `rotate` takes A, B and C in turn; a letter fixes one */
   postDesign: PostDesign;
@@ -151,6 +157,8 @@ export function loadConfig(env: Env, rootDir: string): Config {
 
   const killSwitch = value('KILL_SWITCH') ?? 'off';
   if (killSwitch !== 'on' && killSwitch !== 'off') problems.push(`KILL_SWITCH must be "on" or "off", got "${killSwitch}"`);
+  const approval = value('APPROVAL') ?? 'on';
+  if (approval !== 'on' && approval !== 'off') problems.push(`APPROVAL must be "on" or "off", got "${approval}"`);
 
   const entityNameMode = value('ENTITY_NAME_MODE') ?? 'real';
   if (entityNameMode !== 'real' && entityNameMode !== 'generic') {
@@ -275,6 +283,10 @@ export function loadConfig(env: Env, rootDir: string): Config {
     problems.push(`TELEGRAM_CHANNEL must be the channel's @name or its ID (-100 then digits); the value set (${channel.length} characters) is neither`);
   }
   if (telegramToken === undefined && channel !== null) problems.push('TELEGRAM_BOT_TOKEN is required when TELEGRAM_CHANNEL is set');
+  // A post that goes out by itself reaches the admin with its delete button through the bot only (APR-15, ADR-082).
+  if (approval === 'off' && (telegramToken === undefined || chatIds.length === 0)) {
+    problems.push('APPROVAL=off needs TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_IDS: each post that goes out by itself is sent to the admin with a delete button');
+  }
 
   // The token is a secret: a problem with it, or with the ID or the version (a token pasted there by mistake), never
   // repeats its value (RV31-02).
@@ -350,6 +362,7 @@ export function loadConfig(env: Env, rootDir: string): Config {
     backup: { dir: backupDir, keep: backupKeep },
     boardPort,
     killSwitch: killSwitch === 'on',
+    approval: approval === 'on',
     entityNameMode: entityNameMode as EntityNameMode,
     postDesign: postDesign as PostDesign,
     imageMode: imageMode as ImageMode,

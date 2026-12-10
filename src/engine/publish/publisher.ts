@@ -1,5 +1,5 @@
 import { captionProblem } from '../caption-limits.ts';
-import { type Platform, targetName } from '../platforms.ts';
+import { type Format, type Platform, targetName } from '../platforms.ts';
 import type { Claimed, Outcome, Posts } from '../posts/posts.ts';
 
 /** One platform's publisher (overview §2): publishes a target its run claimed and gives back its link there */
@@ -9,6 +9,12 @@ export interface Publisher {
    * went out; any other error means it may have (a timeout, a lost answer: ADR-016).
    */
   publish(claimed: Claimed, stillGo?: StillGo): Promise<string>;
+  /**
+   * Deletes a target it published, by its link (APR-15, ADR-082): true when it is gone, or was already; false when
+   * this link is not one it can delete (the admin deletes it by hand). Throws, its message in Arabic, when the platform
+   * refused or did not answer. A publisher without it (the browser ones) leaves every deletion to the admin.
+   */
+  remove?(published: { link: string; format: Format }): Promise<boolean>;
   /**
    * A browser publisher (LinkedIn, WhatsApp): its first failure is final (ADR-016), but a PageDidNotOpen is tried once
    * more (ADR-067)
@@ -109,6 +115,8 @@ export interface PublishingOptions {
   retryWaits?: readonly number[];
   /** The wait before a browser publisher's retry when its page did not open; BROWSER_RETRY_WAIT_MS by default */
   browserRetryWait?: number;
+  /** Told of each target saved as published (APR-15: the admin's message with its links and a delete button) */
+  onPublished?: (published: { postId: number; targetId: number }) => void;
 }
 
 export interface Publishing {
@@ -131,8 +139,8 @@ export interface Publishing {
  * (busy, say) is kept and saved again at the next run; the target is never sent again for it (RV29-01). Kept in
  * memory only: after a restart such a target is found in `publishing` and becomes unknown (`posts.interrupted`).
  */
-export function createPublishing({ posts, publishers, log, alert, retryWaits = RETRY_WAITS_MS, browserRetryWait = BROWSER_RETRY_WAIT_MS }: PublishingOptions): Publishing {
-  const unsaved = new Map<number, Outcome>();
+export function createPublishing({ posts, publishers, log, alert, retryWaits = RETRY_WAITS_MS, browserRetryWait = BROWSER_RETRY_WAIT_MS, onPublished }: PublishingOptions): Publishing {
+  const unsaved = new Map<number, { postId: number; outcome: Outcome }>();
   const going = new Set<Promise<void>>();
   const waits = new Set<() => void>();
   let stopped = false;
@@ -152,13 +160,13 @@ export function createPublishing({ posts, publishers, log, alert, retryWaits = R
     });
 
   /** Saves the platform's answer; false, with the admin told, when it could not be saved */
-  const save = (targetId: number, outcome: Outcome, where: string): boolean => {
+  const save = (postId: number, targetId: number, outcome: Outcome, where: string): boolean => {
     try {
       posts.settle(targetId, outcome);
       return true;
     } catch (err) {
       const why = err instanceof Error ? err.message : String(err);
-      unsaved.set(targetId, outcome);
+      unsaved.set(targetId, { postId, outcome });
       log.error(`The answer for target ${targetId} (${outcome.state}) could not be saved, kept to save again: ${why}`);
       const answer = outcome.state === 'published' ? `اتنشر (${outcome.link})` : outcome.state === 'failed' ? 'ماتنشرش' : 'مش معروف اتنشر ولا لأ';
       tell(`${where} ${answer}، بس النتيجة ماتسجلتش في قاعدة البيانات (${why}). هتتسجل تاني لوحدها، ومش هيتبعت تاني${pictureOf(outcome)}`);
@@ -208,7 +216,7 @@ export function createPublishing({ posts, publishers, log, alert, retryWaits = R
           } catch (dbErr) {
             const dbWhy = dbErr instanceof Error ? dbErr.message : String(dbErr);
             log.error(`Post ${post.id} on ${on}: its retry could not be recorded: ${dbWhy}`);
-            if (save(target.id, { state: 'failed', error: why, ...shot }, where)) tell(`${where} ماتنشرش: ${why}. المحاولة التالية ماتعملتش (${dbWhy}): اديله ميعاد جديد من البورد لو عايزه يتبعت تاني${picture}`);
+            if (save(post.id, target.id, { state: 'failed', error: why, ...shot }, where)) tell(`${where} ماتنشرش: ${why}. المحاولة التالية ماتعملتش (${dbWhy}): اديله ميعاد جديد من البورد لو عايزه يتبعت تاني${picture}`);
             return;
           }
           if (decision === 'stopped') {
@@ -222,14 +230,14 @@ export function createPublishing({ posts, publishers, log, alert, retryWaits = R
           }
           if (decision === 'late') {
             // Not sent past the post's end or the missed hour (PUB-07, RV30-02): it failed with its last reason.
-            if (!save(target.id, { state: 'failed', error: why, ...shot }, where)) return;
+            if (!save(post.id, target.id, { state: 'failed', error: why, ...shot }, where)) return;
             log.error(`Post ${post.id} on ${on} was not published, and its time ran out before a retry: ${why}`);
             tell(`${where} ماتنشرش${attempt > 1 ? ` بعد ${attempt} محاولات` : ''}، ووقته خلص قبل المحاولة التالية: ${why}. اديله ميعاد جديد من البورد لو عايزه يتبعت تاني${picture}`);
             return;
           }
           continue;
         }
-        if (!save(target.id, { state: nothing ? 'failed' : 'unknown', error: why, ...shot }, where)) return;
+        if (!save(post.id, target.id, { state: nothing ? 'failed' : 'unknown', error: why, ...shot }, where)) return;
         log.error(`Post ${post.id} on ${on} ${nothing ? 'was not published' : 'may or may not have been published'} (attempt ${attempt}): ${why}`);
         const tries = attempt > 1 ? ` بعد ${attempt} محاولات` : '';
         tell(
@@ -239,8 +247,9 @@ export function createPublishing({ posts, publishers, log, alert, retryWaits = R
         );
         return;
       }
-      if (!save(target.id, { state: 'published', link }, where)) return;
+      if (!save(post.id, target.id, { state: 'published', link }, where)) return;
       log.info(`Post ${post.id} published on ${on}${attempt > 1 ? ` (attempt ${attempt})` : ''}: ${link}`);
+      published(post.id, target.id);
       return;
     }
   };
@@ -255,11 +264,12 @@ export function createPublishing({ posts, publishers, log, alert, retryWaits = R
   return {
     async run() {
       if (stopped) return;
-      for (const [targetId, outcome] of unsaved) {
+      for (const [targetId, { postId, outcome }] of unsaved) {
         try {
           posts.settle(targetId, outcome);
           unsaved.delete(targetId);
           log.info(`The answer for target ${targetId} (${outcome.state}) was saved`);
+          if (outcome.state === 'published') published(postId, targetId);
         } catch {
           // Still not saved: tried again at the next run; the admin was told the first time.
         }
@@ -280,6 +290,14 @@ export function createPublishing({ posts, publishers, log, alert, retryWaits = R
       await Promise.all(going);
     },
   };
+
+  function published(postId: number, targetId: number) {
+    try {
+      onPublished?.({ postId, targetId });
+    } catch (err) {
+      log.error(`The admin could not be told that target ${targetId} was published: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
 
   function tell(text: string) {
     try {

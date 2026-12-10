@@ -13,11 +13,12 @@ import type { Logger } from './engine/logger.ts';
 import { PLATFORM_NAMES, type Platform, targetName } from './engine/platforms.ts';
 import type { GraphOptions } from './engine/publish/graph.ts';
 import type { IdeaActions } from './engine/posts/actions.ts';
-import { createPosts, type Expired, type Interrupted, type KindRule, type Posts } from './engine/posts/posts.ts';
+import { createPosts, type Expired, type Interrupted, type KindRule, type Post, type Posts } from './engine/posts/posts.ts';
 import { createPublishing, type Publisher } from './engine/publish/publisher.ts';
 import { createReminders } from './engine/schedule/reminders.ts';
 import { createScheduler, type Scheduler } from './engine/schedule/scheduler.ts';
 import { type ApprovalBot, type ApprovalBotOptions, createApprovalBot } from './engine/telegram/bot.ts';
+import { createPublishedNotices, type PublishedNotices } from './engine/telegram/published.ts';
 
 export interface ProgramOptions {
   dataDir: string;
@@ -36,6 +37,13 @@ export interface ProgramOptions {
   alert?: (text: string) => void;
   /** The kill switch in the settings (APR-04, ADR-027): publishing stays stopped whatever the board says */
   killSwitch?: boolean;
+  /**
+   * APPROVAL (APR-03, APR-15, ADR-073, ADR-082): on by default, each post waits for the admin. Off, the program
+   * approves each by itself, except one `holds` gives a reason for (a full AI image, ADR-077); with the bot, the admin
+   * is offered it with reject and swap, and gets it once out with its links and a delete button. Back on, what the
+   * program approved and has not sent waits for the admin again.
+   */
+  approval?: { on: boolean; holds?: ((post: Post) => string | null) | undefined } | undefined;
   /** The daily copy of the database (ENV-04, ADR-014): its folder and how many copies are kept; without it, no copy */
   backup?: { dir: string; keep: number };
   /** What a post recorded on the board's restore page is built on (ENV-06): the idea's item kind and its name there */
@@ -150,23 +158,50 @@ export async function startProgram(options: ProgramOptions): Promise<Program> {
   }
   const actions = options.actions?.({ db, posts, log });
   const pages = options.pages?.({ db, posts, log });
+  const publishers = options.publishers ?? {};
+  // APPROVAL=off (APR-15): the program approves by itself what it can; what it holds is logged once per reason.
+  const selfApproving = options.approval?.on === false;
+  const holds = options.approval?.holds;
+  const selfApprove = () => {
+    const { approved, held } = posts.selfApprove(holds);
+    for (const post of approved) log.info(`Post ${post.id} was approved by the program itself (APPROVAL=off)`);
+    for (const { post, reason: why } of held) log.info(`Post ${post.id} waits for the admin's approval (APPROVAL=off): ${why}`);
+  };
   // Made before expiry so the start's alerts are kept for the admin's chats; it takes presses and sends them only once
   // the board listens (RV81-02).
-  if (telegram) bot = createApprovalBot({ ...telegram, db, posts, actions, log });
+  if (telegram) bot = createApprovalBot({ ...telegram, db, posts, actions, log, ...(selfApproving ? { selfApprove } : {}) });
+  // The admin's message for each post that went out by itself, with its delete button (APR-15, ADR-082).
+  let notices: PublishedNotices | null = null;
+  if (bot && selfApproving && telegram && telegram.chatIds.length > 0) {
+    const describe = actions?.describe;
+    notices = createPublishedNotices({ db, posts, publishers, api: bot.bot.api, chatIds: telegram.chatIds, log, describe: describe ? (post) => describe(post) : undefined });
+    const take = notices;
+    bot.takePresses((press) => take.press(press));
+  } else if (selfApproving) {
+    log.warn('APPROVAL=off without the Telegram bot and TELEGRAM_CHAT_IDS: the posts go out by themselves and no delete button reaches the admin');
+  }
   const comments = commentsOf(options.comments, { db, posts, log, alert, bot, adminIds: telegram?.chatIds ?? [], now: options.now });
-  // Expiry runs before the board and the bot take any action, then every minute (APR-03).
+  // Expiry runs before the board and the bot take any action, then every minute (APR-03); with APPROVAL=off the
+  // program then approves what it can (APR-15).
   const expire = () => {
     posts.expire();
+    if (selfApproving) selfApprove();
   };
   try {
     expire();
+    // APPROVAL back on: what the program approved by itself and has not sent waits for the admin, before anything is
+    // published (APR-03, APR-15).
+    if (!selfApproving) {
+      const taken = posts.takeBackSelfApprovals();
+      if (taken.length > 0) log.warn(`APPROVAL=on: ${taken.length} target(s) the program had approved by itself wait for the admin's approval again`);
+    }
   } catch (err) {
     await scheduler.stop();
     db.close();
     throw new StartError(`Expired approvals could not be closed: ${reason(err)}`);
   }
   scheduler.add({ name: EXPIRY_JOB, pattern: '* * * * *', run: expire });
-  const board = buildBoardServer({ version, posts, log, ...(actions ? { actions } : {}), ...(options.restoreItems ? { restoreItems: options.restoreItems } : {}), ...(options.searchLabel ? { searchLabel: options.searchLabel } : {}), ...(pages ? { pages } : {}), setUp: Object.keys(options.publishers ?? {}) as Platform[], imageDir: path.join(dataDir, 'images', 'own') });
+  const board = buildBoardServer({ version, posts, log, ...(actions ? { actions } : {}), ...(options.restoreItems ? { restoreItems: options.restoreItems } : {}), ...(options.searchLabel ? { searchLabel: options.searchLabel } : {}), ...(pages ? { pages } : {}), setUp: Object.keys(publishers) as Platform[], imageDir: path.join(dataDir, 'images', 'own'), selfApproving });
   try {
     await board.listen({ host: BOARD_HOST, port: boardPort });
   } catch (err) {
@@ -202,13 +237,29 @@ export async function startProgram(options: ProgramOptions): Promise<Program> {
     void approvalBot.offer();
     approvalBot.openAlerts();
     void approvalBot.sendKept();
-    scheduler.add({ name: BOT_JOB, pattern: '* * * * *', run: () => approvalBot.offer() });
+    // The published posts' messages Telegram did not take yet go with the same job (APR-15).
+    const published = notices;
+    void published?.sync();
+    scheduler.add({
+      name: BOT_JOB,
+      pattern: '* * * * *',
+      run: async () => {
+        await Promise.all([approvalBot.offer(), published?.sync()]);
+      },
+    });
     scheduler.add({ name: ALERT_JOB, pattern: '* * * * *', run: () => approvalBot.sendKept() });
   }
   // What is due goes out every minute, and at start (PUB-01). A run is not waited for: its retries wait minutes
   // (PUB-06), and the next minute's run must not be skipped for them; a target being sent is not due again.
-  const publishers = options.publishers ?? {};
-  const publishing = createPublishing({ posts, publishers, log, alert, ...(options.retryWaits ? { retryWaits: options.retryWaits } : {}) });
+  const told = notices;
+  const publishing = createPublishing({
+    posts,
+    publishers,
+    log,
+    alert,
+    ...(options.retryWaits ? { retryWaits: options.retryWaits } : {}),
+    ...(told ? { onPublished: ({ postId }: { postId: number }) => told.published(postId) } : {}),
+  });
   scheduler.add({
     name: PUBLISH_JOB,
     pattern: '* * * * *',
@@ -291,6 +342,7 @@ export async function startProgram(options: ProgramOptions): Promise<Program> {
       const repliesStopped = Promise.all([comments?.replies?.stop(), comments?.messages?.stop()]);
       await Promise.all([scheduler.stop(), publishing.stop()]);
       await bot?.stop();
+      await notices?.stop();
       await repliesStopped;
       await board.close();
       db.close();

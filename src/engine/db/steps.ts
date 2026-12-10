@@ -300,5 +300,30 @@ export const ENGINE_SCHEMA: SchemaOwner = {
       );
       CREATE INDEX message_reply_messages_reply ON message_reply_messages (reply_id, closed_at);`,
     },
+    {
+      step: 11,
+      name: 'post_targets.deleted_at, bot_messages.self_approved and published_messages',
+      // APPROVAL=off (APR-15, ADR-082): a published target the admin deleted from the bot keeps its state and link,
+      // with when it was deleted. published_messages is the admin's message about a post that went out, one per post
+      // and chat, edited as more of its platforms go out: `message_id` is null until it is sent, `pending` asks for a
+      // send or an edit (a count, so one asked during a send is not lost), `closed_at` is set once its delete button is
+      // taken off. bot_messages.self_approved: the message offered a post the program approved by itself, with no
+      // approve button. When the post changes between the two at the same revision, the message is sent again the other
+      // way once the old one's buttons are off, and the revision's row then holds the new message.
+      sql: `ALTER TABLE post_targets ADD COLUMN deleted_at TEXT;
+      ALTER TABLE bot_messages ADD COLUMN self_approved INTEGER NOT NULL DEFAULT 0;
+      CREATE TABLE published_messages (
+        id INTEGER PRIMARY KEY,
+        post_id INTEGER NOT NULL REFERENCES posts (id),
+        chat_id TEXT NOT NULL,
+        message_id INTEGER,
+        pending INTEGER NOT NULL DEFAULT 1,
+        made_at TEXT NOT NULL,
+        sent_at TEXT,
+        closed_at TEXT,
+        UNIQUE (post_id, chat_id)
+      );
+      CREATE INDEX published_messages_pending ON published_messages (pending, closed_at);`,
+    },
   ],
 };
