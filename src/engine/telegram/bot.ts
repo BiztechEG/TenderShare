@@ -5,7 +5,7 @@ import type { Db } from '../db/database.ts';
 import type { Logger } from '../logger.ts';
 import { PLATFORM_NAMES, targetName } from '../platforms.ts';
 import { adminActions, type IdeaActions } from '../posts/actions.ts';
-import { localTime, type Post, PostRefused, type Posts } from '../posts/posts.ts';
+import { localTime, type Post, PostRefused, type Posts, type Who } from '../posts/posts.ts';
 
 export interface ApprovalBotOptions {
   /** The bot's token from BotFather; a secret, never logged */
@@ -31,6 +31,8 @@ const CUT = '\n… (الباقي على البورد)';
 /** A button: the action, the post and the revision it was sent for (overview §2) */
 const BUTTON = /^(approve|ask-reject|reject|back|swap):(\d+):(\d+)$/;
 const START_AGAIN_MS = 5 * 60_000;
+/** A presser's name is their own text: kept to this many characters (APR-14) */
+const NAME_LIMIT = 64;
 const UNEXPECTED = 'حصل خطأ مش متوقع والبوست متغيّرش. التفاصيل في اللوج.';
 /** An alert sent this long after it happened says it is late (APR-11) */
 const LATE_AFTER_MS = 60_000;
@@ -60,11 +62,23 @@ interface MessageRow {
  * board. When a post changes or has nothing waiting any more, the buttons of its older messages are taken off. It
  * also carries the program's alerts.
  */
+/** Who pressed a button (APR-14): their Telegram name and @username at the press, and the chat it came from */
+export function whoOf(ctx: Pick<Context, 'from' | 'chat'>): Who {
+  const cut = (text: string | undefined) => {
+    const clean = (text ?? '').replace(/\s+/g, ' ').trim();
+    return clean === '' ? null : [...clean].slice(0, NAME_LIMIT).join('');
+  };
+  return {
+    chat: String(ctx.chat?.id ?? ctx.from?.id ?? ''),
+    name: cut([ctx.from?.first_name, ctx.from?.last_name].filter(Boolean).join(' ')),
+    username: cut(ctx.from?.username),
+  };
+}
+
 export function createApprovalBot(options: ApprovalBotOptions) {
   const { token, db, posts, actions = {}, log, config, now = () => new Date() } = options;
   const chats = new Set(options.chatIds);
   const bot = new Bot(token, config);
-  const admin = adminActions(posts, actions, 'bot');
   // grammY keeps the token out of its error messages; this is a second guard for anything else that is logged.
   const problem = (err: unknown) => (err instanceof Error ? err.message : String(err)).split(token).join('<token>');
 
@@ -217,6 +231,7 @@ export function createApprovalBot(options: ApprovalBotOptions) {
 
     let text: string;
     try {
+      const admin = adminActions(posts, actions, 'bot', whoOf(ctx));
       text = action === 'approve' ? admin.approve(id, revision) : action === 'reject' ? admin.reject(id, revision) : await admin.swap(id, revision);
     } catch (err) {
       if (err instanceof PostRefused) {
