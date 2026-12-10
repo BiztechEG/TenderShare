@@ -23,6 +23,7 @@ import { createGeneratedImages, openAiImages } from './tenders/render/generated-
 import { openAiText, programCaptions, TextApiError } from './tenders/content/ai-captions.ts';
 import { aiSorter, SortUnavailable } from './engine/comments/sort.ts';
 import { libraryWarning } from './tenders/render/sector-images.ts';
+import { tenderReplies } from './tenders/replies.ts';
 import { createLessonPost, LESSON_KIND, type LessonPost } from './tenders/lesson-post.ts';
 import { createClicksPage } from './tenders/clicks-page.ts';
 import { getClicks } from './tenders/site/client.ts';
@@ -167,6 +168,15 @@ try {
             facebook: config.facebook ?? undefined,
             instagram: config.facebook && config.instagram ? { ...config.facebook, accountId: config.instagram.accountId } : undefined,
             sorter: commentSorter,
+            // The replies to the questions and thanks (ENG-02, ADR-079): a question's from the post's tender, with the
+            // same model; none without a key, since no comment is sorted then.
+            replies: commentText
+              ? {
+                  writer: (db) => tenderReplies({ db, text: commentText, entityNameMode: config.entityNameMode }),
+                  approval: config.comments.replies.approval,
+                  perDay: config.comments.replies.perDay,
+                }
+              : undefined,
           },
   });
 } catch (err) {
@@ -206,8 +216,15 @@ const commentPlatforms = [config.telegram?.channel && 'Telegram', config.faceboo
 if (config.comments.everyMinutes === 0) log.info('COMMENTS_EVERY_MINUTES is 0: no comments are read');
 else if (commentPlatforms.length > 0) {
   log.info(`Comments read every ${config.comments.everyMinutes} minutes on ${commentPlatforms.join(', ')}`);
-  if (!config.comments.sort) log.warn('OPENAI_API_KEY is not set: the comments are kept unsorted');
-  else log.info(`Comments sorted by OpenAI: ${config.comments.sort.model}`);
+  if (!config.comments.sort) log.warn('OPENAI_API_KEY is not set: the comments are kept unsorted and get no replies');
+  else {
+    log.info(`Comments sorted by OpenAI: ${config.comments.sort.model}`);
+    const { approval, perDay } = config.comments.replies;
+    // Which approval the replies take is said at every start (ADR-079).
+    if (approval) log.info('Replies to comments wait for the admin\'s approval on Telegram (REPLY_APPROVAL=on)');
+    else log.warn('Replies to comments go at once, without approval; the admin gets each with a delete button (REPLY_APPROVAL=off)');
+    log.info(perDay === 0 ? 'OPENAI_REPLIES_PER_DAY is 0: every question goes to the admin' : `The AI answers at most ${perDay} questions a day (OPENAI_REPLIES_PER_DAY); the rest go to the admin`);
+  }
 }
 
 // The tender idea's jobs (SRC-04); their alerts go where the program's go (the log, and the bot's chats).

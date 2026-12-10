@@ -177,5 +177,51 @@ export const ENGINE_SCHEMA: SchemaOwner = {
         read_at TEXT NOT NULL
       );`,
     },
+    {
+      step: 8,
+      name: 'comment_replies and reply_messages',
+      // One reply at most to each comment (ENG-02, ADR-079). kind says who wrote the text: the AI, a fixed thanks, or
+      // the admin; it is empty while the admin is to write it. state: `waiting` for a press, `admin` for the admin's
+      // text, `approved` to be sent, `sending` while its call is under way, then `sent`, `failed` (refused) or `unknown`
+      // (it may have gone: never sent again by itself); `dropped` when the admin said no reply, `deleted` when the
+      // admin deleted it after it went. ai_day is the Cairo day of the AI's answer, for the daily cap; suggested is
+      // the AI's reply that failed its check, shown to the admin. sent_id is the platform's ID of the reply
+      // (Telegram's "<group chat>:<message>"); auto is 1 for a reply that went with no press (REPLY_APPROVAL=off).
+      // decided_by and deleted_by hold who pressed, as JSON. Every time is an ISO stamp.
+      // reply_messages holds the bot's messages to the admin chats about a reply: `approve` (its buttons), `answer`
+      // (the admin to write it) and `sent` (its delete button); closed_at once their buttons are taken off.
+      sql: `CREATE TABLE comment_replies (
+        id INTEGER PRIMARY KEY,
+        comment_id INTEGER NOT NULL UNIQUE REFERENCES comments (id),
+        kind TEXT CHECK (kind IN ('ai', 'thanks', 'admin')),
+        state TEXT NOT NULL CHECK (state IN ('waiting', 'admin', 'approved', 'sending', 'sent', 'failed', 'unknown', 'dropped', 'deleted')),
+        text TEXT,
+        why TEXT,
+        suggested TEXT,
+        ai_day TEXT,
+        auto INTEGER NOT NULL DEFAULT 0,
+        made_at TEXT NOT NULL,
+        decided_at TEXT,
+        decided_by TEXT,
+        sent_at TEXT,
+        sent_id TEXT,
+        last_error TEXT,
+        deleted_at TEXT,
+        deleted_by TEXT
+      );
+      CREATE INDEX comment_replies_state ON comment_replies (state, id);
+      CREATE INDEX comment_replies_ai_day ON comment_replies (ai_day);
+      CREATE TABLE reply_messages (
+        id INTEGER PRIMARY KEY,
+        reply_id INTEGER NOT NULL REFERENCES comment_replies (id),
+        purpose TEXT NOT NULL CHECK (purpose IN ('approve', 'answer', 'sent')),
+        chat_id TEXT NOT NULL,
+        message_id INTEGER NOT NULL,
+        sent_at TEXT NOT NULL,
+        closed_at TEXT,
+        UNIQUE (chat_id, message_id)
+      );
+      CREATE INDEX reply_messages_reply ON reply_messages (reply_id, closed_at);`,
+    },
   ],
 };

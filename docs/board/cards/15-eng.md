@@ -35,15 +35,15 @@ The program reads the comments on its own posts and sorts them, so the next card
 - 2026-12-10 [approved] The supervisor, in the session: merge and go on card after card; the live test waits on the discussion group and the Meta permissions
 
 ## ENG-02 · Reply to questions and thanks
-> status: todo | priority: P2 | layer: core | size: M | phase: 6 | depends: ENG-01
+> status: review | priority: P2 | layer: core | size: M | phase: 6 | depends: ENG-01
 
-- [ ] A question gets a reply under the comment, written by AI from the post's tender: every number, date and link in it comes from the API (ADR-003); a thanks gets a short reply
-- [ ] The reply is checked before it goes (no number, date or link that is not in the tender's data; length; language); one that fails is not published and goes to the admin on Telegram with the comment, to answer from the bot
-- [ ] `REPLY_APPROVAL` in `.env` (`on` by default, `off`), apart from the posts' `APPROVAL`, in `src/config.ts`, `.env.example` and its test; the start log says which
-- [ ] With it on, the reply waits for a press on the bot; with it off, it goes at once and the admin gets it on Telegram with a "امسح" button that asks first, then deletes the reply; the kill switch (APR-04) stops the replies too
-- [ ] A cap a day on AI replies (a setting); over it, the comment goes to the admin
-- [ ] Each reply is recorded with its comment, and a comment gets one reply at most
-- [ ] Tests for each rule, with `ENG-02` in their names
+- [x] A question gets a reply under the comment, written by AI from the post's tender: every number, date and link in it comes from the API (ADR-003); a thanks gets a short reply
+- [x] The reply is checked before it goes (no number, date or link that is not in the tender's data; length; language); one that fails is not published and goes to the admin on Telegram with the comment, to answer from the bot
+- [x] `REPLY_APPROVAL` in `.env` (`on` by default, `off`), apart from the posts' `APPROVAL`, in `src/config.ts`, `.env.example` and its test; the start log says which
+- [x] With it on, the reply waits for a press on the bot; with it off, it goes at once and the admin gets it on Telegram with a "امسح" button that asks first, then deletes the reply; the kill switch (APR-04) stops the replies too
+- [x] A cap a day on AI replies (a setting); over it, the comment goes to the admin
+- [x] Each reply is recorded with its comment, and a comment gets one reply at most
+- [x] Tests for each rule, with `ENG-02` in their names
 - Decision: replies by AI from the tender's data, checked; the supervisor, 2026-12-10 (ADR-074)
 - Decision: replies have their own approval setting, apart from the posts'; the supervisor, 2026-12-10 (ADR-075)
 
@@ -51,6 +51,9 @@ The program reads the comments on its own posts and sorts them, so the next card
 - 2026-12-10 [created] From the supervisor's request in the session (S25)
 - 2026-12-10 [decision] ADR-074: AI replies from the tender's data to questions and thanks, negative comments hidden, LinkedIn through the browser, polling
 - 2026-12-10 [decision] ADR-075: replies wait for approval by `REPLY_APPROVAL`, apart from the posts' `APPROVAL`
+- 2026-12-10 [start] Branch `ENG-02-reply-comments` (worktree `../TenderShare-ENG-02`)
+- 2026-12-10 [decision] ADR-079: questions and thanks of the last 24 hours answered (thanks fixed, questions by AI from the post's tenders, checked); failures, the cap and posts with no tender go to the admin to answer by replying; one reply per comment
+- 2026-12-10 [done] Questions and thanks of the last 24 hours get one reply each (`comment_replies`, unique by comment, a restart included): a thanks a fixed one; a question the AI's (`OPENAI_COMMENT_MODEL`) from the facts of the post's tenders as the API sent them, checked (length, lines, Arabic, only the tenders' links for that platform, no stray number, date, phone, hashtag, mention, subscriber wording or markdown). A failed check, `NO_ANSWER`, a post with no tender, an unsorted comment or the `OPENAI_REPLIES_PER_DAY` cap (30) goes to the admin chats to answer by replying to the message, or "سيبه". `REPLY_APPROVAL=on` waits for "انشر الرد ✅"/"متردش" (a reply with another text replaces it); `off` sends at once with "امسح" (asks, then deletes on the platform); the start log says which. Sent as the bot's reply in the discussion group, `POST /{comment}/comments` on Facebook, `/replies` on Instagram; not reached waits, refused is `failed`, a lost answer `unknown` (both told, never resent); the kill switch and the platform switches hold them; no bot or no admin chats: no replies, logged. Files: `src/engine/comments/replies.ts`, `src/tenders/replies.ts` (new), `src/engine/db/steps.ts` (step 8), `src/engine/publish/graph.ts` (DELETE), `src/engine/telegram/bot.ts` (presses and admin texts handed on), `src/program.ts`, `src/main.ts`, `src/config.ts`, `src/tenders/content/ai-captions.ts` (`facts`, `strayFact`), `.env.example`, README, ADR-079, overview; tests `replies`, `tender-replies` (new), `program`, `config`, `database` ("ENG-02"). Test: `npm test`; live, with the bot and `TELEGRAM_CHAT_IDS`, a question on a new tender post brings the reply to the admin chats with "انشر الرد ✅" within 5 minutes, and pressing it puts the reply under the comment
 
 ## ENG-03 · Hide negative comments and spam
 > status: todo | priority: P2 | layer: core | size: S | phase: 6 | depends: ENG-01

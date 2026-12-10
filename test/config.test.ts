@@ -40,7 +40,7 @@ describe('ENV-01 settings', () => {
       whatsapp: null,
       images: null,
       captions: null,
-      comments: { everyMinutes: 5, sort: null },
+      comments: { everyMinutes: 5, sort: null, replies: { approval: true, perDay: 30 } },
       follow: {
         telegram: { url: null, name: null },
         facebook: { url: null, name: null },
@@ -414,6 +414,23 @@ describe('ENG-01 comment settings', () => {
     // The captions' cap of 0 leaves the sorting on.
     expect(loadConfig({ ...valid, OPENAI_API_KEY: KEY, OPENAI_CAPTIONS_PER_DAY: '0' }, root).comments.sort).not.toBeNull();
     expect(() => loadConfig({ ...valid, OPENAI_COMMENT_MODEL: 'gpt 6' }, root)).toThrow('OPENAI_COMMENT_MODEL must be a model name like gpt-6.1-terra, got "gpt 6"');
+  });
+});
+
+describe('ENG-02 reply settings', () => {
+  it('ENG-02: replies wait for the approval by default; REPLY_APPROVAL=off sends them at once; any other value is refused', () => {
+    expect(loadConfig(valid, root).comments.replies.approval).toBe(true);
+    expect(loadConfig({ ...valid, REPLY_APPROVAL: 'on' }, root).comments.replies.approval).toBe(true);
+    expect(loadConfig({ ...valid, REPLY_APPROVAL: 'off' }, root).comments.replies.approval).toBe(false);
+    expect(() => loadConfig({ ...valid, REPLY_APPROVAL: 'no' }, root)).toThrow('REPLY_APPROVAL must be "on" or "off", got "no"');
+  });
+
+  it('ENG-02: the AI answers 30 questions a day by default, 0 to 200', () => {
+    expect(loadConfig(valid, root).comments.replies.perDay).toBe(30);
+    expect(loadConfig({ ...valid, OPENAI_REPLIES_PER_DAY: '0' }, root).comments.replies.perDay).toBe(0);
+    expect(loadConfig({ ...valid, OPENAI_REPLIES_PER_DAY: '200' }, root).comments.replies.perDay).toBe(200);
+    expect(() => loadConfig({ ...valid, OPENAI_REPLIES_PER_DAY: '201' }, root)).toThrow('OPENAI_REPLIES_PER_DAY must be a whole number from 0 to 200, got "201"');
+    expect(() => loadConfig({ ...valid, OPENAI_REPLIES_PER_DAY: '1.5' }, root)).toThrow('OPENAI_REPLIES_PER_DAY must be a whole number');
   });
 });
 

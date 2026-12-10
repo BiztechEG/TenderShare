@@ -37,18 +37,19 @@ export function createGraph({ token, version, fetch: send = fetch }: GraphOption
   return {
     hide,
     /**
-     * Sends one request: a POST with `form`, else a GET. Throws NothingPublished when it never reached Meta, and a
-     * plain error when the answer was lost (a timeout, a body cut off): either may have gone out (ADR-016, RV31-01).
+     * Sends one request: a POST with `form`, a DELETE when asked (ENG-02), else a GET. Throws NothingPublished when it
+     * never reached Meta, and a plain error when the answer was lost (a timeout, a body cut off): either may have gone
+     * out (ADR-016, RV31-01).
      */
-    async request(pathAndQuery: string, form?: FormData): Promise<GraphAnswer> {
+    async request(pathAndQuery: string, form?: FormData | 'DELETE'): Promise<GraphAnswer> {
       const url = `https://graph.facebook.com/${version}/${pathAndQuery}`;
       const init: RequestInit = { signal: AbortSignal.timeout(TIMEOUT_MS) };
-      if (form) {
+      if (form instanceof FormData) {
         form.append('access_token', token);
         init.method = 'POST';
         init.body = form;
       } else {
-        init.method = 'GET';
+        init.method = form ?? 'GET';
         init.headers = { Authorization: `Bearer ${token}` };
       }
       let response: Response;

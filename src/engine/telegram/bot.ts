@@ -25,6 +25,28 @@ export interface ApprovalBotOptions {
 
 export type ApprovalBot = ReturnType<typeof createApprovalBot>;
 
+/** A press on a button the approval itself does not know (ENG-02's reply buttons), in an admin chat */
+export interface Press {
+  data: string;
+  chat: string;
+  /** The pressed message */
+  messageId: number | undefined;
+  who: Who;
+  /** Answers the press; the text is shown to the presser (cut to Telegram's limit) */
+  answer(text?: string): Promise<void>;
+}
+
+/** An admin's text that replies to one of the bot's messages (ENG-02: the reply to publish) */
+export interface AdminText {
+  chat: string;
+  text: string;
+  /** The bot's message it replies to */
+  repliedTo: number;
+  who: Who;
+  /** Answers in that chat, under the admin's message */
+  reply(text: string): Promise<void>;
+}
+
 /** Telegram's limits: a message's text, and the text shown when a button is pressed */
 const TEXT_LIMIT = 4096;
 const ANSWER_LIMIT = 200;
@@ -42,6 +64,11 @@ const SUMMARY_AFTER_MS = 24 * 60 * 60_000;
 const SUMMARY_CUT = '\n… (الباقي في اللوج)';
 /** A network failure before any connection to Telegram was made: the message surely did not reach it (ADR-070) */
 const NOT_CONNECTED = new Set(['ENOTFOUND', 'EAI_AGAIN', 'ECONNREFUSED', 'ENETUNREACH', 'EHOSTUNREACH', 'ENETDOWN']);
+
+/** True for a network failure before any connection to Telegram was made: what was sent surely did not reach it */
+export function telegramNotConnected(err: unknown): boolean {
+  return err instanceof HttpError && NOT_CONNECTED.has(String((err.error as { code?: unknown } | null)?.code));
+}
 
 interface AlertRow {
   id: number;
@@ -196,6 +223,10 @@ export function createApprovalBot(options: ApprovalBotOptions) {
 
   // A group's messages go to the comments first (ENG-01): the channel's discussion group holds the comments on its posts.
   let groupMessages: ((message: Message) => boolean) | null = null;
+  // The other buttons and the admin's replies to the bot's messages go to the comments' replies (ENG-02); each says
+  // true when it knew what it got.
+  let presses: ((press: Press) => Promise<boolean>) | null = null;
+  let adminTexts: ((text: AdminText) => Promise<boolean>) | null = null;
 
   // Only the admin's chats are answered; another chat's ID is logged so it can be added to the settings (APR-02).
   bot.use(async (ctx, next) => {
@@ -221,7 +252,17 @@ export function createApprovalBot(options: ApprovalBotOptions) {
 
   bot.on('callback_query:data', async (ctx) => {
     const match = BUTTON.exec(ctx.callbackQuery.data);
-    if (!match) return void (await ctx.answerCallbackQuery());
+    if (!match) {
+      const press: Press = {
+        data: ctx.callbackQuery.data,
+        chat: String(ctx.chat?.id),
+        messageId: ctx.callbackQuery.message?.message_id,
+        who: whoOf(ctx),
+        answer: async (text) => void (await ctx.answerCallbackQuery(text === undefined ? undefined : { text: text.slice(0, ANSWER_LIMIT) })),
+      };
+      if (presses && (await presses(press))) return;
+      return void (await ctx.answerCallbackQuery());
+    }
     const [, action, idText, revisionText] = match as unknown as [string, string, string, string];
     const id = Number(idText);
     const revision = Number(revisionText);
@@ -259,6 +300,19 @@ export function createApprovalBot(options: ApprovalBotOptions) {
     await ctx.answerCallbackQuery({ text: text.slice(0, ANSWER_LIMIT) });
     await ctx.reply(text);
     await offer();
+  });
+
+  // An admin's text replying to one of the bot's messages: the text to publish as a reply to a comment (ENG-02).
+  bot.on('message:text', async (ctx) => {
+    const repliedTo = ctx.message.reply_to_message;
+    if (!adminTexts || !repliedTo || repliedTo.from?.id !== ctx.me.id) return;
+    await adminTexts({
+      chat: String(ctx.chat.id),
+      text: ctx.message.text,
+      repliedTo: repliedTo.message_id,
+      who: whoOf(ctx),
+      reply: async (text) => void (await ctx.reply(text.slice(0, TEXT_LIMIT), { reply_parameters: { message_id: ctx.message.message_id } })),
+    });
   });
 
   bot.catch((err) => log.error(`Telegram: ${problem(err.error)}`));
@@ -354,7 +408,7 @@ export function createApprovalBot(options: ApprovalBotOptions) {
   }
 
   /** True when Telegram surely did not take a send: it answered with an error, or no connection was made (ADR-070) */
-  const notTaken = (err: unknown) => err instanceof GrammyError || (err instanceof HttpError && NOT_CONNECTED.has(String((err.error as { code?: unknown } | null)?.code)));
+  const notTaken = (err: unknown) => err instanceof GrammyError || telegramNotConnected(err);
 
   /** Sends each chat's kept alerts in the order they happened; a chat stops at its first failure, to keep that order */
   async function sendKept(): Promise<void> {
@@ -421,6 +475,14 @@ export function createApprovalBot(options: ApprovalBotOptions) {
      */
     takeGroupMessages(take: (message: Message) => boolean): void {
       groupMessages = take;
+    },
+    /**
+     * Hands the presses on buttons the approval does not know, and the admin's texts replying to the bot's messages,
+     * to the comments' replies (ENG-02); each says true when it knew what it got
+     */
+    takeReplies(press: (press: Press) => Promise<boolean>, text: (text: AdminText) => Promise<boolean>): void {
+      presses = press;
+      adminTexts = text;
     },
     /**
      * Sends the admin an alert in every chat (overview §1). It is kept first, so one Telegram does not take now goes
