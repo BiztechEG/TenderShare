@@ -35,10 +35,10 @@ export function createTelegramPublisher({ token, channel, client }: TelegramPubl
             throw new NothingPublished(`صورة البوست مش موجودة أو مش بتتقري: ${post.image}`);
           }
           const sent = await api.sendPhoto(channel, new InputFile(image, path.basename(post.image)), { caption });
-          return link(sent.chat, sent.message_id);
+          return messageLink(sent.chat, sent.message_id);
         }
         const sent = await api.sendMessage(channel, caption, { link_preview_options: { is_disabled: true } });
-        return link(sent.chat, sent.message_id);
+        return messageLink(sent.chat, sent.message_id);
       } catch (err) {
         if (err instanceof NothingPublished) throw err;
         // Telegram answered with an error: it published nothing (ADR-016).
@@ -51,8 +51,8 @@ export function createTelegramPublisher({ token, channel, client }: TelegramPubl
   };
 }
 
-/** The message's link: the channel's name when it has one, else its private link */
-function link(chat: { id: number; username?: string | undefined }, messageId: number): string {
+/** The message's link: the channel's name when it has one, else its private link; the published post's ID (PUB-01) */
+export function messageLink(chat: { id: number; username?: string | undefined }, messageId: number): string {
   if (chat.username) return `https://t.me/${chat.username}/${messageId}`;
   // A channel's ID is -100 then the number its private links use.
   return `https://t.me/c/${String(chat.id).replace(/^-(100)?/, '')}/${messageId}`;

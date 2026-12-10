@@ -4,6 +4,7 @@ import { createServer, type Server } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import type { Update } from 'grammy/types';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createBackup } from '../src/engine/db/backup.ts';
 import { DB_FILE, openDatabase, runSchemaSteps } from '../src/engine/db/database.ts';
@@ -11,9 +12,9 @@ import { ENGINE_SCHEMA } from '../src/engine/db/steps.ts';
 import type { Logger } from '../src/engine/logger.ts';
 import { INTERRUPTED_NOTE, MISSED_NOTE, createPosts } from '../src/engine/posts/posts.ts';
 import { NothingPublished } from '../src/engine/publish/publisher.ts';
-import { ALERT_JOB, BACKUP_JOB, BOT_JOB, EXPIRY_JOB, type Program, PUBLISH_JOB, REMINDER_JOB, StartError, startProgram } from '../src/program.ts';
+import { ALERT_JOB, BACKUP_JOB, BOT_JOB, COMMENTS_JOB, EXPIRY_JOB, type Program, PUBLISH_JOB, REMINDER_JOB, StartError, startProgram } from '../src/program.ts';
 import { TENDER_KINDS } from '../src/tenders/kinds.ts';
-import { ready, TEST_KINDS } from './fixtures/posts.ts';
+import { publishedAt, ready, TEST_KINDS } from './fixtures/posts.ts';
 import { BOT_INFO, TOKEN } from './fixtures/telegram.ts';
 
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -88,6 +89,7 @@ describe('ENV-05 the program starts on a ready database', () => {
       { step: 4, name: 'stories: post_targets.format and posts.story_image' },
       { step: 5, name: 'posts.alt_text' },
       { step: 6, name: 'alerts' },
+      { step: 7, name: 'comments, comment_threads and comment_marks' },
     ]);
     expect(await answers(port)).toBe(true);
 
@@ -570,6 +572,66 @@ describe('APR-02 the bot in the program', () => {
     expect(warnings).toEqual([]);
     program.alert('الجلب فشل');
     expect(warnings).toEqual(['Alert: الجلب فشل']);
+  });
+});
+
+describe('ENG-01 the comments in the program', () => {
+  it('reads them at start and every few minutes, and the bot hands them the discussion group', async () => {
+    const dir = tempDir();
+    const db = openDatabase(dir);
+    runSchemaSteps(db, [ENGINE_SCHEMA]);
+    const maker = createPosts(db, { kinds: TEST_KINDS, now: () => new Date('2026-01-01T08:00') });
+    const id = maker.create(ready({ endsAt: null, targets: [{ platform: 'telegram', at: '2026-01-01T10:00' }] }));
+    publishedAt(db, maker.get(id)!.targets[0]!.id, new Date().toISOString(), 'https://t.me/TenderEgyptTest/42');
+    db.close();
+
+    const telegram = fakeTelegram();
+    const channel = { id: -1001400, type: 'channel', title: 'قناة', username: 'TenderEgyptTest' };
+    const group = { id: -1001500, type: 'supergroup', title: 'نقاش' };
+    const chats: string[] = [];
+    const fetch = (async (url: string, init: { body?: unknown; signal?: AbortSignal }) => {
+      const method = String(url).split('/').pop()!;
+      if (method.startsWith('getChat')) chats.push(method);
+      if (method === 'getChat') return new Response(JSON.stringify({ ok: true, result: { ...channel, linked_chat_id: group.id } }));
+      if (method === 'getChatMember') return new Response(JSON.stringify({ ok: true, result: { status: 'administrator', user: BOT_INFO } }));
+      return telegram.fetch(url, init as RequestInit);
+    }) as unknown as typeof globalThis.fetch;
+    const asked: string[] = [];
+    const meta = (async (url: string) => {
+      asked.push(String(url));
+      return new Response(JSON.stringify(String(url).includes('fields=username') ? { id: '1789000', username: 'tenderegypt_test' } : { data: [] }));
+    }) as unknown as typeof globalThis.fetch;
+    const logs: string[] = [];
+    const program = await startProgram({
+      dataDir: dir,
+      boardPort: await freePort(),
+      version: 't',
+      log: { ...quiet, info: (m) => logs.push(m), warn: (m) => logs.push(m) },
+      kinds: TEST_KINDS,
+      telegram: { token: TOKEN, chatIds: ['111'], config: { botInfo: BOT_INFO, client: { fetch } } },
+      comments: { everyMinutes: 5, telegramChannel: '@TenderEgyptTest', instagram: { token: 'page-token-test', version: 'v26.0', fetch: meta, accountId: '1789000' } },
+    });
+    cleanup.push(() => program.board.server.listening && program.stop());
+    // The start's check: Telegram's channel and group, then Instagram's account (no post of the program there to read).
+    for (let i = 0; i < 100 && asked.length === 0; i++) await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(chats).toEqual(['getChat', 'getChatMember']);
+    expect(asked.map((u) => new URL(u).pathname)).toEqual(['/v26.0/1789000']);
+    expect(program.scheduler.nextRun(COMMENTS_JOB)!.getTime() - Date.now()).toBeLessThanOrEqual(5 * 60_000);
+
+    const forward = { message_id: 10, date: 1, chat: group, from: { id: 777000, is_bot: false, first_name: 'Telegram' }, sender_chat: channel, is_automatic_forward: true, forward_origin: { type: 'channel', chat: channel, message_id: 42, date: 1 }, text: 'كابشن' };
+    await program.bot!.bot.handleUpdate({ update_id: 1, message: forward } as unknown as Update);
+    await program.bot!.bot.handleUpdate({ update_id: 2, message: { message_id: 11, date: 1, chat: group, from: { id: 9001, is_bot: false, first_name: 'سارة' }, message_thread_id: 10, reply_to_message: forward, text: 'بكام الكراسة؟' } } as unknown as Update);
+    expect(program.db.prepare('SELECT post_id, text FROM comments').all()).toEqual([{ post_id: id, text: 'بكام الكراسة؟' }]);
+    expect(logs.filter((l) => l.includes('not in TELEGRAM_CHAT_IDS'))).toEqual([]);
+  });
+
+  it('without their settings, or with only the channel and no bot, nothing is read', async () => {
+    const none = await startProgram({ dataDir: tempDir(), boardPort: await freePort(), version: 't', log: quiet });
+    cleanup.push(() => none.board.server.listening && none.stop());
+    expect(() => none.scheduler.nextRun(COMMENTS_JOB)).toThrow(`No job named "${COMMENTS_JOB}"`);
+    const noBot = await startProgram({ dataDir: tempDir(), boardPort: await freePort(), version: 't', log: quiet, comments: { everyMinutes: 5, telegramChannel: '@TenderEgyptTest' } });
+    cleanup.push(() => noBot.board.server.listening && noBot.stop());
+    expect(() => noBot.scheduler.nextRun(COMMENTS_JOB)).toThrow(`No job named "${COMMENTS_JOB}"`);
   });
 });
 

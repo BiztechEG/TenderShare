@@ -1,12 +1,15 @@
 import path from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { BOARD_HOST, type BoardPage, buildBoardServer } from './engine/board/server.ts';
+import { type Comments, createComments } from './engine/comments/comments.ts';
+import type { CommentSorter } from './engine/comments/sort.ts';
 import type { RestoreItem } from './engine/board/page.ts';
 import { createBackup } from './engine/db/backup.ts';
 import { type Db, openDatabase, runSchemaSteps, type SchemaOwner } from './engine/db/database.ts';
 import { ENGINE_SCHEMA } from './engine/db/steps.ts';
 import type { Logger } from './engine/logger.ts';
 import { PLATFORM_NAMES, type Platform, targetName } from './engine/platforms.ts';
+import type { GraphOptions } from './engine/publish/graph.ts';
 import type { IdeaActions } from './engine/posts/actions.ts';
 import { createPosts, type Expired, type Interrupted, type KindRule, type Posts } from './engine/posts/posts.ts';
 import { createPublishing, type Publisher } from './engine/publish/publisher.ts';
@@ -45,8 +48,25 @@ export interface ProgramOptions {
   dailyLimits?: Partial<Record<Platform, number>>;
   /** The waits before an API publisher's retries (PUB-06); RETRY_WAITS_MS by default, shorter in tests */
   retryWaits?: readonly number[];
-  /** The reminders' clock (APR-12); the tests give their own */
+  /** The reminders' and the comments' clock (APR-12, ENG-01); the tests give their own */
   now?: () => Date;
+  /**
+   * Reading the comments on the program's posts every few minutes, and sorting them (ENG-01, ADR-078): Telegram's
+   * through the bot from the channel's discussion group, Facebook's and Instagram's with the page's token. Without it,
+   * or with no platform, none are read.
+   */
+  comments?: CommentsSettings | undefined;
+}
+
+export interface CommentsSettings {
+  /** Minutes between two checks: 1 to 60 */
+  everyMinutes: number;
+  /** The channel whose discussion group holds the comments; read only with the bot on */
+  telegramChannel?: string | undefined;
+  facebook?: (GraphOptions & { pageId: string }) | undefined;
+  instagram?: (GraphOptions & { accountId: string }) | undefined;
+  /** The AI that sorts them; without it they are kept unsorted */
+  sorter?: CommentSorter | undefined;
 }
 
 export interface Program {
@@ -124,6 +144,7 @@ export async function startProgram(options: ProgramOptions): Promise<Program> {
   // Made before expiry so the start's alerts are kept for the admin's chats; it takes presses and sends them only once
   // the board listens (RV81-02).
   if (telegram) bot = createApprovalBot({ ...telegram, db, posts, actions, log });
+  const comments = commentsOf(options.comments, { db, posts, log, alert, bot, adminIds: telegram?.chatIds ?? [], now: options.now });
   // Expiry runs before the board and the bot take any action, then every minute (APR-03).
   const expire = () => {
     posts.expire();
@@ -187,6 +208,11 @@ export async function startProgram(options: ProgramOptions): Promise<Program> {
     },
   });
   if (Object.keys(publishers).length > 0) void scheduler.runNow(PUBLISH_JOB);
+  if (comments) {
+    // Every few minutes and at start, once the board holds its port (ENG-01); a check still going skips the next.
+    scheduler.add({ name: COMMENTS_JOB, pattern: `*/${comments.everyMinutes} * * * *`, run: () => comments.check() });
+    void scheduler.runNow(COMMENTS_JOB);
+  }
   // The posts still waiting 30 minutes before their time are told every minute, through the alerts, so a message
   // Telegram does not take now is kept (APR-12, APR-11); counted from now, none for a moment passed while off.
   // A message that fails is logged by the job, after the others went (RV83-05).
@@ -241,6 +267,7 @@ export async function startProgram(options: ProgramOptions): Promise<Program> {
     async stop() {
       // Both stop at once: a slow job must not let a waiting retry run out and send after the stop (RV30-03). Retries
       // waiting are cut off (their targets approved again) and the sends going are waited for (PUB-06).
+      comments?.stop();
       await Promise.all([scheduler.stop(), publishing.stop()]);
       await bot?.stop();
       await board.close();
@@ -261,6 +288,35 @@ export const BOT_JOB = 'telegram-offer';
 export const ALERT_JOB = 'telegram-alerts';
 /** The one-minute job that reminds the admin of the posts still waiting 30 minutes before their time (APR-12) */
 export const REMINDER_JOB = 'approval-reminder';
+/** The job that reads the comments on the program's posts and sorts them, every few minutes (ENG-01) */
+export const COMMENTS_JOB = 'comments';
+
+/**
+ * The comments component with its platforms, and the bot handing it the group's messages (ENG-01); null when no
+ * platform is read. Telegram's need the bot: a channel set with the bot off is left out.
+ */
+function commentsOf(
+  settings: CommentsSettings | undefined,
+  engine: { db: Db; posts: Posts; log: Logger; alert: (text: string) => void; bot: ApprovalBot | null; adminIds: readonly string[]; now: (() => Date) | undefined },
+): (Comments & { everyMinutes: number }) | null {
+  if (!settings) return null;
+  const { bot } = engine;
+  const telegram = bot && settings.telegramChannel ? { api: bot.bot.api, channel: settings.telegramChannel, adminIds: engine.adminIds } : undefined;
+  if (!telegram && !settings.facebook && !settings.instagram) return null;
+  const comments = createComments({
+    db: engine.db,
+    posts: engine.posts,
+    log: engine.log,
+    alert: engine.alert,
+    telegram,
+    facebook: settings.facebook,
+    instagram: settings.instagram,
+    sorter: settings.sorter,
+    ...(engine.now ? { now: engine.now } : {}),
+  });
+  if (telegram) bot?.takeGroupMessages((message) => comments.take(message));
+  return { ...comments, everyMinutes: settings.everyMinutes };
+}
 
 /** The admin's alert for a target found `publishing` at start, with no link saved (PUB-06) */
 export function interruptedText({ post, target }: Interrupted): string {

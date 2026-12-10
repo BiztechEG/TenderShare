@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { Bot, type BotConfig, type Context, GrammyError, HttpError, InlineKeyboard, InputFile } from 'grammy';
+import type { Message } from 'grammy/types';
 import type { Db } from '../db/database.ts';
 import type { Logger } from '../logger.ts';
 import { PLATFORM_NAMES, targetName } from '../platforms.ts';
@@ -193,10 +194,24 @@ export function createApprovalBot(options: ApprovalBotOptions) {
   const queue = (work: () => Promise<void>): Promise<void> => (closed ? syncing : (syncing = syncing.then(work)));
   const offer = (): Promise<void> => queue(sync);
 
+  // A group's messages go to the comments first (ENG-01): the channel's discussion group holds the comments on its posts.
+  let groupMessages: ((message: Message) => boolean) | null = null;
+
   // Only the admin's chats are answered; another chat's ID is logged so it can be added to the settings (APR-02).
   bot.use(async (ctx, next) => {
     const chat = ctx.chat?.id;
+    let comments = false;
+    if (groupMessages && ctx.message && (ctx.chat?.type === 'group' || ctx.chat?.type === 'supergroup')) {
+      try {
+        comments = groupMessages(ctx.message);
+      } catch (err) {
+        comments = true;
+        log.error(`Telegram: a message in group ${chat} could not be read as a comment: ${problem(err)}`);
+      }
+    }
     if (chat !== undefined && chats.has(String(chat))) return next();
+    // The discussion group's other messages are no update for the bot: left out quietly.
+    if (comments) return;
     log.warn(`Telegram: ignored an update from chat ${chat ?? 'unknown'}, not in TELEGRAM_CHAT_IDS`);
   });
 
@@ -400,6 +415,13 @@ export function createApprovalBot(options: ApprovalBotOptions) {
     bot,
     start,
     offer,
+    /**
+     * Hands each message from a group to `take` before the admin's chats are checked (ENG-01); `take` says true for a
+     * group it reads, so its messages are not logged as ignored
+     */
+    takeGroupMessages(take: (message: Message) => boolean): void {
+      groupMessages = take;
+    },
     /**
      * Sends the admin an alert in every chat (overview §1). It is kept first, so one Telegram does not take now goes
      * with the next round, in its order and saying when it happened (APR-11)

@@ -99,6 +99,11 @@ export interface Config {
    */
   captions: { apiKey: string; model: string; perDay: number } | null;
   /**
+   * Reading the comments on the program's posts (ENG-01, ADR-078): every this many minutes, 0 for never; and the
+   * OpenAI model that sorts them, null when no key is set: they are kept unsorted.
+   */
+  comments: { everyMinutes: number; sort: { apiKey: string; model: string } | null };
+  /**
    * Each platform's public link (`FOLLOW_<PLATFORM>`) and account name (`FOLLOW_NAME_<PLATFORM>`), named in every
    * caption of the other platforms (CNT-11); Instagram's captions take the names, since their links do not open. With
    * `FOLLOW_HUB` (CNT-20), the other platforms' captions take that one link instead.
@@ -302,6 +307,9 @@ export function loadConfig(env: Env, rootDir: string): Config {
   const captionModel = value('OPENAI_CAPTION_MODEL') ?? 'gpt-6.1-terra';
   if (!/^[\w.-]+$/.test(captionModel)) problems.push(`OPENAI_CAPTION_MODEL must be a model name like gpt-6.1-terra, got "${captionModel}"`);
   const captionsPerDay = wholeNumber('OPENAI_CAPTIONS_PER_DAY', 30, 0, 200);
+  const commentsEvery = wholeNumber('COMMENTS_EVERY_MINUTES', 5, 0, 30);
+  const commentModel = value('OPENAI_COMMENT_MODEL') ?? captionModel;
+  if (!/^[\w.-]+$/.test(commentModel)) problems.push(`OPENAI_COMMENT_MODEL must be a model name like gpt-6.1-terra, got "${commentModel}"`);
 
   // Runtime data (database, browser profiles, logs) must never reach Git: inside the project only data/ is ignored.
   const dataDir = path.resolve(rootDir, value('DATA_DIR') ?? 'data');
@@ -356,6 +364,7 @@ export function loadConfig(env: Env, rootDir: string): Config {
     whatsapp: whatsAppChannel === undefined ? null : { channel: whatsAppChannel },
     images: openAiKey === undefined || imagesPerDay === 0 ? null : { apiKey: openAiKey, model: imageModel, quality: imageQuality as ImageQuality, perDay: imagesPerDay },
     captions: openAiKey === undefined || captionsPerDay === 0 ? null : { apiKey: openAiKey, model: captionModel, perDay: captionsPerDay },
+    comments: { everyMinutes: commentsEvery, sort: openAiKey === undefined ? null : { apiKey: openAiKey, model: commentModel } },
     follow,
   };
 }

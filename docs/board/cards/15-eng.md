@@ -7,17 +7,17 @@ description: Requirements from docs/requirements.md, ENG module. Replies to comm
 ---
 
 ## ENG-01 · Read and sort the comments
-> status: todo | priority: P2 | layer: core | size: M | phase: 6 | depends: PUB-01, PUB-02, PUB-03
+> status: review | priority: P2 | layer: core | size: M | phase: 6 | depends: PUB-01, PUB-02, PUB-03
 
 The program reads the comments on its own posts and sorts them, so the next cards can answer or hide them (S25).
 
-- [ ] Every few minutes (a setting) the new comments on the program's posts are read: Telegram from the channel's linked discussion group (the bot an admin there), Facebook and Instagram through the Graph API
-- [ ] Telegram: a comment is a reply in the thread of the channel post's automatic forward to the group (`is_automatic_forward`, its forward origin naming the channel post); only those threads are read, each tied to its channel post, and other group messages are left out
-- [ ] Facebook: a post's comments are read with `filter=stream` (replies included) and every page of the cursor followed to the last one already kept; Instagram's the same through its paging
-- [ ] Each comment is kept once (platform, post, comment ID, author's name, text, time) and never handled twice, a restart included
-- [ ] Each is sorted by AI: question, thanks, negative or spam, other; the program's own replies and the admin's are left out
-- [ ] A platform not set up (no discussion group, a missing permission) is said once in the log and on Telegram, and the others go on
-- [ ] Tests for each rule, with `ENG-01` in their names
+- [x] Every few minutes (a setting) the new comments on the program's posts are read: Telegram from the channel's linked discussion group (the bot an admin there), Facebook and Instagram through the Graph API
+- [x] Telegram: a comment is a reply in the thread of the channel post's automatic forward to the group (`is_automatic_forward`, its forward origin naming the channel post); only those threads are read, each tied to its channel post, and other group messages are left out
+- [x] Facebook: a post's comments are read with `filter=stream` (replies included) and every page of the cursor followed to the last one already kept; Instagram's the same through its paging
+- [x] Each comment is kept once (platform, post, comment ID, author's name, text, time) and never handled twice, a restart included
+- [x] Each is sorted by AI: question, thanks, negative or spam, other; the program's own replies and the admin's are left out
+- [x] A platform not set up (no discussion group, a missing permission) is said once in the log and on Telegram, and the others go on
+- [x] Tests for each rule, with `ENG-01` in their names
 - Needs: the channel linked to a discussion group with the bot an admin in it; the token's user able to moderate the page (Meta's MODERATE task); the page token with `pages_read_user_content`, `pages_manage_engagement` and `instagram_manage_comments` (the supervisor)
 - Assumption: only comments on posts the program published are read, not older posts made by hand
 - Assumption: the check runs every 5 minutes by default
@@ -26,6 +26,11 @@ The program reads the comments on its own posts and sorts them, so the next card
 - 2026-12-10 [created] From the supervisor's request in the session (S25)
 - 2026-12-10 [decision] ADR-074: AI replies from the tender's data to questions and thanks, negative comments hidden, LinkedIn through the browser, polling
 - 2026-12-10 [fix] RV93-04, RV93-07: Facebook comments read with `filter=stream` and all pages; Telegram comments tied to the channel post's thread; the MODERATE task in the needs
+- 2026-12-10 [start] Branch `ENG-01-read-comments` (worktree `../TenderShare-ENG-01`)
+- 2026-12-10 [decision] ADR-078: which posts are read (7 days after publishing), Telegram through the bot's updates and the forwards' threads, Facebook and Instagram polled to the last comment kept, kept once by (platform, comment ID), the program's and the admin's own left out, sorted by OpenAI with 3 tries
+- 2026-12-10 [issue] A reply to a channel post whose forward came before the start (the program off) was dropped, because the group check came before the thread was opened from the reply; fixed with a failing test first
+- 2026-12-10 [note] OpenAI not answering (no network, timeout, 401/403/404/429, 5xx) counts no try against a comment, so an outage leaves none unsorted; a comment still unsorted after 3 of its own failures is only logged: the admin's alert waits on ENG-02
+- 2026-12-10 [done] Comments read every `COMMENTS_EVERY_MINUTES` (5 by default, 0 off) on the posts published in the last 7 days: Telegram's from the replies in the threads of the channel posts' automatic forwards to the linked discussion group (the bot handed the group's messages before the `TELEGRAM_CHAT_IDS` filter), Facebook's with `filter=stream` and Instagram's through every page to the last comment kept; each kept once in `comments` (a restart included), the program's own and the admin's left out, sorted by OpenAI (`OPENAI_COMMENT_MODEL`, the caption model by default) into question, thanks, negative or spam, other; a platform not set up told once in the log and on Telegram and read again when it is. Files: `src/engine/comments/` (`comments.ts`, `store.ts`, `telegram.ts`, `meta.ts`, `sort.ts`, new), `src/engine/db/steps.ts` (step 7), `src/engine/publish/telegram.ts`, `src/engine/telegram/bot.ts`, `src/program.ts`, `src/main.ts`, `src/config.ts`, `src/tenders/content/ai-captions.ts` (`TextApiError.unavailable`), `.env.example`, README, ADR-078, overview; tests `comments` (new), `program`, `ai-captions`, `config`, `database` ("ENG-01"). Test: `npm test`; live, after linking the channel to a discussion group with the bot an admin and making the page token with `pages_read_user_content` and `instagram_manage_comments`, a comment on a new post shows in the `comments` table within 5 minutes with its sort
 
 ## ENG-02 · Reply to questions and thanks
 > status: todo | priority: P2 | layer: core | size: M | phase: 6 | depends: ENG-01

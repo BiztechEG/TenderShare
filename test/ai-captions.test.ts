@@ -92,6 +92,20 @@ describe('CNT-17 the OpenAI text API (ADR-062)', () => {
     const down = openAiText({ apiKey: KEY, model: 'm', fetchFn: async () => Promise.reject(new Error(`refused for ${KEY}`)) });
     expect(((await down.write('i', 'x').catch((err: unknown) => err)) as Error).message).toBe('OpenAI gave no answer: refused for [the key]');
   });
+
+  it('ENG-01: says when OpenAI could not be asked now, apart from a failure about the text sent (ADR-078)', async () => {
+    const failed = async (answer: () => Response | Promise<Response>) =>
+      (await openAiText({ apiKey: KEY, model: 'm', fetchFn: async () => answer() }).write('i', 'x').catch((err: unknown) => err)) as TextApiError;
+    const error = (status: number) => () => new Response(JSON.stringify({ error: { message: 'no' } }), { status });
+    for (const status of [401, 403, 404, 429, 500, 503]) expect([status, (await failed(error(status))).unavailable]).toEqual([status, true]);
+    expect((await failed(() => new Response('<html>busy</html>', { status: 502 }))).unavailable).toBe(true);
+    expect((await failed(() => Promise.reject(new Error('ECONNRESET')))).unavailable).toBe(true);
+    expect(new TextApiError('OpenAI gave no answer within 60 seconds', true).unavailable).toBe(true);
+    // The text sent was refused, or the answer was no text: the comment's own.
+    expect(await failed(error(400))).toMatchObject({ status: 400, unavailable: false });
+    expect(await failed(() => textAnswer('   '))).toMatchObject({ status: 200, unavailable: false });
+    expect(await failed(() => textAnswer('half', 'incomplete'))).toMatchObject({ status: 200, unavailable: false });
+  });
 });
 
 describe('CNT-17 what the AI is asked (ADR-062)', () => {
