@@ -2,6 +2,7 @@ import path from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { BOARD_HOST, type BoardPage, buildBoardServer } from './engine/board/server.ts';
 import { type Comments, createComments } from './engine/comments/comments.ts';
+import { createMessages, type Messages, type MessageWriter } from './engine/comments/messages.ts';
 import { createReplies, type Replies, type ReplyWriter } from './engine/comments/replies.ts';
 import type { CommentSorter } from './engine/comments/sort.ts';
 import type { RestoreItem } from './engine/board/page.ts';
@@ -71,9 +72,10 @@ export interface CommentsSettings {
   /**
    * The replies to their questions and thanks (ENG-02, ADR-079): who writes them, given the database once it is open;
    * whether each waits for the admin's approval (REPLY_APPROVAL, ADR-075); and the questions the AI may answer on a
-   * Cairo day. They need the bot and the admin's chats; without them none is written.
+   * Cairo day. They need the bot and the admin's chats; without them none is written. With `messages` and the page,
+   * the messages to the page and the account are read and answered too, always after the admin's press (ENG-05, ADR-081).
    */
-  replies?: { writer: (db: Db) => ReplyWriter; approval: boolean; perDay: number } | undefined;
+  replies?: { writer: (db: Db) => ReplyWriter; approval: boolean; perDay: number; messages?: ((db: Db) => MessageWriter) | undefined } | undefined;
 }
 
 export interface Program {
@@ -224,6 +226,8 @@ export async function startProgram(options: ProgramOptions): Promise<Program> {
       run: async () => {
         await comments.check();
         await comments.replies?.check();
+        // The messages to the page and the account, after the comments (ENG-05).
+        await comments.messages?.check();
       },
     });
     void scheduler.runNow(COMMENTS_JOB);
@@ -284,7 +288,7 @@ export async function startProgram(options: ProgramOptions): Promise<Program> {
       // waiting are cut off (their targets approved again) and the sends going are waited for (PUB-06).
       comments?.stop();
       // No round of replies starts after this; the one going on is waited for with the bot, before the database closes.
-      const repliesStopped = comments?.replies?.stop();
+      const repliesStopped = Promise.all([comments?.replies?.stop(), comments?.messages?.stop()]);
       await Promise.all([scheduler.stop(), publishing.stop()]);
       await bot?.stop();
       await repliesStopped;
@@ -317,7 +321,7 @@ export const COMMENTS_JOB = 'comments';
 function commentsOf(
   settings: CommentsSettings | undefined,
   engine: { db: Db; posts: Posts; log: Logger; alert: (text: string) => void; bot: ApprovalBot | null; adminIds: readonly string[]; now: (() => Date) | undefined },
-): (Comments & { everyMinutes: number; replies: Replies | null }) | null {
+): (Comments & { everyMinutes: number; replies: Replies | null; messages: Messages | null }) | null {
   if (!settings) return null;
   const { bot } = engine;
   const telegram = bot && settings.telegramChannel ? { api: bot.bot.api, channel: settings.telegramChannel, adminIds: engine.adminIds } : undefined;
@@ -335,6 +339,7 @@ function commentsOf(
   });
   if (telegram) bot?.takeGroupMessages((message) => comments.take(message));
   let replies: Replies | null = null;
+  let messages: Messages | null = null;
   if (settings.replies && (!bot || engine.adminIds.length === 0)) {
     // Nothing could be approved or told (ADR-079).
     engine.log.warn('The comments get no replies: they need the Telegram bot and TELEGRAM_CHAT_IDS, to approve them and to tell the admin');
@@ -353,9 +358,30 @@ function commentsOf(
       instagram: settings.instagram,
       ...(engine.now ? { now: engine.now } : {}),
     });
-    bot.takeReplies(replies.press, replies.text);
+    if (settings.replies.messages && settings.facebook && settings.sorter) {
+      messages = createMessages({
+        db: engine.db,
+        posts: engine.posts,
+        log: engine.log,
+        alert: engine.alert,
+        writer: settings.replies.messages(engine.db),
+        sorter: settings.sorter,
+        perDay: settings.replies.perDay,
+        telegram: bot.bot.api,
+        chatIds: engine.adminIds,
+        facebook: settings.facebook,
+        instagram: settings.instagram,
+        ...(engine.now ? { now: engine.now } : {}),
+      });
+    }
+    // A press or a text is the comments' replies' when its button or message is theirs, otherwise the messages' (ENG-05).
+    const both = { replies, messages };
+    bot.takeReplies(
+      async (press) => (await both.replies.press(press)) || ((await both.messages?.press(press)) ?? false),
+      async (text) => (await both.replies.text(text)) || ((await both.messages?.text(text)) ?? false),
+    );
   }
-  return { ...comments, everyMinutes: settings.everyMinutes, replies };
+  return { ...comments, everyMinutes: settings.everyMinutes, replies, messages };
 }
 
 /** The admin's alert for a target found `publishing` at start, with no link saved (PUB-06) */

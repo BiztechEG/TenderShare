@@ -92,6 +92,7 @@ describe('ENV-05 the program starts on a ready database', () => {
       { step: 7, name: 'comments, comment_threads and comment_marks' },
       { step: 8, name: 'comment_replies and reply_messages' },
       { step: 9, name: 'comment_hides' },
+      { step: 10, name: 'messages, message_replies and message_reply_messages' },
     ]);
     expect(await answers(port)).toBe(true);
 
@@ -145,10 +146,10 @@ describe('ENV-05 a database that is not ready stops the start', () => {
     const dir = tempDir();
     const db = openDatabase(dir);
     db.exec("CREATE TABLE schema_steps (owner TEXT, step INTEGER, name TEXT, applied_at TEXT, PRIMARY KEY (owner, step))");
-    db.exec("INSERT INTO schema_steps VALUES ('engine', 10, 'from a newer version', 'then')");
+    db.exec("INSERT INTO schema_steps VALUES ('engine', 11, 'from a newer version', 'then')");
     db.close();
     const port = await freePort();
-    await expect(start(dir, port)).rejects.toThrow(/could not be prepared: The database has engine step 10 "from a newer version"/);
+    await expect(start(dir, port)).rejects.toThrow(/could not be prepared: The database has engine step 11 "from a newer version"/);
     expect(await answers(port)).toBe(false);
     expect(closed(dir)).toBe(true);
   });

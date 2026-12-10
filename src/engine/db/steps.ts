@@ -241,5 +241,64 @@ export const ENGINE_SCHEMA: SchemaOwner = {
       );
       CREATE INDEX comment_hides_state ON comment_hides (state, comment_id);`,
     },
+    {
+      step: 10,
+      name: 'messages, message_replies and message_reply_messages',
+      // The messages to the Facebook page and the Instagram account (ENG-05, ADR-081), each kept once by its platform's
+      // ID, with its sender (who a reply goes to) and its conversation's link; sorted as the comments are.
+      // message_replies and message_reply_messages are comment_replies and reply_messages for them; `late` is a reply
+      // that can no longer go, past Meta's 24-hour window.
+      sql: `CREATE TABLE messages (
+        id INTEGER PRIMARY KEY,
+        platform TEXT NOT NULL,
+        message_id TEXT NOT NULL,
+        conversation_id TEXT NOT NULL,
+        sender_id TEXT NOT NULL,
+        sender_name TEXT,
+        text TEXT NOT NULL,
+        link TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        kept_at TEXT NOT NULL,
+        sort TEXT CHECK (sort IN ('question', 'thanks', 'negative', 'spam', 'other')),
+        sorted_at TEXT,
+        sort_tries INTEGER NOT NULL DEFAULT 0,
+        sort_error TEXT,
+        UNIQUE (platform, message_id)
+      );
+      CREATE INDEX messages_waiting ON messages (sort, sort_tries, id);
+      CREATE INDEX messages_sender ON messages (platform, sender_id, created_at);
+      CREATE TABLE message_replies (
+        id INTEGER PRIMARY KEY,
+        message_id INTEGER NOT NULL UNIQUE REFERENCES messages (id),
+        kind TEXT CHECK (kind IN ('ai', 'thanks', 'admin')),
+        state TEXT NOT NULL CHECK (state IN ('waiting', 'admin', 'approved', 'sending', 'sent', 'failed', 'unknown', 'dropped', 'deleted', 'late')),
+        text TEXT,
+        why TEXT,
+        suggested TEXT,
+        ai_day TEXT,
+        auto INTEGER NOT NULL DEFAULT 0,
+        made_at TEXT NOT NULL,
+        decided_at TEXT,
+        decided_by TEXT,
+        sent_at TEXT,
+        sent_id TEXT,
+        last_error TEXT,
+        deleted_at TEXT,
+        deleted_by TEXT
+      );
+      CREATE INDEX message_replies_state ON message_replies (state, id);
+      CREATE INDEX message_replies_ai_day ON message_replies (ai_day);
+      CREATE TABLE message_reply_messages (
+        id INTEGER PRIMARY KEY,
+        reply_id INTEGER NOT NULL REFERENCES message_replies (id),
+        purpose TEXT NOT NULL CHECK (purpose IN ('approve', 'answer', 'sent')),
+        chat_id TEXT NOT NULL,
+        message_id INTEGER NOT NULL,
+        sent_at TEXT NOT NULL,
+        closed_at TEXT,
+        UNIQUE (chat_id, message_id)
+      );
+      CREATE INDEX message_reply_messages_reply ON message_reply_messages (reply_id, closed_at);`,
+    },
   ],
 };

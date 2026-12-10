@@ -1,0 +1,11 @@
+Review card ENG-05 (reply to Facebook and Instagram messages) and ADR-081, on branch ENG-05-reply-messages.
+The diff of commit 33d9c11 against main is saved in tools/review/logs/batch-97.diff (Git may refuse to run here: read that file).
+Main files: src/engine/comments/messages.ts (new), src/engine/comments/replies.ts (the reply flow made generic for comments
+and messages), src/engine/comments/meta.ts, src/engine/db/steps.ts (step 10), src/tenders/replies.ts (tenderMessageReplies),
+src/program.ts, src/main.ts, test/messages.test.ts, test/tender-replies.test.ts, test/database.test.ts,
+docs/adr/081-reading-and-answering-messages.md, docs/board/cards/15-eng.md (ENG-05 criteria).
+Check: each ENG-05 criterion is met and tested; a message reply never goes without the admin's press, whatever
+REPLY_APPROVAL says; one reply per message; the 24-hour window and the late state; the Graph calls match Meta's
+conversations and Send API; a question is answered only from a tender it links to; the comments' replies behave exactly
+as before after the refactor (buttons, states, daily cap); the engine boundary (ADR-017: src/engine imports nothing local
+outside it); the docs agree with the code. Skip the rest of the repo except to confirm a fact. Run no builds or tests.

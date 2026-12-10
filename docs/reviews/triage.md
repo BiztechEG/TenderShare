@@ -102,6 +102,7 @@
 | 94 | ENG-01 (PR #88, commit `75043ab`), the diff given in a file | Codex (`gpt-6-luna`, one-off: the first account `~/.codex` has no `gpt-6-astra`) | triaged: 1 accepted and fixed |
 | 95 | ENG-02 (PR #89, commit `55c8f4f`), the diff given in a file | Codex (`gpt-6-luna`, `~/.codex`) | triaged: 1 accepted and fixed, 1 rejected (its test added) |
 | 96 | ENG-03 (PR #90, commit `d495d52`), the diff given in a file | Codex (`gpt-6-luna`, `~/.codex`) | triaged: 2 accepted and fixed |
+| 97 | ENG-05 (PR #91, commit `33d9c11`), the diff given in a file | Codex (`gpt-6-luna`, `~/.codex`) | triaged: 2 accepted and fixed |
 
 <!-- One section per batch:
 
@@ -1062,3 +1063,10 @@ Batch 92 reviewed nothing: Git refused the repository (`dubious ownership`), so 
 |---|---|---|
 | RV96-01 | accepted and fixed | True: `telegramGone` took any 400 with "not found", so "chat not found" (the group gone or the bot out of it) made the comment `gone` with no alert. It now matches only "message to delete not found", as ADR-080 says; any other 400 is a refusal: `failed` and told. A failing test first: "chat not found" leaves the comment `failed` and the admin told (RV96-01). The replies' delete uses the same check and keeps its test |
 | RV96-02 | accepted and fixed | True: the 20 were taken before the switches and settings were read, so 20 comments of a platform turned off, not set up or not reached came back each check and held the others. The check now reads the comments in pages after the last one seen and counts only the platforms' calls, up to 20; a held platform's comments are passed over. A failing test first: 20 on Facebook turned off and 20 on Instagram with no settings, then a Telegram one: it is deleted in the same check (RV96-02) |
+
+## Batch 97: ENG-05, replying to Facebook and Instagram messages
+
+| Finding | Verdict | Notes |
+|---|---|---|
+| RV97-01 | accepted and fixed | True: Meta's Conversation reference (v27.0, checked 2026-12-10) lists `id`, `is_owner`, `messages`, `participants` and `updated_time`, no `link`; asking for it may make Meta refuse the whole Messenger listing. The listing no longer asks for it, and every message's link is the page's Business Suite inbox. A failing test first: the Messenger listing's fields have no `link` and the kept link is the inbox (RV97-01). ADR-081, README and the overview say so |
+| RV97-02 | accepted and fixed | True: the reference asks for `pages_messaging` and `pages_manage_metadata` (and `instagram_basic` with `instagram_manage_messages` for Instagram), by someone with the page's messaging task. ADR-081, README, `.env.example`, the overview and the card's Needs line now name them all; `NEXT.md` is rewritten at the hand-off. No code change: a refusal is told once whichever permission is missing |
