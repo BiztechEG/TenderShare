@@ -8,7 +8,7 @@ import type { Db } from '../src/engine/db/database.ts';
 import type { Logger } from '../src/engine/logger.ts';
 import type { IdeaActions } from '../src/engine/posts/actions.ts';
 import { createPosts } from '../src/engine/posts/posts.ts';
-import { createApprovalBot } from '../src/engine/telegram/bot.ts';
+import { createApprovalBot, whoOf } from '../src/engine/telegram/bot.ts';
 import { postsDb, ready, TEST_KINDS } from './fixtures/posts.ts';
 import { BOT_INFO, TOKEN } from './fixtures/telegram.ts';
 
@@ -265,6 +265,63 @@ describe('APR-02 a press updates the same post the board shows', () => {
     await press(`approve:${id}`);
     expect(of('answerCallbackQuery')).toHaveLength(1);
     expect(states(id)).toEqual({ telegram: 'prepared', facebook: 'prepared' });
+  });
+});
+
+describe('APR-14 a press through the bot records who pressed it', () => {
+  const asPerson = (update: Update, from: Record<string, unknown>) =>
+    ({ ...update, callback_query: { ...update.callback_query!, from: { id: OTHER_ADMIN, is_bot: false, ...from } } }) as Update;
+  const detailsOf = (db: Db, action: string) =>
+    (db.prepare('SELECT detail FROM events WHERE action = ? ORDER BY id').all(action) as { detail: string | null }[]).map((r) => (r.detail ? JSON.parse(r.detail) : null));
+
+  it('APR-14 approve and reject record the Telegram name, @username and chat of the person who pressed', async () => {
+    const { db, approval, states, create, pressUpdate } = setup();
+    const approved = create();
+    const rejected = create();
+    await approval.offer();
+    await approval.bot.handleUpdate(asPerson(pressUpdate(`approve:${approved}:1`, OTHER_ADMIN), { first_name: 'أحمد', last_name: 'علي', username: 'ahmed_x' }));
+    await approval.bot.handleUpdate(asPerson(pressUpdate(`reject:${rejected}:1`, OTHER_ADMIN), { first_name: 'منى' }));
+    expect(states(approved)).toEqual({ telegram: 'approved', facebook: 'approved' });
+    expect(states(rejected)).toEqual({ telegram: 'rejected', facebook: 'rejected' });
+    const who = { chat: '222', name: 'أحمد علي', username: 'ahmed_x' };
+    expect(detailsOf(db, 'approved')).toEqual([{ by: 'bot', who }, { by: 'bot', who }]);
+    expect(detailsOf(db, 'rejected')).toEqual([{ who: { chat: '222', name: 'منى', username: null } }, { who: { chat: '222', name: 'منى', username: null } }]);
+  });
+
+  it('APR-14 a swap records who pressed it; the same bot then records the next person, not the first', async () => {
+    const { db, approval, create, pressUpdate } = setup({
+      chats: [ADMIN, OTHER_ADMIN],
+      actions: { swap: async () => ({ items: [{ kind: 'tender', id: '777' }], captions: { telegram: 'بديل', facebook: 'بديل' } }) },
+    });
+    const id = create();
+    await approval.offer();
+    await approval.bot.handleUpdate(asPerson(pressUpdate(`swap:${id}:1`, OTHER_ADMIN), { first_name: 'أحمد', username: 'ahmed_x' }));
+    await approval.bot.handleUpdate({ ...pressUpdate(`approve:${id}:2`) });
+    expect(detailsOf(db, 'item swapped').at(-1)).toMatchObject({ who: { chat: '222', name: 'أحمد', username: 'ahmed_x' } });
+    expect(detailsOf(db, 'approved')[0]).toEqual({ by: 'bot', who: { chat: '111', name: 'Admin', username: null } });
+  });
+
+  it('APR-14 an approval on the board records no person', async () => {
+    const { db, posts, create } = setup();
+    const id = create();
+    posts.approve(id, 1, 'board', 'board');
+    expect(detailsOf(db, 'approved')).toEqual([{ by: 'board' }, { by: 'board' }]);
+  });
+});
+
+describe('APR-14 whoOf', () => {
+  const ctx = (from: Record<string, unknown> | undefined, chat?: number) =>
+    ({ from: from ? { id: 5, is_bot: false, first_name: '', ...from } : undefined, chat: chat === undefined ? undefined : { id: chat, type: 'private', first_name: 'x' } }) as Parameters<typeof whoOf>[0];
+
+  it('APR-14 joins the first and last name, collapses spaces and cuts a long name to 64 characters', () => {
+    expect(whoOf(ctx({ first_name: '  أحمد \n', last_name: ' علي  ', username: 'ahmed_x' }, 222))).toEqual({ chat: '222', name: 'أحمد علي', username: 'ahmed_x' });
+    const long = whoOf(ctx({ first_name: '😀'.repeat(100) }, 222));
+    expect([...long.name!]).toHaveLength(64);
+  });
+
+  it('APR-14 no name nor username gives nulls; no chat falls back to the person ID', () => {
+    expect(whoOf(ctx({ first_name: '   ' }, 222))).toEqual({ chat: '222', name: null, username: null });
+    expect(whoOf(ctx({ first_name: 'منى' }))).toEqual({ chat: '5', name: 'منى', username: null });
   });
 });
 

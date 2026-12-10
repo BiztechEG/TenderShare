@@ -304,3 +304,24 @@ now taken until 1 minute before the time (ADR-068); the engine's rule per kind (
 - 2026-12-09 [fix] Review batch 78 (5 accepted and fixed): the first time follows the save's own checks for a story alone, a story held at the post's end and the hour Cairo repeats (RV78-01, RV78-02); the board says "فاضل أقل من دقيقة" in the last minute, not "قفلت" (RV78-03); after midnight the first time is offered (RV78-04); the refused-time test checks the closing message (RV78-05). `run-checks` passes
 - 2026-12-09 [fix] Review batch 79 (2 accepted and fixed): the first time counts only the stories the form's save moves, so stories taken off or another platform's story no longer hold it back near the post's end (RV79-01); board tests for a story alone and for stories left after their posts went out, picking and saving 10:16 (RV79-02). `run-checks` passes
 - 2026-12-09 [approved] the supervisor, in the session; merged as pull request #79 (squash)
+
+## APR-14 · Who approved through the bot
+> status: review | priority: P2 | layer: core, ui | size: S | phase: 6 | depends: APR-02, APR-06
+
+`TELEGRAM_CHAT_IDS` takes several chats, and every chat in it gets the posts waiting for approval with the buttons
+(APR-02). A press is recorded with the source `bot` only, so the history says "من تليجرام" whoever pressed it. With
+more than one account the supervisor wants to know who did (S24).
+
+- [x] An approval, rejection or swap through the bot records who pressed it: the Telegram first and last name and the @username (when there is one) as they were at the press, and the chat ID
+- [x] The post's record in the history shows it beside "من تليجرام" (for example "من تليجرام (أحمد علي، @ahmed_x)"); a press recorded before this card still shows "من تليجرام" alone
+- [x] The name is the person's own text: it is escaped on the page and cut to a sane length; a press with no name shows the chat ID
+- [x] Board and restore-page actions and the scheduler's records do not change
+- [x] Tests for each rule, with `APR-14` in their names
+- The person's Telegram name, not a name set in `.env`: the supervisor, 2026-12-10 (ADR-072)
+- Assumption: a later rename on Telegram does not change the records already made; the chat ID stays the fixed key
+- Assumption: only the history shows the name; the bot's messages to the other chats and the board's waiting list do not change
+
+#### Log
+- 2026-12-10 [created] From the supervisor's request in the session (S24): with several accounts on the bot, the history says who approved
+- 2026-12-10 [start] Branch `APR-14-who-approved` (worktree `../TenderShare-APR-14`)
+- 2026-12-10 [done] A press on the bot (approve, reject, swap) keeps `who` (chat ID, Telegram name, @username, cut to 64 characters) in its event's detail; the history shows "من تليجرام (أحمد علي، @ahmed_x)" in the record and the decision column, the chat ID when there is no name, "من تليجرام" alone for older presses. The name is in brackets, not after a colon, because a swap line goes on with one. Files: `src/engine/telegram/bot.ts` (`whoOf`), `src/engine/posts/actions.ts`, `src/engine/posts/posts.ts`, `src/engine/board/history.ts`, ADR-072, `docs/architecture/overview.md`. Test: `npx vitest run test/approval-bot.test.ts test/history.test.ts` (`APR-14` tests); by hand, after the restart, approve a post from the bot and open its record in the history (`/history`)

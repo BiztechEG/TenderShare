@@ -33,6 +33,7 @@ Every requirement of TenderShare with a stable ID. Format: [conventions.md](conv
 | S21 | Conversation with the supervisor reviewing the program's first live days (2026-12-07 to 2026-12-09): the Wi-Fi down from about 08:00 to 11:30 on 2026-12-09 lost the admin's alerts and failed the archive post on LinkedIn and WhatsApp; the 09:00 and 10:00 posts approved late most days; the follow line through the company's Linktree page | 2026-12-09 |
 | S22 | The supervisor's message: approval is taken until a minute before the post's time, not 30 minutes, and a post can be given the first time after now | 2026-12-09 |
 | S23 | Conversation with the supervisor: the clicks on every tracked link, per design and per platform, as a report inside the program, not only the weekly Telegram message | 2026-12-09 |
+| S24 | Conversation with the supervisor: more than one account in `TELEGRAM_CHAT_IDS` takes the approval messages; the history must say which one approved, by the person's Telegram name | 2026-12-10 |
 
 ## SRC · Site data API
 
@@ -91,6 +92,7 @@ Every requirement of TenderShare with a stable ID. Format: [conventions.md](conv
 | APR-11 | An alert to the admin that Telegram did not take (the network down) is kept and sent once Telegram answers again, in order, saying when it happened; none is lost to a restart | feature | S21 | agreed |
 | APR-12 | 30 minutes before a post's time, the admin gets one reminder on Telegram listing the posts still waiting for approval that are due then; none when all are decided (approval closes 1 minute before, APR-13) | feature | S21 | agreed |
 | APR-13 | A post that waits for its time can be approved until 1 minute before it, not 30 (changes APR-03's 30 minutes); a new time can be any minute that leaves that minute, the first after now included; ADR-068 | change | S22 | agreed |
+| APR-14 | An approval, rejection or swap through the Telegram bot records who pressed it: the person's Telegram name and @username as they were at the press, and the chat ID; the history shows the name beside "من تليجرام" | feature | S24 | agreed |
 
 ## PUB · Publishing
 

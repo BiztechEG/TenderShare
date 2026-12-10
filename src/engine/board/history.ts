@@ -171,6 +171,21 @@ const STATE_CLASS: Record<TargetState, string> = {
 /** Why a target expired, as its last `expired` event says */
 const EXPIRED_NAMES: Record<string, string> = { approval: 'الموافقة فاتت', missed: 'فات ميعاده', limit: 'المنصة وصلت لحدها', ended: 'البوست خلص' };
 const FROM: Record<Source, string> = { board: 'من البورد', bot: 'من تليجرام', scheduler: '', idea: '', restore: 'من صفحة الاسترجاع' };
+/**
+ * Where a change came from, and who pressed it on the bot (APR-14): "من تليجرام (أحمد، @ahmed_x)"; the chat's ID when
+ * the press had no name. In brackets, as some lines go on with a colon after it. A change recorded before APR-14 has no
+ * `who` and says where only.
+ */
+function fromOf(e: PostEvent): string {
+  const where = FROM[e.source];
+  if (!where) return '';
+  const who = e.detail?.who as { chat?: unknown; name?: unknown; username?: unknown } | undefined;
+  if (!who || typeof who !== 'object') return ` ${where}`;
+  const name = typeof who.name === 'string' && who.name ? who.name : null;
+  const user = typeof who.username === 'string' && who.username ? `@${who.username}` : null;
+  const label = [name, user].filter(Boolean).join('، ') || (typeof who.chat === 'string' && who.chat ? `chat ${who.chat}` : '');
+  return label ? ` ${where} (${label})` : ` ${where}`;
+}
 const link = (url: unknown) => (typeof url === 'string' && /^https?:\/\//.test(url) ? ` <a href="${esc(url)}" target="_blank" rel="noreferrer">اللينك</a>` : '');
 type Named = { platform: Platform; format: Format };
 const feed = (platform: Platform): Named => ({ platform, format: 'feed' });
@@ -212,7 +227,7 @@ function decision(post: Post, events: PostEvent[]): string {
   let said: string | null = null;
   for (const e of events) {
     const at = clock(localOf(e.at).slice(11, 16));
-    const from = FROM[e.source] ? ` ${FROM[e.source]}` : '';
+    const from = fromOf(e);
     if (e.action === 'approved') said = `اتوافق عليه${from} · ${at}`;
     else if (
       e.action === 'back to prepared' ||
@@ -269,7 +284,7 @@ const BAD = ['failed', 'unknown', 'expired'];
 function describeEvent(e: PostEvent, targets: Named[], today: string): { html: string; cls: string } | null {
   const d = e.detail ?? {};
   const on = esc(names(targets));
-  const from = FROM[e.source] ? ` ${esc(FROM[e.source])}` : '';
+  const from = esc(fromOf(e));
   const time = (at: unknown) => (typeof at === 'string' ? esc(when(at, today)) : '');
   const list = (value: unknown) => (Array.isArray(value) ? value.filter((p): p is Platform => (PLATFORMS as readonly unknown[]).includes(p)) : []);
   const ids = (value: unknown) => (Array.isArray(value) ? esc(value.map((i: { id?: unknown }) => String(i?.id ?? '')).join('، ')) : '');

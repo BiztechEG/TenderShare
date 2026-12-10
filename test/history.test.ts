@@ -444,3 +444,42 @@ describe("EXT-01 a post's stories on the history page (ADR-051, ADR-052)", () =>
     expect(rowOf(html, post)).toContain('<td class="why decided">مستني الموافقة</td>');
   });
 });
+
+describe('APR-14 the history says who pressed on the bot', () => {
+  const lines = (html: string, id: number) => [...rowOf(html, id).matchAll(/<li class="[^"]*"><span class="at">([^<]*)<\/span>(.*?)<\/li>/g)].map((m) => `${m[1]} ${m[2]}`);
+  function three() {
+    let now = new Date('2026-12-01T09:00');
+    const posts = createPosts(postsDb(), { kinds: TEST_KINDS, now: () => now });
+    const make = (id: string) => posts.create(ready({ endsAt: '2026-12-31T23:59', items: [{ kind: 'tender', id }], targets: [{ platform: 'telegram', at: '2026-12-01T20:00' }] }));
+    const ahmed = { chat: '222', name: 'أحمد علي', username: 'ahmed_x' };
+    const approved = make('700');
+    const rejected = make('800');
+    const odd = make('900');
+    now = new Date('2026-12-01T10:00');
+    posts.replaceContent(approved, 1, { items: [{ kind: 'tender', id: '701' }] }, 'bot', 'item swapped', { who: ahmed });
+    posts.approve(approved, 2, 'bot', 'bot', ahmed);
+    posts.reject(rejected, 1, 'bot', { chat: '333', name: null, username: null });
+    posts.approve(odd, 1, 'bot', 'bot', { chat: '444', name: '<script>x</script>', username: null });
+    return { posts, approved, rejected, odd };
+  }
+
+  it('APR-14 the record and the decision show the Telegram name and @username beside "من تليجرام"', async () => {
+    const { posts, approved } = three();
+    const html = await boardOf(posts)('/history?from=2026-12-01&to=2026-12-01');
+    expect(rowOf(html, approved)).toContain('<td class="why decided">اتوافق عليه من تليجرام (أحمد علي، @ahmed_x) · 10:00 ص</td>');
+    expect(lines(html, approved).slice(1)).toEqual([
+      '10:00 ص اتبدّل من تليجرام (أحمد علي، @ahmed_x): 700 بـ 701',
+      '10:00 ص اتوافق عليه على تليجرام من تليجرام (أحمد علي، @ahmed_x)',
+    ]);
+  });
+
+  it('APR-14 a press with no name shows its chat; a name is escaped', async () => {
+    const { posts, rejected, odd } = three();
+    const html = await boardOf(posts)('/history?from=2026-12-01&to=2026-12-01');
+    expect(rowOf(html, rejected)).toContain('<td class="why decided">اترفض من تليجرام (chat 333) · 10:00 ص</td>');
+    expect(lines(html, rejected).at(-1)).toBe('10:00 ص اترفض على تليجرام من تليجرام (chat 333)');
+    expect(rowOf(html, odd)).toContain('<td class="why decided">اتوافق عليه من تليجرام (&lt;script&gt;x&lt;/script&gt;) · 10:00 ص</td>');
+    expect(lines(html, odd).at(-1)).toBe('10:00 ص اتوافق عليه على تليجرام من تليجرام (&lt;script&gt;x&lt;/script&gt;)');
+    expect(html).not.toContain('<script>x');
+  });
+});

@@ -22,6 +22,16 @@ export const STATE_NAMES: Record<TargetState, string> = {
 /** Who acted, as `events` records it */
 export type Source = 'board' | 'bot' | 'scheduler' | 'idea' | 'restore';
 
+/**
+ * The person who pressed a bot button (APR-14): their Telegram name and @username as they were at the press, and the
+ * chat it came from. Recorded as `who` in the event's detail.
+ */
+export interface Who {
+  chat: string;
+  name: string | null;
+  username: string | null;
+}
+
 /** What a post is built on: a kind and the idea's ID for it (for tenders, `tender` and the tender's ID) */
 export interface Item {
   kind: string;
@@ -579,7 +589,7 @@ export function createPosts(db: Db, options: PostsOptions) {
     return id;
   });
 
-  const approveTx = db.transaction((postId: number, revision: number, source: Source, by: string): { approval: Approval; expired: Expired[] } => {
+  const approveTx = db.transaction((postId: number, revision: number, source: Source, by: string, who?: Who): { approval: Approval; expired: Expired[] } => {
     const post = load(postId);
     sameRevision(post, revision);
     const waiting = post.targets.filter((t) => t.state === 'prepared');
@@ -618,7 +628,7 @@ export function createPosts(db: Db, options: PostsOptions) {
         continue;
       }
       db.prepare("UPDATE post_targets SET state = 'approved', approved_revision = ?, approved_by = ?, approved_at = ? WHERE id = ?").run(revision, by, stamp(), t.id);
-      event(postId, t.id, revision, source, 'approved', { by });
+      event(postId, t.id, revision, source, 'approved', { by, ...(who ? { who } : {}) });
       approval.approved.push(t);
     }
     return { approval, expired };
@@ -861,8 +871,8 @@ export function createPosts(db: Db, options: PostsOptions) {
      * Approves every `prepared` target of the post at this revision whose approval has not closed; one whose approval
      * has closed is expired in the same transaction, never approved (APR-03), and `onExpired` is told.
      */
-    approve(postId: number, revision: number, source: Source, by: string): Approval {
-      const { approval, expired } = approveTx(postId, revision, source, by);
+    approve(postId: number, revision: number, source: Source, by: string, who?: Who): Approval {
+      const { approval, expired } = approveTx(postId, revision, source, by, who);
       if (expired.length > 0) onExpired(expired);
       return approval;
     },
@@ -1160,14 +1170,15 @@ export function createPosts(db: Db, options: PostsOptions) {
      * Rejects every target of the post not published or publishing yet, and takes its missed (ADR-031), failed and
      * unknown ones off the board (PUB-06)
      */
-    reject: db.transaction((postId: number, revision: number, source: Source): void => {
+    reject: db.transaction((postId: number, revision: number, source: Source, who?: Who): void => {
       const post = load(postId);
       sameRevision(post, revision);
       const open = post.targets.filter((t) => OPEN.includes(t.state) || waitsForNewTime(t) || t.state === 'failed' || t.state === 'unknown');
       if (open.length === 0) throw new PostRefused(`البوست ${postId} مفيهوش حاجة لسه ينفع تترفض`);
       for (const t of open) {
         db.prepare("UPDATE post_targets SET state = 'rejected', last_error = NULL WHERE id = ?").run(t.id);
-        event(postId, t.id, revision, source, 'rejected', OPEN.includes(t.state) ? undefined : { was: t.state });
+        const detail = { ...(OPEN.includes(t.state) ? {} : { was: t.state }), ...(who ? { who } : {}) };
+        event(postId, t.id, revision, source, 'rejected', Object.keys(detail).length > 0 ? detail : undefined);
       }
     }),
 
