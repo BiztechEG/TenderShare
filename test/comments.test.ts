@@ -67,6 +67,10 @@ function fakeTelegram() {
       calls.push(`getChatMember ${chat} ${user}`);
       return { status: state.status };
     },
+    async deleteMessage(chat, messageId) {
+      calls.push(`deleteMessage ${chat} ${messageId}`);
+      return true;
+    },
   };
   return { api, state, calls };
 }
@@ -625,6 +629,26 @@ describe('ENG-01 sorting the comments', () => {
     const sorter = aiSorter(async (_i, input) => (inputs.push(input), 'other'), 'a test page');
     await sorter.sort({ comment: 'ك'.repeat(2000), post: 'ب'.repeat(1000) });
     expect(inputs[0]).toBe(`The post:\n${'ب'.repeat(600)}\n\nThe comment:\n${'ك'.repeat(1500)}`);
+  });
+});
+
+describe('ENG-03 the check hides what it sorts', () => {
+  it('ENG-03: a comment sorted spam or negative is deleted on Telegram and hidden on Facebook in the same check, and the admin told of each', async () => {
+    const w = world();
+    const { comments, meta, tg, alerts } = reader(w, { telegram: true, facebook: true, sorter: { sort: async ({ comment }) => (comment === 'كسب فلوس من البيت كلمني' ? 'spam' : 'negative') } });
+    fbListing(meta, 1);
+    meta.answer(`${FB_POST}/comments`, page([fbComment('c1', 'نصابين')]));
+    meta.answer('c1', { success: true });
+    const root = forward(42, 10);
+    comments.take(root);
+    comments.take(reply(11, root, { text: 'كسب فلوس من البيت كلمني' }));
+    await comments.check();
+    expect(tg.calls).toContain(`deleteMessage ${GROUP.id} 11`);
+    expect(meta.to('c1')).toHaveLength(1);
+    expect(alerts).toHaveLength(2);
+    expect(alerts[0]).toMatch(/^اتمسح تعليق سبام من جروب المناقشة على تليجرام/);
+    expect(alerts[1]).toMatch(/^اتخفى تعليق سلبي على فيسبوك/);
+    expect(rows(w.db).map((r) => r.text)).toEqual(['كسب فلوس من البيت كلمني', 'نصابين']);
   });
 });
 

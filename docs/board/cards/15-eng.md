@@ -58,16 +58,21 @@ The program reads the comments on its own posts and sorts them, so the next card
 - 2026-12-10 [approved] The supervisor, in the session: merge it and go on card after card; the live test waits on the discussion group and the Meta permissions
 
 ## ENG-03 · Hide negative comments and spam
-> status: todo | priority: P2 | layer: core | size: S | phase: 6 | depends: ENG-01
+> status: done | priority: P2 | layer: core | size: S | phase: 6 | depends: ENG-01
 
-- [ ] A comment sorted negative or spam is hidden on Facebook and Instagram, deleted on Telegram (it cannot hide), its text kept in the program
-- [ ] The admin is told on Telegram with the comment's text and where it was
-- [ ] Tests for each rule, with `ENG-03` in their names
+- [x] A comment sorted negative or spam is hidden on Facebook and Instagram, deleted on Telegram (it cannot hide), its text kept in the program
+- [x] The admin is told on Telegram with the comment's text and where it was
+- [x] Tests for each rule, with `ENG-03` in their names
 - Assumption: a comment the AI is not sure about is left as it is and sent to the admin, not hidden
 
 #### Log
 - 2026-12-10 [created] From the supervisor's request in the session (S25)
 - 2026-12-10 [decision] ADR-074: AI replies from the tender's data to questions and thanks, negative comments hidden, LinkedIn through the browser, polling
+- 2026-12-10 [start] Branch `ENG-03-hide-comments` (worktree `../TenderShare-ENG-03`)
+- 2026-12-10 [decision] ADR-080: negative and spam comments of any age read hidden right after the sort with no approval (Facebook `is_hidden`, Instagram `hide`, Telegram deleted), the text kept, one alert each; not reached waits, refused fails, a lost answer tried 3 times; the kill switch and platform switches hold them
+- 2026-12-10 [done] A comment sorted negative or spam is hidden in the same comments' check, once (`comment_hides`, unique by comment, a restart included), 20 a check, oldest first: Facebook `POST /{comment}` `is_hidden=true`, Instagram `hide=true`, Telegram deleted by the bot in the discussion group; its text stays in `comments` and the admin chats get the sort, platform, post and link, author, time and text (1000 characters). Not reached waits with no try counted (the platform skipped for that check, logged once); refused is `failed` and the admin told to hide it by hand; a lost answer is tried again, `failed` and told after 3; Telegram's "not found" is `gone` (or hidden after a lost answer). The kill switch, the platform switches and the stop hold it; a platform with no settings waits. The assumption holds: an unsorted comment is not hidden, ENG-02 sends it to the admin. The calls' failure sorting moved from `replies.ts` to the shared `calls.ts`. Files: `src/engine/comments/hides.ts`, `calls.ts` (new), `comments.ts`, `replies.ts`, `telegram.ts`, `src/engine/db/steps.ts` (step 9), `.env.example`, README, ADR-080, overview; tests `hides` (new), `comments`, `database` ("ENG-03"). Test: `npm test`; live, with the bot's "Delete messages" right in the discussion group and the page token with `pages_manage_engagement` and `instagram_manage_comments`, a spam comment on a new post is hidden (deleted on Telegram) within 5 minutes and the admin chats get it with its text
+- 2026-12-10 [fix] RV96-01: only Telegram's "message to delete not found" makes a comment `gone`, a "chat not found" is a refusal told to the admin; RV96-02: a platform turned off, not set up or not reached no longer holds the other platforms' comments behind the 20 a check (`src/engine/comments/calls.ts`, `hides.ts`, `test/hides.test.ts`)
+- 2026-12-10 [approved] The supervisor, in the session: merge and go on card after card; the live test waits on the bot's delete right in the discussion group and the Meta permissions
 
 ## ENG-04 · LinkedIn comments through the browser
 > status: todo | priority: P3 | layer: core | size: M | phase: 6 | depends: ENG-02, ENG-03, PUB-04

@@ -4,6 +4,7 @@ import type { Logger } from '../logger.ts';
 import { PLATFORM_NAMES, type Platform } from '../platforms.ts';
 import type { Posts } from '../posts/posts.ts';
 import { createGraph, type GraphOptions } from '../publish/graph.ts';
+import { createHides } from './hides.ts';
 import { instagramAccount, readFacebook, readInstagram } from './meta.ts';
 import { type CommentSorter, SortUnavailable } from './sort.ts';
 import { createCommentStore, NotSetUp } from './store.ts';
@@ -15,9 +16,9 @@ export interface CommentsOptions {
   log: Logger;
   /** Tells the admin, in the log and the bot's chats */
   alert: (text: string) => void;
-  /** The channel's comments, from its discussion group through the approval bot (grammY's `Api`) */
+  /** The channel's comments, from its discussion group through the approval bot (grammY's `Api`), which deletes the negative ones */
   telegram?: { api: TelegramChats; channel: string; adminIds: readonly string[] } | undefined;
-  /** The page's comments, with its token (ADR-034) */
+  /** The page's comments, with its token (ADR-034): read, and hidden when negative */
   facebook?: (GraphOptions & { pageId: string }) | undefined;
   /** The account's comments, with the page's token (ADR-006) */
   instagram?: (GraphOptions & { accountId: string }) | undefined;
@@ -41,7 +42,8 @@ export type Comments = ReturnType<typeof createComments>;
 /**
  * Reads the comments on the program's posts and sorts them (ENG-01, ADR-078): Telegram's come through the bot as they
  * are written; Facebook's and Instagram's are read at each check. Each is kept once by its platform's ID, then sorted
- * by the AI. A platform that is not set up is told once, until it reads again; the others go on.
+ * by the AI. A platform that is not set up is told once, until it reads again; the others go on. The negative ones and
+ * spam are then hidden (ENG-03, ADR-080).
  */
 export function createComments(options: CommentsOptions) {
   const { db, posts, log, alert, sorter, days = COMMENT_DAYS, now = () => new Date() } = options;
@@ -64,6 +66,7 @@ export function createComments(options: CommentsOptions) {
     });
   const facebook = options.facebook && { graph: createGraph(options.facebook, PLATFORM_NAMES.facebook), pageId: options.facebook.pageId };
   const instagram = options.instagram && { graph: createGraph(options.instagram, PLATFORM_NAMES.instagram), accountId: options.instagram.accountId };
+  const hides = createHides({ db, posts, log, alert, telegram: options.telegram?.api, facebook: facebook?.graph, instagram: instagram?.graph, now });
   let account: { id: string; username: string } | null = null;
   // Set by the program's stop: a check going on ends after the call it is in.
   let stopped = false;
@@ -137,7 +140,7 @@ export function createComments(options: CommentsOptions) {
     take(message: Message): boolean {
       return telegram ? telegram.take(message) : false;
     },
-    /** Reads each platform set up, then sorts what is waiting; every few minutes (COMMENTS_EVERY_MINUTES) */
+    /** Reads each platform set up, sorts what is waiting, then hides the negative ones; every few minutes (COMMENTS_EVERY_MINUTES) */
     async check(): Promise<void> {
       const { since, list } = published();
       if (telegram && !stopped) {
@@ -154,10 +157,12 @@ export function createComments(options: CommentsOptions) {
         });
       }
       await sortWaiting();
+      if (!stopped) await hides.check();
     },
     /** No more calls to the platforms or the AI: a check going on ends after the call it is in */
     stop(): void {
       stopped = true;
+      hides.stop();
     },
   };
 }
