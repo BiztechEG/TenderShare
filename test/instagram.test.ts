@@ -391,3 +391,53 @@ describe('CNT-14 the alt text on Instagram (ADR-053)', () => {
     expect(container.has('alt_text')).toBe(false);
   });
 });
+
+describe('APR-15 deleting an Instagram post (ADR-082)', () => {
+  /** A fetch that answers Meta by the end of each address; any other address is a failed test */
+  function answers(by: Record<string, { status: number; body: unknown }>) {
+    const sent: { url: string; init: RequestInit }[] = [];
+    const fake = (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = String(input);
+      sent.push({ url, init: init ?? {} });
+      const key = Object.keys(by).find((k) => url.endsWith(k));
+      if (!key) throw new Error(`unexpected request ${url}`);
+      const answer = by[key]!;
+      return new Response(typeof answer.body === 'string' ? answer.body : JSON.stringify(answer.body), { status: answer.status });
+    }) as typeof fetch;
+    return { sent, fetch: fake };
+  }
+  const DELETED = { status: 200, body: { success: true } };
+  const LATEST = { status: 200, body: { data: [{ id: '17990001', permalink: 'https://www.instagram.com/p/OLD/' }, { id: '17990002', permalink: 'https://www.instagram.com/p/ABC123/' }] } };
+
+  it('deletes a post by the media ID in the link its publish gave when Meta gave no permalink', async () => {
+    const { sent, fetch } = answers({ '/17999999': DELETED });
+    expect(await publisher(fetch).remove!({ link: 'https://www.instagram.com/?media=17999999', format: 'feed' })).toBe(true);
+    expect(sent.map((s) => `${s.init.method} ${s.url}`)).toEqual(['DELETE https://graph.facebook.com/v26.0/17999999']);
+    expect(sent[0]!.init.headers).toEqual({ Authorization: `Bearer ${TOKEN}` });
+  });
+
+  it("finds a post's ID by its permalink among the account's latest posts, and a story's among its stories", async () => {
+    const post = answers({ '/media?fields=id,permalink&limit=50': LATEST, '/17990002': DELETED });
+    expect(await publisher(post.fetch).remove!({ link: 'https://www.instagram.com/p/ABC123/', format: 'feed' })).toBe(true);
+    expect(post.sent.map((s) => `${s.init.method} ${s.url}`)).toEqual([
+      `GET https://graph.facebook.com/v26.0/${ACCOUNT}/media?fields=id,permalink&limit=50`,
+      'DELETE https://graph.facebook.com/v26.0/17990002',
+    ]);
+    const story = answers({ '/stories?fields=id,permalink&limit=50': { status: 200, body: { data: [{ id: '17990003', permalink: 'https://www.instagram.com/stories/tenderegypt/17990003/' }] } }, '/17990003': DELETED });
+    expect(await publisher(story.fetch).remove!({ link: 'https://www.instagram.com/stories/tenderegypt/17990003/', format: 'story' })).toBe(true);
+    expect(story.sent.map((s) => s.url)).toEqual([`https://graph.facebook.com/v26.0/${ACCOUNT}/stories?fields=id,permalink&limit=50`, 'https://graph.facebook.com/v26.0/17990003']);
+  });
+
+  it('leaves a post not among the latest to the admin to delete by hand', async () => {
+    const { sent, fetch } = answers({ '/media?fields=id,permalink&limit=50': LATEST });
+    expect(await publisher(fetch).remove!({ link: 'https://www.instagram.com/p/GONE/', format: 'feed' })).toBe(false);
+    expect(sent).toHaveLength(1);
+  });
+
+  it('says in Arabic why Meta refused the lookup or the delete, never naming the token', async () => {
+    const lookup = answers({ '/media?fields=id,permalink&limit=50': { status: 400, body: { error: { message: `(#10) Application does not have permission ${TOKEN}`, code: 10 } } } });
+    expect((await failure(publisher(lookup.fetch).remove!({ link: 'https://www.instagram.com/p/ABC123/', format: 'feed' }))).message).toBe('إنستجرام رفض: (#10) Application does not have permission <token>');
+    const remove = answers({ '/17999999': { status: 400, body: { error: { message: '(#200) Permissions error', code: 200 } } } });
+    expect((await failure(publisher(remove.fetch).remove!({ link: 'https://www.instagram.com/?media=17999999', format: 'feed' }))).message).toBe('إنستجرام رفض: (#200) Permissions error');
+  });
+});

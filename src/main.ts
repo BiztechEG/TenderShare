@@ -136,6 +136,15 @@ try {
     },
     telegram: config.telegram ?? undefined,
     killSwitch: config.killSwitch,
+    // APPROVAL=off (APR-15, ADR-073): a post with a full AI image still waits for the admin (ADR-077). The day posts are
+    // made with the program's actions, before its first run; a post asked about before then waits too.
+    approval: {
+      on: config.approval,
+      holds: (post) => {
+        if (!dayPosts) throw new Error('the day posts are not ready yet');
+        return dayPosts.holds(post);
+      },
+    },
     // How many a platform may post on one Cairo day, the archive post included (PUB-04, ADR-039).
     dailyLimits: config.dailyLimits,
     backup: config.backup,
@@ -188,6 +197,10 @@ try {
 }
 
 log.info(`TenderShare ${version} started; board on http://${BOARD_HOST}:${config.boardPort}; site API ${config.siteApiUrl}`);
+
+// Which approval the posts take is said at every start (APR-15).
+if (config.approval) log.info("Posts wait for the admin's approval (APPROVAL=on)");
+else log.warn('Posts are approved by the program itself and go out at their time; the admin gets each once out, with a delete button (APPROVAL=off)');
 
 if (!config.telegram) log.warn('TELEGRAM_BOT_TOKEN is not set: the approval bot is off and alerts go to the log only');
 else if (config.telegram.chatIds.length === 0) {

@@ -15,6 +15,7 @@ describe('ENV-01 settings', () => {
       backup: { dir: path.join(root, 'data', 'backups'), keep: 14 },
       boardPort: 4300,
       killSwitch: false,
+      approval: true,
       entityNameMode: 'real',
       postDesign: 'rotate',
       imageMode: 'scene',
@@ -414,6 +415,26 @@ describe('ENG-01 comment settings', () => {
     // The captions' cap of 0 leaves the sorting on.
     expect(loadConfig({ ...valid, OPENAI_API_KEY: KEY, OPENAI_CAPTIONS_PER_DAY: '0' }, root).comments.sort).not.toBeNull();
     expect(() => loadConfig({ ...valid, OPENAI_COMMENT_MODEL: 'gpt 6' }, root)).toThrow('OPENAI_COMMENT_MODEL must be a model name like gpt-6.1-terra, got "gpt 6"');
+  });
+});
+
+describe('APR-15 approval setting', () => {
+  // Made up for the test: the shape of a BotFather token, not a real one.
+  const TOKEN = `123456789:${'A'.repeat(35)}`;
+
+  it('APR-15: posts wait for approval by default; APPROVAL=off approves them by itself; any other value is refused', () => {
+    const bot = { TELEGRAM_BOT_TOKEN: TOKEN, TELEGRAM_CHAT_IDS: '111222333' };
+    expect(loadConfig(valid, root).approval).toBe(true);
+    expect(loadConfig({ ...valid, APPROVAL: 'on' }, root).approval).toBe(true);
+    expect(loadConfig({ ...valid, ...bot, APPROVAL: 'off' }, root).approval).toBe(false);
+    expect(() => loadConfig({ ...valid, APPROVAL: 'Off' }, root)).toThrow('APPROVAL must be "on" or "off", got "Off"');
+  });
+
+  it('APR-15: APPROVAL=off needs the bot and a chat, so each post that goes out by itself reaches the admin with its delete button', () => {
+    const needs = 'APPROVAL=off needs TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_IDS';
+    expect(() => loadConfig({ ...valid, APPROVAL: 'off' }, root)).toThrow(needs);
+    expect(() => loadConfig({ ...valid, APPROVAL: 'off', TELEGRAM_BOT_TOKEN: TOKEN }, root)).toThrow(needs);
+    expect(() => loadConfig({ ...valid, APPROVAL: 'off', TELEGRAM_CHAT_IDS: '111222333' }, root)).toThrow(needs);
   });
 });
 

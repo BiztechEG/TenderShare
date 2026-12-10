@@ -103,6 +103,7 @@
 | 95 | ENG-02 (PR #89, commit `55c8f4f`), the diff given in a file | Codex (`gpt-6-luna`, `~/.codex`) | triaged: 1 accepted and fixed, 1 rejected (its test added) |
 | 96 | ENG-03 (PR #90, commit `d495d52`), the diff given in a file | Codex (`gpt-6-luna`, `~/.codex`) | triaged: 2 accepted and fixed |
 | 97 | ENG-05 (PR #91, commit `33d9c11`), the diff given in a file | Codex (`gpt-6-luna`, `~/.codex`) | triaged: 2 accepted and fixed |
+| 98 | APR-15 (PR #92, commit `91c2ea1`), the diff given in a file | Codex (`gpt-6-luna`, `~/.codex`) | triaged: 1 accepted and fixed |
 
 <!-- One section per batch:
 
@@ -1070,3 +1071,9 @@ Batch 92 reviewed nothing: Git refused the repository (`dubious ownership`), so 
 |---|---|---|
 | RV97-01 | accepted and fixed | True: Meta's Conversation reference (v27.0, checked 2026-12-10) lists `id`, `is_owner`, `messages`, `participants` and `updated_time`, no `link`; asking for it may make Meta refuse the whole Messenger listing. The listing no longer asks for it, and every message's link is the page's Business Suite inbox. A failing test first: the Messenger listing's fields have no `link` and the kept link is the inbox (RV97-01). ADR-081, README and the overview say so |
 | RV97-02 | accepted and fixed | True: the reference asks for `pages_messaging` and `pages_manage_metadata` (and `instagram_basic` with `instagram_manage_messages` for Instagram), by someone with the page's messaging task. ADR-081, README, `.env.example`, the overview and the card's Needs line now name them all; `NEXT.md` is rewritten at the hand-off. No code change: a refusal is told once whichever permission is missing |
+
+## Batch 98: APR-15, approval can be turned off
+
+| Finding | Verdict | Notes |
+|---|---|---|
+| RV98-01 | accepted and fixed | True that ADR-082 and the README said a warning while `src/config.ts` refuses the start. The refusal stays, as the safer rule: with approval off a post must reach the admin with its delete button, and `.env.example` already says off needs the bot. ADR-082 (written in this card, not merged yet) and the README now say the start is refused; the program's own warning stays for a caller that skips the settings. No code change; the refusal's test is `test/config.test.ts` "APR-15: APPROVAL=off needs the bot and a chat" |

@@ -35,6 +35,8 @@ export interface BoardOptions {
   imageDir?: string;
   /** The idea's own read-only pages (ADR-071), linked in the header after the history */
   pages?: readonly BoardPage[];
+  /** APPROVAL=off (APR-15): a waiting post says why the program did not approve it, an approved one that it did */
+  selfApproving?: boolean;
 }
 
 /** A read-only page the idea adds to the board (ADR-071), such as its clicks report */
@@ -68,7 +70,7 @@ const FAVICON =
  * site's page cannot send to it.
  */
 export function buildBoardServer(options: BoardOptions): FastifyInstance {
-  const { version, posts, actions = {}, log, restoreItems = [], searchLabel, setUp, imageDir, pages = [] } = options;
+  const { version, posts, actions = {}, log, restoreItems = [], searchLabel, setUp, imageDir, pages = [], selfApproving = false } = options;
   const app = Fastify({ logger: false });
 
   app.addHook('onRequest', async (request, reply) => {
@@ -108,6 +110,7 @@ export function buildBoardServer(options: BoardOptions): FastifyInstance {
     now: posts.now,
     canUpload: imageDir !== undefined,
     imageWarning: (post) => (onInstagram(post) ? instagramWarning(imageFileInfo(post.image)) : null),
+    ...(selfApproving ? { heldReason: posts.heldReason } : {}),
   };
   const html = (reply: FastifyReply, text: string) => reply.type('text/html; charset=utf-8').header('cache-control', 'no-store').send(text);
   // An image over the limit is refused by its size before it is read, with the reason on the board (APR-08).

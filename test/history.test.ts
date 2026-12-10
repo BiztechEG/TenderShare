@@ -483,3 +483,60 @@ describe('APR-14 the history says who pressed on the bot', () => {
     expect(html).not.toContain('<script>x');
   });
 });
+
+describe('APR-15 the history with APPROVAL=off (ADR-082)', () => {
+  const lines = (html: string, id: number) => [...rowOf(html, id).matchAll(/<li class="[^"]*"><span class="at">([^<]*)<\/span>(.*?)<\/li>/g)].map((m) => `${m[1]} ${m[2]}`);
+  const platformsOf = (html: string, id: number) => [...rowOf(html, id).matchAll(/<div class="p">(.*?)<\/div>/g)].map((m) => m[1]!);
+  function day() {
+    let now = new Date('2026-12-01T09:00');
+    const at = (t: string) => (now = new Date(t));
+    const posts = createPosts(postsDb(), { kinds: TEST_KINDS, now: () => now });
+    const make = (id: string, targets: { platform: 'telegram' | 'facebook'; at: string }[]) =>
+      posts.create(ready({ endsAt: '2026-12-31T23:59', items: [{ kind: 'tender', id }], targets }));
+    return { posts, at, make };
+  }
+
+  it('APR-15 the program\'s own approval says so, and a published post deleted from the bot says it is gone, with no link on its platform', async () => {
+    const { posts, at, make } = day();
+    const id = make('700', [{ platform: 'telegram', at: '2026-12-01T20:00' }, { platform: 'facebook', at: '2026-12-01T20:00' }]);
+    at('2026-12-01T10:00');
+    expect(posts.selfApprove().approved.map((p) => p.id)).toEqual([id]);
+    at('2026-12-01T20:00');
+    for (const t of posts.get(id)!.targets) {
+      posts.claim(t.id);
+      posts.settle(t.id, { state: 'published', link: `https://x.test/${t.platform}` });
+    }
+    at('2026-12-01T20:30');
+    const telegram = posts.get(id)!.targets.find((t) => t.platform === 'telegram')!;
+    expect(posts.markDeleted(telegram.id, 'bot', { chat: '222', name: 'أحمد علي', username: null })).toBe(true);
+
+    const html = await boardOf(posts)('/history?from=2026-12-01&to=2026-12-01');
+    expect(rowOf(html, id)).toContain('<td class="why decided">اتوافق عليه لوحده · 10:00 ص</td>');
+    expect(lines(html, id)).toContain('10:00 ص اتوافق عليه لوحده على تليجرام وفيسبوك (APPROVAL=off)');
+    expect(lines(html, id).at(-1)).toBe('8:30 م اتمسح من تليجرام من تليجرام (أحمد علي)');
+    const [onTelegram, onFacebook] = platformsOf(html, id);
+    expect(onTelegram).toContain('اتمسح');
+    expect(onTelegram).not.toContain('<a ');
+    expect(onFacebook).toContain('<a href="https://x.test/facebook"');
+  });
+
+  it('APR-15 a post the program held says why, escaped; an approval taken back when approval is on again waits for the admin', async () => {
+    const { posts, at, make } = day();
+    const held = make('800', [{ platform: 'telegram', at: '2026-12-01T20:00' }]);
+    const back = make('900', [{ platform: 'facebook', at: '2026-12-01T21:00' }]);
+    at('2026-12-01T10:00');
+    posts.selfApprove((post) => (post.id === held ? 'الصورة <b>كلها</b> AI' : null));
+    at('2026-12-01T11:00');
+    expect(posts.takeBackSelfApprovals().map((t) => t.id)).toEqual([posts.get(back)!.targets[0]!.id]);
+
+    const html = await boardOf(posts)('/history?from=2026-12-01&to=2026-12-01');
+    expect(lines(html, held).at(-1)).toBe('10:00 ص ماتوافقش عليه لوحده ومستني موافقة الأدمن: الصورة &lt;b&gt;كلها&lt;/b&gt; AI');
+    expect(html).not.toContain('<b>كلها');
+    expect(lines(html, back).slice(-2)).toEqual([
+      '10:00 ص اتوافق عليه لوحده على فيسبوك (APPROVAL=off)',
+      '11:00 ص الموافقة اللي البرنامج عملها لوحده على فيسبوك اتشالت (APPROVAL=on): يستنى موافقة الأدمن',
+    ]);
+    // The decision no longer says it was approved.
+    expect(rowOf(html, back)).not.toContain('اتوافق عليه لوحده ·');
+  });
+});

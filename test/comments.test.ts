@@ -680,3 +680,19 @@ describe('ENG-01 the posts read', () => {
     expect(meta.calls).toEqual([]);
   });
 });
+
+describe('APR-15 a post deleted from the bot has no comments to read (ADR-082)', () => {
+  it('APR-15: its comments are not read on the platform it was deleted from; the others still are', async () => {
+    const w = world();
+    expect(w.posts.markDeleted(w.target('facebook').id, 'bot')).toBe(true);
+    const { comments, meta } = reader(w, { facebook: true, instagram: true });
+    fbListing(meta, 1);
+    meta.answer(`${FB_POST}/comments`, page([fbComment('c1', 'تمام')]));
+    igListing(meta, 1);
+    meta.answer(`${MEDIA}/comments`, page([igComment('i1', 'كويس')]));
+    await comments.check();
+    expect(meta.to(`${FB_POST}/comments`)).toEqual([]);
+    expect(meta.to(`${MEDIA}/comments`)).toHaveLength(1);
+    expect(rows(w.db).map((r) => `${r.platform} ${r.comment_id}`)).toEqual(['instagram i1']);
+  });
+});

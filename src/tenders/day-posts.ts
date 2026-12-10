@@ -81,7 +81,15 @@ export interface DayPosts {
   actions: IdeaActions;
   /** The digest's: its line on the board and the bot; it has no image and no swap (ADR-032) */
   digestActions: IdeaActions;
+  /**
+   * With APPROVAL=off (APR-15, ADR-077): why the post still waits for the admin, an image the AI made whole
+   * (`IMAGE_MODE=full`), its text and numbers read by no check; null for any other post
+   */
+  holds(post: Post): string | null;
 }
+
+/** Why a post with a full AI image is not approved by the program itself (APR-15, ADR-077) */
+export const FULL_IMAGE_HOLD = 'الصورة كلها معمولة بالـ AI (IMAGE_MODE=full): راجع الكلام والأرقام اللي عليها ووافق';
 
 /** The job that makes the day's posts if they are not made yet: after the fetch, and again while a failure lasts */
 export const DAY_POSTS_JOB = 'day-posts';
@@ -496,6 +504,7 @@ export function createDayPosts(options: DayPostsOptions): DayPosts {
   };
 
   return {
+    holds: (post) => ((renderedAs.get(post.image) as { image_mode: ImageMode | null } | undefined)?.image_mode === 'full' ? FULL_IMAGE_HOLD : null),
     prepare() {
       // The start, the fetch and the retry job may ask at once: one run, the others get its answer.
       preparing ??= inTurn(prepareDay).finally(() => {

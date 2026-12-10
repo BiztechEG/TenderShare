@@ -14,7 +14,7 @@ import { actionsByKind } from '../src/tenders/archive-post.ts';
 import type { Platform } from '../src/engine/platforms.ts';
 import { AI_CAPTION_NOTE, type AiCaptions, CAPTION_FALLBACK_NOTES, createAiCaptions, OPENING_CHECK_NOTES, programCaptions, type TextApi, TextApiError } from '../src/tenders/content/ai-captions.ts';
 import { buildAltText, buildCaption, buildDigestCaption, captionFor, followLine, TEASER_CTA, trackedUrl } from '../src/tenders/content/caption.ts';
-import { createDayPosts, DIGEST_KIND, FALLBACK_NOTES, MODE_NOTES } from '../src/tenders/day-posts.ts';
+import { createDayPosts, DIGEST_KIND, FALLBACK_NOTES, FULL_IMAGE_HOLD, MODE_NOTES } from '../src/tenders/day-posts.ts';
 import { TENDERS_SCHEMA } from '../src/tenders/db/steps.ts';
 import { TENDER_KINDS } from '../src/tenders/kinds.ts';
 import { feedHtml, RenderError, type Renderer, STORY_SIZE, storyHtml } from '../src/tenders/render/feed.ts';
@@ -1508,6 +1508,18 @@ describe('CNT-17 the caption mode in the day posts (ADR-059, ADR-062)', () => {
     expect(posts.get(second!.id)!.captions.telegram).toBe(expected(FIVE[3]!, 'telegram', aiLines(104)));
   });
 
+  it('APR-15: with APPROVAL=off a caption the AI wrote does not hold its post: it goes out on its checks, the note stays a warning (ADR-059, ADR-082)', async () => {
+    const { api } = fakeText();
+    const { day, posts } = setup({ captionMode: 'ai', captioned: captionedBy(api) });
+    await day.prepare();
+    const all = posts.list();
+    expect(all).toHaveLength(3);
+    for (const post of all) {
+      expect(day.actions.describe!(post).endsWith(` · ${AI_CAPTION_NOTE}`)).toBe(true);
+      expect(day.holds(post)).toBeNull();
+    }
+  });
+
   it('CNT-17 template: never asks, the captions are the template\'s and the board says nothing of the caption', async () => {
     const { api, asked } = fakeText();
     const { day, posts } = setup({ captionMode: 'template', captioned: captionedBy(api) });
@@ -1655,5 +1667,23 @@ describe('CNT-17 the caption mode in the day posts (ADR-059, ADR-062)', () => {
     expect(swapped.captions.whatsapp).toBe(expected(t, 'whatsapp', null, follow));
     expect(swapped.captions.telegram).toBe(expected(t, 'telegram', null, follow));
     expect(day.actions.describe!(swapped).endsWith(` · ✍️ ${CAPTION_FALLBACK_NOTES.long}`)).toBe(true);
+  });
+});
+
+describe('APR-15 a post the program does not approve by itself (ADR-077, ADR-082)', () => {
+  const generatedBy = (api: ImageApi, perDay = 10) => (db: Db, dataDir: string, log: Logger, now: () => Date) => createGeneratedImages({ db, dataDir, log, api, perDay, now });
+
+  it('APR-15: a post whose whole image the AI made waits for the admin, with why; a design over the cap, or any other post, does not', async () => {
+    const full = setup({ generated: generatedBy(fakeApi().api, 1), imageMode: 'full' });
+    await full.day.prepare();
+    const [made, capped] = full.posts.list();
+    expect(full.day.holds(made!)).toBe(FULL_IMAGE_HOLD);
+    expect(full.day.holds(capped!)).toBeNull();
+    // An image the day posts did not render (one the admin uploaded) is the admin's own.
+    expect(full.day.holds({ ...made!, image: 'own/1.png' })).toBeNull();
+
+    const template = setup({ generated: generatedBy(fakeApi().api), imageMode: 'template' });
+    await template.day.prepare();
+    expect(template.posts.list().map((p) => template.day.holds(p))).toEqual([null, null, null]);
   });
 });

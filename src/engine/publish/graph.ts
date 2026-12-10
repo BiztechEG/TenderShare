@@ -85,6 +85,15 @@ export function createGraph({ token, version, fetch: send = fetch }: GraphOption
     failed(answer: GraphAnswer): Error {
       return new Error(`${name} رد بخطأ ${answer.status}، ويمكن يكون اتنشر: ${answer.text.slice(0, 200)}`);
     },
+    /** A failed answer to a request that publishes nothing (a read, a delete): Meta's refusal, or the error as it came */
+    error(answer: GraphAnswer): Error {
+      return this.refused(answer) ?? new Error(`${name} رد بخطأ ${answer.status}: ${answer.text.slice(0, 200)}`);
+    },
+    /** Deletes one published object (APR-15, ADR-082); throws, in Arabic, when Meta refused or did not answer */
+    async remove(id: string): Promise<void> {
+      const answer = await this.request(id, 'DELETE');
+      if (!answer.ok || answer.body?.success === false) throw this.error(answer);
+    },
   };
 }
 

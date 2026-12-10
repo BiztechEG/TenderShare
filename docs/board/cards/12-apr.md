@@ -329,22 +329,22 @@ more than one account the supervisor wants to know who did (S24).
 - 2026-12-10 [approved] The supervisor approved the merge of PR #87 in the session (review batch 91: no findings)
 
 ## APR-15 · Approval can be turned off
-> status: todo | priority: P2 | layer: core, ui, docs | size: M | phase: 6 | depends: APR-03, APR-04
+> status: done | priority: P2 | layer: core, ui, docs | size: M | phase: 6 | depends: APR-03, APR-04
 
 Approval before publishing (APR-03) was meant to hold until the program is stable. The supervisor wants a setting that
 turns it off: then posts go out by themselves, and the admin fixes a problem
 afterwards (S25).
 
-- [ ] `APPROVAL` in `.env` (`on` by default, `off`), in `src/config.ts`, `.env.example` and its test; the start log says which
-- [ ] With it off, a prepared post is approved by itself (source `scheduler`, recorded in the history as "اتوافق عليه لوحده") and published at its time; the board and the bot still allow an edit, a swap or a rejection before its time
-- [ ] With it off, the admin gets each post on Telegram as it is published (its links per platform) with a "امسح" button that asks first, then deletes it from every platform where it can, and says which ones it could not (with the link to delete by hand)
-- [ ] The kill switch (APR-04) still stops everything; turning `APPROVAL` back on brings back APR-03 for the posts not yet published
-- [ ] With it off, AI-written captions go out on their checks only (ADR-059's admin review no longer holds); a post failing a check waits for approval as today
-- [ ] With it off, a post whose image was made in `IMAGE_MODE=full` still waits for approval; `scene` and `template` images go by themselves (ADR-077)
-- [ ] `CLAUDE.md`, the README and `docs/architecture/overview.md` say how approval works with the setting
-- [ ] Tests for each rule, with `APR-15` in their names
+- [x] `APPROVAL` in `.env` (`on` by default, `off`), in `src/config.ts`, `.env.example` and its test; the start log says which
+- [x] With it off, a prepared post is approved by itself (source `scheduler`, recorded in the history as "اتوافق عليه لوحده") and published at its time; the board and the bot still allow an edit, a swap or a rejection before its time
+- [x] With it off, the admin gets each post on Telegram as it is published (its links per platform) with a "امسح" button that asks first, then deletes it from every platform where it can, and says which ones it could not (with the link to delete by hand)
+- [x] The kill switch (APR-04) still stops everything; turning `APPROVAL` back on brings back APR-03 for the posts not yet published
+- [x] With it off, AI-written captions go out on their checks only (ADR-059's admin review no longer holds); a post failing a check waits for approval as today
+- [x] With it off, a post whose image was made in `IMAGE_MODE=full` still waits for approval; `scene` and `template` images go by themselves (ADR-077)
+- [x] `CLAUDE.md`, the README and `docs/architecture/overview.md` say how approval works with the setting
+- [x] Tests for each rule, with `APR-15` in their names
 - Decision: approval can be turned off by a setting; the supervisor, 2026-12-10 (ADR-073)
-- Assumption: Instagram's API may not delete a published post: the button then gives its link to delete by hand (checked in the card)
+- Assumption: Instagram's API may not delete a published post: the button then gives its link to delete by hand (checked in the card). Checked: it deletes a post or story with `instagram_manage_contents` (ADR-082)
 - Decision: the ENG replies have their own setting, `REPLY_APPROVAL` (ENG-02); `APPROVAL` is for the posts only; the supervisor, 2026-12-10 (ADR-075)
 
 #### Log
@@ -352,3 +352,9 @@ afterwards (S25).
 - 2026-12-10 [decision] ADR-073: `APPROVAL` in `.env`, on by default; off publishes posts and replies by themselves, the admin gets each with a delete button
 - 2026-12-10 [decision] ADR-075: `APPROVAL` is for the posts only; the replies have `REPLY_APPROVAL` (ENG-02)
 - 2026-12-10 [decision] ADR-077: with `APPROVAL` off, a post with a full AI image still waits for approval (RV93-02)
+- 2026-12-11 [start] Branch `APR-15-approval-off` (worktree `../TenderShare-APR-15`)
+- 2026-12-11 [decision] ADR-082: the program approves by itself through the approval rules as `scheduler`, except what the idea holds (a full AI image) or a rule refuses, with the reason; turned back on, what it approved and has not sent waits again; once out the admin gets one message per post with its links and "امسحه 🗑️", which deletes on Telegram (48 hours), Facebook (page post) and Instagram (`instagram_manage_contents`) and names the rest to delete by hand; a deleted target shows "اتمسح" and its comments are not read
+- 2026-12-11 [issue] Found while testing: a revision offered again by the bot (approve to self-approved) hit `bot_messages`' unique key; the row is now updated in place once the old buttons are off (`src/engine/telegram/bot.ts`)
+- 2026-12-11 [done] `APPROVAL=off` (default `on`): every minute and at start the program approves each waiting post by itself (`posts.selfApprove`, by `scheduler`, "اتوافق عليه لوحده" in the history), except a post with a full AI image (`holds` from the day posts) or one an approval rule refuses, which waits with its reason on the board ("✋ ماتوافقش عليه لوحده") and in the bot; the bot offers a self-approved post with reject and swap only. Once a post is out each admin chat gets "✅ اتنشر" with its links and "امسحه 🗑️" (`src/engine/telegram/published.ts`, `published_messages` at engine step 11), which asks once more, then deletes it through each publisher's new `remove` (Telegram `deleteMessage`, Facebook and Instagram `DELETE`), names LinkedIn, WhatsApp and a Facebook story to delete by hand, and keeps the button on a failure; the board and history show "اتمسح" and the comments' job skips the deleted target. Turned back on, `takeBackSelfApprovals` returns what the program approved and has not sent to waiting. Files: `src/config.ts`, `src/main.ts`, `src/program.ts`, `src/engine/posts/posts.ts`, `src/engine/telegram/{bot,published}.ts`, `src/engine/publish/{publisher,telegram,facebook,instagram,graph}.ts`, `src/engine/board/{page,history,server}.ts`, `src/engine/comments/comments.ts`, `src/engine/db/steps.ts`, `src/tenders/day-posts.ts`; tests in `test/approval-off.test.ts`, `test/published-notices.test.ts` and the APR-15 tests in the config, program, bot, publish, Facebook, Instagram, board, history, comments, day-posts and database tests; README, `.env.example`, `docs/architecture/overview.md`, `CLAUDE.md`, ADR-082. Test: `npx vitest run -t "APR-15"`; by hand, `APPROVAL=off` with the bot set, restart (the start log warns that posts go by themselves), a post's time a few minutes ahead on a private test channel: the bot offers it with no approve button, it goes out, "✅ اتنشر" comes with its links, "امسحه 🗑️" then "أيوه، امسحه من كل مكان" deletes it and the board shows "اتمسح"
+- 2026-12-11 [fix] RV98-01: ADR-082 and the README now say APPROVAL=off without the bot and TELEGRAM_CHAT_IDS is refused at start, as the code does
+- 2026-12-11 [approved] The supervisor, in the session: work card after card, open, review and merge until needed

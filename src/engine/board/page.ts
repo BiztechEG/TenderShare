@@ -7,6 +7,7 @@ import {
   MISSED_AFTER_MINUTES,
   type PlatformSwitch,
   type Post,
+  SELF_APPROVED,
   STATE_NAMES,
   storyTime,
   type Target,
@@ -62,6 +63,11 @@ export interface PageOptions {
   now?: (() => Date) | undefined;
   /** The idea's own pages, linked in the header (ADR-071) */
   links?: readonly BoardLink[] | undefined;
+  /**
+   * Given with APPROVAL=off only (APR-15): why the program did not approve a waiting post by itself; null when it was
+   * not held. An approved post then says whether the program approved it.
+   */
+  heldReason?: ((post: Post) => string | null) | undefined;
 }
 
 /** A waiting post stands out once less than this is left before its approval closes (APR-05) */
@@ -475,7 +481,7 @@ function waitingCard(post: Post, view: View): string {
 <div class="figure-wrap">${image(post, 'figure')}${post.image ? '<p class="hint">اضغط على الصورة تكبر</p>' : ''}</div>
 <div class="body">
 ${heading(post, view)}
-${closing}${warning ? `<p class="warn">⚠️ ${esc(warning)}</p>` : ''}
+${closing}${held(post, view)}${warning ? `<p class="warn">⚠️ ${esc(warning)}</p>` : ''}
 <div class="when"><div class="when-line"><span class="label">الميعاد</span> ${at} <span class="chips">${chips.join('')}</span></div>${storyLine(post, view)}${change}</div>
 ${captions}
 <div class="actions">${action(post, 'approve', '✓ موافقة', ' class="approve"')}${action(post, 'reject', 'رفض', ' class="reject" hx-confirm="ترفض البوست ده على كل المنصات اللي لسه مانشرتش؟"')}<span class="spacer"></span>${
@@ -484,6 +490,12 @@ ${captions}
 ${meta(post)}
 </div>
 </article>`;
+}
+
+/** With APPROVAL=off (APR-15): why the post waits for the admin, as the program held it */
+function held(post: Post, view: View): string {
+  const reason = view.options.heldReason?.(post) ?? null;
+  return reason === null ? '' : `<p class="warn held">✋ ماتوافقش عليه لوحده: ${esc(reason)}</p>`;
 }
 
 /** A waiting post's tags over its title (FIX-07), or the idea's one line */
@@ -521,7 +533,9 @@ function approvedItem(post: Post, targets: Target[], view: View): string {
   const feeds = targets.filter((t) => t.format === 'feed');
   const times = [...new Set((feeds.length > 0 ? feeds : targets).map((t) => t.at))].sort();
   const warning = view.options.imageWarning?.(post) ?? null;
-  const line = `${stateMark('approved')} ${times.map((at) => esc(when(at, view.today))).join('، ')} · ${platformNames(targets)}${
+  // With APPROVAL=off, the program's own approval says so (APR-15).
+  const byProgram = view.options.heldReason !== undefined && targets.every((t) => t.approvedBy === SELF_APPROVED);
+  const line = `${stateMark('approved')} ${times.map((at) => esc(when(at, view.today))).join('، ')} · ${platformNames(targets)}${byProgram ? ' · اتوافق عليه لوحده' : ''}${
     warning ? ` · <span class="warn-mark" title="${esc(warning)}">⚠️ مقاس إنستجرام</span>` : ''
   }`;
   const { times: change, captions } = editForms(post, view);
@@ -539,17 +553,20 @@ function publishedItem(post: Post, targets: Target[], view: View): string {
   const line = times
     .map((at) => {
       const these = targets.filter((t) => t.at === at);
-      const done = these.filter((t) => t.state === 'published');
+      // A post the admin deleted from the bot says so, with no link (APR-15).
+      const done = these.filter((t) => t.state === 'published' && t.deletedAt === null);
+      const deleted = these.filter((t) => t.state === 'published' && t.deletedAt !== null);
       const going = these.filter((t) => t.state !== 'published');
       return [
         done.length > 0 ? `${stateMark('published')} ${esc(clock(at.slice(11, 16)))} · ${platformNames(done)}` : '',
+        deleted.length > 0 ? `${stateMark('rejected')} ${esc(clock(at.slice(11, 16)))} · ${platformNames(deleted)} · اتمسح` : '',
         ...going.map((t) => `${stateMark(t.state)} ${esc(clock(at.slice(11, 16)))} · ${targetLabel(t)} · ${esc(STATE_NAMES[t.state])}`),
       ]
         .filter(Boolean)
         .join('<br>');
     })
     .join('<br>');
-  const links = targets.filter((t) => t.state === 'published' && t.externalId && /^https?:\/\//.test(t.externalId));
+  const links = targets.filter((t) => t.state === 'published' && t.deletedAt === null && t.externalId && /^https?:\/\//.test(t.externalId));
   const end = links.map((t) => `<a class="p-${t.platform}" href="${esc(t.externalId!)}" target="_blank" rel="noreferrer">${links.length === 1 ? 'اللينك' : esc(targetName(t))}</a>`).join('');
   return sideItem(post, view, line, readCaptions(post, targets), end);
 }

@@ -69,7 +69,12 @@ export interface Target {
   approvedAt: string | null;
   externalId: string | null;
   lastError: string | null;
+  /** When the admin deleted it from the bot after it went out (APR-15), ISO; it stays `published` with its link */
+  deletedAt: string | null;
 }
+
+/** `approved_by` of a target the program approved by itself, with APPROVAL=off (APR-15, ADR-073) */
+export const SELF_APPROVED = 'scheduler';
 
 export interface Post {
   id: number;
@@ -176,6 +181,7 @@ interface TargetRow {
   approved_at: string | null;
   external_id: string | null;
   last_error: string | null;
+  deleted_at: string | null;
 }
 
 /**
@@ -427,6 +433,12 @@ export function createPosts(db: Db, options: PostsOptions) {
   const insertEvent = db.prepare('INSERT INTO events (at, post_id, target_id, revision, source, action, detail) VALUES (?, ?, ?, ?, ?, ?, ?)');
   const event = (postId: number, targetId: number | null, revision: number, source: Source, action: string, detail?: unknown) =>
     insertEvent.run(stamp(), postId, targetId, revision, source, action, detail === undefined ? null : JSON.stringify(detail));
+  const lastHeld = db.prepare("SELECT detail FROM events WHERE post_id = ? AND revision = ? AND action = 'held' ORDER BY id DESC LIMIT 1");
+  const heldReason = (post: Pick<Post, 'id' | 'revision'>): string | null => {
+    const row = lastHeld.get(post.id, post.revision) as { detail: string | null } | undefined;
+    const reason: unknown = row?.detail ? JSON.parse(row.detail).reason : null;
+    return typeof reason === 'string' ? reason : null;
+  };
 
   const toPost = (row: PostRow): Post => {
     const items = db.prepare('SELECT item_kind AS kind, item_id AS id FROM post_items WHERE post_id = ? ORDER BY rowid').all(row.id) as Item[];
@@ -875,6 +887,79 @@ export function createPosts(db: Db, options: PostsOptions) {
       const { approval, expired } = approveTx(postId, revision, source, by, who);
       if (expired.length > 0) onExpired(expired);
       return approval;
+    },
+
+    /**
+     * APPROVAL=off (APR-15, ADR-073): approves every post with a target waiting, as the admin's press would, by
+     * `scheduler`. A post `holds` gives a reason for (a full AI image, ADR-077), or one an approval rule refuses (a
+     * caption over its limit, a daily limit), waits for the admin as with approval on: its reason is recorded as `held`
+     * once per revision and reason, and given back when it is new. It is tried again at each run, so a daily limit
+     * freed later lets it go. Nothing while the kill switch is on (APR-04), a restored copy's included.
+     */
+    selfApprove(holds?: (post: Post) => string | null): { approved: Post[]; held: { post: Post; reason: string }[] } {
+      const done = { approved: [] as Post[], held: [] as { post: Post; reason: string }[] };
+      if (killSwitch().on) return done;
+      const ids = db.prepare("SELECT DISTINCT post_id FROM post_targets WHERE state = 'prepared' ORDER BY post_id").all() as { post_id: number }[];
+      for (const { post_id } of ids) {
+        const post = get(post_id);
+        if (!post) continue;
+        let reason: string | null;
+        try {
+          reason = holds ? holds(post) : null;
+        } catch (err) {
+          // What the hook could not read is held: it may be a post the admin must see.
+          reason = `ماقدرتش أتأكد إنه ينفع يتنشر لوحده: ${err instanceof Error ? err.message : String(err)}`;
+        }
+        if (reason === null) {
+          try {
+            const { approval, expired } = approveTx(post.id, post.revision, 'scheduler', SELF_APPROVED);
+            if (expired.length > 0) onExpired(expired);
+            if (approval.approved.length > 0) done.approved.push(post);
+            continue;
+          } catch (err) {
+            if (!(err instanceof PostRefused)) throw err;
+            reason = err.message;
+          }
+        }
+        if (heldReason(post) === reason) continue;
+        event(post.id, null, post.revision, 'scheduler', 'held', { reason });
+        done.held.push({ post, reason });
+      }
+      return done;
+    },
+
+    /** Why the program did not approve the post by itself at its current revision (APR-15); null when it did not hold it */
+    heldReason,
+
+    /**
+     * APPROVAL back on (APR-15): every target the program approved by itself and not sent yet is `prepared` again,
+     * to wait for the admin (APR-03). Run at start, before anything is published. The targets it took back.
+     */
+    takeBackSelfApprovals: db.transaction((): Target[] => {
+      const rows = db
+        .prepare("SELECT t.*, p.revision AS post_revision FROM post_targets t JOIN posts p ON p.id = t.post_id WHERE t.state = 'approved' AND t.approved_by = ? ORDER BY t.id")
+        .all(SELF_APPROVED) as (TargetRow & { post_revision: number })[];
+      for (const row of rows) {
+        db.prepare("UPDATE post_targets SET state = 'prepared', approved_revision = NULL, approved_by = NULL, approved_at = NULL WHERE id = ?").run(row.id);
+        event(row.post_id, row.id, row.post_revision, 'scheduler', 'approval taken back', { reason: 'APPROVAL=on' });
+      }
+      return rows.map(toTarget);
+    }),
+
+    /**
+     * A published target the admin deleted from the bot (APR-15): it keeps its state and link, with when it was
+     * deleted; false when it was not published or is deleted already
+     */
+    markDeleted(targetId: number, source: Source, who?: Who): boolean {
+      return db.transaction(() => {
+        const row = db.prepare("SELECT t.post_id, p.revision FROM post_targets t JOIN posts p ON p.id = t.post_id WHERE t.id = ? AND t.state = 'published' AND t.deleted_at IS NULL").get(targetId) as
+          | { post_id: number; revision: number }
+          | undefined;
+        if (!row) return false;
+        db.prepare('UPDATE post_targets SET deleted_at = ? WHERE id = ?').run(stamp(), targetId);
+        event(row.post_id, targetId, row.revision, source, 'deleted', who ? { who } : undefined);
+        return true;
+      })();
     },
 
     /**
@@ -1467,5 +1552,6 @@ function toTarget(row: TargetRow): Target {
     approvedAt: row.approved_at,
     externalId: row.external_id,
     lastError: row.last_error,
+    deletedAt: row.deleted_at,
   };
 }

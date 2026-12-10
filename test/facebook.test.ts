@@ -490,3 +490,34 @@ describe('CNT-14 the alt text on Facebook (ADR-053)', () => {
     expect(sent[0]!.get('alt_text_custom')).toBe(ALT);
   });
 });
+
+describe('APR-15 deleting a Facebook post (ADR-082)', () => {
+  const publisher = (fetch: typeof globalThis.fetch) => createFacebookPublisher({ pageId: PAGE, token: TOKEN, version: FACEBOOK_GRAPH_VERSION, fetch });
+
+  it('deletes a page post by the link its publish gave, the token in a header only', async () => {
+    const { sent, fetch } = meta({ status: 200, body: { success: true } });
+    expect(await publisher(fetch).remove!({ link: `https://www.facebook.com/${PAGE}_777`, format: 'feed' })).toBe(true);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]!.url).toBe(`https://graph.facebook.com/v26.0/${PAGE}_777`);
+    expect(sent[0]!.init.method).toBe('DELETE');
+    expect(sent[0]!.init.headers).toEqual({ Authorization: `Bearer ${TOKEN}` });
+    expect(sent[0]!.init.body).toBeUndefined();
+  });
+
+  it('leaves a story, or a link of another shape, to the admin to delete by hand', async () => {
+    const { sent, fetch } = meta();
+    expect(await publisher(fetch).remove!({ link: `https://www.facebook.com/${PAGE}_777`, format: 'story' })).toBe(false);
+    expect(await publisher(fetch).remove!({ link: `https://www.facebook.com/stories/${PAGE}/1`, format: 'feed' })).toBe(false);
+    expect(await publisher(fetch).remove!({ link: `https://evil.example/${PAGE}_777`, format: 'feed' })).toBe(false);
+    expect(sent).toEqual([]);
+  });
+
+  it("says in Arabic why Meta refused or failed, never naming the token", async () => {
+    const refused = await failure(publisher(meta({ status: 400, body: { error: { message: `(#100) Object does not exist ${TOKEN}`, code: 100 } } }).fetch).remove!({ link: `https://www.facebook.com/${PAGE}_777`, format: 'feed' }));
+    expect(refused.message).toBe('فيسبوك رفض: (#100) Object does not exist <token>');
+    const no = await failure(publisher(meta({ status: 200, body: { success: false } }).fetch).remove!({ link: `https://www.facebook.com/${PAGE}_777`, format: 'feed' }));
+    expect(no.message).toBe('فيسبوك رد بخطأ 200: {"success":false}');
+    const down = await failure(publisher(meta({ status: 503, body: 'Service Unavailable' }).fetch).remove!({ link: `https://www.facebook.com/${PAGE}_777`, format: 'feed' }));
+    expect(down.message).toBe('فيسبوك رد بخطأ 503: Service Unavailable');
+  });
+});

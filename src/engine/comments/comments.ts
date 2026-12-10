@@ -50,7 +50,9 @@ export function createComments(options: CommentsOptions) {
   const store = createCommentStore(db, now);
   const published = () => {
     const at = now().getTime();
-    return { since: new Date(at - days * DAY_MS), list: posts.publishedBetween(new Date(at - days * DAY_MS), new Date(at + 60_000)) };
+    // A post the admin deleted from the bot (APR-15) has no comments left to read.
+    const list = posts.publishedBetween(new Date(at - days * DAY_MS), new Date(at + 60_000)).filter((p) => p.target.deletedAt === null);
+    return { since: new Date(at - days * DAY_MS), list };
   };
 
   const telegram =

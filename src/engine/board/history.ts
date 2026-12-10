@@ -203,10 +203,12 @@ function row(post: Post, view: HistoryView): string {
   };
   const platforms = post.targets
     .map((t) => {
-      const word = t.state === 'expired' ? expiredWhy(t) : t.state === 'rejected' ? HISTORY_STATES.rejected.title : STATE_NAMES[t.state];
+      // A published post the admin deleted from the bot (APR-15) keeps its state, and says it is gone.
+      const gone = t.state === 'published' && t.deletedAt !== null;
+      const word = gone ? 'اتمسح' : t.state === 'expired' ? expiredWhy(t) : t.state === 'rejected' ? HISTORY_STATES.rejected.title : STATE_NAMES[t.state];
       const own = sameTime ? '' : ` <span class="why">${esc(t.at.slice(0, 10) === first.slice(0, 10) ? clock(t.at.slice(11, 16)) : when(t.at, view.today))}</span>`;
       const why = t.lastError && t.state !== 'published' ? ` <span class="why">${esc(t.lastError)}</span>` : '';
-      return `<div class="p">${targetLabel(t)}${own} <span class="s ${STATE_CLASS[t.state]}">${stateMark(t.state)} ${esc(word)}</span>${t.state === 'published' ? link(t.externalId) : ''}${why}</div>`;
+      return `<div class="p">${targetLabel(t)}${own} <span class="s ${gone ? STATE_CLASS.rejected : STATE_CLASS[t.state]}">${stateMark(gone ? 'rejected' : t.state)} ${esc(word)}</span>${t.state === 'published' && !gone ? link(t.externalId) : ''}${why}</div>`;
     })
     .join('');
   // A click opens the image with the post's captions, as on the board (FIX-07), a rejected platform's too (RV52-01)
@@ -228,9 +230,11 @@ function decision(post: Post, events: PostEvent[]): string {
   for (const e of events) {
     const at = clock(localOf(e.at).slice(11, 16));
     const from = fromOf(e);
-    if (e.action === 'approved') said = `اتوافق عليه${from} · ${at}`;
+    // The program's own approval with APPROVAL=off (APR-15) says so; taken back when approval is on again.
+    if (e.action === 'approved') said = e.source === 'scheduler' ? `اتوافق عليه لوحده · ${at}` : `اتوافق عليه${from} · ${at}`;
     else if (
       e.action === 'back to prepared' ||
+      e.action === 'approval taken back' ||
       (e.action === 'time changed' && ((e.detail?.was && e.detail.format !== 'story') || e.detail?.storyWas)) ||
       (e.action === 'platforms changed' && Array.isArray(e.detail?.on) && e.detail.on.length > 0)
     )
@@ -297,7 +301,17 @@ function describeEvent(e: PostEvent, targets: Named[], today: string): { html: s
       break;
     }
     case 'approved':
-      html = `اتوافق عليه على ${on}${from}`;
+      html = e.source === 'scheduler' ? `اتوافق عليه لوحده على ${on} (APPROVAL=off)` : `اتوافق عليه على ${on}${from}`;
+      break;
+    // APPROVAL=off (APR-15): why the program left the post to the admin, and its approval taken back when it is on again
+    case 'held':
+      html = `ماتوافقش عليه لوحده ومستني موافقة الأدمن${typeof d.reason === 'string' ? `: ${esc(d.reason)}` : ''}`;
+      break;
+    case 'approval taken back':
+      html = `الموافقة اللي البرنامج عملها لوحده على ${on} اتشالت (APPROVAL=on): يستنى موافقة الأدمن`;
+      break;
+    case 'deleted':
+      html = `اتمسح من ${on}${from}`;
       break;
     case 'rejected':
       html = `${d.was ? 'اتشال' : 'اترفض'} على ${on}${from}`;

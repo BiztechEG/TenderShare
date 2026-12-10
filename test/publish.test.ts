@@ -316,3 +316,119 @@ describe('PUB-04 a browser publisher failure keeps its screenshot', () => {
     expect(alerts[0]).not.toContain('صورة الصفحة');
   });
 });
+
+describe('APR-15 deleting a published Telegram message (ADR-082)', () => {
+  const CHAT = { ok: true, result: { id: -1001234567890, type: 'channel', title: 'Test', username: 'tenders_test' } };
+  const refusal = (description: string) => ({ ok: false, error_code: 400, description });
+  const at = (link: string) => ({ link, format: 'feed' as const });
+
+  it('deletes a message of the channel by the link its publish gave, asking for the channel once', async () => {
+    const { publisher, calls } = telegram({ answer: (method) => (method === 'getChat' ? CHAT : method === 'deleteMessage' ? { ok: true, result: true } : undefined) });
+    expect(await publisher.remove!(at('https://t.me/tenders_test/42'))).toBe(true);
+    expect(await publisher.remove!(at('https://t.me/tenders_test/43'))).toBe(true);
+    expect(calls.map((c) => c.method)).toEqual(['getChat', 'deleteMessage', 'deleteMessage']);
+    expect(calls[1]!.payload).toMatchObject({ chat_id: '@tenders_test', message_id: 42 });
+    expect(calls[2]!.payload).toMatchObject({ chat_id: '@tenders_test', message_id: 43 });
+  });
+
+  it('deletes a message of a private channel by its t.me/c link', async () => {
+    const { publisher, calls } = telegram({ answer: (method) => (method === 'getChat' ? { ok: true, result: { id: -1001234567890, type: 'channel', title: 'Test' } } : { ok: true, result: true }) });
+    expect(await publisher.remove!(at('https://t.me/c/1234567890/42'))).toBe(true);
+    expect(calls.map((c) => c.method)).toEqual(['getChat', 'deleteMessage']);
+  });
+
+  it('deletes nothing for a link of another channel or of no message: the admin deletes it by hand', async () => {
+    const { publisher, calls } = telegram({ answer: (method) => (method === 'getChat' ? CHAT : undefined) });
+    expect(await publisher.remove!(at('https://t.me/someone_else/42'))).toBe(false);
+    expect(await publisher.remove!(at('https://t.me/tenders_test'))).toBe(false);
+    expect(calls.map((c) => c.method)).toEqual(['getChat']);
+  });
+
+  it('takes a message already gone as deleted, and says in Arabic why Telegram refused, never naming the token', async () => {
+    const answers: Record<string, unknown> = { getChat: CHAT };
+    const { publisher } = telegram({ answer: (method) => answers[method] });
+    answers.deleteMessage = refusal('Bad Request: message to delete not found');
+    expect(await publisher.remove!(at('https://t.me/tenders_test/42'))).toBe(true);
+    answers.deleteMessage = refusal("Bad Request: message can't be deleted");
+    await expect(publisher.remove!(at('https://t.me/tenders_test/42'))).rejects.toThrow('تليجرام مش بيسيب البوت يمسح رسالة عدّى عليها أكتر من 48 ساعة');
+    answers.deleteMessage = refusal(`Forbidden: not enough rights ${TOKEN}`);
+    const err = await publisher.remove!(at('https://t.me/tenders_test/42')).catch((e: unknown) => e as Error);
+    expect(err).toBeInstanceOf(Error);
+    expect((err as Error).message).toContain('تليجرام رفض: Forbidden: not enough rights');
+    expect((err as Error).message).not.toContain(TOKEN);
+  });
+
+  it('asks for the channel again after its ask failed', async () => {
+    let fail = true;
+    const { publisher, calls } = telegram({ answer: (method) => (method === 'getChat' ? (fail ? refusal('Bad Request: chat not found') : CHAT) : { ok: true, result: true }) });
+    await expect(publisher.remove!(at('https://t.me/tenders_test/42'))).rejects.toThrow('تليجرام رفض: Bad Request: chat not found');
+    fail = false;
+    expect(await publisher.remove!(at('https://t.me/tenders_test/42'))).toBe(true);
+    expect(calls.map((c) => c.method)).toEqual(['getChat', 'getChat', 'deleteMessage']);
+  });
+});
+
+describe('APR-15 the publishing tells of each target published (ADR-082)', () => {
+  /** A post for 10:00 on Telegram and Facebook, approved, its clock at 10:00; `told` gets each onPublished call */
+  function telling(publishers: Partial<Record<Platform, Publisher>>, onPublished?: (p: { postId: number; targetId: number }) => void) {
+    const db = postsDb();
+    let clock = new Date('2026-11-27T08:00');
+    const posts = createPosts(db, { kinds: TEST_KINDS, now: () => clock });
+    const id = posts.create(ready());
+    posts.approve(id, 1, 'board', 'admin');
+    clock = new Date('2026-11-27T10:00');
+    const told: { postId: number; targetId: number }[] = [];
+    const logs: string[] = [];
+    const publishing = createPublishing({
+      posts,
+      publishers,
+      log: { info: (m) => logs.push(m), error: (m) => logs.push(m) },
+      alert: () => {},
+      retryWaits: [],
+      onPublished: onPublished ?? ((p) => told.push(p)),
+    });
+    const target = (platform: Platform) => posts.get(id)!.targets.find((t) => t.platform === platform)!;
+    return { posts, id, publishing, told, logs, target };
+  }
+  const link = { publish: async () => 'https://t.me/tenders/701' };
+
+  it('tells of a target once it is saved as published, and of none that failed', async () => {
+    const { id, publishing, told, target } = telling({
+      telegram: link,
+      facebook: {
+        publish: async () => {
+          throw new NothingPublished('فيسبوك رفض');
+        },
+      },
+    });
+    await publishing.run();
+    await publishing.run();
+    expect(told).toEqual([{ postId: id, targetId: target('telegram').id }]);
+    expect(target('facebook').state).toBe('failed');
+  });
+
+  it('tells of an answer saved late when it is saved', async () => {
+    const { posts, id, publishing, told, target } = telling({ telegram: link });
+    const settle = posts.settle;
+    let locked = true;
+    posts.settle = ((...args: Parameters<typeof settle>) => {
+      if (locked) throw new Error('database is locked');
+      return settle(...args);
+    }) as typeof posts.settle;
+    await publishing.run();
+    expect(told).toEqual([]);
+    locked = false;
+    await publishing.run();
+    expect(told).toEqual([{ postId: id, targetId: target('telegram').id }]);
+    expect(target('telegram').state).toBe('published');
+  });
+
+  it('logs a telling that failed and leaves the target published', async () => {
+    const { publishing, logs, target } = telling({ telegram: link }, () => {
+      throw new Error('bot down');
+    });
+    await publishing.run();
+    expect(target('telegram').state).toBe('published');
+    expect(logs).toContain(`The admin could not be told that target ${target('telegram').id} was published: bot down`);
+  });
+});

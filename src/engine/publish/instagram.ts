@@ -64,7 +64,23 @@ export function createInstagramPublisher({ accountId, pageId, statusWaits = STAT
       if (typeof mediaId !== 'string' || !/^\d+$/.test(mediaId)) throw new Error(`إنستجرام رد بنجاح من غير رقم البوست (${published.status}): ${published.text.slice(0, 200)}`);
       return permalink(graph, mediaId);
     },
+    // The media ID from the link its publish gave, or from the account's latest posts or stories (APR-15, ADR-082).
+    async remove({ link, format }) {
+      const id = /^https:\/\/www\.instagram\.com\/\?media=(\d+)$/.exec(link)?.[1] ?? (await mediaOf(graph, accountId, link, format === 'story'));
+      if (!id) return false;
+      await graph.remove(id);
+      return true;
+    },
   };
+}
+
+/** The ID of the account's post or story with this link, among its latest 50; undefined when none has it */
+async function mediaOf(graph: Graph, accountId: string, link: string, story: boolean): Promise<string | undefined> {
+  const answer = await graph.request(`${accountId}/${story ? 'stories' : 'media'}?fields=id,permalink&limit=50`);
+  if (!answer.ok) throw graph.error(answer);
+  const media = (answer.body?.data as { id?: unknown; permalink?: unknown }[] | undefined) ?? [];
+  const id = media.find((m) => m.permalink === link)?.id;
+  return typeof id === 'string' && /^\d+$/.test(id) ? id : undefined;
 }
 
 /** Refuses when the account has used its posts for the last 24 hours; an answer of another shape lets Meta decide */
