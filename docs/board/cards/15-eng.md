@@ -12,17 +12,20 @@ description: Requirements from docs/requirements.md, ENG module. Replies to comm
 The program reads the comments on its own posts and sorts them, so the next cards can answer or hide them (S25).
 
 - [ ] Every few minutes (a setting) the new comments on the program's posts are read: Telegram from the channel's linked discussion group (the bot an admin there), Facebook and Instagram through the Graph API
+- [ ] Telegram: a comment is a reply in the thread of the channel post's automatic forward to the group (`is_automatic_forward`, its forward origin naming the channel post); only those threads are read, each tied to its channel post, and other group messages are left out
+- [ ] Facebook: a post's comments are read with `filter=stream` (replies included) and every page of the cursor followed to the last one already kept; Instagram's the same through its paging
 - [ ] Each comment is kept once (platform, post, comment ID, author's name, text, time) and never handled twice, a restart included
 - [ ] Each is sorted by AI: question, thanks, negative or spam, other; the program's own replies and the admin's are left out
 - [ ] A platform not set up (no discussion group, a missing permission) is said once in the log and on Telegram, and the others go on
 - [ ] Tests for each rule, with `ENG-01` in their names
-- Needs: the channel linked to a discussion group with the bot an admin in it; the page token with `pages_read_user_content`, `pages_manage_engagement` and `instagram_manage_comments` (the supervisor)
+- Needs: the channel linked to a discussion group with the bot an admin in it; the token's user able to moderate the page (Meta's MODERATE task); the page token with `pages_read_user_content`, `pages_manage_engagement` and `instagram_manage_comments` (the supervisor)
 - Assumption: only comments on posts the program published are read, not older posts made by hand
 - Assumption: the check runs every 5 minutes by default
 
 #### Log
 - 2026-12-10 [created] From the supervisor's request in the session (S25)
 - 2026-12-10 [decision] ADR-074: AI replies from the tender's data to questions and thanks, negative comments hidden, LinkedIn through the browser, polling
+- 2026-12-10 [fix] RV93-04, RV93-07: Facebook comments read with `filter=stream` and all pages; Telegram comments tied to the channel post's thread; the MODERATE task in the needs
 
 ## ENG-02 · Reply to questions and thanks
 > status: todo | priority: P2 | layer: core | size: M | phase: 6 | depends: ENG-01
@@ -61,13 +64,17 @@ The program reads the comments on its own posts and sorts them, so the next card
 - [ ] Questions and thanks are answered as the company page, negative ones and spam hidden or deleted, with ENG-02 and ENG-03's rules
 - [ ] A page that did not open or changed is logged with a screenshot and alerted once, as the browser publishers do (ADR-016); nothing is answered twice
 - [ ] The browser is shared with the publishers: a check never runs while a post is being published
+- [ ] A daily cap on LinkedIn replies and hides (a setting, 5 by default) and a human-like pause between actions; over the cap, the comment goes to the admin on Telegram with its suggested reply
+- [ ] A LinkedIn security check, sign-in page or restriction notice stops all LinkedIn work, publishing included, and alerts once with a screenshot until the admin signs in again
 - [ ] Tests for each rule, with `ENG-04` in their names
 - Decision: through the browser now, not waiting for LinkedIn's API; the supervisor, 2026-12-10 (ADR-074)
+- Decision: with a small cap, the account's risk accepted as for publishing; the supervisor, 2026-12-10 (ADR-076)
 
 #### Log
 - 2026-12-10 [created] From the supervisor's request in the session (S25)
 - 2026-12-10 [decision] ADR-074: AI replies from the tender's data to questions and thanks, negative comments hidden, LinkedIn through the browser, polling
 - 2026-12-10 [decision] ADR-075: replies wait for approval by `REPLY_APPROVAL`, apart from the posts' `APPROVAL`
+- 2026-12-10 [decision] ADR-076: through the browser with a small daily cap, a security check stops all LinkedIn work (RV93-01)
 
 ## ENG-05 · Reply to Facebook and Instagram messages
 > status: todo | priority: P2 | layer: core | size: M | phase: 6 | depends: ENG-02
@@ -85,7 +92,7 @@ The program reads the comments on its own posts and sorts them, so the next card
 - 2026-12-10 [decision] ADR-075: replies wait for approval by `REPLY_APPROVAL`, apart from the posts' `APPROVAL`
 
 ## ENG-06 · Comments and replies on the board
-> status: todo | priority: P3 | layer: ui | size: M | phase: 6 | depends: ENG-02, ENG-03
+> status: todo | priority: P3 | layer: ui | size: M | phase: 6 | depends: ENG-02, ENG-03, ENG-04, ENG-05
 
 - [ ] A board page lists the comments and messages per day and per post: the text, its sort, the program's reply or that it was hidden, and links to them
 - [ ] The admin can delete a reply and show a hidden comment again (where the platform allows), each recorded
@@ -94,3 +101,4 @@ The program reads the comments on its own posts and sorts them, so the next card
 #### Log
 - 2026-12-10 [created] From the supervisor's request in the session (S25)
 - 2026-12-10 [decision] ADR-075: hiding a comment waits for no approval; it is undone here
+- 2026-12-10 [fix] RV93-03: depends on ENG-04 and ENG-05 too, whose comments and messages it lists

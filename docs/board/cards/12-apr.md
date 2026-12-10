@@ -339,7 +339,8 @@ afterwards (S25).
 - [ ] With it off, a prepared post is approved by itself (source `scheduler`, recorded in the history as "اتوافق عليه لوحده") and published at its time; the board and the bot still allow an edit, a swap or a rejection before its time
 - [ ] With it off, the admin gets each post on Telegram as it is published (its links per platform) with a "امسح" button that asks first, then deletes it from every platform where it can, and says which ones it could not (with the link to delete by hand)
 - [ ] The kill switch (APR-04) still stops everything; turning `APPROVAL` back on brings back APR-03 for the posts not yet published
-- [ ] With it off, AI-written captions and images go out on their checks only (ADR-059's admin review no longer holds); a post failing a check waits for approval as today
+- [ ] With it off, AI-written captions go out on their checks only (ADR-059's admin review no longer holds); a post failing a check waits for approval as today
+- [ ] With it off, a post whose image was made in `IMAGE_MODE=full` still waits for approval; `scene` and `template` images go by themselves (ADR-077)
 - [ ] `CLAUDE.md`, the README and `docs/architecture/overview.md` say how approval works with the setting
 - [ ] Tests for each rule, with `APR-15` in their names
 - Decision: approval can be turned off by a setting; the supervisor, 2026-12-10 (ADR-073)
@@ -350,3 +351,4 @@ afterwards (S25).
 - 2026-12-10 [created] From the supervisor's request in the session (S25): approval was only until the program is stable
 - 2026-12-10 [decision] ADR-073: `APPROVAL` in `.env`, on by default; off publishes posts and replies by themselves, the admin gets each with a delete button
 - 2026-12-10 [decision] ADR-075: `APPROVAL` is for the posts only; the replies have `REPLY_APPROVAL` (ENG-02)
+- 2026-12-10 [decision] ADR-077: with `APPROVAL` off, a post with a full AI image still waits for approval (RV93-02)

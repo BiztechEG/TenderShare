@@ -1,0 +1,11 @@
+Review the plan for new work (docs only, no code yet): requirement APR-15 (approval can be turned off) and the new
+module ENG-01..ENG-06 (replies to comments and messages), with ADR-073, ADR-074 and ADR-075.
+The diff of commits 9f499cf and c0ad02b is saved in tools/review/logs/batch-93.diff (Git refuses to run here: read that file, not git).
+Files: docs/requirements.md (S25, APR-15, ENG section), docs/board/cards/12-apr.md (APR-15, APR-03 log),
+docs/board/cards/15-eng.md, docs/adr/073-*.md, 074-*.md, 075-*.md, docs/adr/README.md, CLAUDE.md, docs/plan.md.
+Check: the ADRs agree with each other and with ADR-003 and ADR-059 (what each one replaces); the acceptance criteria
+are testable and cover the requirement rows; gaps or risks in the design (platform API limits for Telegram discussion
+groups, Facebook/Instagram comments and messages, Meta's 24-hour window, LinkedIn through the browser, AI replies that
+could invent numbers, deleting published posts); card dependencies and order; anything the supervisor must provide that
+is missing from docs/plan.md.
+Skip the rest of the repo except to confirm a fact. Run no builds or tests.

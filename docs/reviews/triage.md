@@ -97,6 +97,8 @@
 | 89 | FIX-17 (PR #85, commit `a192caa`) | Codex (`gpt-6-luna`, one-off: the first account `~/.codex` has no `gpt-6-astra`; the second had 17% left) | no findings |
 | 90 | EXT-07 (PR #86, commit `6f28fda`) | Codex (`gpt-6-luna`, one-off: the first account `~/.codex` has no `gpt-6-astra`) | triaged: 1 accepted and fixed |
 | 91 | APR-14 (PR #87, commit `ef3ea5d`) | Codex (`gpt-6-luna`, one-off: the first account `~/.codex` has no `gpt-6-astra`) | triaged: no findings |
+| 92 | Plan: APR-15, ENG-01 to ENG-06, ADR-073 to ADR-075 (commits `9f499cf`, `c0ad02b`) | Codex (`gpt-6-luna`, `~/.codex`) | no review: Git refused the repository (`dubious ownership`); run again as batch 93 |
+| 93 | The same as batch 92, the diff given in a file | Codex (`gpt-6-luna`, `~/.codex`) | triaged: 5 accepted and fixed, 2 supervisor decisions (ADR-076, ADR-077) |
 
 <!-- One section per batch:
 
@@ -1022,3 +1024,18 @@ new files are whole, and the counting it checked (`src/tenders/clicks.ts`) is th
 No findings. The reviewer could not run `git diff` (`dubious ownership` on the worktree) and read the changed files as
 they are; the change is small and all in the files the batch named. The first run stopped before reviewing: the account
 it picked (`~/.codex`) has no `gpt-6-astra`; run again on `gpt-6-luna`.
+
+## Batch 93: the plan for APR-15 and ENG (comment and message replies)
+
+Batch 92 reviewed nothing: Git refused the repository (`dubious ownership`), so batch 93 gave the diff in
+`tools/review/logs/batch-93.diff`.
+
+| Finding | Verdict | Notes |
+|---|---|---|
+| RV93-01 | supervisor decision | True: LinkedIn's User Agreement forbids automated access, and a restricted account would stop the company page's publishing too (the same browser profile). The supervisor kept the browser with a small cap (ADR-076): ENG-04 gains a daily cap (5), pauses, and a stop of all LinkedIn work on a security check; a row in the plan's risks |
+| RV93-02 | supervisor decision | True: in `IMAGE_MODE=full` the AI writes the image's numbers and no check reads them, and ADR-059 relied on the admin's review. The supervisor chose that such a post still waits for approval with `APPROVAL=off` (ADR-077); a criterion on APR-15 and its requirement row |
+| RV93-03 | accepted and fixed | True: ENG-06 lists messages and LinkedIn comments but did not depend on ENG-05 and ENG-04. Both added to its `depends` |
+| RV93-04 | accepted and fixed | True: Graph API comments come filtered by default and in pages, and reading a page's comment IDs needs the MODERATE task. ENG-01 gains a criterion (`filter=stream`, every page of the cursor), and the needs on the card and in the plan name the MODERATE task |
+| RV93-05 | accepted and fixed | True: the index row of ADR-074 still said replies follow `APPROVAL`. The rows of ADR-073 and ADR-074 now point to ADR-075 (and ADR-076, ADR-077), and ADR-075's row lists all its cards. The ADR files themselves are not rewritten |
+| RV93-06 | accepted and fixed | True: phase 6's deliverables and estimate did not count APR-15 and ENG. The phase row, the estimate (7 cards, 13 points, 4 to 7 days) and three risks (LinkedIn, Meta's App Review, a wrong AI reply) added |
+| RV93-07 | accepted and fixed | True: a channel comment is a reply in the thread of the post's automatic forward to the group. ENG-01 gains a criterion: only those threads are read, each tied to its channel post |

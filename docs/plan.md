@@ -16,7 +16,7 @@ Phases, deliverables and gates of TenderShare. The board phases (`docs/board/car
 | 3 | Prepare and approve | 07:00 fetch, selection (free, paid teasers, archive), captions, rendered images, the approval board, the Telegram approval bot, the approval rules and the kill switch | Every morning the day's posts, and the archive post once the day's archive appears, are on the board and on Telegram for approval; approval is recorded but nothing is published yet. |
 | 4 | Publish | The five publishers, retries and no double posting, missed posts, the daily database backup, click tracking in both sites | Approved posts go out on time on every platform; failures alert, nothing is posted twice. Telegram first, then Facebook, Instagram, then the browser publishers. Click tracking in both sites (EXT-03) measures free posts and paid teasers. |
 | 5 | Release | A release tag, `CHANGELOG.md`, the program installed on the admin's machine from README (PM-03) | A tagged release started at logon on the admin's machine (ADR-009), with `BACKUP_DIR` set; CHANGELOG and docs up to date. |
-| 6 | Later | Stories, weekly report, educational posts | Started only when the supervisor asks; no gate. |
+| 6 | Later | Stories, weekly report, educational posts; approval that can be turned off (APR-15); replies to comments and messages (ENG-01 to ENG-06) | Started only when the supervisor asks; no gate. |
 
 ## Estimate
 
@@ -31,7 +31,7 @@ Made on 2026-11-26, after the architecture phase; ARC-03 added the same day (pha
 | 4 | Publish | 9 cards, 15 points | 6 to 12 days | the Meta app and page token, the bot in the channel, one login each for LinkedIn and WhatsApp, the click tracking deployed on both sites |
 | 5 | Release | PM-03 (M) | 1 to 3 days | a time on the admin's machine |
 | | **Phases 1 to 5** | | **14 to 28 days** | |
-| 6 | Later | 3 cards, 5 points | 2 to 4 days | not planned yet |
+| 6 | Later | 3 cards, 5 points; added 2026-12-10: APR-15 and ENG-01 to ENG-06, 7 cards, 13 points | 2 to 4 days; the added cards 4 to 7 days | the discussion group, the Meta permissions and any App Review |
 
 Assumptions:
 
@@ -58,7 +58,7 @@ Never typed into a chat: secrets go straight into `.env` on the machine.
 | 4 | The click tracking change deployed on both sites | EXT-03 |
 | 5 | The admin's machine: Node 22.18 or later, a release tag checked out, `.env` filled, a `BACKUP_DIR` off the machine (a cloud-synced folder or a drive kept apart from the PC) | PM-03 |
 | 6 | The Telegram channel linked to a discussion group, with the bot an admin there | ENG-01 |
-| 6 | The page token again with `pages_read_user_content`, `pages_manage_engagement`, `instagram_manage_comments`, `pages_messaging` and `instagram_manage_messages` (Meta may ask for App Review) | ENG-01, ENG-05 |
+| 6 | The page token again with `pages_read_user_content`, `pages_manage_engagement`, `instagram_manage_comments`, `pages_messaging` and `instagram_manage_messages` (Meta may ask for App Review), from a user who can moderate the page (Meta's MODERATE task) | ENG-01, ENG-05 |
 
 ## Risks
 
@@ -67,6 +67,9 @@ Never typed into a chat: secrets go straight into `.env` on the machine.
 | The new front end does not handle old `/s/{id}` links yet (its item FE-38) | Every link posted before the cutover answers 404 after it | Raise it on the cutover checklist; the contract check (SRC-03) also opens one `public_url` on the new system |
 | Old archive links (`/archive/{slug}`) differ from the new site's (`/archive/{year}/{month}/{day}`) | Posted archive links break at the cutover | A redirect in the new system (SRC-06), on the cutover checklist next to FE-38 |
 | LinkedIn or WhatsApp restricts the account for automated posting | The page or channel loses reach or is blocked | Post only after approval, one a day to start, human-like pauses; no retry, stop on the first failure and alert (ADR-016). LinkedIn's rules forbid it outright: move LinkedIn to its official Community Management API once granted (ADR-041, PUB-09) |
+| LinkedIn restricts the account for automated comment replies (ENG-04) | The company page's publishing stops too (the same browser profile) | A small daily cap and pauses; a security check or restriction stops all LinkedIn work and alerts (ADR-076); to the API with PUB-09 |
+| Meta asks for App Review for the comment and message permissions | Facebook and Instagram replies start late | Telegram replies first (ENG-01 to ENG-03 work without Meta); the supervisor asks for the permissions when ENG-01 starts |
+| An AI reply gives a wrong number or a made-up answer | A wrong fact under the company's post | Numbers, dates and links only from the API, checked before it goes; `REPLY_APPROVAL` on by default; the admin can delete a reply (ADR-074, ADR-075) |
 | Fewer free tenders a day than the posting count | Empty slots | Post fewer, never reach back past 48 hours (CNT-06); paid teasers widen the pool (CNT-07) |
 | A paid teaser leaks what subscribers pay for | Lost subscription value | The site API never sends the hidden fields of a paid tender; tests in both sites and in the program (ADR-007) |
 | A site page or Meta permission changes | A publisher fails | API publishers retry only when nothing was published, then mark failed and alert; browser publishers alert with a screenshot (ADR-016); nothing is posted twice (PUB-06) |
