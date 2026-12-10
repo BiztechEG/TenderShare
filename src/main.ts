@@ -23,7 +23,7 @@ import { createGeneratedImages, openAiImages } from './tenders/render/generated-
 import { openAiText, programCaptions, TextApiError } from './tenders/content/ai-captions.ts';
 import { aiSorter, SortUnavailable } from './engine/comments/sort.ts';
 import { libraryWarning } from './tenders/render/sector-images.ts';
-import { tenderReplies } from './tenders/replies.ts';
+import { tenderMessageReplies, tenderReplies } from './tenders/replies.ts';
 import { createLessonPost, LESSON_KIND, type LessonPost } from './tenders/lesson-post.ts';
 import { createClicksPage } from './tenders/clicks-page.ts';
 import { getClicks } from './tenders/site/client.ts';
@@ -175,6 +175,8 @@ try {
                   writer: (db) => tenderReplies({ db, text: commentText, entityNameMode: config.entityNameMode }),
                   approval: config.comments.replies.approval,
                   perDay: config.comments.replies.perDay,
+                  // The messages to the page and the account (ENG-05, ADR-081): a question's from the tenders it links to.
+                  messages: (db) => tenderMessageReplies({ db, text: commentText, entityNameMode: config.entityNameMode }),
                 }
               : undefined,
           },
@@ -224,6 +226,8 @@ else if (commentPlatforms.length > 0) {
     if (approval) log.info('Replies to comments wait for the admin\'s approval on Telegram (REPLY_APPROVAL=on)');
     else log.warn('Replies to comments go at once, without approval; the admin gets each with a delete button (REPLY_APPROVAL=off)');
     log.info(perDay === 0 ? 'OPENAI_REPLIES_PER_DAY is 0: every question goes to the admin' : `The AI answers at most ${perDay} questions a day (OPENAI_REPLIES_PER_DAY); the rest go to the admin`);
+    // A sent message cannot be deleted, so its reply always waits for the press (ADR-081).
+    if (config.facebook) log.info(`Messages read on ${config.instagram ? 'Facebook and Instagram' : 'Facebook'}; their replies always wait for the admin's approval`);
   }
 }
 

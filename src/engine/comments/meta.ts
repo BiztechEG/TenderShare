@@ -177,7 +177,7 @@ function instagramKey(link: string): string {
 }
 
 /** A listing's items, newest first, page after page until one ends before `since` (a day's slack) */
-async function list(graph: Graph, path: string, timeField: string, since: Date): Promise<Item[]> {
+export async function list(graph: Graph, path: string, timeField: string, since: Date): Promise<Item[]> {
   const items: Item[] = [];
   await follow(
     graph,
@@ -224,17 +224,17 @@ async function get(graph: Graph, path: string): Promise<Item> {
   throw new Error(refusal?.message ?? `رد بخطأ ${answer.status}: ${answer.text.slice(0, 200)}`);
 }
 
-function rows(value: unknown): Item[] {
+export function rows(value: unknown): Item[] {
   return Array.isArray(value) ? value.filter((v): v is Item => typeof v === 'object' && v !== null) : [];
 }
 
 /** Meta's time (`2026-12-10T08:15:00+0000`) in milliseconds; NaN when it is none */
-function timeOf(value: unknown): number {
+export function timeOf(value: unknown): number {
   return typeof value === 'string' ? Date.parse(value.replace(/([+-]\d{2})(\d{2})$/, '$1:$2')) : NaN;
 }
 
 /** Meta's time as ISO; now when it gave none */
-function isoOf(value: unknown): string {
+export function isoOf(value: unknown): string {
   const at = timeOf(value);
   return Number.isNaN(at) ? new Date().toISOString() : new Date(at).toISOString();
 }

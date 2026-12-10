@@ -57,8 +57,8 @@ export interface RepliesOptions {
   now?: () => Date;
 }
 
-/** A comment older than this gets no reply: a late reply reads oddly (ADR-079) */
-const REPLY_WITHIN_MS = 24 * 60 * 60_000;
+/** A comment or message older than this gets no reply: a late reply reads oddly (ADR-079) */
+export const REPLY_WITHIN_MS = 24 * 60 * 60_000;
 /** The most comments one check drafts a reply for; the rest wait for the next */
 const DRAFT_PER_CHECK = 10;
 /** The most replies one round sends */
@@ -68,26 +68,24 @@ const COMMENT_SHOWN = 1000;
 /** An admin's reply longer than this is refused: no platform's reply needs more */
 const ADMIN_TEXT_LIMIT = 2000;
 const TEXT_LIMIT = 4096;
-const PRESS = /^reply-(ok|no|ask-del|del|back):(\d+)$/;
 const UNEXPECTED = 'حصل خطأ مش متوقع. التفاصيل في اللوج.';
 const GONE = 'الرد ده مبقاش موجود';
 
 /** What the admin's message about a reply is for: approving it, answering the comment, or deleting what went */
 type Purpose = 'approve' | 'answer' | 'sent';
 type Action = 'ok' | 'no' | 'ask-del' | 'del' | 'back';
-type State = 'waiting' | 'admin' | 'approved' | 'sending' | 'sent' | 'failed' | 'unknown' | 'dropped' | 'deleted';
+type State = 'waiting' | 'admin' | 'approved' | 'sending' | 'sent' | 'failed' | 'unknown' | 'dropped' | 'deleted' | 'late';
 
-/** A comment that may get a reply */
-interface CommentRow {
+/** A comment or message that may get a reply: at least these columns */
+export interface DraftRow {
   id: number;
   platform: Platform;
-  post_id: number;
   text: string;
   sort: string | null;
 }
 
-/** A reply with its comment */
-interface ReplyRow {
+/** A reply with what it answers, as each source's `joined` gives it */
+export interface ReplyRow {
   id: number;
   kind: string | null;
   state: State;
@@ -97,13 +95,19 @@ interface ReplyRow {
   auto: number;
   sent_id: string | null;
   platform: Platform;
-  comment_id: string;
+  /** The platform's ID of the comment or message answered */
+  about: string;
   parent_id: string | null;
-  post_id: number;
-  target_id: number;
+  post_id: number | null;
+  target_id: number | null;
   author_name: string | null;
-  comment: string;
+  /** The comment's or message's text */
+  said: string;
   created_at: string;
+  /** A message's sender, its conversation's link and the sender's newest message (ENG-05); null for a comment */
+  sender_id: string | null;
+  link: string | null;
+  last_at: string | null;
 }
 
 interface MessageRow {
@@ -116,13 +120,79 @@ interface MessageRow {
   auto: number;
 }
 
-/** A platform's replies: sends one and gives its ID there, or deletes one by that ID */
-interface Client {
+/** A platform's replies: sends one and gives its ID there, or deletes one by that ID where the platform can */
+export interface Client {
   send(reply: ReplyRow & { text: string }): Promise<string | null>;
-  remove(sentId: string): Promise<void>;
+  remove?(sentId: string): Promise<void>;
 }
 
-export type Replies = ReturnType<typeof createReplies>;
+/** What one check does with a comment or message: the admin answers it, it gets a fixed thanks, or the AI is asked */
+export type Plan = { toAdmin: string } | { thanks: string } | { ask: () => Promise<Drafted> };
+
+/**
+ * What the replies answer (ADR-081): the comments on the posts (ENG-02) or the messages to the page and the account
+ * (ENG-05). Each has its own tables, its buttons' prefix and its words.
+ */
+export interface ReplySource<T extends DraftRow> {
+  /** The log's name: `Replies` */
+  logName: string;
+  /** The buttons' prefix: `reply` for the comments */
+  prefix: string;
+  /** The replies' table, its column of what it answers, and the table of the bot's messages about them */
+  table: string;
+  column: string;
+  messages: string;
+  /** What may get a reply: `?` for the oldest time, the tries an unsorted one failed, and how many */
+  draftable: string;
+  /** The replies (aliased `r`) joined with what they answer, as ReplyRow's columns; no WHERE */
+  joined: string;
+  plan(row: T): Plan;
+  /** The row in English, for the log: "comment 5 on post 3 (facebook)" */
+  describe(row: T): string;
+  clients: Partial<Record<Platform, Client>>;
+  /** Why the reply can no longer go (ENG-05's 24-hour window); null when it can */
+  late?(r: ReplyRow): string | null;
+  words: {
+    /** "comment 12:3 on post 3 (telegram)" */
+    sentTo(r: ReplyRow): string;
+    /** " on post 3 (facebook)" */
+    on(r: ReplyRow): string;
+    /** "تعليق على البوست 3 (فيسبوك)" */
+    what(r: ReplyRow): string;
+    /** "التعليق على البوست 3 (فيسبوك)" */
+    the(r: ReplyRow): string;
+    /** Where the admin looks: "التعليق على فيسبوك" */
+    where(r: ReplyRow): string;
+    /** "التعليق ده" */
+    this: string;
+    /** The admin's message's first lines for a purpose: what it is, then where */
+    intro(r: ReplyRow, purpose: Purpose): [string, string];
+    /** "التعليق" */
+    label: string;
+    /** "comment", for the log */
+    noun: string;
+  };
+}
+
+export interface FlowOptions {
+  db: Db;
+  posts: Posts;
+  log: Logger;
+  alert: (text: string) => void;
+  approval: boolean;
+  perDay: number;
+  telegram: Api;
+  chatIds: readonly string[];
+  now?: (() => Date) | undefined;
+}
+
+export type Replies = ReturnType<typeof createReplyFlow>;
+
+/** The AI's answers on a Cairo day, to comments and messages together: one daily cap (ADR-081) */
+export function askedOn(db: Db): (day: string) => number {
+  const count = db.prepare('SELECT (SELECT COUNT(*) FROM comment_replies WHERE ai_day = ?) + (SELECT COUNT(*) FROM message_replies WHERE ai_day = ?) AS n');
+  return (day) => (count.get(day, day) as { n: number }).n;
+}
 
 /**
  * Answers the questions and thanks in the comments (ENG-02, ADR-079). Each check drafts a reply to the comments sorted
@@ -131,57 +201,103 @@ export type Replies = ReturnType<typeof createReplies>;
  * it goes at once and the admin can delete it. A comment gets one reply at most, a restart included.
  */
 export function createReplies(options: RepliesOptions) {
-  const { db, posts, log, alert, writer, approval, perDay, telegram: api, chatIds, now = () => new Date() } = options;
+  const { posts, writer } = options;
+  const clients: Partial<Record<Platform, Client>> = { telegram: telegramClient(options.telegram) };
+  if (options.facebook) clients.facebook = metaClient(createGraph(options.facebook, PLATFORM_NAMES.facebook), 'comments');
+  if (options.instagram) clients.instagram = metaClient(createGraph(options.instagram, PLATFORM_NAMES.instagram), 'replies');
+  const name = (r: ReplyRow) => PLATFORM_NAMES[r.platform];
+
+  const source: ReplySource<DraftRow & { post_id: number }> = {
+    logName: 'Replies',
+    prefix: 'reply',
+    table: 'comment_replies',
+    column: 'comment_id',
+    messages: 'reply_messages',
+    draftable: `SELECT c.id, c.platform, c.post_id, c.text, c.sort FROM comments c
+      WHERE c.created_at >= ? AND NOT EXISTS (SELECT 1 FROM comment_replies r WHERE r.comment_id = c.id)
+        AND (c.sort IN ('question', 'thanks') OR (c.sort IS NULL AND c.sort_tries >= ?))
+      ORDER BY c.id LIMIT ?`,
+    joined: `SELECT r.id, r.kind, r.state, r.text, r.why, r.suggested, r.auto, r.sent_id, c.platform, c.comment_id AS about, c.parent_id,
+      c.post_id, c.target_id, c.author_name, c.text AS said, c.created_at, NULL AS sender_id, NULL AS link, NULL AS last_at
+      FROM comment_replies r JOIN comments c ON c.id = r.comment_id`,
+    plan(c) {
+      if (c.sort === null) return { toAdmin: `الـ AI ماقدرش يصنّف التعليق ده بعد ${SORT_TRIES} محاولات` };
+      const post = posts.get(c.post_id);
+      if (!post) return { toAdmin: 'البوست بتاع التعليق مش موجود في البرنامج' };
+      const input: ReplyInput = { platform: c.platform, comment: c.text, post, commentId: c.id };
+      if (c.sort === 'thanks') return { thanks: writer.thanks(input) };
+      const cannot = writer.unanswerable(post);
+      return cannot !== null ? { toAdmin: cannot } : { ask: () => writer.question(input) };
+    },
+    describe: (c) => `comment ${c.id} on post ${c.post_id} (${c.platform})`,
+    clients,
+    words: {
+      sentTo: (r) => `comment ${r.about} on post ${r.post_id} (${r.platform})`,
+      on: (r) => ` on post ${r.post_id} (${r.platform})`,
+      what: (r) => `تعليق على البوست ${r.post_id} (${name(r)})`,
+      the: (r) => `التعليق على البوست ${r.post_id} (${name(r)})`,
+      where: (r) => `التعليق على ${name(r)}`,
+      this: 'التعليق ده',
+      intro(r, purpose) {
+        const link = r.post_id === null ? undefined : posts.get(r.post_id)?.targets.find((t) => t.id === r.target_id)?.externalId;
+        const head = { approve: `رد على تعليق على ${name(r)} مستني موافقتك`, answer: `تعليق على ${name(r)} محتاج ردك`, sent: `اترد على تعليق على ${name(r)}` }[purpose];
+        return [head, `البوست ${r.post_id}${link ? `: ${link}` : ''}`];
+      },
+      label: 'التعليق',
+      noun: 'comment',
+    },
+  };
+  return createReplyFlow(options, source);
+}
+
+/**
+ * The replies' flow for one source (ADR-079, ADR-081): drafting, sending, the admin's messages, presses and texts.
+ * One round at a time, in the order asked; none after the stop.
+ */
+export function createReplyFlow<T extends DraftRow>(options: FlowOptions, source: ReplySource<T>) {
+  const { db, posts, log, alert, approval, perDay, telegram: api, chatIds, now = () => new Date() } = options;
+  const { table, column, messages, logName, clients, words } = source;
   const stamp = () => now().toISOString();
+  const press = new RegExp(`^${source.prefix}-(ok|no|ask-del|del|back):(\\d+)$`);
   // One round at a time, in the order asked; none after the stop, and a round going on ends after the call it is in.
   let chain: Promise<void> = Promise.resolve();
   let stopped = false;
   const queue = (work: () => Promise<void>): Promise<void> => {
     if (stopped) return chain;
-    chain = chain.then(work).catch((err: unknown) => log.error(`Replies: ${reason(err)}`));
+    chain = chain.then(work).catch((err: unknown) => log.error(`${logName}: ${reason(err)}`));
     return chain;
   };
 
-  const JOINED = `SELECT r.id, r.kind, r.state, r.text, r.why, r.suggested, r.auto, r.sent_id, c.platform, c.comment_id, c.parent_id,
-    c.post_id, c.target_id, c.author_name, c.text AS comment, c.created_at FROM comment_replies r JOIN comments c ON c.id = r.comment_id`;
-  const draftable = db.prepare(
-    `SELECT c.id, c.platform, c.post_id, c.text, c.sort FROM comments c
-     WHERE c.created_at >= ? AND NOT EXISTS (SELECT 1 FROM comment_replies r WHERE r.comment_id = c.id)
-       AND (c.sort IN ('question', 'thanks') OR (c.sort IS NULL AND c.sort_tries >= ?))
-     ORDER BY c.id LIMIT ?`,
-  );
-  const insert = db.prepare(
-    'INSERT OR IGNORE INTO comment_replies (comment_id, kind, state, text, why, suggested, ai_day, auto, made_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
-  );
-  const askedOn = db.prepare('SELECT COUNT(*) AS n FROM comment_replies WHERE ai_day = ?');
+  const JOINED = source.joined;
+  const draftable = db.prepare(source.draftable);
+  const insert = db.prepare(`INSERT OR IGNORE INTO ${table} (${column}, kind, state, text, why, suggested, ai_day, auto, made_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+  const asked = askedOn(db);
   const one = db.prepare(`${JOINED} WHERE r.id = ?`);
   const approved = db.prepare(`${JOINED} WHERE r.state = 'approved' ORDER BY r.id LIMIT ?`);
   const cutOff = db.prepare(`${JOINED} WHERE r.state = 'sending' ORDER BY r.id`);
+  const open = db.prepare(`${JOINED} WHERE r.state IN ('waiting', 'admin', 'approved') ORDER BY r.id`);
   // Taken only while still `approved`: a reply another round took is never sent twice.
-  const claim = db.prepare("UPDATE comment_replies SET state = 'sending' WHERE id = ? AND state = 'approved'");
-  const setState = db.prepare('UPDATE comment_replies SET state = ?, last_error = ? WHERE id = ?');
-  const markSent = db.prepare("UPDATE comment_replies SET state = 'sent', sent_at = ?, sent_id = ?, last_error = NULL WHERE id = ?");
-  const approve = db.prepare("UPDATE comment_replies SET state = 'approved', decided_at = ?, decided_by = ? WHERE id = ? AND state = 'waiting'");
-  const drop = db.prepare("UPDATE comment_replies SET state = 'dropped', decided_at = ?, decided_by = ? WHERE id = ? AND state IN ('waiting', 'admin')");
+  const claim = db.prepare(`UPDATE ${table} SET state = 'sending' WHERE id = ? AND state = 'approved'`);
+  const setState = db.prepare(`UPDATE ${table} SET state = ?, last_error = ? WHERE id = ?`);
+  const markLate = db.prepare(`UPDATE ${table} SET state = 'late', last_error = ? WHERE id = ? AND state IN ('waiting', 'admin', 'approved')`);
+  const markSent = db.prepare(`UPDATE ${table} SET state = 'sent', sent_at = ?, sent_id = ?, last_error = NULL WHERE id = ?`);
+  const approve = db.prepare(`UPDATE ${table} SET state = 'approved', decided_at = ?, decided_by = ? WHERE id = ? AND state = 'waiting'`);
+  const drop = db.prepare(`UPDATE ${table} SET state = 'dropped', decided_at = ?, decided_by = ? WHERE id = ? AND state IN ('waiting', 'admin')`);
   const write = db.prepare(
-    "UPDATE comment_replies SET kind = 'admin', text = ?, state = 'approved', auto = 0, decided_at = ?, decided_by = ? WHERE id = ? AND state IN ('waiting', 'admin')",
+    `UPDATE ${table} SET kind = 'admin', text = ?, state = 'approved', auto = 0, decided_at = ?, decided_by = ? WHERE id = ? AND state IN ('waiting', 'admin')`,
   );
-  const markDeleted = db.prepare("UPDATE comment_replies SET state = 'deleted', deleted_at = ?, deleted_by = ? WHERE id = ? AND state = 'sent'");
+  const markDeleted = db.prepare(`UPDATE ${table} SET state = 'deleted', deleted_at = ?, deleted_by = ? WHERE id = ? AND state = 'sent'`);
   const toTell = db.prepare(`${JOINED} WHERE r.state IN ('waiting', 'admin') OR (r.state = 'sent' AND r.auto = 1 AND r.sent_at >= ?) ORDER BY r.id`);
   const openMessages = db.prepare(
-    'SELECT m.id, m.reply_id, m.purpose, m.chat_id, m.message_id, r.state, r.auto FROM reply_messages m JOIN comment_replies r ON r.id = m.reply_id WHERE m.closed_at IS NULL ORDER BY m.id',
+    `SELECT m.id, m.reply_id, m.purpose, m.chat_id, m.message_id, r.state, r.auto FROM ${messages} m JOIN ${table} r ON r.id = m.reply_id WHERE m.closed_at IS NULL ORDER BY m.id`,
   );
-  const hadMessage = db.prepare('SELECT 1 FROM reply_messages WHERE reply_id = ? AND purpose = ? AND chat_id = ?');
-  const keepMessage = db.prepare('INSERT INTO reply_messages (reply_id, purpose, chat_id, message_id, sent_at) VALUES (?, ?, ?, ?, ?)');
-  const closeMessage = db.prepare('UPDATE reply_messages SET closed_at = ? WHERE id = ?');
-  const messageOf = db.prepare('SELECT reply_id FROM reply_messages WHERE chat_id = ? AND message_id = ?');
+  const hadMessage = db.prepare(`SELECT 1 FROM ${messages} WHERE reply_id = ? AND purpose = ? AND chat_id = ?`);
+  const keepMessage = db.prepare(`INSERT INTO ${messages} (reply_id, purpose, chat_id, message_id, sent_at) VALUES (?, ?, ?, ?, ?)`);
+  const closeMessage = db.prepare(`UPDATE ${messages} SET closed_at = ? WHERE id = ?`);
+  const messageOf = db.prepare(`SELECT reply_id FROM ${messages} WHERE chat_id = ? AND message_id = ?`);
   const openSent = db.prepare(
-    "SELECT 1 FROM reply_messages m JOIN comment_replies r ON r.id = m.reply_id WHERE m.chat_id = ? AND m.message_id = ? AND m.reply_id = ? AND m.purpose = 'sent' AND m.closed_at IS NULL AND r.state = 'sent'",
+    `SELECT 1 FROM ${messages} m JOIN ${table} r ON r.id = m.reply_id WHERE m.chat_id = ? AND m.message_id = ? AND m.reply_id = ? AND m.purpose = 'sent' AND m.closed_at IS NULL AND r.state = 'sent'`,
   );
-
-  const clients: Partial<Record<Platform, Client>> = { telegram: telegramClient(api) };
-  if (options.facebook) clients.facebook = metaClient(createGraph(options.facebook, PLATFORM_NAMES.facebook), 'comments');
-  if (options.instagram) clients.instagram = metaClient(createGraph(options.instagram, PLATFORM_NAMES.instagram), 'replies');
 
   // A passing failure is logged once until it changes or things work again.
   const told = new Map<string, string>();
@@ -206,52 +322,45 @@ export function createReplies(options: RepliesOptions) {
   /** Drafts a reply to the comments sorted since the last check, oldest first; stops when the AI does not answer */
   async function draft(): Promise<void> {
     const since = new Date(now().getTime() - REPLY_WITHIN_MS).toISOString();
-    for (const c of draftable.all(since, SORT_TRIES, DRAFT_PER_CHECK) as CommentRow[]) {
+    for (const c of draftable.all(since, SORT_TRIES, DRAFT_PER_CHECK) as T[]) {
       if (stopped || posts.killSwitch().on) return;
       if (!(await draftOne(c))) return;
     }
   }
 
   /** False when the AI did not answer, so the rest wait for the next check */
-  async function draftOne(c: CommentRow): Promise<boolean> {
+  async function draftOne(c: T): Promise<boolean> {
     // With REPLY_APPROVAL off a reply is approved as it is made, and the admin gets it with the delete button.
     const ready = approval ? { state: 'waiting' as const, auto: 0 } : { state: 'approved' as const, auto: 1 };
     const reply = (kind: 'ai' | 'thanks', text: string, aiDay: string | null) => {
       insert.run(c.id, kind, ready.state, text, null, null, aiDay, ready.auto, stamp());
-      log.info(`Replies: comment ${c.id} on post ${c.post_id} (${c.platform}) has a ${kind} reply`);
+      log.info(`${logName}: ${source.describe(c)} has a ${kind} reply`);
     };
     const toAdmin = (why: string, suggested: string | null = null, aiDay: string | null = null) => {
       insert.run(c.id, null, 'admin', null, why, suggested, aiDay, 0, stamp());
-      log.info(`Replies: comment ${c.id} on post ${c.post_id} (${c.platform}) goes to the admin: ${why}`);
+      log.info(`${logName}: ${source.describe(c)} goes to the admin: ${why}`);
     };
 
-    if (c.sort === null) {
-      toAdmin(`الـ AI ماقدرش يصنّف التعليق ده بعد ${SORT_TRIES} محاولات`);
+    const plan = source.plan(c);
+    if ('toAdmin' in plan) {
+      toAdmin(plan.toAdmin);
       return true;
     }
-    const post = posts.get(c.post_id);
-    if (!post) {
-      toAdmin('البوست بتاع التعليق مش موجود في البرنامج');
+    if ('thanks' in plan) {
+      reply('thanks', plan.thanks, null);
       return true;
     }
-    const input: ReplyInput = { platform: c.platform, comment: c.text, post, commentId: c.id };
-    if (c.sort === 'thanks') {
-      reply('thanks', writer.thanks(input), null);
-      return true;
-    }
-    const cannot = writer.unanswerable(post);
     const day = localTime(now()).slice(0, 10);
-    if (cannot !== null) toAdmin(cannot);
-    else if (perDay === 0) toAdmin('الردود بالـ AI مقفولة (OPENAI_REPLIES_PER_DAY=0)');
-    else if ((askedOn.get(day) as { n: number }).n >= perDay) toAdmin(`وصلنا لحد الردود بالـ AI النهارده (${perDay})`);
+    if (perDay === 0) toAdmin('الردود بالـ AI مقفولة (OPENAI_REPLIES_PER_DAY=0)');
+    else if (asked(day) >= perDay) toAdmin(`وصلنا لحد الردود بالـ AI النهارده (${perDay})`);
     else {
       let drafted: Drafted;
       try {
-        drafted = await writer.question(input);
+        drafted = await plan.ask();
       } catch (err) {
         const why = reason(err);
         if (err instanceof ReplyUnavailable) {
-          if (aiDown !== why) log.warn(`Replies: the AI could not be asked; the questions wait for the next check: ${why}`);
+          if (aiDown !== why) log.warn(`${logName}: the AI could not be asked; the questions wait for the next check: ${why}`);
           aiDown = why;
           return false;
         }
@@ -274,10 +383,26 @@ export function createReplies(options: RepliesOptions) {
     settled = true;
     for (const r of cutOff.all() as ReplyRow[]) {
       setState.run('unknown', 'the program stopped while it was sent', r.id);
-      const name = PLATFORM_NAMES[r.platform];
-      log.warn(`Replies: reply ${r.id} on post ${r.post_id} (${r.platform}) was being sent when the program stopped; unknown, never sent again by itself`);
-      alert(`الرد على تعليق على البوست ${r.post_id} (${name}) كان بيتبعت لما البرنامج وقف، ومش معروف اتنشر ولا لأ: بص على التعليق على ${name}. مش هيتبعت تاني لوحده`);
+      log.warn(`${logName}: reply ${r.id}${words.on(r)} was being sent when the program stopped; unknown, never sent again by itself`);
+      alert(`الرد على ${words.what(r)} كان بيتبعت لما البرنامج وقف، ومش معروف اتنشر ولا لأ: بص على ${words.where(r)}. مش هيتبعت تاني لوحده`);
     }
+  }
+
+  /** Marks a reply that can no longer go `late` and tells the admin; true when it was */
+  function lapse(r: ReplyRow): boolean {
+    const why = source.late?.(r) ?? null;
+    if (why === null) return false;
+    if (markLate.run(why, r.id).changes === 1) {
+      log.warn(`${logName}: reply ${r.id}${words.on(r)} is late and is not sent: ${why}`);
+      alert(`الرد على ${words.what(r)} مش هيتبعت: ${why}. رد بنفسك من ${words.where(r)}`);
+    }
+    return true;
+  }
+
+  /** The replies waiting, to write or to send that can no longer go (ENG-05) */
+  function lapseAll(): void {
+    if (!source.late) return;
+    for (const r of open.all() as ReplyRow[]) lapse(r);
   }
 
   /** Sends the approved replies; the kill switch and each platform's switch are read again before each */
@@ -289,30 +414,30 @@ export function createReplies(options: RepliesOptions) {
       if (skip.has(r.platform) || !posts.platformSwitches()[r.platform].on) continue;
       const client = clients[r.platform];
       if (!client || r.text === null) {
-        once(`client ${r.platform}`, `Replies: the replies on ${r.platform} cannot be sent, its settings are missing; they wait`);
+        once(`client ${r.platform}`, `${logName}: the replies on ${r.platform} cannot be sent, its settings are missing; they wait`);
         continue;
       }
+      if (lapse(r)) continue;
       if (claim.run(r.id).changes !== 1) continue;
-      const name = PLATFORM_NAMES[r.platform];
       try {
         const sentId = await client.send({ ...r, text: r.text });
         markSent.run(stamp(), sentId, r.id);
         told.delete(`send ${r.platform}`);
-        log.info(`Replies: reply ${r.id} sent to comment ${r.comment_id} on post ${r.post_id} (${r.platform})`);
+        log.info(`${logName}: reply ${r.id} sent to ${words.sentTo(r)}`);
       } catch (err) {
         const why = reason(err);
         if (err instanceof NotReached) {
           setState.run('approved', why, r.id);
           skip.add(r.platform);
-          once(`send ${r.platform}`, `Replies: ${r.platform} could not be reached; the replies wait for the next check: ${why}`);
+          once(`send ${r.platform}`, `${logName}: ${r.platform} could not be reached; the replies wait for the next check: ${why}`);
         } else if (err instanceof Refused) {
           setState.run('failed', why, r.id);
-          log.error(`Replies: reply ${r.id} on post ${r.post_id} (${r.platform}) refused: ${why}`);
-          alert(`الرد على تعليق على البوست ${r.post_id} (${name}) ماتنشرش: ${why}. مش هيتبعت تاني`);
+          log.error(`${logName}: reply ${r.id}${words.on(r)} refused: ${why}`);
+          alert(`الرد على ${words.what(r)} ماتنشرش: ${why}. مش هيتبعت تاني`);
         } else {
           setState.run('unknown', why, r.id);
-          log.error(`Replies: reply ${r.id} on post ${r.post_id} (${r.platform}) may have gone or not: ${why}`);
-          alert(`الرد على تعليق على البوست ${r.post_id} (${name}) مش معروف اتنشر ولا لأ (${why}): بص على التعليق على ${name}. مش هيتبعت تاني لوحده`);
+          log.error(`${logName}: reply ${r.id}${words.on(r)} may have gone or not: ${why}`);
+          alert(`الرد على ${words.what(r)} مش معروف اتنشر ولا لأ (${why}): بص على ${words.where(r)}. مش هيتبعت تاني لوحده`);
         }
       }
     }
@@ -323,25 +448,20 @@ export function createReplies(options: RepliesOptions) {
   const purposeOf = (r: { state: State; auto: number }): Purpose | null =>
     r.state === 'waiting' ? 'approve' : r.state === 'admin' ? 'answer' : r.state === 'sent' && r.auto === 1 ? 'sent' : null;
 
+  const button = (action: Action, id: number) => `${source.prefix}-${action}:${id}`;
   const keyboard = (purpose: Purpose, id: number): InlineKeyboard => {
-    if (purpose === 'approve') return new InlineKeyboard().text('انشر الرد ✅', `reply-ok:${id}`).text('متردش', `reply-no:${id}`);
-    if (purpose === 'answer') return new InlineKeyboard().text('سيبه', `reply-no:${id}`);
-    return new InlineKeyboard().text('امسح', `reply-ask-del:${id}`);
+    if (purpose === 'approve') return new InlineKeyboard().text('انشر الرد ✅', button('ok', id)).text('متردش', button('no', id));
+    if (purpose === 'answer') return new InlineKeyboard().text('سيبه', button('no', id));
+    return new InlineKeyboard().text('امسح', button('ask-del', id));
   };
-  const confirmDelete = (id: number) => new InlineKeyboard().text('أيوه، امسحه', `reply-del:${id}`).text('رجوع', `reply-back:${id}`);
+  const confirmDelete = (id: number) => new InlineKeyboard().text('أيوه، امسحه', button('del', id)).text('رجوع', button('back', id));
 
   function messageText(r: ReplyRow, purpose: Purpose): string {
-    const name = PLATFORM_NAMES[r.platform];
-    const link = posts.get(r.post_id)?.targets.find((t) => t.id === r.target_id)?.externalId;
-    const head = {
-      approve: `رد على تعليق على ${name} مستني موافقتك`,
-      answer: `تعليق على ${name} محتاج ردك`,
-      sent: `اترد على تعليق على ${name}`,
-    }[purpose];
-    const comment = r.comment.length > COMMENT_SHOWN ? `${r.comment.slice(0, COMMENT_SHOWN)}…` : r.comment;
+    const [head, where] = words.intro(r, purpose);
+    const said = r.said.length > COMMENT_SHOWN ? `${r.said.slice(0, COMMENT_SHOWN)}…` : r.said;
     const parts = [
-      [head, `البوست ${r.post_id}${link ? `: ${link}` : ''}`, `من ${r.author_name ?? 'مش معروف'} · ${localTime(new Date(r.created_at)).replace('T', ' ')}`].join('\n'),
-      `التعليق:\n${comment || '(من غير نص)'}`,
+      [head, where, `من ${r.author_name ?? 'مش معروف'} · ${localTime(new Date(r.created_at)).replace('T', ' ')}`].join('\n'),
+      `${words.label}:\n${said || '(من غير نص)'}`,
     ];
     if (purpose === 'answer') {
       parts.push(`ليه: ${r.why ?? ''}`);
@@ -363,7 +483,7 @@ export function createReplies(options: RepliesOptions) {
     } catch (err) {
       // 400 and 403: the message is gone, has no buttons already, or the chat blocked the bot.
       if (err instanceof GrammyError && (err.error_code === 400 || err.error_code === 403)) return true;
-      once(`close ${chat}:${messageId}`, `Replies: the buttons of message ${messageId} in chat ${chat} could not be taken off; trying again at the next round: ${reason(err)}`);
+      once(`close ${chat}:${messageId}`, `${logName}: the buttons of message ${messageId} in chat ${chat} could not be taken off; trying again at the next round: ${reason(err)}`);
       return false;
     }
   }
@@ -392,21 +512,22 @@ export function createReplies(options: RepliesOptions) {
         } catch (err) {
           // Telegram's refusal is this chat's (it never started the bot); anything else waits for the next round.
           if (!(err instanceof GrammyError)) throw err;
-          once(`chat ${chat}`, `Replies: a comment could not be sent to chat ${chat}; trying again at the next round: ${reason(err)}`);
+          once(`chat ${chat}`, `${logName}: a ${words.noun} could not be sent to chat ${chat}; trying again at the next round: ${reason(err)}`);
         }
       }
     }
   }
 
-  /** One round, in turn: the cut-off replies settled, the approved ones sent, the admin's messages brought up to date */
+  /** One round, in turn: the cut-off replies settled, the late ones told, the approved ones sent, the admin's messages brought up to date */
   async function round(): Promise<void> {
     try {
       settleCutOff();
+      lapseAll();
       await sendApproved();
       await sync();
       told.delete('round');
     } catch (err) {
-      once('round', `Replies: a round could not finish; trying again at the next one: ${reason(err)}`);
+      once('round', `${logName}: a round could not finish; trying again at the next one: ${reason(err)}`);
     }
   }
 
@@ -417,7 +538,7 @@ export function createReplies(options: RepliesOptions) {
     try {
       await api.sendMessage(chat, text, under === undefined ? {} : { reply_parameters: { message_id: under, allow_sending_without_reply: true } });
     } catch (err) {
-      log.error(`Replies: a message could not be sent to chat ${chat}: ${reason(err)}`);
+      log.error(`${logName}: a message could not be sent to chat ${chat}: ${reason(err)}`);
     }
   }
 
@@ -439,20 +560,20 @@ export function createReplies(options: RepliesOptions) {
     if (!r || r.state !== 'sent') return sync();
     const name = PLATFORM_NAMES[r.platform];
     const client = clients[r.platform];
-    if (!client || r.sent_id === null) {
+    if (!client?.remove || r.sent_id === null) {
       await say(chat, messageId, `ماقدرتش أمسح الرد ده من هنا: امسحه من ${name} نفسها`);
       return setButtons(chat, messageId, id, keyboard('sent', id));
     }
     try {
       await client.remove(r.sent_id);
     } catch (err) {
-      log.warn(`Replies: reply ${id} on post ${r.post_id} (${r.platform}) could not be deleted: ${reason(err)}`);
-      await say(chat, messageId, `ماقدرتش أمسح الرد على التعليق على البوست ${r.post_id} (${name}): ${reason(err)}. جرّب تاني أو امسحه من ${name} نفسها`);
+      log.warn(`${logName}: reply ${id}${words.on(r)} could not be deleted: ${reason(err)}`);
+      await say(chat, messageId, `ماقدرتش أمسح الرد على ${words.the(r)}: ${reason(err)}. جرّب تاني أو امسحه من ${name} نفسها`);
       return setButtons(chat, messageId, id, keyboard('sent', id));
     }
     markDeleted.run(stamp(), JSON.stringify(who), id);
-    log.info(`Replies: reply ${id} on post ${r.post_id} (${r.platform}) deleted from the bot`);
-    await say(chat, messageId, `اتمسح الرد على التعليق على البوست ${r.post_id} (${name})`);
+    log.info(`${logName}: reply ${id}${words.on(r)} deleted from the bot`);
+    await say(chat, messageId, `اتمسح الرد على ${words.the(r)}`);
     await sync();
   }
 
@@ -462,14 +583,16 @@ export function createReplies(options: RepliesOptions) {
     if (!r) return { answer: GONE };
     const who = JSON.stringify(p.who);
     if (action === 'ok') {
+      // Past its window: never approved, so the answer does not promise it goes out.
+      if (r.state === 'waiting' && lapse(r)) return { answer: `الرد ده مش هيتبعت: فات ميعاد الرد على ${words.this}`, then: round };
       if (approve.run(stamp(), who, id).changes !== 1) return { answer: 'الرد ده اتاخد فيه قرار قبل كده', then: round };
-      log.info(`Replies: reply ${id} on post ${r.post_id} (${r.platform}) approved from the bot`);
+      log.info(`${logName}: reply ${id}${words.on(r)} approved from the bot`);
       return { answer: `تمام، الرد هيتنشر${waitNote(r.platform)}`, then: round };
     }
     if (action === 'no') {
       if (drop.run(stamp(), who, id).changes !== 1) return { answer: 'الرد ده اتاخد فيه قرار قبل كده', then: round };
-      log.info(`Replies: comment on post ${r.post_id} (${r.platform}) left with no reply from the bot`);
-      return { answer: 'تمام، مش هنرد على التعليق ده', then: round };
+      log.info(`${logName}: ${words.noun}${words.on(r)} left with no reply from the bot`);
+      return { answer: `تمام، مش هنرد على ${words.this}`, then: round };
     }
     const messageId = p.messageId;
     if (messageId === undefined || !openSent.get(p.chat, messageId, id)) return { answer: GONE, then: round };
@@ -484,7 +607,7 @@ export function createReplies(options: RepliesOptions) {
       try {
         if (!posts.killSwitch().on) await draft();
       } catch (err) {
-        log.error(`Replies: the comments could not be answered; trying again at the next check: ${reason(err)}`);
+        log.error(`${logName}: the ${words.noun}s could not be answered; trying again at the next check: ${reason(err)}`);
       }
       await queue(round);
     },
@@ -493,13 +616,13 @@ export function createReplies(options: RepliesOptions) {
      * waited for, since the bot handles one update at a time. False for a button that is not a reply's.
      */
     async press(p: Press): Promise<boolean> {
-      const match = PRESS.exec(p.data);
+      const match = press.exec(p.data);
       if (!match) return false;
       let decided: ReturnType<typeof decide>;
       try {
         decided = decide(match[1] as Action, Number(match[2]), p);
       } catch (err) {
-        log.error(`Replies: the press ${p.data} failed: ${reason(err)}`);
+        log.error(`${logName}: the press ${p.data} failed: ${reason(err)}`);
         decided = { answer: UNEXPECTED };
       }
       await p.answer(decided.answer === '' ? undefined : decided.answer);
@@ -518,14 +641,14 @@ export function createReplies(options: RepliesOptions) {
         if (!r) answer = GONE;
         else if (text === '') answer = 'الرد فاضي: ابعت النص اللي عايزه يتنشر';
         else if (text.length > ADMIN_TEXT_LIMIT) answer = `الرد أطول من ${ADMIN_TEXT_LIMIT} حرف: اختصره وابعته تاني`;
-        else if (write.run(text, stamp(), JSON.stringify(t.who), r.id).changes !== 1) answer = 'التعليق ده اتاخد فيه قرار قبل كده، فالنص ده مش هيتنشر';
+        else if (write.run(text, stamp(), JSON.stringify(t.who), r.id).changes !== 1) answer = `${words.this} اتاخد فيه قرار قبل كده، فالنص ده مش هيتنشر`;
         else {
-          log.info(`Replies: the admin wrote the reply to a comment on post ${r.post_id} (${r.platform})`);
+          log.info(`${logName}: the admin wrote the reply to a ${words.noun}${words.on(r)}`);
           answer = `تمام، ردك هيتنشر على ${PLATFORM_NAMES[r.platform]}${waitNote(r.platform)}`;
           go = true;
         }
       } catch (err) {
-        log.error(`Replies: an admin's text could not be taken: ${reason(err)}`);
+        log.error(`${logName}: an admin's text could not be taken: ${reason(err)}`);
         answer = UNEXPECTED;
       }
       await t.reply(answer);
@@ -544,7 +667,7 @@ export function createReplies(options: RepliesOptions) {
 function telegramClient(api: Api): Client {
   return {
     async send(reply) {
-      const { chat, message } = telegramMessage(reply.comment_id);
+      const { chat, message } = telegramMessage(reply.about);
       try {
         const sent = await api.sendMessage(chat, reply.text, { reply_parameters: { message_id: message } });
         return `${chat}:${sent.message_id}`;
@@ -572,7 +695,7 @@ function telegramClient(api: Api): Client {
 function metaClient(graph: Graph, edge: 'comments' | 'replies'): Client {
   return {
     async send(reply) {
-      const answer = await askMeta(graph, `${reply.parent_id ?? reply.comment_id}/${edge}`, form({ message: reply.text }));
+      const answer = await askMeta(graph, `${reply.parent_id ?? reply.about}/${edge}`, form({ message: reply.text }));
       const id = answer.body?.id;
       return typeof id === 'string' ? id : null;
     },
@@ -582,6 +705,6 @@ function metaClient(graph: Graph, edge: 'comments' | 'replies'): Client {
   };
 }
 
-function reason(err: unknown): string {
+export function reason(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }

@@ -55,6 +55,8 @@ Needs Windows, Git and **Node.js 22.18 or later** (an LTS release; the program r
    - `REPLY_APPROVAL=on` (default): each reply comes with "انشر الرد ✅" and "متردش"; replying to the message with another text publishes that text instead. `off`: the reply goes at once and comes with "امسح", which asks once more, then deletes it on its platform. The start log says which. The kill switch stops the replies too.
    - Facebook's replies need `pages_manage_engagement` on the page token, Instagram's `instagram_manage_comments`; Telegram's need the bot allowed to send in the discussion group.
    - A reply that was refused, or whose answer was lost (it may have gone), is never sent again by itself: the admin is told to look.
+
+   The messages to the Facebook page and the Instagram account (ENG-05, ADR-081) are read in the same job, those of the last 24 hours, each kept once, and sorted the same way. A thanks gets a fixed reply; a question with a link to a tender the program has gets the AI's answer from that tender; a question with no such link, a negative message or one the AI could not sort comes to the admin chats with the conversation's link, to answer by replying. Every message reply waits for "انشر الرد ✅" whatever `REPLY_APPROVAL` says, since a sent message cannot be deleted. Meta lets the page answer only within 24 hours of the sender's last message: a reply not sent 10 minutes before that is not sent, and the admin is told to answer from the inbox. They need `pages_messaging` on the page token, and `instagram_manage_messages` for Instagram's (Meta may ask for App Review); without them the admin is told once and the comments go on.
 3. Check and test:
    ```
    npm run typecheck
