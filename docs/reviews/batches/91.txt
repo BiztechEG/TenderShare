@@ -1,0 +1,11 @@
+Batch 91 (small): card APR-14, who pressed on the Telegram bot (card in docs/board/cards/12-apr.md, ADR-072).
+Diff: `git diff main...APR-14-who-approved` (commit ef3ea5d).
+Changed: src/engine/telegram/bot.ts (whoOf, adminActions made per press), src/engine/posts/actions.ts,
+src/engine/posts/posts.ts (approve/reject take `who`, stored in the event's detail), src/engine/board/history.ts
+(fromOf shows the name beside "من تليجرام"), test/approval-bot.test.ts, test/history.test.ts.
+Look for: a name or username from Telegram reaching the HTML unescaped (XSS) in the record or the decision column; a
+press whose `who` is lost or given to the wrong person (concurrent presses, the per-press adminActions); a board,
+scheduler or restore event that now carries a `who` or changes its text; an old event (no `who`) or a malformed `who`
+that breaks the history; the 64-character cut splitting a character; the engine importing src/tenders, config.ts or
+log.ts (ADR-017); a test that passes without the rule it names.
+Skip docs wording. Never open .env. Run no builds or tests.

@@ -96,6 +96,7 @@
 | 88 | Review fixes merged without a second review: PUB-02, APR-10, FIX-08, FIX-11, FIX-12, SRC-10 (`tools/review/logs/batch-88-unreviewed.diff`) | Codex (`gpt-6-luna`, one-off: the first account `~/.codex` has no `gpt-6-astra`; the second had 17% left) | no findings |
 | 89 | FIX-17 (PR #85, commit `a192caa`) | Codex (`gpt-6-luna`, one-off: the first account `~/.codex` has no `gpt-6-astra`; the second had 17% left) | no findings |
 | 90 | EXT-07 (PR #86, commit `6f28fda`) | Codex (`gpt-6-luna`, one-off: the first account `~/.codex` has no `gpt-6-astra`) | triaged: 1 accepted and fixed |
+| 91 | APR-14 (PR #87, commit `ef3ea5d`) | Codex (`gpt-6-luna`, one-off: the first account `~/.codex` has no `gpt-6-astra`) | triaged: no findings |
 
 <!-- One section per batch:
 
@@ -1015,3 +1016,9 @@ new files are whole, and the counting it checked (`src/tenders/clicks.ts`) is th
 | Finding | Verdict | What was done |
 |---|---|---|
 | RV90-01 | accepted and fixed | Right: a story has no link (ADR-051), yet `clicksByPost` took a story target's platform as one the post's link went out on, so a post whose Instagram feed failed and whose story went out took that platform's clicks. Already so in the weekly report before EXT-07 moved the code. `clicksByPost` now skips story targets: a post counts its feed platforms only, and a post with only stories out is no tender post of the range. Test `EXT-07, RV90-01` in `test/clicks-page.test.ts` (failed first); the weekly report uses the same code |
+
+## Batch 91: APR-14, who pressed on the Telegram bot
+
+No findings. The reviewer could not run `git diff` (`dubious ownership` on the worktree) and read the changed files as
+they are; the change is small and all in the files the batch named. The first run stopped before reviewing: the account
+it picked (`~/.codex`) has no `gpt-6-astra`; run again on `gpt-6-luna`.
