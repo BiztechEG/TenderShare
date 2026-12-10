@@ -90,6 +90,7 @@ describe('ENV-05 the program starts on a ready database', () => {
       { step: 5, name: 'posts.alt_text' },
       { step: 6, name: 'alerts' },
       { step: 7, name: 'comments, comment_threads and comment_marks' },
+      { step: 8, name: 'comment_replies and reply_messages' },
     ]);
     expect(await answers(port)).toBe(true);
 
@@ -632,6 +633,57 @@ describe('ENG-01 the comments in the program', () => {
     const noBot = await startProgram({ dataDir: tempDir(), boardPort: await freePort(), version: 't', log: quiet, comments: { everyMinutes: 5, telegramChannel: '@TenderEgyptTest' } });
     cleanup.push(() => noBot.board.server.listening && noBot.stop());
     expect(() => noBot.scheduler.nextRun(COMMENTS_JOB)).toThrow(`No job named "${COMMENTS_JOB}"`);
+  });
+});
+
+describe('ENG-02 the replies in the program', () => {
+  const instagram = () => {
+    const meta = (async (url: string) =>
+      new Response(JSON.stringify(String(url).includes('fields=username') ? { id: '1789000', username: 'tenderegypt_test' } : { data: [] }))) as unknown as typeof globalThis.fetch;
+    return { token: 'page-token-test', version: 'v26.0', fetch: meta, accountId: '1789000' };
+  };
+  const writer = { unanswerable: () => null, thanks: () => 'شكرًا ليك', question: async () => ({ text: 'رد' }) };
+
+  it('without the bot the comments are read but get no replies, and the log says why', async () => {
+    const warnings: string[] = [];
+    const made: unknown[] = [];
+    const program = await startProgram({
+      dataDir: tempDir(),
+      boardPort: await freePort(),
+      version: 't',
+      log: { ...quiet, warn: (m) => warnings.push(m) },
+      comments: { everyMinutes: 5, instagram: instagram(), replies: { writer: (db) => (made.push(db), writer), approval: true, perDay: 10 } },
+    });
+    cleanup.push(() => program.board.server.listening && program.stop());
+    expect(program.scheduler.nextRun(COMMENTS_JOB)).not.toBeNull();
+    expect(warnings).toContain('The comments get no replies: they need the Telegram bot and TELEGRAM_CHAT_IDS, to approve them and to tell the admin');
+    expect(made).toEqual([]);
+  });
+
+  it("with the bot the writer gets the program's database, and the bot hands the replies their presses", async () => {
+    const telegram = fakeTelegram();
+    const made: unknown[] = [];
+    const program = await startProgram({
+      dataDir: tempDir(),
+      boardPort: await freePort(),
+      version: 't',
+      log: quiet,
+      kinds: TEST_KINDS,
+      telegram: { token: TOKEN, chatIds: ['111'], config: { botInfo: BOT_INFO, client: { fetch: telegram.fetch } } },
+      comments: { everyMinutes: 5, instagram: instagram(), replies: { writer: (db) => (made.push(db), writer), approval: true, perDay: 10 } },
+    });
+    cleanup.push(() => program.board.server.listening && program.stop());
+    expect(made).toEqual([program.db]);
+
+    const admin = { id: 111, is_bot: false, first_name: 'Admin' };
+    await program.bot!.bot.handleUpdate({
+      update_id: 1,
+      callback_query: { id: 'q1', from: admin, chat_instance: 'c', data: 'reply-ok:99', message: { message_id: 5, date: 0, chat: { id: 111, type: 'private' }, text: 'رد' } },
+    } as unknown as Update);
+    // The press is queued behind the replies' work: the job's check waits for it.
+    await program.scheduler.runNow(COMMENTS_JOB);
+    const answered = telegram.calls.filter((c) => c.method === 'answerCallbackQuery').map((c) => c.body?.text);
+    expect(answered).toEqual(['الرد ده مبقاش موجود']);
   });
 });
 

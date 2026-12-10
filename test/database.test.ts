@@ -158,7 +158,7 @@ describe('ENV-05 schema steps', () => {
 
   it("the engine's first step makes settings_state", () => {
     const d = db();
-    expect(runSchemaSteps(d, [ENGINE_SCHEMA])).toEqual(['engine 1 settings_state', 'engine 2 posts, post_items, post_targets and events', 'engine 3 bot_messages', 'engine 4 stories: post_targets.format and posts.story_image', 'engine 5 posts.alt_text', 'engine 6 alerts', 'engine 7 comments, comment_threads and comment_marks']);
+    expect(runSchemaSteps(d, [ENGINE_SCHEMA])).toEqual(['engine 1 settings_state', 'engine 2 posts, post_items, post_targets and events', 'engine 3 bot_messages', 'engine 4 stories: post_targets.format and posts.story_image', 'engine 5 posts.alt_text', 'engine 6 alerts', 'engine 7 comments, comment_threads and comment_marks', 'engine 8 comment_replies and reply_messages']);
     const columns = (d.prepare('PRAGMA table_info(settings_state)').all() as { name: string }[]).map((c) => c.name);
     expect(columns).toEqual(['key', 'value', 'changed_at']);
   });
@@ -173,10 +173,10 @@ describe('APR-01 schema step 2 on an existing database', () => {
     before.close();
 
     const d = db(dir);
-    expect(runSchemaSteps(d, [ENGINE_SCHEMA])).toEqual(['engine 2 posts, post_items, post_targets and events', 'engine 3 bot_messages', 'engine 4 stories: post_targets.format and posts.story_image', 'engine 5 posts.alt_text', 'engine 6 alerts', 'engine 7 comments, comment_threads and comment_marks']);
+    expect(runSchemaSteps(d, [ENGINE_SCHEMA])).toEqual(['engine 2 posts, post_items, post_targets and events', 'engine 3 bot_messages', 'engine 4 stories: post_targets.format and posts.story_image', 'engine 5 posts.alt_text', 'engine 6 alerts', 'engine 7 comments, comment_threads and comment_marks', 'engine 8 comment_replies and reply_messages']);
     expect(runSchemaSteps(d, [ENGINE_SCHEMA])).toEqual([]);
     expect(d.prepare('SELECT key, value FROM settings_state').all()).toEqual([{ key: 'kill_switch', value: 'off' }]);
-    expect(tables(d)).toEqual(['alerts', 'bot_messages', 'comment_marks', 'comment_threads', 'comments', 'events', 'post_items', 'post_targets', 'posts', 'schema_steps', 'settings_state']);
+    expect(tables(d)).toEqual(['alerts', 'bot_messages', 'comment_marks', 'comment_replies', 'comment_threads', 'comments', 'events', 'post_items', 'post_targets', 'posts', 'reply_messages', 'schema_steps', 'settings_state']);
   });
 });
 
@@ -189,7 +189,7 @@ describe('APR-02 schema step 3 on an existing database', () => {
     before.close();
 
     const d = db(dir);
-    expect(runSchemaSteps(d, [ENGINE_SCHEMA])).toEqual(['engine 3 bot_messages', 'engine 4 stories: post_targets.format and posts.story_image', 'engine 5 posts.alt_text', 'engine 6 alerts', 'engine 7 comments, comment_threads and comment_marks']);
+    expect(runSchemaSteps(d, [ENGINE_SCHEMA])).toEqual(['engine 3 bot_messages', 'engine 4 stories: post_targets.format and posts.story_image', 'engine 5 posts.alt_text', 'engine 6 alerts', 'engine 7 comments, comment_threads and comment_marks', 'engine 8 comment_replies and reply_messages']);
     expect(runSchemaSteps(d, [ENGINE_SCHEMA])).toEqual([]);
     expect(d.prepare('SELECT kind FROM posts').all()).toEqual([{ kind: 'tender' }]);
     const columns = (d.prepare('PRAGMA table_info(bot_messages)').all() as { name: string }[]).map((c) => c.name);
@@ -214,7 +214,7 @@ describe('EXT-01 schema step 4 on an existing database (ADR-051)', () => {
     before.close();
 
     const d = db(dir);
-    expect(runSchemaSteps(d, [ENGINE_SCHEMA])).toEqual(['engine 4 stories: post_targets.format and posts.story_image', 'engine 5 posts.alt_text', 'engine 6 alerts', 'engine 7 comments, comment_threads and comment_marks']);
+    expect(runSchemaSteps(d, [ENGINE_SCHEMA])).toEqual(['engine 4 stories: post_targets.format and posts.story_image', 'engine 5 posts.alt_text', 'engine 6 alerts', 'engine 7 comments, comment_threads and comment_marks', 'engine 8 comment_replies and reply_messages']);
     expect(runSchemaSteps(d, [ENGINE_SCHEMA])).toEqual([]);
     expect(d.prepare('SELECT * FROM post_targets ORDER BY id').all()).toEqual([
       {
@@ -278,7 +278,7 @@ describe('CNT-14 schema step 5 on an existing database (ADR-053)', () => {
     before.close();
 
     const d = db(dir);
-    expect(runSchemaSteps(d, [ENGINE_SCHEMA])).toEqual(['engine 5 posts.alt_text', 'engine 6 alerts', 'engine 7 comments, comment_threads and comment_marks']);
+    expect(runSchemaSteps(d, [ENGINE_SCHEMA])).toEqual(['engine 5 posts.alt_text', 'engine 6 alerts', 'engine 7 comments, comment_threads and comment_marks', 'engine 8 comment_replies and reply_messages']);
     expect(runSchemaSteps(d, [ENGINE_SCHEMA])).toEqual([]);
     expect(d.prepare('SELECT id, image, alt_text FROM posts').all()).toEqual([{ id: 7, image: 'x.png', alt_text: null }]);
   });
@@ -293,7 +293,7 @@ describe('APR-11 schema step 6 on an existing database (ADR-070)', () => {
     before.close();
 
     const d = db(dir);
-    expect(runSchemaSteps(d, [ENGINE_SCHEMA])).toEqual(['engine 6 alerts', 'engine 7 comments, comment_threads and comment_marks']);
+    expect(runSchemaSteps(d, [ENGINE_SCHEMA])).toEqual(['engine 6 alerts', 'engine 7 comments, comment_threads and comment_marks', 'engine 8 comment_replies and reply_messages']);
     expect(runSchemaSteps(d, [ENGINE_SCHEMA])).toEqual([]);
     expect(d.prepare('SELECT id FROM posts').all()).toEqual([{ id: 7 }]);
     const add = d.prepare("INSERT INTO alerts (chat_id, text, happened_at, state) VALUES ('111', 'x', '2026-12-09T07:30:00Z', ?)");

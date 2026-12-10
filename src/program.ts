@@ -2,6 +2,7 @@ import path from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { BOARD_HOST, type BoardPage, buildBoardServer } from './engine/board/server.ts';
 import { type Comments, createComments } from './engine/comments/comments.ts';
+import { createReplies, type Replies, type ReplyWriter } from './engine/comments/replies.ts';
 import type { CommentSorter } from './engine/comments/sort.ts';
 import type { RestoreItem } from './engine/board/page.ts';
 import { createBackup } from './engine/db/backup.ts';
@@ -67,6 +68,12 @@ export interface CommentsSettings {
   instagram?: (GraphOptions & { accountId: string }) | undefined;
   /** The AI that sorts them; without it they are kept unsorted */
   sorter?: CommentSorter | undefined;
+  /**
+   * The replies to their questions and thanks (ENG-02, ADR-079): who writes them, given the database once it is open;
+   * whether each waits for the admin's approval (REPLY_APPROVAL, ADR-075); and the questions the AI may answer on a
+   * Cairo day. They need the bot and the admin's chats; without them none is written.
+   */
+  replies?: { writer: (db: Db) => ReplyWriter; approval: boolean; perDay: number } | undefined;
 }
 
 export interface Program {
@@ -210,7 +217,15 @@ export async function startProgram(options: ProgramOptions): Promise<Program> {
   if (Object.keys(publishers).length > 0) void scheduler.runNow(PUBLISH_JOB);
   if (comments) {
     // Every few minutes and at start, once the board holds its port (ENG-01); a check still going skips the next.
-    scheduler.add({ name: COMMENTS_JOB, pattern: `*/${comments.everyMinutes} * * * *`, run: () => comments.check() });
+    // The replies are drafted from what the check sorted, then sent, in the same run (ENG-02).
+    scheduler.add({
+      name: COMMENTS_JOB,
+      pattern: `*/${comments.everyMinutes} * * * *`,
+      run: async () => {
+        await comments.check();
+        await comments.replies?.check();
+      },
+    });
     void scheduler.runNow(COMMENTS_JOB);
   }
   // The posts still waiting 30 minutes before their time are told every minute, through the alerts, so a message
@@ -268,8 +283,11 @@ export async function startProgram(options: ProgramOptions): Promise<Program> {
       // Both stop at once: a slow job must not let a waiting retry run out and send after the stop (RV30-03). Retries
       // waiting are cut off (their targets approved again) and the sends going are waited for (PUB-06).
       comments?.stop();
+      // No round of replies starts after this; the one going on is waited for with the bot, before the database closes.
+      const repliesStopped = comments?.replies?.stop();
       await Promise.all([scheduler.stop(), publishing.stop()]);
       await bot?.stop();
+      await repliesStopped;
       await board.close();
       db.close();
     },
@@ -288,17 +306,18 @@ export const BOT_JOB = 'telegram-offer';
 export const ALERT_JOB = 'telegram-alerts';
 /** The one-minute job that reminds the admin of the posts still waiting 30 minutes before their time (APR-12) */
 export const REMINDER_JOB = 'approval-reminder';
-/** The job that reads the comments on the program's posts and sorts them, every few minutes (ENG-01) */
+/** The job that reads the comments on the program's posts and sorts them, then answers them, every few minutes (ENG-01, ENG-02) */
 export const COMMENTS_JOB = 'comments';
 
 /**
  * The comments component with its platforms, and the bot handing it the group's messages (ENG-01); null when no
- * platform is read. Telegram's need the bot: a channel set with the bot off is left out.
+ * platform is read. Telegram's need the bot: a channel set with the bot off is left out. With it, the replies (ENG-02),
+ * when they are set and the bot has the admin's chats: the bot hands them the presses and texts that are theirs.
  */
 function commentsOf(
   settings: CommentsSettings | undefined,
   engine: { db: Db; posts: Posts; log: Logger; alert: (text: string) => void; bot: ApprovalBot | null; adminIds: readonly string[]; now: (() => Date) | undefined },
-): (Comments & { everyMinutes: number }) | null {
+): (Comments & { everyMinutes: number; replies: Replies | null }) | null {
   if (!settings) return null;
   const { bot } = engine;
   const telegram = bot && settings.telegramChannel ? { api: bot.bot.api, channel: settings.telegramChannel, adminIds: engine.adminIds } : undefined;
@@ -315,7 +334,28 @@ function commentsOf(
     ...(engine.now ? { now: engine.now } : {}),
   });
   if (telegram) bot?.takeGroupMessages((message) => comments.take(message));
-  return { ...comments, everyMinutes: settings.everyMinutes };
+  let replies: Replies | null = null;
+  if (settings.replies && (!bot || engine.adminIds.length === 0)) {
+    // Nothing could be approved or told (ADR-079).
+    engine.log.warn('The comments get no replies: they need the Telegram bot and TELEGRAM_CHAT_IDS, to approve them and to tell the admin');
+  } else if (settings.replies && bot) {
+    replies = createReplies({
+      db: engine.db,
+      posts: engine.posts,
+      log: engine.log,
+      alert: engine.alert,
+      writer: settings.replies.writer(engine.db),
+      approval: settings.replies.approval,
+      perDay: settings.replies.perDay,
+      telegram: bot.bot.api,
+      chatIds: engine.adminIds,
+      facebook: settings.facebook,
+      instagram: settings.instagram,
+      ...(engine.now ? { now: engine.now } : {}),
+    });
+    bot.takeReplies(replies.press, replies.text);
+  }
+  return { ...comments, everyMinutes: settings.everyMinutes, replies };
 }
 
 /** The admin's alert for a target found `publishing` at start, with no link saved (PUB-06) */

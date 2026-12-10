@@ -100,6 +100,7 @@
 | 92 | Plan: APR-15, ENG-01 to ENG-06, ADR-073 to ADR-075 (commits `9f499cf`, `c0ad02b`) | Codex (`gpt-6-luna`, `~/.codex`) | no review: Git refused the repository (`dubious ownership`); run again as batch 93 |
 | 93 | The same as batch 92, the diff given in a file | Codex (`gpt-6-luna`, `~/.codex`) | triaged: 5 accepted and fixed, 2 supervisor decisions (ADR-076, ADR-077) |
 | 94 | ENG-01 (PR #88, commit `75043ab`), the diff given in a file | Codex (`gpt-6-luna`, one-off: the first account `~/.codex` has no `gpt-6-astra`) | triaged: 1 accepted and fixed |
+| 95 | ENG-02 (PR #89, commit `55c8f4f`), the diff given in a file | Codex (`gpt-6-luna`, `~/.codex`) | triaged: 1 accepted and fixed, 1 rejected (its test added) |
 
 <!-- One section per batch:
 
@@ -1046,3 +1047,10 @@ Batch 92 reviewed nothing: Git refused the repository (`dubious ownership`), so 
 | Finding | Verdict | Notes |
 |---|---|---|
 | RV94-01 | accepted and fixed | True: an Instagram comment's replies came with it a page (50) at most, and their own paging was not followed, so a comment with more replies lost the rest. `readInstagram` now reads the replies' next pages through `<comment>/replies` from their cursor, a warning past the limit; a test with three pages of replies (RV94-01) failed first |
+
+## Batch 95: ENG-02, replying to questions and thanks
+
+| Finding | Verdict | Notes |
+|---|---|---|
+| RV95-01 | rejected (its test added) | No window: in `sendApproved` nothing is awaited from the reads of the kill switch and the platform switch to the platform's call (`claim` is a synchronous SQLite write), so no board press or bot message can run in between; and both are read again for each reply, after the last one's send. `goOn` exists in publishing because uploads are awaited between the start and the step that makes the post public; a reply is one call. The test the finding asks for was added: the kill switch, then the platform switch, turned while a reply is sent hold the next ones of the same round (RV95-01); it fails when the per-reply read is taken out. A comment in the loop says why |
+| RV95-02 | accepted and fixed | True: only Facebook's delete was tested. A test deletes an Instagram reply: one `DELETE /<reply ID>`, the token in the header and never in the address, the reply `deleted`, the admin told (RV95-02) |

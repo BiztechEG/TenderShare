@@ -100,9 +100,11 @@ export interface Config {
   captions: { apiKey: string; model: string; perDay: number } | null;
   /**
    * Reading the comments on the program's posts (ENG-01, ADR-078): every this many minutes, 0 for never; and the
-   * OpenAI model that sorts them, null when no key is set: they are kept unsorted.
+   * OpenAI model that sorts them, null when no key is set: they are kept unsorted. The replies to their questions and
+   * thanks (ENG-02, ADR-079): whether each waits for the admin's approval (`REPLY_APPROVAL`, ADR-075), and the
+   * questions the AI may answer on a Cairo day.
    */
-  comments: { everyMinutes: number; sort: { apiKey: string; model: string } | null };
+  comments: { everyMinutes: number; sort: { apiKey: string; model: string } | null; replies: { approval: boolean; perDay: number } };
   /**
    * Each platform's public link (`FOLLOW_<PLATFORM>`) and account name (`FOLLOW_NAME_<PLATFORM>`), named in every
    * caption of the other platforms (CNT-11); Instagram's captions take the names, since their links do not open. With
@@ -310,6 +312,9 @@ export function loadConfig(env: Env, rootDir: string): Config {
   const commentsEvery = wholeNumber('COMMENTS_EVERY_MINUTES', 5, 0, 30);
   const commentModel = value('OPENAI_COMMENT_MODEL') ?? captionModel;
   if (!/^[\w.-]+$/.test(commentModel)) problems.push(`OPENAI_COMMENT_MODEL must be a model name like gpt-6.1-terra, got "${commentModel}"`);
+  const replyApproval = value('REPLY_APPROVAL') ?? 'on';
+  if (replyApproval !== 'on' && replyApproval !== 'off') problems.push(`REPLY_APPROVAL must be "on" or "off", got "${replyApproval}"`);
+  const repliesPerDay = wholeNumber('OPENAI_REPLIES_PER_DAY', 30, 0, 200);
 
   // Runtime data (database, browser profiles, logs) must never reach Git: inside the project only data/ is ignored.
   const dataDir = path.resolve(rootDir, value('DATA_DIR') ?? 'data');
@@ -364,7 +369,11 @@ export function loadConfig(env: Env, rootDir: string): Config {
     whatsapp: whatsAppChannel === undefined ? null : { channel: whatsAppChannel },
     images: openAiKey === undefined || imagesPerDay === 0 ? null : { apiKey: openAiKey, model: imageModel, quality: imageQuality as ImageQuality, perDay: imagesPerDay },
     captions: openAiKey === undefined || captionsPerDay === 0 ? null : { apiKey: openAiKey, model: captionModel, perDay: captionsPerDay },
-    comments: { everyMinutes: commentsEvery, sort: openAiKey === undefined ? null : { apiKey: openAiKey, model: commentModel } },
+    comments: {
+      everyMinutes: commentsEvery,
+      sort: openAiKey === undefined ? null : { apiKey: openAiKey, model: commentModel },
+      replies: { approval: replyApproval === 'on', perDay: repliesPerDay },
+    },
     follow,
   };
 }

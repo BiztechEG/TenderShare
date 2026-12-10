@@ -147,7 +147,7 @@ export const CAPTION_INSTRUCTIONS = [
 ].join(' ');
 
 /** The facts the AI is given: the tender's values as its template caption shows them, nothing it does not (ADR-062) */
-function facts(tender: Tender, entityNameMode: EntityNameMode): [string, string | null][] {
+export function facts(tender: Tender, entityNameMode: EntityNameMode): [string, string | null][] {
   const paid = tender.access === 'paid';
   if (paid) refuseHiddenFields(tender);
   const entity = paid ? null : ((entityNameMode === 'real' ? text(tender.entity) : null) ?? GENERIC_ENTITY);
@@ -247,17 +247,30 @@ export function checkOpening(written: string, tender: Tender, entityNameMode: En
   const deadline = longDate(tender.deadline);
   if (!all.includes(deadline)) return refuse('deadline', `it does not write the deadline as given (${deadline})`);
   const given = facts(tender, entityNameMode).flatMap(([, value]) => (value === null ? [] : [value]));
+  const stray = strayFact(all, given);
+  return stray ? refuse(stray.check, stray.problem) : { lines };
+}
+
+/** A check of strayFact: what an AI text may never add to the values it was given */
+export type StrayCheck = Extract<OpeningCheck, 'link' | 'phone' | 'subscribers' | 'markdown' | 'date' | 'number'>;
+
+/**
+ * What an AI text adds to the values it was given, in this order, or null (ADR-062, ADR-079): a link, hashtag or
+ * mention; a phone number or a call to phone; subscriber wording; markdown; a date none of the values has (`dateWhat`
+ * names those dates in the problem); a number none of them has. A word a value has itself is no problem.
+ */
+export function strayFact(all: string, given: readonly string[], dateWhat = 'the deadline'): { check: StrayCheck; problem: string; found?: string[] } | null {
   const givenLower = given.map((value) => value.toLowerCase());
   const domains = (all.match(DOMAIN) ?? []).filter((domain) => !givenLower.some((value) => value.includes(domain.toLowerCase())));
-  if (LINK.test(all) || domains.length > 0) return refuse('link', 'it has a link, a hashtag or a mention');
+  if (LINK.test(all) || domains.length > 0) return { check: 'link', problem: 'it has a link, a hashtag or a mention' };
   // A word a value has itself is no problem: a title may say "مشترك" (joint), or be about phones.
   const novel = (pattern: string) => {
     const known = new Set(given.flatMap((value) => wordsIn(value, pattern)));
     return wordsIn(all, pattern).filter((word) => !known.has(word));
   };
-  if (MOBILE.test(western(all)) || novel(PHONE_WORDS).length > 0) return refuse('phone', 'it has a phone number or a call to phone');
-  if (novel(SUBSCRIBER_WORDS).length > 0) return refuse('subscribers', 'it speaks of subscribers');
-  if (/\*\*|^[-*]\s|^`/mu.test(all)) return refuse('markdown', 'it is written in markdown');
+  if (MOBILE.test(western(all)) || novel(PHONE_WORDS).length > 0) return { check: 'phone', problem: 'it has a phone number or a call to phone' };
+  if (novel(SUBSCRIBER_WORDS).length > 0) return { check: 'subscribers', problem: 'it speaks of subscribers' };
+  if (/\*\*|^[-*]\s|^`/mu.test(all)) return { check: 'markdown', problem: 'it is written in markdown' };
   const givenDates = given.flatMap(digitDatesIn);
   const givenPlain = given.map((value) => plain(western(value)).replace(/\s+/g, ' '));
   const otherDates = [
@@ -265,11 +278,17 @@ export function checkOpening(written: string, tender: Tender, entityNameMode: En
     ...digitDatesIn(all).filter((date) => !givenDates.includes(date)),
     ...datePhrasesIn(all).filter((date) => !givenPlain.some((value) => value.includes(date))),
   ];
-  if (otherDates.length > 0) return refuse('date', `it has a date that is not the deadline (${[...new Set(otherDates)].join(', ')})`);
+  if (otherDates.length > 0) {
+    const found = [...new Set(otherDates)];
+    return { check: 'date', problem: `it has a date that is not ${dateWhat} (${found.join(', ')})`, found };
+  }
   const allowed = new Set(given.flatMap(numbersIn));
   const stray = numbersIn(all).filter((n) => !allowed.has(n));
-  if (stray.length > 0) return refuse('number', `it has a number that is not in the tender's values (${[...new Set(stray)].join(', ')})`);
-  return { lines };
+  if (stray.length > 0) {
+    const found = [...new Set(stray)];
+    return { check: 'number', problem: `it has a number that is not in the tender's values (${found.join(', ')})`, found };
+  }
+  return null;
 }
 
 /** A tender's caption opening as last made (ADR-062): the AI's lines, or the template and why; a refused one's check */
