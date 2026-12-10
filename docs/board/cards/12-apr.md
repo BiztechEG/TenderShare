@@ -306,7 +306,7 @@ now taken until 1 minute before the time (ADR-068); the engine's rule per kind (
 - 2026-12-09 [approved] the supervisor, in the session; merged as pull request #79 (squash)
 
 ## APR-14 · Who approved through the bot
-> status: review | priority: P2 | layer: core, ui | size: S | phase: 6 | depends: APR-02, APR-06
+> status: done | priority: P2 | layer: core, ui | size: S | phase: 6 | depends: APR-02, APR-06
 
 `TELEGRAM_CHAT_IDS` takes several chats, and every chat in it gets the posts waiting for approval with the buttons
 (APR-02). A press is recorded with the source `bot` only, so the history says "من تليجرام" whoever pressed it. With
@@ -325,3 +325,4 @@ more than one account the supervisor wants to know who did (S24).
 - 2026-12-10 [created] From the supervisor's request in the session (S24): with several accounts on the bot, the history says who approved
 - 2026-12-10 [start] Branch `APR-14-who-approved` (worktree `../TenderShare-APR-14`)
 - 2026-12-10 [done] A press on the bot (approve, reject, swap) keeps `who` (chat ID, Telegram name, @username, cut to 64 characters) in its event's detail; the history shows "من تليجرام (أحمد علي، @ahmed_x)" in the record and the decision column, the chat ID when there is no name, "من تليجرام" alone for older presses. The name is in brackets, not after a colon, because a swap line goes on with one. Files: `src/engine/telegram/bot.ts` (`whoOf`), `src/engine/posts/actions.ts`, `src/engine/posts/posts.ts`, `src/engine/board/history.ts`, ADR-072, `docs/architecture/overview.md`. Test: `npx vitest run test/approval-bot.test.ts test/history.test.ts` (`APR-14` tests); by hand, after the restart, approve a post from the bot and open its record in the history (`/history`)
+- 2026-12-10 [approved] The supervisor approved the merge of PR #87 in the session (review batch 91: no findings)
