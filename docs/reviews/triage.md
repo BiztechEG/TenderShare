@@ -99,6 +99,7 @@
 | 91 | APR-14 (PR #87, commit `ef3ea5d`) | Codex (`gpt-6-luna`, one-off: the first account `~/.codex` has no `gpt-6-astra`) | triaged: no findings |
 | 92 | Plan: APR-15, ENG-01 to ENG-06, ADR-073 to ADR-075 (commits `9f499cf`, `c0ad02b`) | Codex (`gpt-6-luna`, `~/.codex`) | no review: Git refused the repository (`dubious ownership`); run again as batch 93 |
 | 93 | The same as batch 92, the diff given in a file | Codex (`gpt-6-luna`, `~/.codex`) | triaged: 5 accepted and fixed, 2 supervisor decisions (ADR-076, ADR-077) |
+| 94 | ENG-01 (PR #88, commit `75043ab`), the diff given in a file | Codex (`gpt-6-luna`, one-off: the first account `~/.codex` has no `gpt-6-astra`) | triaged: 1 accepted and fixed |
 
 <!-- One section per batch:
 
@@ -1039,3 +1040,9 @@ Batch 92 reviewed nothing: Git refused the repository (`dubious ownership`), so 
 | RV93-05 | accepted and fixed | True: the index row of ADR-074 still said replies follow `APPROVAL`. The rows of ADR-073 and ADR-074 now point to ADR-075 (and ADR-076, ADR-077), and ADR-075's row lists all its cards. The ADR files themselves are not rewritten |
 | RV93-06 | accepted and fixed | True: phase 6's deliverables and estimate did not count APR-15 and ENG. The phase row, the estimate (7 cards, 13 points, 4 to 7 days) and three risks (LinkedIn, Meta's App Review, a wrong AI reply) added |
 | RV93-07 | accepted and fixed | True: a channel comment is a reply in the thread of the post's automatic forward to the group. ENG-01 gains a criterion: only those threads are read, each tied to its channel post |
+
+## Batch 94: ENG-01, reading and sorting the comments
+
+| Finding | Verdict | Notes |
+|---|---|---|
+| RV94-01 | accepted and fixed | True: an Instagram comment's replies came with it a page (50) at most, and their own paging was not followed, so a comment with more replies lost the rest. `readInstagram` now reads the replies' next pages through `<comment>/replies` from their cursor, a warning past the limit; a test with three pages of replies (RV94-01) failed first |

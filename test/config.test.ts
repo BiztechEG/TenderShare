@@ -40,6 +40,7 @@ describe('ENV-01 settings', () => {
       whatsapp: null,
       images: null,
       captions: null,
+      comments: { everyMinutes: 5, sort: null },
       follow: {
         telegram: { url: null, name: null },
         facebook: { url: null, name: null },
@@ -391,6 +392,28 @@ describe('CNT-17 caption mode setting (ADR-059, ADR-062)', () => {
     ] as const) {
       expect(() => loadConfig({ ...valid, OPENAI_API_KEY: KEY, ...env }, root), JSON.stringify(env)).toThrow(problem);
     }
+  });
+});
+
+describe('ENG-01 comment settings', () => {
+  const KEY = 'sk-proj-TESTKEY1234567890abcdef';
+
+  it('ENG-01: reads the comments every 5 minutes by default, 0 for never, and refuses more than 30', () => {
+    expect(loadConfig(valid, root).comments.everyMinutes).toBe(5);
+    expect(loadConfig({ ...valid, COMMENTS_EVERY_MINUTES: '15' }, root).comments.everyMinutes).toBe(15);
+    expect(loadConfig({ ...valid, COMMENTS_EVERY_MINUTES: '0' }, root).comments.everyMinutes).toBe(0);
+    expect(() => loadConfig({ ...valid, COMMENTS_EVERY_MINUTES: '31' }, root)).toThrow('COMMENTS_EVERY_MINUTES must be a whole number from 0 to 30, got "31"');
+    expect(() => loadConfig({ ...valid, COMMENTS_EVERY_MINUTES: '2.5' }, root)).toThrow('COMMENTS_EVERY_MINUTES must be a whole number');
+  });
+
+  it("ENG-01: sorts with the key and OPENAI_COMMENT_MODEL, the captions' model by default; kept unsorted without a key", () => {
+    expect(loadConfig(valid, root).comments.sort).toBeNull();
+    expect(loadConfig({ ...valid, OPENAI_API_KEY: KEY }, root).comments.sort).toEqual({ apiKey: KEY, model: 'gpt-6.1-terra' });
+    expect(loadConfig({ ...valid, OPENAI_API_KEY: KEY, OPENAI_CAPTION_MODEL: 'gpt-6-luna' }, root).comments.sort).toEqual({ apiKey: KEY, model: 'gpt-6-luna' });
+    expect(loadConfig({ ...valid, OPENAI_API_KEY: KEY, OPENAI_COMMENT_MODEL: 'gpt-6-mini' }, root).comments.sort).toEqual({ apiKey: KEY, model: 'gpt-6-mini' });
+    // The captions' cap of 0 leaves the sorting on.
+    expect(loadConfig({ ...valid, OPENAI_API_KEY: KEY, OPENAI_CAPTIONS_PER_DAY: '0' }, root).comments.sort).not.toBeNull();
+    expect(() => loadConfig({ ...valid, OPENAI_COMMENT_MODEL: 'gpt 6' }, root)).toThrow('OPENAI_COMMENT_MODEL must be a model name like gpt-6.1-terra, got "gpt 6"');
   });
 });
 

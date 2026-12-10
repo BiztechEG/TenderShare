@@ -59,9 +59,21 @@ export interface TextApi {
 export class TextApiError extends Error {
   /** No answer came in time: OpenAI may still have written it, and billed it */
   readonly timedOut: boolean;
-  constructor(message: string, timedOut = false) {
+  /** OpenAI's HTTP status when it answered; null when no answer came */
+  readonly status: number | null;
+  constructor(message: string, timedOut = false, status: number | null = null) {
     super(message);
     this.timedOut = timedOut;
+    this.status = status;
+  }
+
+  /**
+   * OpenAI could not be asked now: no answer, too many calls, its own fault, or a key or model it does not take. Never
+   * about the text sent, so the comments wait rather than count a try (ENG-01, ADR-078).
+   */
+  get unavailable(): boolean {
+    const { status } = this;
+    return status === null || status === 401 || status === 403 || status === 404 || status === 429 || status >= 500;
   }
 }
 
@@ -100,14 +112,14 @@ export function openAiText(options: OpenAiTextOptions): TextApi {
         body = await response.json();
       } catch {
         if (timeout.aborted) throw late();
-        throw new TextApiError(`OpenAI answered ${response.status} with no JSON`);
+        throw new TextApiError(`OpenAI answered ${response.status} with no JSON`, false, response.status);
       }
       if (!response.ok) {
         const message = (body as { error?: { message?: unknown } } | null)?.error?.message;
-        throw new TextApiError(safe(`OpenAI answered ${response.status}${typeof message === 'string' ? `: ${message}` : ''}`));
+        throw new TextApiError(safe(`OpenAI answered ${response.status}${typeof message === 'string' ? `: ${message}` : ''}`), false, response.status);
       }
       const answer = body as { status?: unknown; output?: unknown } | null;
-      if (answer?.status !== undefined && answer.status !== 'completed') throw new TextApiError(`OpenAI's answer is ${String(answer.status)}, not completed`);
+      if (answer?.status !== undefined && answer.status !== 'completed') throw new TextApiError(`OpenAI's answer is ${String(answer.status)}, not completed`, false, response.status);
       // An answer of another shape is no text, never an error that stops the day (RV66-10).
       const list = (value: unknown): Record<string, unknown>[] =>
         Array.isArray(value) ? value.filter((item): item is Record<string, unknown> => typeof item === 'object' && item !== null) : [];
@@ -117,7 +129,7 @@ export function openAiText(options: OpenAiTextOptions): TextApi {
         .flatMap((part) => (part.type === 'output_text' && typeof part.text === 'string' ? [part.text] : []))
         .join('')
         .trim();
-      if (written === '') throw new TextApiError('OpenAI answered with no text');
+      if (written === '') throw new TextApiError('OpenAI answered with no text', false, response.status);
       return written;
     },
   };

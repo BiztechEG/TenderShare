@@ -43,6 +43,11 @@ Needs Windows, Git and **Node.js 22.18 or later** (an LTS release; the program r
    4. Check it once: a post a few minutes ahead, approved, is in the channel at its time. The board shows WhatsApp Web's address as its link: WhatsApp Web gives no link to an update.
 
    An update is `published` only once WhatsApp shows it as delivered. One still pending a minute after Send is `unknown`: look at the channel before posting it again. When the phone's link ran out the post fails with an alert saying to repeat step 2. WhatsApp's terms forbid automated sending, so the account may be restricted.
+
+   For reading the comments on the program's posts (ENG-01, ADR-078): every `COMMENTS_EVERY_MINUTES` (5; `0` turns it off) the program reads the comments on its posts of the last 7 days and sorts each by AI (question, thanks, negative, spam, other) with `OPENAI_API_KEY` and `OPENAI_COMMENT_MODEL` (the captions' model when empty); without a key they are kept unsorted. Nothing is answered or hidden yet: that comes with ENG-02 and ENG-03.
+   - Telegram: in the channel's settings link it to a discussion group (Discussion), and make the approval bot an admin of that group. Its comments come through the bot while the program runs; Telegram keeps them for 24 hours when it is off.
+   - Facebook and Instagram: the page token also needs `pages_read_user_content` (and `pages_read_engagement`); Instagram's needs `instagram_manage_comments`. Make the token again as above with them.
+   - A platform that is not set up (no discussion group, the bot not an admin, a missing permission) is said once on Telegram; the others are read. The log says `Comments: <platform> is read again` once it works.
 3. Check and test:
    ```
    npm run typecheck

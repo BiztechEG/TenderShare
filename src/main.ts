@@ -20,7 +20,8 @@ import { TENDER_KINDS } from './tenders/kinds.ts';
 import { LIBRARY_DIR } from './tenders/render/check-images.ts';
 import { createDesigns } from './tenders/render/designs.ts';
 import { createGeneratedImages, openAiImages } from './tenders/render/generated-images.ts';
-import { programCaptions } from './tenders/content/ai-captions.ts';
+import { openAiText, programCaptions, TextApiError } from './tenders/content/ai-captions.ts';
+import { aiSorter, SortUnavailable } from './engine/comments/sort.ts';
 import { libraryWarning } from './tenders/render/sector-images.ts';
 import { createLessonPost, LESSON_KIND, type LessonPost } from './tenders/lesson-post.ts';
 import { createClicksPage } from './tenders/clicks-page.ts';
@@ -66,6 +67,19 @@ if (sameDisk) log.warn(sameDisk);
 let program: Program;
 // A range's clicks from the site (EXT-06, ADR-063), never from its database: for the weekly report and the board's clicks page.
 const siteClicks = ({ from, until }: { from: string; until: string }) => getClicks({ baseUrl: config.siteApiUrl, secret: config.socialApiSecret, timeoutMs: REQUEST_TIMEOUT_MS, fetchFn: fetch, from, to: until });
+// What the comments are sorted with (ENG-01): OpenAI's text API, with the page named so the AI knows the posts.
+const COMMENTS_ABOUT = '«مناقصات مصر» (Tender Egypt), a site of tender alerts in Egypt that posts new public tenders, the archive and tips on taking part';
+const commentText = config.comments.sort && openAiText(config.comments.sort);
+const commentSorter = commentText
+  ? aiSorter(async (instructions, input) => {
+      try {
+        return await commentText.write(instructions, input);
+      } catch (err) {
+        // OpenAI not answering counts no try against the comment (ADR-078).
+        throw err instanceof TextApiError && err.unavailable ? new SortUnavailable(err.message) : err;
+      }
+    }, COMMENTS_ABOUT)
+  : undefined;
 // The program's browser profile, shared by the browser publishers so it opens in one place at a time (ADR-040).
 const browser = createBrowser(() => openProfile(profileDir(config.dataDir), { visible: false }), log);
 // Made with the posts, so the board and the bot have its "swap" and "new image" from the start (CNT-10).
@@ -142,6 +156,18 @@ try {
       // The channel (PUB-05): the same browser, so a LinkedIn and a WhatsApp post due together wait in turn (ADR-042).
       ...(config.whatsapp ? { whatsapp: createWhatsAppPublisher({ browser, channel: config.whatsapp.channel, screenshotDir: path.join(config.dataDir, 'screenshots'), log }) } : {}),
     },
+    // The comments on the posts (ENG-01, ADR-078): Telegram's through the bot, Facebook's and Instagram's with the page's
+    // token, every few minutes; sorted by OpenAI when a key is set.
+    comments:
+      config.comments.everyMinutes === 0
+        ? undefined
+        : {
+            everyMinutes: config.comments.everyMinutes,
+            telegramChannel: config.telegram?.channel ?? undefined,
+            facebook: config.facebook ?? undefined,
+            instagram: config.facebook && config.instagram ? { ...config.facebook, accountId: config.instagram.accountId } : undefined,
+            sorter: commentSorter,
+          },
   });
 } catch (err) {
   if (!(err instanceof StartError)) throw err;
@@ -175,6 +201,14 @@ if (!config.images) log.warn('OPENAI_API_KEY is not set (or OPENAI_IMAGES_PER_DA
 else log.info(`Post images from OpenAI: ${config.images.model}, ${config.images.quality} quality, at most ${config.images.perDay} a day`);
 if (config.captionMode === 'ai' && !config.captions) log.warn("CAPTION_MODE is ai but OPENAI_API_KEY is not set (or OPENAI_CAPTIONS_PER_DAY is 0): every caption is the template's");
 else if (config.captionMode === 'ai') log.info(`Tender captions written by OpenAI: ${config.captions!.model}, at most ${config.captions!.perDay} a day; the template's when it fails a check`);
+
+const commentPlatforms = [config.telegram?.channel && 'Telegram', config.facebook && 'Facebook', config.facebook && config.instagram && 'Instagram'].filter(Boolean);
+if (config.comments.everyMinutes === 0) log.info('COMMENTS_EVERY_MINUTES is 0: no comments are read');
+else if (commentPlatforms.length > 0) {
+  log.info(`Comments read every ${config.comments.everyMinutes} minutes on ${commentPlatforms.join(', ')}`);
+  if (!config.comments.sort) log.warn('OPENAI_API_KEY is not set: the comments are kept unsorted');
+  else log.info(`Comments sorted by OpenAI: ${config.comments.sort.model}`);
+}
 
 // The tender idea's jobs (SRC-04); their alerts go where the program's go (the log, and the bot's chats).
 const alert = program.alert;

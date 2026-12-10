@@ -134,5 +134,48 @@ export const ENGINE_SCHEMA: SchemaOwner = {
       );
       CREATE INDEX alerts_state ON alerts (state, chat_id, id);`,
     },
+    {
+      step: 7,
+      name: 'comments, comment_threads and comment_marks',
+      // The comments on the program's posts (ENG-01, ADR-078), each kept once by its platform's ID: Telegram's is
+      // "<group chat>:<message>". created_at, kept_at and sorted_at are ISO stamps; sort stays empty until the AI sorts it.
+      // comment_threads ties a Telegram discussion group's automatic forward to its channel post; comment_marks holds
+      // what a Facebook or Instagram post's comments looked like when they were last read, so an unchanged post is not
+      // read again.
+      sql: `CREATE TABLE comments (
+        id INTEGER PRIMARY KEY,
+        platform TEXT NOT NULL,
+        comment_id TEXT NOT NULL,
+        target_id INTEGER NOT NULL REFERENCES post_targets (id),
+        post_id INTEGER NOT NULL REFERENCES posts (id),
+        parent_id TEXT,
+        author_id TEXT,
+        author_name TEXT,
+        text TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        kept_at TEXT NOT NULL,
+        sort TEXT CHECK (sort IN ('question', 'thanks', 'negative', 'spam', 'other')),
+        sorted_at TEXT,
+        sort_tries INTEGER NOT NULL DEFAULT 0,
+        sort_error TEXT,
+        UNIQUE (platform, comment_id)
+      );
+      CREATE INDEX comments_waiting ON comments (sort, sort_tries, id);
+      CREATE INDEX comments_target ON comments (target_id);
+      CREATE TABLE comment_threads (
+        chat_id TEXT NOT NULL,
+        message_id INTEGER NOT NULL,
+        channel_id TEXT NOT NULL,
+        channel_username TEXT,
+        channel_message_id INTEGER NOT NULL,
+        kept_at TEXT NOT NULL,
+        PRIMARY KEY (chat_id, message_id)
+      );
+      CREATE TABLE comment_marks (
+        target_id INTEGER PRIMARY KEY REFERENCES post_targets (id),
+        mark TEXT NOT NULL,
+        read_at TEXT NOT NULL
+      );`,
+    },
   ],
 };

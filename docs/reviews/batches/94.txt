@@ -1,0 +1,11 @@
+Review card ENG-01 (read and sort the comments on the program's posts) and ADR-078, on branch ENG-01-read-comments.
+The diff of commit 75043ab against main is saved in tools/review/logs/batch-94.diff (Git may refuse to run here: read that file).
+Main files: src/engine/comments/ (comments.ts, store.ts, telegram.ts, meta.ts, sort.ts), src/engine/db/steps.ts (step 7),
+src/engine/telegram/bot.ts, src/program.ts, src/main.ts, src/config.ts, src/tenders/content/ai-captions.ts (TextApiError),
+test/comments.test.ts, docs/adr/078-reading-and-sorting-comments.md, docs/board/cards/15-eng.md (ENG-01 criteria).
+Check: each ENG-01 criterion is met and tested; a comment is never kept or sorted twice, a restart included; Telegram
+threads (automatic forwards, replies to a missed forward, other group messages left out, the bot's TELEGRAM_CHAT_IDS
+filter); Facebook filter=stream and Instagram paging stop at the last comment kept without missing or looping; Graph
+errors that mean "not set up" versus passing ones; the program's own and the admin's comments left out; AI sorting
+tries and outages; the engine boundary (ADR-017: src/engine imports nothing local outside it); the docs agree with the code.
+Skip the rest of the repo except to confirm a fact. Run no builds or tests.
