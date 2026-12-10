@@ -1,0 +1,13 @@
+Review card APR-15 (approval can be turned off) and ADR-082, on branch APR-15-approval-off.
+The diff of commit 91c2ea1 against main is saved in tools/review/logs/batch-98.diff (Git may refuse to run here: read that file).
+Main files: src/engine/posts/posts.ts (selfApprove, takeBackSelfApprovals, markDeleted), src/engine/telegram/published.ts
+(new: the admin's message once a post is out, and its delete), src/engine/telegram/bot.ts (self-approved offers, the
+bot_messages row reused), src/engine/publish/{publisher,telegram,facebook,instagram,graph}.ts (remove), src/program.ts,
+src/main.ts, src/config.ts, src/engine/board/{page,history,server}.ts, src/engine/comments/comments.ts,
+src/engine/db/steps.ts (step 11), src/tenders/day-posts.ts (holds), the APR-15 tests, docs/board/cards/12-apr.md (criteria).
+Check: each APR-15 criterion is met and tested; nothing is approved by the program while APPROVAL is on or the kill
+switch is on; a held post (full AI image, a refused rule) never goes by itself; turning it back on returns only what
+the program approved and has not sent; the delete removes only this program's own posts and never another channel's
+message; a failed or partial delete is told right and can be tried again; Meta's and Telegram's delete calls match
+their APIs; the engine boundary (ADR-017); the docs agree with the code. Skip the rest of the repo except to confirm a
+fact. Run no builds or tests.

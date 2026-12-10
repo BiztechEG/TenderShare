@@ -44,8 +44,9 @@ and what a delete does on each platform were left to the card.
   "اتمسح", with no link on its platform.
 - **Where it shows:** the board shows a held reason and the "اتوافق عليه لوحده" mark only with approval off; the
   history always names the program's approval, a hold, a take-back and a delete. The start log says which approval
-  runs, and warns when approval is off without the bot and `TELEGRAM_CHAT_IDS`: then no delete button reaches the
-  admin.
+  runs. `APPROVAL=off` without `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_IDS` is refused at start, as no delete button
+  would reach the admin; a program started without the bot anyway (a test, a caller that skips the settings) warns so
+  (RV98-01).
 - Tables at engine step 11: `post_targets.deleted_at`, `bot_messages.self_approved`, `published_messages`.
 
 ## Consequences
