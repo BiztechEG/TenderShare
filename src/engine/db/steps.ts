@@ -223,5 +223,23 @@ export const ENGINE_SCHEMA: SchemaOwner = {
       );
       CREATE INDEX reply_messages_reply ON reply_messages (reply_id, closed_at);`,
     },
+    {
+      step: 9,
+      name: 'comment_hides',
+      // One hide at most for each comment sorted negative or spam (ENG-03, ADR-080): hidden on Facebook and Instagram,
+      // deleted on Telegram; the comment's text stays in comments. state: `waiting` after a lost answer (tried again),
+      // `hidden`, `gone` (deleted on Telegram before the program got to it) or `failed` (refused, or 3 lost answers).
+      // tries counts the lost answers; made_at and done_at are ISO stamps.
+      sql: `CREATE TABLE comment_hides (
+        id INTEGER PRIMARY KEY,
+        comment_id INTEGER NOT NULL UNIQUE REFERENCES comments (id),
+        state TEXT NOT NULL CHECK (state IN ('waiting', 'hidden', 'gone', 'failed')),
+        tries INTEGER NOT NULL DEFAULT 0,
+        made_at TEXT NOT NULL,
+        done_at TEXT,
+        last_error TEXT
+      );
+      CREATE INDEX comment_hides_state ON comment_hides (state, comment_id);`,
+    },
   ],
 };

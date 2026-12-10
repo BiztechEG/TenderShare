@@ -3,9 +3,9 @@ import type { Db } from '../db/database.ts';
 import type { Logger } from '../logger.ts';
 import { PLATFORM_NAMES, type Platform } from '../platforms.ts';
 import { localTime, type Post, type Posts, type Who } from '../posts/posts.ts';
-import { createGraph, form, type Graph, type GraphAnswer, type GraphOptions } from '../publish/graph.ts';
-import { NothingPublished } from '../publish/publisher.ts';
-import { type AdminText, type Press, telegramNotConnected } from '../telegram/bot.ts';
+import { createGraph, form, type Graph, type GraphOptions } from '../publish/graph.ts';
+import type { AdminText, Press } from '../telegram/bot.ts';
+import { askMeta, NotReached, Refused, telegramFailure, telegramGone, telegramMessage } from './calls.ts';
 import { SORT_TRIES } from './comments.ts';
 
 /** What a reply is written for */
@@ -115,11 +115,6 @@ interface MessageRow {
   state: State;
   auto: number;
 }
-
-/** The platform never got it (no network, too many requests): tried again at the next round */
-class NotReached extends Error {}
-/** The platform refused it: nothing went out */
-class Refused extends Error {}
 
 /** A platform's replies: sends one and gives its ID there, or deletes one by that ID */
 interface Client {
@@ -547,13 +542,9 @@ export function createReplies(options: RepliesOptions) {
 
 /** Telegram's replies: in the discussion group, under the comment's message */
 function telegramClient(api: Api): Client {
-  const split = (id: string) => {
-    const at = id.lastIndexOf(':');
-    return { chat: id.slice(0, at), message: Number(id.slice(at + 1)) };
-  };
   return {
     async send(reply) {
-      const { chat, message } = split(reply.comment_id);
+      const { chat, message } = telegramMessage(reply.comment_id);
       try {
         const sent = await api.sendMessage(chat, reply.text, { reply_parameters: { message_id: message } });
         return `${chat}:${sent.message_id}`;
@@ -562,22 +553,16 @@ function telegramClient(api: Api): Client {
       }
     },
     async remove(sentId) {
-      const { chat, message } = split(sentId);
+      const { chat, message } = telegramMessage(sentId);
       try {
         await api.deleteMessage(chat, message);
       } catch (err) {
         // Deleted already: what was asked is done.
-        if (err instanceof GrammyError && err.error_code === 400 && /not found/i.test(err.description)) return;
+        if (telegramGone(err)) return;
         throw telegramFailure(err);
       }
     },
   };
-}
-
-function telegramFailure(err: unknown): unknown {
-  if (err instanceof GrammyError) return err.error_code === 429 ? new NotReached(`تليجرام: ${err.description}`) : new Refused(`تليجرام رفض: ${err.description}`);
-  if (telegramNotConnected(err)) return new NotReached(`تليجرام مش بيرد: ${reason(err)}`);
-  return err;
 }
 
 /**
@@ -585,28 +570,14 @@ function telegramFailure(err: unknown): unknown {
  * reply to a reply goes under its top-level comment.
  */
 function metaClient(graph: Graph, edge: 'comments' | 'replies'): Client {
-  const ask = async (path: string, body?: FormData | 'DELETE'): Promise<GraphAnswer> => {
-    let answer: GraphAnswer;
-    try {
-      answer = await graph.request(path, body);
-    } catch (err) {
-      if (err instanceof NothingPublished) throw new NotReached(err.message);
-      throw err;
-    }
-    if (!answer.ok) {
-      const refused = graph.refused(answer);
-      throw refused ? new Refused(refused.message) : graph.failed(answer);
-    }
-    return answer;
-  };
   return {
     async send(reply) {
-      const answer = await ask(`${reply.parent_id ?? reply.comment_id}/${edge}`, form({ message: reply.text }));
+      const answer = await askMeta(graph, `${reply.parent_id ?? reply.comment_id}/${edge}`, form({ message: reply.text }));
       const id = answer.body?.id;
       return typeof id === 'string' ? id : null;
     },
     async remove(sentId) {
-      await ask(sentId, 'DELETE');
+      await askMeta(graph, sentId, 'DELETE');
     },
   };
 }

@@ -4,11 +4,12 @@ import type { Logger } from '../logger.ts';
 import { messageLink } from '../publish/telegram.ts';
 import { type CommentStore, type FindTarget, NotSetUp, type Thread } from './store.ts';
 
-/** What the comments ask Telegram, as grammY's `Api` does */
+/** What the comments ask Telegram, as grammY's `Api` does: the group's set-up, and deleting a comment (ENG-03) */
 export interface TelegramChats {
   getMe(): Promise<{ id: number }>;
   getChat(chat: string | number): Promise<{ id: number; linked_chat_id?: number | undefined }>;
   getChatMember(chat: string | number, user: number): Promise<{ status: string }>;
+  deleteMessage(chat: string | number, messageId: number): Promise<unknown>;
 }
 
 export interface TelegramCommentsOptions {
