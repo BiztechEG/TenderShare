@@ -289,6 +289,7 @@ export function createReplies(options: RepliesOptions) {
   async function sendApproved(): Promise<void> {
     const skip = new Set<Platform>();
     for (const r of approved.all(SEND_PER_ROUND) as ReplyRow[]) {
+      // Nothing is awaited from these reads to the platform's call, so a switch turned during the last send holds this one (RV95-01).
       if (stopped || posts.killSwitch().on) return;
       if (skip.has(r.platform) || !posts.platformSwitches()[r.platform].on) continue;
       const client = clients[r.platform];

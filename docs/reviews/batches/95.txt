@@ -1,0 +1,12 @@
+Review card ENG-02 (reply to questions and thanks in the comments) and ADR-079, on branch ENG-02-reply-comments.
+The diff of commit 55c8f4f against main is saved in tools/review/logs/batch-95.diff (Git may refuse to run here: read that file).
+Main files: src/engine/comments/replies.ts, src/tenders/replies.ts, src/engine/db/steps.ts (step 8), src/engine/publish/graph.ts
+(DELETE), src/engine/telegram/bot.ts (presses and admin texts handed on), src/program.ts, src/main.ts, src/config.ts,
+src/tenders/content/ai-captions.ts (facts, strayFact), test/replies.test.ts, test/tender-replies.test.ts,
+docs/adr/079-replying-to-questions-and-thanks.md, docs/board/cards/15-eng.md (ENG-02 criteria).
+Check: each ENG-02 criterion is met and tested; a comment never gets two replies (restart, two admins, a press racing a
+check, a crash between sending and saving); nothing reaches a platform without approval when REPLY_APPROVAL=on; the kill
+switch and platform switches; the reply check cannot pass a number, date or link outside the tender's data (ADR-003);
+prompt injection through the comment; send failures sorted right (not reached, refused, answer lost); delete flow on
+Telegram, Facebook and Instagram; the engine boundary (ADR-017: src/engine imports nothing local outside it); the docs agree.
+Skip the rest of the repo except to confirm a fact. Run no builds or tests.

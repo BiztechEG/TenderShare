@@ -325,6 +325,28 @@ describe('ENG-02 a reply is drafted for each question and thanks', () => {
     expect(s.reply(c)).toMatchObject({ state: 'sent' });
   });
 
+  it('a switch turned while a reply is sent holds the next ones of the same round (RV95-01)', async () => {
+    const s = setup({ approval: false });
+    const all = [s.comment(), s.comment(), s.comment()];
+    let turn: (() => void) | null = () => s.posts.setKillSwitch(true);
+    s.tg.api.config.use(async (prev, method, payload, signal) => {
+      const answer = await prev(method, payload, signal);
+      if (method === 'sendMessage' && String((payload as { chat_id?: unknown }).chat_id) === GROUP && turn) {
+        turn();
+        turn = null;
+      }
+      return answer;
+    });
+    await s.replies.check();
+    expect(all.map((c) => s.reply(c)!.state)).toEqual(['sent', 'approved', 'approved']);
+
+    s.posts.setKillSwitch(false);
+    turn = () => s.posts.setPlatformSwitch('telegram', false);
+    await s.replies.check();
+    expect(all.map((c) => s.reply(c)!.state)).toEqual(['sent', 'sent', 'approved']);
+    expect(s.tg.of('sendMessage', GROUP)).toHaveLength(2);
+  });
+
   it('after the stop nothing more is drafted, sent or told', async () => {
     const s = setup({ approval: false });
     await s.replies.stop();
@@ -518,6 +540,22 @@ describe('ENG-02 REPLY_APPROVAL off: each reply goes at once, with a delete butt
     expect(deleted.url).not.toContain('page-token-test');
     expect(s.reply(c)).toMatchObject({ state: 'deleted' });
     expect(s.tg.of('sendMessage', ADMIN).at(-1)!.payload.text).toBe('اتمسح الرد على التعليق على البوست 1 (فيسبوك)');
+  });
+
+  it("Instagram's reply is deleted by its ID the same way (RV95-02)", async () => {
+    const s = setup({ approval: false });
+    const c = s.comment({ platform: 'instagram', commentId: '1790101' });
+    s.meta.answer('POST 1790101/replies', { id: '1790201' });
+    await s.replies.check();
+    expect(s.reply(c)).toMatchObject({ state: 'sent', sent_id: '1790201' });
+
+    await s.press('reply-del:1', ADMIN, 700);
+    const deleted = s.meta.calls.filter((call) => call.method === 'DELETE');
+    expect(deleted).toHaveLength(1);
+    expect(deleted[0]).toMatchObject({ path: '1790201', auth: 'Bearer page-token-test', body: {} });
+    expect(deleted[0]!.url).not.toContain('page-token-test');
+    expect(s.reply(c)).toMatchObject({ state: 'deleted' });
+    expect(s.tg.of('sendMessage', ADMIN).at(-1)!.payload.text).toBe('اتمسح الرد على التعليق على البوست 1 (إنستجرام)');
   });
 });
 
