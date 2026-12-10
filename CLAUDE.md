@@ -66,7 +66,7 @@ Format of every file: `docs/conventions.md`.
 
 ## Non-negotiable constraints
 
-- **Nothing is published without the admin's approval** (ADR-003, APR-03).
+- **Nothing is published without the admin's approval** (ADR-003, APR-03), unless `APPROVAL` is `off`: then posts and replies go out by themselves and the admin gets each with a delete button (ADR-073, APR-15).
 - **Numbers and dates come only from the API**, never typed or generated (ADR-003).
 - **No connection to a site database.** Site data only through the API contract (ADR-003).
 - **Every site change is made in both systems:** the old one (`I:\wamp64\www\Laravel6`) first, then the same way in the new one (`F:\Biztech\Projects\Tender\TenderEgypt`); both answers stay identical (ADR-003).

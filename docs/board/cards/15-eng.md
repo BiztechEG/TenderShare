@@ -1,0 +1,90 @@
+---
+id: ENG
+title: Comments and messages
+order: 15
+kind: requirements
+description: Requirements from docs/requirements.md, ENG module. Replies to comments and messages on the platforms.
+---
+
+## ENG-01 · Read and sort the comments
+> status: todo | priority: P2 | layer: core | size: M | phase: 6 | depends: PUB-01, PUB-02, PUB-03
+
+The program reads the comments on its own posts and sorts them, so the next cards can answer or hide them (S25).
+
+- [ ] Every few minutes (a setting) the new comments on the program's posts are read: Telegram from the channel's linked discussion group (the bot an admin there), Facebook and Instagram through the Graph API
+- [ ] Each comment is kept once (platform, post, comment ID, author's name, text, time) and never handled twice, a restart included
+- [ ] Each is sorted by AI: question, thanks, negative or spam, other; the program's own replies and the admin's are left out
+- [ ] A platform not set up (no discussion group, a missing permission) is said once in the log and on Telegram, and the others go on
+- [ ] Tests for each rule, with `ENG-01` in their names
+- Needs: the channel linked to a discussion group with the bot an admin in it; the page token with `pages_read_user_content`, `pages_manage_engagement` and `instagram_manage_comments` (the supervisor)
+- Assumption: only comments on posts the program published are read, not older posts made by hand
+- Assumption: the check runs every 5 minutes by default
+
+#### Log
+- 2026-12-10 [created] From the supervisor's request in the session (S25)
+- 2026-12-10 [decision] ADR-074: AI replies from the tender's data to questions and thanks, negative comments hidden, LinkedIn through the browser, polling
+
+## ENG-02 · Reply to questions and thanks
+> status: todo | priority: P2 | layer: core | size: M | phase: 6 | depends: ENG-01
+
+- [ ] A question gets a reply under the comment, written by AI from the post's tender: every number, date and link in it comes from the API (ADR-003); a thanks gets a short reply
+- [ ] The reply is checked before it goes (no number, date or link that is not in the tender's data; length; language); one that fails is not published and goes to the admin on Telegram with the comment, to answer from the bot
+- [ ] With approval on (APR-15), the reply waits for a press on the bot; with it off, it goes at once
+- [ ] A cap a day on AI replies (a setting); over it, the comment goes to the admin
+- [ ] Each reply is recorded with its comment, and a comment gets one reply at most
+- [ ] Tests for each rule, with `ENG-02` in their names
+- Decision: replies by AI from the tender's data, checked; the supervisor, 2026-12-10 (ADR-074)
+
+#### Log
+- 2026-12-10 [created] From the supervisor's request in the session (S25)
+- 2026-12-10 [decision] ADR-074: AI replies from the tender's data to questions and thanks, negative comments hidden, LinkedIn through the browser, polling
+
+## ENG-03 · Hide negative comments and spam
+> status: todo | priority: P2 | layer: core | size: S | phase: 6 | depends: ENG-01
+
+- [ ] A comment sorted negative or spam is hidden on Facebook and Instagram, deleted on Telegram (it cannot hide), its text kept in the program
+- [ ] The admin is told on Telegram with the comment's text and where it was
+- [ ] Tests for each rule, with `ENG-03` in their names
+- Assumption: a comment the AI is not sure about is left as it is and sent to the admin, not hidden
+
+#### Log
+- 2026-12-10 [created] From the supervisor's request in the session (S25)
+- 2026-12-10 [decision] ADR-074: AI replies from the tender's data to questions and thanks, negative comments hidden, LinkedIn through the browser, polling
+
+## ENG-04 · LinkedIn comments through the browser
+> status: todo | priority: P3 | layer: core | size: M | phase: 6 | depends: ENG-02, ENG-03, PUB-04
+
+- [ ] The comments on the company page's posts are read in the program's browser (the LinkedIn profile already logged in, PUB-04), with ENG-01's sorting
+- [ ] Questions and thanks are answered as the company page, negative ones and spam hidden or deleted, with ENG-02 and ENG-03's rules
+- [ ] A page that did not open or changed is logged with a screenshot and alerted once, as the browser publishers do (ADR-016); nothing is answered twice
+- [ ] The browser is shared with the publishers: a check never runs while a post is being published
+- [ ] Tests for each rule, with `ENG-04` in their names
+- Decision: through the browser now, not waiting for LinkedIn's API; the supervisor, 2026-12-10 (ADR-074)
+
+#### Log
+- 2026-12-10 [created] From the supervisor's request in the session (S25)
+- 2026-12-10 [decision] ADR-074: AI replies from the tender's data to questions and thanks, negative comments hidden, LinkedIn through the browser, polling
+
+## ENG-05 · Reply to Facebook and Instagram messages
+> status: todo | priority: P2 | layer: core | size: M | phase: 6 | depends: ENG-02
+
+- [ ] New messages to the Facebook page and the Instagram account are read every few minutes through the Graph API (Conversations), each kept once
+- [ ] A question or thanks gets a reply with ENG-02's rules, sent within Meta's 24-hour window; a reply that would be late is not sent and the admin is told
+- [ ] A message the program cannot answer, or a negative one, goes to the admin on Telegram with its text and a link to the conversation
+- [ ] Tests for each rule, with `ENG-05` in their names
+- Needs: the page token with `pages_messaging` and `instagram_manage_messages` (the supervisor; Meta may ask for App Review)
+- Assumption: a message names no tender: the reply uses the site's general facts only, or the message goes to the admin
+
+#### Log
+- 2026-12-10 [created] From the supervisor's request in the session (S25)
+- 2026-12-10 [decision] ADR-074: AI replies from the tender's data to questions and thanks, negative comments hidden, LinkedIn through the browser, polling
+
+## ENG-06 · Comments and replies on the board
+> status: todo | priority: P3 | layer: ui | size: M | phase: 6 | depends: ENG-02, ENG-03
+
+- [ ] A board page lists the comments and messages per day and per post: the text, its sort, the program's reply or that it was hidden, and links to them
+- [ ] The admin can delete a reply and show a hidden comment again (where the platform allows), each recorded
+- [ ] Tests for each rule, with `ENG-06` in their names
+
+#### Log
+- 2026-12-10 [created] From the supervisor's request in the session (S25)

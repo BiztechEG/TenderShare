@@ -34,6 +34,7 @@ Every requirement of TenderShare with a stable ID. Format: [conventions.md](conv
 | S22 | The supervisor's message: approval is taken until a minute before the post's time, not 30 minutes, and a post can be given the first time after now | 2026-12-09 |
 | S23 | Conversation with the supervisor: the clicks on every tracked link, per design and per platform, as a report inside the program, not only the weekly Telegram message | 2026-12-09 |
 | S24 | Conversation with the supervisor: more than one account in `TELEGRAM_CHAT_IDS` takes the approval messages; the history must say which one approved, by the person's Telegram name | 2026-12-10 |
+| S25 | Conversation with the supervisor: the program replies to comments on every platform where it can, and to Facebook and Instagram messages; questions and thanks get a reply written by AI from the tender's data, negative comments and spam are hidden; LinkedIn through the program's browser now. Approval before publishing was only until the program is stable: a setting turns it off, then posts and replies go out directly and the admin fixes a problem afterwards | 2026-12-10 |
 
 ## SRC · Site data API
 
@@ -93,6 +94,7 @@ Every requirement of TenderShare with a stable ID. Format: [conventions.md](conv
 | APR-12 | 30 minutes before a post's time, the admin gets one reminder on Telegram listing the posts still waiting for approval that are due then; none when all are decided (approval closes 1 minute before, APR-13) | feature | S21 | agreed |
 | APR-13 | A post that waits for its time can be approved until 1 minute before it, not 30 (changes APR-03's 30 minutes); a new time can be any minute that leaves that minute, the first after now included; ADR-068 | change | S22 | agreed |
 | APR-14 | An approval, rejection or swap through the Telegram bot records who pressed it: the person's Telegram name and @username as they were at the press, and the chat ID; the history shows the name beside "من تليجرام" | feature | S24 | agreed |
+| APR-15 | A setting (`APPROVAL`, on by default) turns approval off: then every post, and every comment or message reply (ENG), is published at its time with no approval, and the admin gets each one on Telegram as it goes out with a button that deletes it; with it on, APR-03 stands; ADR-073 | change | S25 | agreed |
 
 ## PUB · Publishing
 
@@ -120,3 +122,14 @@ Every requirement of TenderShare with a stable ID. Format: [conventions.md](conv
 | EXT-05 | The archive post's link is a short, tracked link like the tenders' (`/s/…?s=<platform>`), in both site systems; deferred by the supervisor on 2026-12-01 | feature | S12 | agreed |
 | EXT-06 | The sites answer the clicks recorded in `social_clicks` through the API (`GET /api/social/clicks`), the same in both systems; the weekly report (EXT-02) adds them | feature | S16 | agreed |
 | EXT-07 | A clicks report on the board: for a range of days, the people's clicks on every tracked link (each tender post's short link and the archive link), per platform (the traffic source), per design (CNT-18) and per sector, from `GET /api/social/clicks` only | feature | S23 | agreed |
+
+## ENG · Comments and messages
+
+| ID | Requirement | Type | Source | Status |
+|---|---|---|---|---|
+| ENG-01 | Every few minutes the program reads the new comments on its own posts on Telegram (the channel's linked discussion group), Facebook and Instagram, and sorts each one: a question, thanks, negative or spam, or other | feature | S25 | agreed |
+| ENG-02 | A question or thanks gets a reply under the comment, written by AI from the post's tender: numbers, dates and links only from the API (ADR-003), checked before it goes; a reply the checks do not pass is not published and goes to the admin on Telegram to answer; ADR-074 | feature | S25 | agreed |
+| ENG-03 | A negative comment or spam is hidden (deleted where the platform cannot hide it, its text kept in the program), and the admin is told with its text | feature | S25 | agreed |
+| ENG-04 | LinkedIn comments on the company page's posts are read, answered and hidden through the program's browser, with ENG-01 to ENG-03's rules, until LinkedIn's API (PUB-09) | feature | S25 | agreed |
+| ENG-05 | Messages to the Facebook page (Messenger) and the Instagram account get the same replies as comments (ENG-02's rules), within Meta's 24-hour window; a message the program cannot answer, or one that is negative, goes to the admin on Telegram | feature | S25 | agreed |
+| ENG-06 | The board shows the comments and messages with the program's replies and what it hid, per post and per day; the admin can delete a reply or show a hidden comment again | feature | S25 | agreed |

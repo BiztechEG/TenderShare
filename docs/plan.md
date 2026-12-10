@@ -57,6 +57,8 @@ Never typed into a chat: secrets go straight into `.env` on the machine.
 | 4 | One login in the program's browser profile: the LinkedIn company page admin, then WhatsApp Web by QR code | PUB-04, PUB-05 |
 | 4 | The click tracking change deployed on both sites | EXT-03 |
 | 5 | The admin's machine: Node 22.18 or later, a release tag checked out, `.env` filled, a `BACKUP_DIR` off the machine (a cloud-synced folder or a drive kept apart from the PC) | PM-03 |
+| 6 | The Telegram channel linked to a discussion group, with the bot an admin there | ENG-01 |
+| 6 | The page token again with `pages_read_user_content`, `pages_manage_engagement`, `instagram_manage_comments`, `pages_messaging` and `instagram_manage_messages` (Meta may ask for App Review) | ENG-01, ENG-05 |
 
 ## Risks
 

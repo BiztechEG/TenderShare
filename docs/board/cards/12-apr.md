@@ -55,6 +55,7 @@ description: Requirements from docs/requirements.md, APR module. Nothing is publ
 - 2026-11-27 [done] `src/engine/posts/posts.ts`: a rule per post kind (`KindRule`, the tender kinds in `src/tenders/kinds.ts`); each target's approval deadline (30 minutes before its time, or the post's end for one that goes out once approved); `approve` expires a late target in the same transaction instead of approving it; every new time (create, time, added platform) must leave its approval open; `expire` closes late prepared targets and approved ones whose post ended; `due` and `claim`, the only way to `publishing`, at the current revision. `src/program.ts`: expiry before the board starts, then the one-minute job `approval-expiry`, with an alert per target. Board: the approval message names a late platform; expired targets under "فشل" with a time form. Tests: `test/approval-rules.test.ts`, `test/board.test.ts`, `test/program.test.ts` (names start "APR-03"), passing in Cairo and UTC. How to test: `npm test`
 - 2026-11-27 [fix] Review batch 18: RV18-01 deadlines and due times compared as moments, so Cairo's clock changes count right (a minute the clock skips is refused); RV18-02 a post's end must be a real minute; RV18-03 every expired target, by the job or a late approval, alerted once through `onExpired`; RV18-04 the board shows an expired target the day it expired
 - 2026-12-01 [approved] The supervisor approved it as done, after phase 4's live test on all five platforms
+- 2026-12-10 [decision] ADR-073: with `APPROVAL` off this rule does not hold; it stands while it is on (APR-15)
 
 ## APR-04 · Kill switch
 > status: done | priority: P1 | layer: core, ui | size: S | phase: 3 | depends: APR-01
@@ -326,3 +327,25 @@ more than one account the supervisor wants to know who did (S24).
 - 2026-12-10 [start] Branch `APR-14-who-approved` (worktree `../TenderShare-APR-14`)
 - 2026-12-10 [done] A press on the bot (approve, reject, swap) keeps `who` (chat ID, Telegram name, @username, cut to 64 characters) in its event's detail; the history shows "من تليجرام (أحمد علي، @ahmed_x)" in the record and the decision column, the chat ID when there is no name, "من تليجرام" alone for older presses. The name is in brackets, not after a colon, because a swap line goes on with one. Files: `src/engine/telegram/bot.ts` (`whoOf`), `src/engine/posts/actions.ts`, `src/engine/posts/posts.ts`, `src/engine/board/history.ts`, ADR-072, `docs/architecture/overview.md`. Test: `npx vitest run test/approval-bot.test.ts test/history.test.ts` (`APR-14` tests); by hand, after the restart, approve a post from the bot and open its record in the history (`/history`)
 - 2026-12-10 [approved] The supervisor approved the merge of PR #87 in the session (review batch 91: no findings)
+
+## APR-15 · Approval can be turned off
+> status: todo | priority: P2 | layer: core, ui, docs | size: M | phase: 6 | depends: APR-03, APR-04
+
+Approval before publishing (APR-03) was meant to hold until the program is stable. The supervisor wants a setting that
+turns it off: then posts and the replies of the ENG module go out by themselves, and the admin fixes a problem
+afterwards (S25).
+
+- [ ] `APPROVAL` in `.env` (`on` by default, `off`), in `src/config.ts`, `.env.example` and its test; the start log says which
+- [ ] With it off, a prepared post is approved by itself (source `scheduler`, recorded in the history as "اتوافق عليه لوحده") and published at its time; the board and the bot still allow an edit, a swap or a rejection before its time
+- [ ] With it off, the admin gets each post on Telegram as it is published (its links per platform) with a "امسح" button that asks first, then deletes it from every platform where it can, and says which ones it could not (with the link to delete by hand)
+- [ ] The kill switch (APR-04) still stops everything; turning `APPROVAL` back on brings back APR-03 for the posts not yet published
+- [ ] With it off, AI-written captions and images go out on their checks only (ADR-059's admin review no longer holds); a post failing a check waits for approval as today
+- [ ] `CLAUDE.md`, the README and `docs/architecture/overview.md` say how approval works with the setting
+- [ ] Tests for each rule, with `APR-15` in their names
+- Decision: approval can be turned off by a setting; the supervisor, 2026-12-10 (ADR-073)
+- Assumption: Instagram's API may not delete a published post: the button then gives its link to delete by hand (checked in the card)
+- Assumption: the replies of the ENG module follow the same setting: with approval on, a reply waits for a press on the bot
+
+#### Log
+- 2026-12-10 [created] From the supervisor's request in the session (S25): approval was only until the program is stable
+- 2026-12-10 [decision] ADR-073: `APPROVAL` in `.env`, on by default; off publishes posts and replies by themselves, the admin gets each with a delete button
