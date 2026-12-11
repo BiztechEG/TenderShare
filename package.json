@@ -1,6 +1,6 @@
 {
   "name": "tendershare",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "description": "Prepares tender posts from the tenderegypt.com API, sends them for approval and publishes the approved ones.",
   "type": "module",

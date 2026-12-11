@@ -139,3 +139,16 @@ Found while planning SRC-04: no card owned the SQLite file, its schema steps or 
 - 2026-11-26 [issue] The `checks` job failed at `npm ci`: it adds `node-gyp rebuild` for `better-sqlite3`, and the runner has no Visual Studio. Reproduced with a fresh clone (CRLF) and `npm ci`
 - 2026-11-26 [decision] ADR-019: `.npmrc` turns install scripts off; `better-sqlite3` loads its bundled binary. The fresh clone then passes every check. The supervisor accepted it on 2026-11-27
 - 2026-11-27 [approved] The supervisor merged pull request #9
+
+## ENV-07 · Backup copies kept off the machine
+> status: todo | priority: P2 | layer: infra | size: S | phase: 6 | depends: ENV-04, PM-03
+
+Split from PM-03 by the supervisor's choice (ADR-085): release 1.1.0 keeps the copies in `data\backups` on the same PC, so a failed disk or a lost PC takes the database and its copies with it (ADR-028).
+
+- [ ] `BACKUP_DIR` in the live `.env` names a cloud-synced folder or a drive kept apart from the PC (the admin chooses it), and the start no longer warns that the copies are on the same PC
+- [ ] The day's copy is made there (`tendershare-YYYY-MM-DD.db`), and the copies already in `data\backups` are moved there or kept as the admin chooses
+- [ ] Once synced, that copy opened from the other place passes `PRAGMA integrity_check`
+- [ ] README's backup section says which folder the admin chose and how a copy is opened from the other place
+
+#### Log
+- 2026-12-11 [created] From PM-03's `BACKUP_DIR` criteria, moved here by the supervisor's choice (ADR-085)
