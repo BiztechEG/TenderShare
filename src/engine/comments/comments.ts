@@ -4,7 +4,9 @@ import type { Logger } from '../logger.ts';
 import { PLATFORM_NAMES, type Platform } from '../platforms.ts';
 import type { Posts } from '../posts/posts.ts';
 import { createGraph, type GraphOptions } from '../publish/graph.ts';
+import { PlatformBlocked } from '../publish/publisher.ts';
 import { createHides } from './hides.ts';
+import type { LinkedInComments } from './linkedin.ts';
 import { instagramAccount, readFacebook, readInstagram } from './meta.ts';
 import { type CommentSorter, SortUnavailable } from './sort.ts';
 import { createCommentStore, NotSetUp } from './store.ts';
@@ -22,6 +24,8 @@ export interface CommentsOptions {
   facebook?: (GraphOptions & { pageId: string }) | undefined;
   /** The account's comments, with the page's token (ADR-006) */
   instagram?: (GraphOptions & { accountId: string }) | undefined;
+  /** The company page's comments through the program's browser (ENG-04, ADR-083): read, and deleted when negative */
+  linkedin?: Pick<LinkedInComments, 'read' | 'hide' | 'stop'> | undefined;
   /** Without it the comments are kept unsorted, and sorted once it is given */
   sorter?: CommentSorter | undefined;
   /** The comments on posts published this many days back are read */
@@ -41,7 +45,8 @@ export type Comments = ReturnType<typeof createComments>;
 
 /**
  * Reads the comments on the program's posts and sorts them (ENG-01, ADR-078): Telegram's come through the bot as they
- * are written; Facebook's and Instagram's are read at each check. Each is kept once by its platform's ID, then sorted
+ * are written; Facebook's and Instagram's are read at each check, LinkedIn's in the program's browser
+ * when its posts are due (ENG-04, ADR-083). Each is kept once by its platform's ID, then sorted
  * by the AI. A platform that is not set up is told once, until it reads again; the others go on. The negative ones and
  * spam are then hidden (ENG-03, ADR-080).
  */
@@ -68,7 +73,8 @@ export function createComments(options: CommentsOptions) {
     });
   const facebook = options.facebook && { graph: createGraph(options.facebook, PLATFORM_NAMES.facebook), pageId: options.facebook.pageId };
   const instagram = options.instagram && { graph: createGraph(options.instagram, PLATFORM_NAMES.instagram), accountId: options.instagram.accountId };
-  const hides = createHides({ db, posts, log, alert, telegram: options.telegram?.api, facebook: facebook?.graph, instagram: instagram?.graph, now });
+  const linkedin = options.linkedin;
+  const hides = createHides({ db, posts, log, alert, telegram: options.telegram?.api, facebook: facebook?.graph, instagram: instagram?.graph, linkedin: linkedin?.hide, now });
   let account: { id: string; username: string } | null = null;
   // Set by the program's stop: a check going on ends after the call it is in.
   let stopped = false;
@@ -76,13 +82,17 @@ export function createComments(options: CommentsOptions) {
   // A passing failure (no network, too many calls) is logged once until the platform reads again.
   const failing = new Map<Platform, string>();
 
-  async function read(platform: Platform, run: () => Promise<number>): Promise<void> {
+  /** `run` gives how many comments were new, or null when it read nothing this time (LinkedIn's posts not due yet) */
+  async function read(platform: Platform, run: () => Promise<number | null>): Promise<void> {
     try {
       const added = await run();
+      if (added === null) return;
       if (added > 0) log.info(`Comments: ${added} new on ${platform}`);
       failing.delete(platform);
       if (store.clearProblem(platform)) log.info(`Comments: ${platform} is read again`);
     } catch (err) {
+      // Its switch is off and the admin was told (stopPlatform).
+      if (err instanceof PlatformBlocked) return;
       const why = reason(err);
       if (err instanceof NotSetUp) {
         // Told once, a restart included, until it reads again.
@@ -158,6 +168,7 @@ export function createComments(options: CommentsOptions) {
           return readInstagram({ graph: instagram.graph, store, log, published: list, since }, account);
         });
       }
+      if (linkedin && !stopped) await read('linkedin', () => linkedin.read(list, store));
       await sortWaiting();
       if (!stopped) await hides.check();
     },
@@ -165,6 +176,7 @@ export function createComments(options: CommentsOptions) {
     stop(): void {
       stopped = true;
       hides.stop();
+      linkedin?.stop();
     },
   };
 }

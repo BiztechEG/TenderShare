@@ -54,6 +54,8 @@ export interface RepliesOptions {
   facebook?: GraphOptions | undefined;
   /** The account's replies, with the page's token */
   instagram?: GraphOptions | undefined;
+  /** The company page's replies through the program's browser (ENG-04, ADR-083) */
+  linkedin?: Client | undefined;
   now?: () => Date;
 }
 
@@ -124,6 +126,8 @@ interface MessageRow {
 export interface Client {
   send(reply: ReplyRow & { text: string }): Promise<string | null>;
   remove?(sentId: string): Promise<void>;
+  /** Why it sends no more today (LinkedIn's daily cap, ENG-04); null when it can */
+  held?(): string | null;
 }
 
 /** What one check does with a comment or message: the admin answers it, it gets a fixed thanks, or the AI is asked */
@@ -205,6 +209,7 @@ export function createReplies(options: RepliesOptions) {
   const clients: Partial<Record<Platform, Client>> = { telegram: telegramClient(options.telegram) };
   if (options.facebook) clients.facebook = metaClient(createGraph(options.facebook, PLATFORM_NAMES.facebook), 'comments');
   if (options.instagram) clients.instagram = metaClient(createGraph(options.instagram, PLATFORM_NAMES.instagram), 'replies');
+  if (options.linkedin) clients.linkedin = options.linkedin;
   const name = (r: ReplyRow) => PLATFORM_NAMES[r.platform];
 
   const source: ReplySource<DraftRow & { post_id: number }> = {
@@ -279,6 +284,7 @@ export function createReplyFlow<T extends DraftRow>(options: FlowOptions, source
   // Taken only while still `approved`: a reply another round took is never sent twice.
   const claim = db.prepare(`UPDATE ${table} SET state = 'sending' WHERE id = ? AND state = 'approved'`);
   const setState = db.prepare(`UPDATE ${table} SET state = ?, last_error = ? WHERE id = ?`);
+  const holdForAdmin = db.prepare(`UPDATE ${table} SET state = 'admin', why = ?, suggested = ?, auto = 0 WHERE id = ? AND state = 'approved'`);
   const markLate = db.prepare(`UPDATE ${table} SET state = 'late', last_error = ? WHERE id = ? AND state IN ('waiting', 'admin', 'approved')`);
   const markSent = db.prepare(`UPDATE ${table} SET state = 'sent', sent_at = ?, sent_id = ?, last_error = NULL WHERE id = ?`);
   const approve = db.prepare(`UPDATE ${table} SET state = 'approved', decided_at = ?, decided_by = ? WHERE id = ? AND state = 'waiting'`);
@@ -307,11 +313,12 @@ export function createReplyFlow<T extends DraftRow>(options: FlowOptions, source
     log.warn(text);
   };
 
-  /** Where the reply waits, when it cannot go now: the kill switch on, or its platform switched off */
+  /** Where the reply waits, when it cannot go now: the kill switch on, its platform switched off, or its day full */
   function waitNote(platform: Platform): string {
     if (posts.killSwitch().on) return ' لما مفتاح الإيقاف يتقفل';
     if (!posts.platformSwitches()[platform].on) return ` لما ${PLATFORM_NAMES[platform]} تتفتح من البورد`;
-    return '';
+    const held = clients[platform]?.held?.() ?? null;
+    return held === null ? '' : ` لما ${PLATFORM_NAMES[platform]} تسمح تاني (${held})`;
   }
 
   // ---- Drafting
@@ -417,6 +424,15 @@ export function createReplyFlow<T extends DraftRow>(options: FlowOptions, source
         once(`client ${r.platform}`, `${logName}: the replies on ${r.platform} cannot be sent, its settings are missing; they wait`);
         continue;
       }
+      // The platform's day is full (LinkedIn's cap, ENG-04, ADR-083): a reply that would have gone by itself goes to the
+      // admin with its text; one the admin approved or wrote waits until it can go (the next day).
+      const held = client.held?.() ?? null;
+      if (held !== null) {
+        if (r.auto === 1 && holdForAdmin.run(`${held}، فالرد ماتبعتش لوحده: ابعته هنا بنصه (أو بنص تاني) ويتنشر لما ${PLATFORM_NAMES[r.platform]} تسمح تاني، أو رد بنفسك من ${words.where(r)}`, r.text, r.id).changes === 1) {
+          log.info(`${logName}: reply ${r.id}${words.on(r)} goes to the admin, the day's cap on ${r.platform} is reached`);
+        } else once(`held ${r.platform}`, `${logName}: the day's cap on ${r.platform} is reached; its replies wait: ${held}`);
+        continue;
+      }
       if (lapse(r)) continue;
       if (claim.run(r.id).changes !== 1) continue;
       try {
@@ -465,7 +481,8 @@ export function createReplyFlow<T extends DraftRow>(options: FlowOptions, source
     ];
     if (purpose === 'answer') {
       parts.push(`ليه: ${r.why ?? ''}`);
-      if (r.suggested) parts.push(`رد الـ AI اللي اترفض:\n${r.suggested}`);
+      // A reply held by the platform's daily cap keeps its kind and shows its text (ENG-04).
+      if (r.suggested) parts.push(`${r.kind === null ? 'رد الـ AI اللي اترفض' : 'الرد اللي كان هيتبعت'}:\n${r.suggested}`);
       parts.push('رد على الرسالة دي بالنص اللي عايزه يتنشر، أو دوس "سيبه" لو مش هترد.');
     } else {
       parts.push(`الرد:\n${r.text ?? ''}`);

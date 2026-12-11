@@ -19,6 +19,8 @@ export interface HidesOptions {
   facebook?: Graph | undefined;
   /** The account's Graph API, with the page's token */
   instagram?: Graph | undefined;
+  /** The page's comments in the program's browser, which deletes them: LinkedIn has no hide (ENG-04, ADR-083) */
+  linkedin?: Hide | undefined;
   now: () => Date;
 }
 
@@ -46,8 +48,17 @@ interface HideRow {
 
 type State = 'waiting' | 'hidden' | 'gone' | 'failed';
 
-/** A platform's hiding: hides the comment, or says it was gone already */
-type Hide = (commentId: string) => Promise<'hidden' | 'gone'>;
+/**
+ * A platform's hiding: hides the comment, or says it was gone already. Throws NotReached when the platform could not be
+ * reached (its comments wait), Refused when it refused (left to the admin), any other error when it may be done.
+ */
+export type Hide = (commentId: string) => Promise<'hidden' | 'gone'>;
+
+/** The platforms whose hiding deletes the comment, as they have no hide (ADR-080, ADR-083) */
+const DELETES: Partial<Record<Platform, { note: string; byHand: string }>> = {
+  telegram: { note: 'من جروب المناقشة على تليجرام (تليجرام مفيهوش إخفاء)', byHand: 'امسحه بنفسك من جروب المناقشة' },
+  linkedin: { note: 'على لينكدإن (لينكدإن مفيهوش إخفاء)', byHand: 'امسحه بنفسك من لينكدإن' },
+};
 
 export type Hides = ReturnType<typeof createHides>;
 
@@ -76,6 +87,7 @@ export function createHides(options: HidesOptions) {
 
   const hiders: Partial<Record<Platform, Hide>> = {};
   const { telegram, facebook, instagram } = options;
+  if (options.linkedin) hiders.linkedin = options.linkedin;
   if (telegram) {
     hiders.telegram = async (commentId) => {
       const { chat, message } = telegramMessage(commentId);
@@ -125,9 +137,10 @@ export function createHides(options: HidesOptions) {
     set(c, 'hidden', c.tries, null);
     const name = PLATFORM_NAMES[c.platform];
     const sort = SORT_NAMES[c.sort];
-    if (c.platform === 'telegram') {
-      log.info(`Hides: comment ${c.id} on post ${c.post_id} (telegram) deleted: ${c.sort}`);
-      alert(`اتمسح تعليق ${sort} من جروب المناقشة على ${name} (تليجرام مفيهوش إخفاء)\n${where(c)}\n\nمش هيرجع، بس نصه محفوظ في البرنامج.`);
+    const deletes = DELETES[c.platform];
+    if (deletes) {
+      log.info(`Hides: comment ${c.id} on post ${c.post_id} (${c.platform}) deleted: ${c.sort}`);
+      alert(`اتمسح تعليق ${sort} ${deletes.note}\n${where(c)}\n\nمش هيرجع، بس نصه محفوظ في البرنامج.`);
     } else {
       log.info(`Hides: comment ${c.id} on post ${c.post_id} (${c.platform}) hidden: ${c.sort}`);
       alert(`اتخفى تعليق ${sort} على ${name}\n${where(c)}\n\nلو عايز ترجّعه، تقدر تظهره تاني من ${name}.`);
@@ -137,7 +150,8 @@ export function createHides(options: HidesOptions) {
   function failed(c: HideRow, tries: number, why: string): void {
     set(c, 'failed', tries, why);
     const name = PLATFORM_NAMES[c.platform];
-    const what = c.platform === 'telegram' ? ['أمسح', 'امسحه بنفسك من جروب المناقشة'] : ['أخفي', `اخفيه بنفسك من ${name}`];
+    const deletes = DELETES[c.platform];
+    const what = deletes ? ['أمسح', deletes.byHand] : ['أخفي', `اخفيه بنفسك من ${name}`];
     log.error(`Hides: comment ${c.id} on post ${c.post_id} (${c.platform}) could not be hidden; never tried again: ${why}`);
     alert(`ماقدرتش ${what[0]} تعليق ${SORT_NAMES[c.sort]} على ${name}: ${why}. ${what[1]}، مش هحاول تاني\n${where(c)}`);
   }

@@ -167,7 +167,7 @@ try {
       ...(config.whatsapp ? { whatsapp: createWhatsAppPublisher({ browser, channel: config.whatsapp.channel, screenshotDir: path.join(config.dataDir, 'screenshots'), log }) } : {}),
     },
     // The comments on the posts (ENG-01, ADR-078): Telegram's through the bot, Facebook's and Instagram's with the page's
-    // token, every few minutes; sorted by OpenAI when a key is set.
+    // token, every few minutes; sorted by OpenAI when a key is set. LinkedIn's through the program's browser (ENG-04).
     comments:
       config.comments.everyMinutes === 0
         ? undefined
@@ -176,6 +176,10 @@ try {
             telegramChannel: config.telegram?.channel ?? undefined,
             facebook: config.facebook ?? undefined,
             instagram: config.facebook && config.instagram ? { ...config.facebook, accountId: config.instagram.accountId } : undefined,
+            // The same browser as the publishers: a read waits for a post due, and the other way round (ADR-083).
+            linkedin: config.linkedin
+              ? { browser, pageId: config.linkedin.pageId, screenshotDir: path.join(config.dataDir, 'screenshots'), perDay: config.comments.linkedinPerDay }
+              : undefined,
             sorter: commentSorter,
             // The replies to the questions and thanks (ENG-02, ADR-079): a question's from the post's tender, with the
             // same model; none without a key, since no comment is sorted then.
@@ -227,10 +231,15 @@ else log.info(`Post images from OpenAI: ${config.images.model}, ${config.images.
 if (config.captionMode === 'ai' && !config.captions) log.warn("CAPTION_MODE is ai but OPENAI_API_KEY is not set (or OPENAI_CAPTIONS_PER_DAY is 0): every caption is the template's");
 else if (config.captionMode === 'ai') log.info(`Tender captions written by OpenAI: ${config.captions!.model}, at most ${config.captions!.perDay} a day; the template's when it fails a check`);
 
-const commentPlatforms = [config.telegram?.channel && 'Telegram', config.facebook && 'Facebook', config.facebook && config.instagram && 'Instagram'].filter(Boolean);
+const commentPlatforms = [config.telegram?.channel && 'Telegram', config.facebook && 'Facebook', config.facebook && config.instagram && 'Instagram', config.linkedin && 'LinkedIn'].filter(Boolean);
 if (config.comments.everyMinutes === 0) log.info('COMMENTS_EVERY_MINUTES is 0: no comments are read');
 else if (commentPlatforms.length > 0) {
   log.info(`Comments read every ${config.comments.everyMinutes} minutes on ${commentPlatforms.join(', ')}`);
+  if (config.linkedin) {
+    const cap = config.comments.linkedinPerDay;
+    // LinkedIn's in the browser (ENG-04, ADR-083): each post at most hourly, and the actions there capped.
+    log.info(`LinkedIn's comments read in the program's browser, a post under a day old at most hourly, older ones every 6 hours; ${cap === 0 ? 'no replies or deletes there (LINKEDIN_ACTIONS_PER_DAY is 0)' : `at most ${cap} replies and deletes there a day (LINKEDIN_ACTIONS_PER_DAY)`}`);
+  }
   if (!config.comments.sort) log.warn('OPENAI_API_KEY is not set: the comments are kept unsorted and get no replies');
   else {
     log.info(`Comments sorted by OpenAI: ${config.comments.sort.model}`);

@@ -2,6 +2,7 @@ import path from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { BOARD_HOST, type BoardPage, buildBoardServer } from './engine/board/server.ts';
 import { type Comments, createComments } from './engine/comments/comments.ts';
+import { createLinkedInComments, type LinkedInCommentsSettings } from './engine/comments/linkedin.ts';
 import { createMessages, type Messages, type MessageWriter } from './engine/comments/messages.ts';
 import { createReplies, type Replies, type ReplyWriter } from './engine/comments/replies.ts';
 import type { CommentSorter } from './engine/comments/sort.ts';
@@ -75,6 +76,8 @@ export interface CommentsSettings {
   telegramChannel?: string | undefined;
   facebook?: (GraphOptions & { pageId: string }) | undefined;
   instagram?: (GraphOptions & { accountId: string }) | undefined;
+  /** The company page's, through the program's browser (ENG-04, ADR-083): read, answered and deleted as the page */
+  linkedin?: LinkedInCommentsSettings | undefined;
   /** The AI that sorts them; without it they are kept unsorted */
   sorter?: CommentSorter | undefined;
   /**
@@ -377,7 +380,9 @@ function commentsOf(
   if (!settings) return null;
   const { bot } = engine;
   const telegram = bot && settings.telegramChannel ? { api: bot.bot.api, channel: settings.telegramChannel, adminIds: engine.adminIds } : undefined;
-  if (!telegram && !settings.facebook && !settings.instagram) return null;
+  if (!telegram && !settings.facebook && !settings.instagram && !settings.linkedin) return null;
+  // One for the comments' reads and deletes and for the replies, so they share LinkedIn's daily cap.
+  const linkedin = settings.linkedin && createLinkedInComments({ ...settings.linkedin, db: engine.db, posts: engine.posts, log: engine.log, alert: engine.alert, now: engine.now });
   const comments = createComments({
     db: engine.db,
     posts: engine.posts,
@@ -386,6 +391,7 @@ function commentsOf(
     telegram,
     facebook: settings.facebook,
     instagram: settings.instagram,
+    linkedin,
     sorter: settings.sorter,
     ...(engine.now ? { now: engine.now } : {}),
   });
@@ -408,6 +414,7 @@ function commentsOf(
       chatIds: engine.adminIds,
       facebook: settings.facebook,
       instagram: settings.instagram,
+      linkedin: linkedin?.client,
       ...(engine.now ? { now: engine.now } : {}),
     });
     if (settings.replies.messages && settings.facebook && settings.sorter) {

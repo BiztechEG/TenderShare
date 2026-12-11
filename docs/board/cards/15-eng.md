@@ -75,15 +75,15 @@ The program reads the comments on its own posts and sorts them, so the next card
 - 2026-12-10 [approved] The supervisor, in the session: merge and go on card after card; the live test waits on the bot's delete right in the discussion group and the Meta permissions
 
 ## ENG-04 · LinkedIn comments through the browser
-> status: todo | priority: P3 | layer: core | size: M | phase: 6 | depends: ENG-02, ENG-03, PUB-04
+> status: review | priority: P3 | layer: core | size: M | phase: 6 | depends: ENG-02, ENG-03, PUB-04
 
-- [ ] The comments on the company page's posts are read in the program's browser (the LinkedIn profile already logged in, PUB-04), with ENG-01's sorting
-- [ ] Questions and thanks are answered as the company page, negative ones and spam hidden or deleted, with ENG-02 and ENG-03's rules
-- [ ] A page that did not open or changed is logged with a screenshot and alerted once, as the browser publishers do (ADR-016); nothing is answered twice
-- [ ] The browser is shared with the publishers: a check never runs while a post is being published
-- [ ] A daily cap on LinkedIn replies and hides (a setting, 5 by default) and a human-like pause between actions; over the cap, the comment goes to the admin on Telegram with its suggested reply
-- [ ] A LinkedIn security check, sign-in page or restriction notice stops all LinkedIn work, publishing included, and alerts once with a screenshot until the admin signs in again
-- [ ] Tests for each rule, with `ENG-04` in their names
+- [x] The comments on the company page's posts are read in the program's browser (the LinkedIn profile already logged in, PUB-04), with ENG-01's sorting
+- [x] Questions and thanks are answered as the company page, negative ones and spam hidden or deleted, with ENG-02 and ENG-03's rules
+- [x] A page that did not open or changed is logged with a screenshot and alerted once, as the browser publishers do (ADR-016); nothing is answered twice
+- [x] The browser is shared with the publishers: a check never runs while a post is being published
+- [x] A daily cap on LinkedIn replies and hides (a setting, 5 by default) and a human-like pause between actions; over the cap, the comment goes to the admin on Telegram with its suggested reply
+- [x] A LinkedIn security check, sign-in page or restriction notice stops all LinkedIn work, publishing included, and alerts once with a screenshot until the admin signs in again
+- [x] Tests for each rule, with `ENG-04` in their names
 - Decision: through the browser now, not waiting for LinkedIn's API; the supervisor, 2026-12-10 (ADR-074)
 - Decision: with a small cap, the account's risk accepted as for publishing; the supervisor, 2026-12-10 (ADR-076)
 
@@ -93,6 +93,9 @@ The program reads the comments on its own posts and sorts them, so the next card
 - 2026-12-10 [decision] ADR-075: replies wait for approval by `REPLY_APPROVAL`, apart from the posts' `APPROVAL`
 - 2026-12-10 [decision] ADR-076: through the browser with a small daily cap, a security check stops all LinkedIn work (RV93-01)
 - 2026-12-11 [issue] Not started: a read-only look at the company page in the program's browser (the program stopped and restarted, the supervisor's approval) found no comments on any post (1 follower), so a comment's reply, delete and hide controls could not be read; waits for a test comment from another account on a page post
+- 2026-12-11 [start] Branch `ENG-04-linkedin-comments` (worktree `../TenderShare-ENG-04`); the supervisor wrote a test comment and a reply on a page post, read in the program's browser (the program stopped and restarted) and deleted with their approval
+- 2026-12-11 [decision] ADR-083: how the page is read, what acts as the page ("Switch to different account"), hiding as deleting, the daily cap (`LINKEDIN_ACTIONS_PER_DAY`, 0 for none) and the stop (`PlatformBlocked` turns LinkedIn's switch off)
+- 2026-12-11 [done] LinkedIn's comments are read in the program's browser from each feed post's page (a post under a day old hourly, older every 6 hours), kept and sorted as ENG-01's; their replies (the replies' LinkedIn client) and deletes (the hides', LinkedIn has no hide) act as the page, through `publishClick` with the kill switch, LinkedIn's switch and the day's cap read right before the click. Over the cap an automatic reply goes to the admin with its text, an approved one waits, a delete is left to the admin. A sign-in page, a security check or a restriction notice, in a read, a reply, a delete or a post, is `PlatformBlocked`: LinkedIn's switch goes off, the admin is told once with a screenshot, a post being published goes back to approved. Files: `src/engine/comments/linkedin.ts` (new), `comments.ts`, `hides.ts`, `replies.ts`, `src/engine/publish/linkedin.ts`, `publisher.ts`, `src/config.ts`, `src/program.ts`, `src/main.ts`, `.env.example`, ADR-083, README, overview. Test: `npx vitest run test/linkedin-comments.test.ts test/linkedin.test.ts` (a fake LinkedIn post page in Chromium with comments, replies, the identity dialog, a comment's menu and Delete dialog, the Reply editor, a security check), then `node tools/checks/run-checks.mjs`. Live: the reply's send button and another person's comment menu were not on the real page when it was read; the first live reply and delete need a comment from another account
 
 ## ENG-05 · Reply to Facebook and Instagram messages
 > status: done | priority: P2 | layer: core | size: M | phase: 6 | depends: ENG-02

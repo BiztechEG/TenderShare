@@ -8,7 +8,7 @@ import { createBrowser } from '../src/engine/publish/browser.ts';
 import { CAPTION_LIMITS } from '../src/engine/caption-limits.ts';
 import { createLinkedInPublisher } from '../src/engine/publish/linkedin.ts';
 import { ALT_TEXT_MAX } from '../src/tenders/content/caption.ts';
-import { KillSwitchOn, MayHavePublished, NothingPublished, PageDidNotOpen } from '../src/engine/publish/publisher.ts';
+import { KillSwitchOn, MayHavePublished, NothingPublished, PageDidNotOpen, PlatformBlocked } from '../src/engine/publish/publisher.ts';
 import { postsDb, ready, TEST_KINDS, withCaptions } from './fixtures/posts.ts';
 
 const PAGE = '145502081';
@@ -51,6 +51,8 @@ interface Site {
   altText?: 'none' | 'stuck' | 'unknown-field' | 'late';
   /** How many loads of the admin page fail, as on 2026-12-09 with the network back but slow (PUB-10) */
   pageFails?: number;
+  /** The admin page shows LinkedIn's security check or its notice that the account is restricted (ENG-04) */
+  notice?: 'check' | 'restricted';
 }
 
 /**
@@ -170,6 +172,10 @@ document.getElementById('start').onclick = () => {
       }
       // LinkedIn sends a logged-out browser to its login page.
       if (site.loggedOut) return route.fulfill({ contentType: 'text/html; charset=utf-8', body: '<script>location.replace("https://www.linkedin.com/login?session_redirect=x")</script>' });
+      if (site.notice) {
+        const heading = site.notice === 'check' ? 'Let’s do a quick security check' : 'Your account has been restricted';
+        return route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><html lang="en"><body><h1>${heading}</h1></body></html>` });
+      }
       return route.fulfill({ contentType: 'text/html; charset=utf-8', body: adminHtml() });
     }
     if (url.pathname === '/login') return route.fulfill({ contentType: 'text/html; charset=utf-8', body: '<html lang="en"><body>Sign in</body></html>' });
@@ -260,6 +266,22 @@ describe('PUB-04 the LinkedIn publisher', { timeout: 30_000 }, () => {
     expect(path.basename(shot)).toMatch(/^linkedin-1-2026-11-27T\d\d-00-30-000Z\.png$/);
     expect(existsSync(shot)).toBe(true);
     expect(site.posted).toEqual([]);
+  });
+
+  it('ENG-04 a security check or a restricted account on the admin page is PlatformBlocked with a screenshot: all LinkedIn work stops', async () => {
+    for (const [notice, says] of [
+      ['check', 'لينكدإن طلب security check'],
+      ['restricted', 'الحساب عليه قيود (restricted)'],
+    ] as const) {
+      const site = fakeLinkedIn({ notice });
+      const err = await failure(publisher(site.browser).publisher.publish(claimed(), () => true));
+      expect(err).toBeInstanceOf(PlatformBlocked);
+      expect((err as PlatformBlocked).platform).toBe('linkedin');
+      expect(err.message).toContain(says);
+      expect(err.message).toContain('npm run browser:login -- linkedin');
+      expect(existsSync((err as PlatformBlocked).screenshot!)).toBe(true);
+      expect(site.posted).toEqual([]);
+    }
   });
 
   it('publishes nothing when LinkedIn is not in English: its buttons are read by their English names', async () => {
