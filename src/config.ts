@@ -57,8 +57,8 @@ export interface Config {
   dailyLimits: Partial<Record<Platform, number>>;
   /** Every n-th post of the day is a paid tender's teaser; 0 makes none (CNT-07, ADR-024) */
   paidEvery: number;
-  /** The daily archive post (CNT-08, ADR-008, ADR-025): its platforms, the Cairo times it is looked for, and the fewest tenders it is made for */
-  archive: { platforms: Platform[]; from: string; until: string; minTenders: number };
+  /** The daily archive post (CNT-08, ADR-008, ADR-025): its platforms, the Cairo time it is first looked for each day (CNT-21, ADR-088), and the fewest tenders it is made for */
+  archive: { platforms: Platform[]; from: string; minTenders: number };
   /**
    * The weekly educational post (EXT-04, ADR-057): its platforms (none: no educational posts), its Cairo weekday (0 is
    * Sunday) and time, the link its caption gives, and the subscription's cost a day in pounds that some library posts
@@ -118,6 +118,8 @@ export interface Config {
    * `FOLLOW_HUB` (CNT-20), the other platforms' captions take that one link instead.
    */
   follow: Follow;
+  /** Settings left in .env that the program no longer reads, each said with why at start (CNT-21) */
+  ignored: string[];
 }
 
 export class ConfigError extends Error {
@@ -213,12 +215,10 @@ export function loadConfig(env: Env, rootDir: string): Config {
   const archive = {
     platforms: PLATFORMS.filter((p) => archivePlatforms.includes(p)),
     from: time('ARCHIVE_FROM', '08:00'),
-    until: time('ARCHIVE_UNTIL', '15:00'),
     minTenders: wholeNumber('ARCHIVE_MIN_TENDERS', 50, 1, 10000),
   };
-  if (TIME.test(archive.from) && TIME.test(archive.until) && archive.from >= archive.until) {
-    problems.push(`ARCHIVE_FROM (${archive.from}) must be earlier than ARCHIVE_UNTIL (${archive.until})`);
-  }
+  // Settings no longer read: left in .env they are said at start, not refused, so an old .env still starts.
+  const ignored = Object.entries(DROPPED).flatMap(([name, why]) => (value(name) === undefined ? [] : [`${name} in .env is no longer read: ${why}`]));
   const educationText = value('EDUCATION_PLATFORMS') ?? 'telegram,facebook,instagram';
   const educationPlatforms = educationText.toLowerCase() === 'none' ? [] : educationText.split(',').map((p) => p.trim().toLowerCase()).filter((p) => p !== '');
   // Only these three: LinkedIn's and WhatsApp's daily limits stay as ADR-039 set them (ADR-057, RV64-04).
@@ -375,6 +375,7 @@ export function loadConfig(env: Env, rootDir: string): Config {
     paidEvery,
     archive,
     education,
+    ignored,
     digestSize,
     skippedTenderTypes,
     telegram: telegramToken === undefined ? null : { token: telegramToken, chatIds: [...new Set(chatIds)], channel },
@@ -393,6 +394,11 @@ export function loadConfig(env: Env, rootDir: string): Config {
     follow,
   };
 }
+
+/** Settings the program no longer reads, each with why */
+const DROPPED: Record<string, string> = {
+  ARCHIVE_UNTIL: "the archive is asked for every hour until it comes, that day and the next (CNT-21, ADR-088); remove the line",
+};
 
 /**
  * Said at every start while the copies are inside DATA_DIR, as they are when BACKUP_DIR is not set: a disk that fails

@@ -468,3 +468,26 @@ Assumption (kept, ADR-069): the line reads "تابعنا على كل منصات�
 - 2026-12-09 [done] `FOLLOW_HUB` (src/config.ts, refused at start unless a whole http(s) address) and one branch in `followLine` (src/tenders/content/caption.ts): set, every caption but Instagram's ends with "تابعنا على كل منصاتنا: <link>"; Instagram keeps the names; captions are stored when the post is made, so posts already made keep their line. ADR-069, `.env.example`, overview. Tests "CNT-20" in config, caption, day-posts, archive-post and lesson-post. Test: `npm test -- -t CNT-20`; live: set `FOLLOW_HUB=https://linktr.ee/tenderegypt` in `.env`, run `scripts	ask-restart.ps1`, and the next day's captions on the board end with the Linktree line except Instagram's
 - 2026-12-09 [fix] RV80-01: an address setting written `https:///host` or with backslashes is refused at start (`isHttpUrl`, src/config.ts), not mended by URL and shown as written
 - 2026-12-09 [approved] The supervisor approved the merge of PR #80 after review batch 80 (RV80-01 fixed)
+
+## CNT-21 · The archive is asked for every hour, and a day's archive may come the next day
+> status: done | priority: P1 | layer: core | size: M | phase: 6 | depends: CNT-08
+
+On 2026-12-11 the site's archive came out after 15:00 (358 tenders), the program gave up at `ARCHIVE_UNTIL` and no
+archive post was made; it was made by hand at 20:37 (the `missing` row deleted, `ARCHIVE_UNTIL=23:30` in `.env` for now,
+a restart). The supervisor (S26): ask once an hour with no cutoff until the day's archive comes; a day's archive may
+come the next day, especially Friday's, which comes on Saturday with Saturday's.
+
+- [x] From `ARCHIVE_FROM` the program asks once an hour (and at start) for every day still waiting: today, and yesterday when yesterday's archive did not come
+- [x] Yesterday's archive found the next day makes its own post, before today's, with its own date, ending at the end of the day it is made
+- [x] A day is given up (`missing`, one alert) only at the last check of the day after it (23:00) with no archive; `ARCHIVE_UNTIL` is dropped (a value left in `.env` is ignored with a warning, not refused)
+- [x] Every other CNT-08 rule stays: one post a day at most, the minimum count, the platforms switched off, the restore page
+- [x] Tests with the ID CNT-21; `run-checks.mjs` passes, the PR's CI passes
+
+Assumption: no ask before `ARCHIVE_FROM` (08:00); asked every hour to the end of the day (the last check at 23:00); a day waits until the next day's last check, not longer (ADR-088).
+
+#### Log
+- 2026-12-11 [created] From the supervisor's message on the missing archive of 2026-12-11 and the answer "اسأل مرة كل ساعة بدون توقف حتي يصدر لنفس اليوم لكن ممكن الارشيف ينزل تاني يوم خصوصا يوم الجمعة" (S26)
+- 2026-12-11 [start] Branch `CNT-21-archive-hourly-next-day`, worktree `../TenderShare-CNT-21`
+- 2026-12-11 [done] The archive job runs every hour (`0 * * * *`) from `ARCHIVE_FROM` to the end of the day; each check asks for the days still waiting, yesterday's first, then today's (`src/tenders/archive-post.ts`, `checkOnce` and `checkDay`). Yesterday's archive found today is posted with its own date and image folder, due at once and ending with today. Today is never given up; yesterday at the next day's 23:00 check, or at the next check when its wait ended with the program stopped (RV22-01), with the same reasons and one alert; a failure is told once for each archive day. `ARCHIVE_UNTIL` is no longer read: one left in `.env` is named in the log at start (`src/config.ts` `ignored`, `src/main.ts`). ADR-088; `.env.example`, overview.md. Test: `npx vitest run test/archive-post.test.ts test/config.test.ts` (the CNT-21 tests: yesterday's post first, Friday's and Saturday's on Saturday, the 23:00 give-up, the overdue day, one alert per day); live: with the archive not yet on the site, the log says `The archive of <day> is not on the site yet; asking again within the hour` each hour
+- 2026-12-11 [note] Review batch 104 (Codex): RV104-01 rejected, the failure alert and the give-up alert are two different things (as in CNT-08); ADR-088's wording made explicit
+- 2026-12-11 [approved] The supervisor's standing approval to merge card after card ("اشتغل تاسك ورا تاسك وارفع وادمج انا موافق")

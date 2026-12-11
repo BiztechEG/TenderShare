@@ -1,0 +1,10 @@
+Batch 104: CNT-21, the archive is asked for every hour from ARCHIVE_FROM, that day and the next (ADR-088).
+Read the diff of main...CNT-21-archive-hourly-next-day (commit ed20412), saved in tools/review/logs/batch-104.diff.
+Files: src/tenders/archive-post.ts (checkOnce, checkDay, post, save), src/config.ts (archive settings, DROPPED,
+ignored), src/main.ts, test/archive-post.test.ts, test/config.test.ts, .env.example, docs/adr/088-*.md,
+docs/adr/README.md, docs/architecture/overview.md, docs/board/cards/11-cnt.md (card CNT-21), docs/requirements.md.
+Context: the site's archive came after 15:00 and no post was made; a day's archive may come the next day (Friday's on
+Saturday). Look for: a day that can get two archive posts or none when it should get one, a day asked or given up at
+the wrong check (the 23:00 last check, a program stopped overnight, the day before yesterday), an alert sent more than
+once per day or not at all, the restore page and platform switches still respected, the secret leaking into a
+message, tests that do not prove the rule. Skip style. Run no builds or tests.

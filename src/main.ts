@@ -62,6 +62,7 @@ try {
 }
 
 // Said before the start's copy is made (ADR-028).
+for (const line of config.ignored) log.warn(line);
 const sameDisk = backupWarning(config);
 if (sameDisk) log.warn(sameDisk);
 
@@ -293,7 +294,7 @@ if (dailyFetch.dueAtStart()) {
   void prepareDay();
 }
 // The posts take their images from here (CNT-04); until it is complete, say so once at start.
-// Today's archive post (CNT-08): every 30 minutes in its window, and now if the program starts inside it.
+// The archive post (CNT-08, CNT-21): every hour from ARCHIVE_FROM, and now, for yesterday's and today's archives still waiting.
 const archive = archivePost!;
 program.scheduler.add(archive.job);
 void archive.check().catch((err: unknown) => log.error(`Today's archive could not be checked: ${err instanceof Error ? err.message : String(err)}`));

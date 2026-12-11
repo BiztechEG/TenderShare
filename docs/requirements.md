@@ -35,6 +35,7 @@ Every requirement of TenderShare with a stable ID. Format: [conventions.md](conv
 | S23 | Conversation with the supervisor: the clicks on every tracked link, per design and per platform, as a report inside the program, not only the weekly Telegram message | 2026-12-09 |
 | S24 | Conversation with the supervisor: more than one account in `TELEGRAM_CHAT_IDS` takes the approval messages; the history must say which one approved, by the person's Telegram name | 2026-12-10 |
 | S25 | Conversation with the supervisor: the program replies to comments on every platform where it can, and to Facebook and Instagram messages; questions and thanks get a reply written by AI from the tender's data, negative comments and spam are hidden; LinkedIn through the program's browser now. Approval before publishing was only until the program is stable: a setting turns it off, then posts and replies go out directly and the admin fixes a problem afterwards | 2026-12-10 |
+| S26 | The supervisor's message: on 2026-12-11 the archive came out on the site after 15:00, so no archive post was made; the program asks once an hour with no cutoff until a day's archive comes, and a day's archive may come the next day (Friday's on Saturday, with Saturday's) | 2026-12-11 |
 
 ## SRC · Site data API
 
@@ -75,6 +76,7 @@ Every requirement of TenderShare with a stable ID. Format: [conventions.md](conv
 | CNT-18 | The three designs are compared by the clicks on their posts' short links, so the supervisor can keep the best one | feature | S18 | agreed |
 | CNT-19 | Design B's tender post and story are rebalanced: the governorate no longer takes a large box of its own beside the deadline, and the space is shared evenly from the photo to the call to action, with no empty band | change | S20 | agreed |
 | CNT-20 | The follow line (CNT-11) is one link to the company's Linktree page (`https://linktr.ee/tenderegypt`, a setting) on Telegram, Facebook, LinkedIn and WhatsApp, every kind of post; Instagram keeps the account names; the site's links (`/s/<id>`, `/s/a/<date>`) and the WhatsApp contact line stay as they are | change | S21 | agreed |
+| CNT-21 | The day's archive is asked for once an hour with no cutoff in the day until it comes; a day whose archive did not come by its end is asked for the next day too, and its post is made then (Friday's archive comes on Saturday, with Saturday's); replaces CNT-08's 08:00 to 15:00 window | change | S26 | agreed |
 
 ## APR · Approval
 
