@@ -21,7 +21,12 @@ import type { Archive } from '../src/tenders/site/contract.ts';
 
 const DAY = '2026-11-26';
 const SECRET = 'archive-secret-123';
-const RULES: Config['archive'] = { platforms: ['telegram', 'facebook', 'instagram', 'linkedin', 'whatsapp'], from: '08:00', until: '15:00', minTenders: 50 };
+const RULES: Config['archive'] = { platforms: ['telegram', 'facebook', 'instagram', 'linkedin', 'whatsapp'], from: '08:00', minTenders: 50 };
+/** DAY is a Thursday: the next day is a Friday, then a Saturday */
+const NEXT = '2026-11-27';
+const SAT = '2026-11-28';
+/** The days before DAY a test takes as decided already, unless it says otherwise */
+const BEFORE = ['2026-11-24', '2026-11-25'];
 
 /** A day's archive as the endpoint sends it; odd numbers so that a number typed anywhere would show */
 const ARCHIVE: Archive = {
@@ -39,6 +44,8 @@ const ARCHIVE: Archive = {
 };
 /** The archive caption a platform's post carries: the short link with its platform (EXT-05, ADR-065) */
 const on = (platform: Platform, follow: string | null = null) => buildArchiveCaption({ ...ARCHIVE, public_url: trackedUrl(ARCHIVE.public_url, platform) }, follow);
+/** Another day's archive: the site answers only with the day asked */
+const archiveOf = (day: string): Archive => ({ ...ARCHIVE, date: day, public_url: `https://www.tenderegypt.test/s/a/${day}` });
 
 let savedTz: string | undefined;
 beforeAll(() => {
@@ -58,12 +65,15 @@ afterEach(() => {
 /** What the fake site answers: an archive, a status with no archive, a thrown network error, or a whole response */
 type Answer = Archive | number | Error | Response;
 
-function setup(options: { answers?: Answer[]; rules?: Config['archive']; follow?: Config['follow']; at?: string; render?: Renderer['render']; wrapPosts?: (posts: Posts) => Posts } = {}) {
+function setup(options: { answers?: Answer[]; rules?: Config['archive']; follow?: Config['follow']; at?: string; history?: string[]; render?: Renderer['render']; wrapPosts?: (posts: Posts) => Posts } = {}) {
   const dataDir = mkdtempSync(path.join(tmpdir(), 'tendershare-archive-'));
   cleanup.push(() => rmSync(dataDir, { recursive: true, force: true }));
   const db: Db = openDatabase(dataDir);
   cleanup.push(() => db.close());
   runSchemaSteps(db, [ENGINE_SCHEMA, TENDERS_SCHEMA]);
+  // Days decided before the test, so a check does not ask for them (CNT-21: yesterday's archive is still asked for).
+  const before = db.prepare("INSERT INTO archives (day, outcome, tender_count, record, post_id, reason, at) VALUES (?, 'missing', NULL, NULL, NULL, 'before the test', ?)");
+  for (const day of options.history ?? BEFORE) before.run(day, `${day}T12:00:00.000Z`);
 
   let clock = new Date(`${DAY}T${options.at ?? '08:00'}`);
   const posts = createPosts(db, { kinds: TENDER_KINDS, now: () => clock });
@@ -116,7 +126,7 @@ function setup(options: { answers?: Answer[]; rules?: Config['archive']; follow?
     logged,
     alerts,
     offered,
-    rows: () => db.prepare('SELECT day, outcome, tender_count, post_id, reason FROM archives').all(),
+    rows: (day = DAY) => db.prepare('SELECT day, outcome, tender_count, post_id, reason FROM archives WHERE day = ?').all(day),
     restart: () => {
       const again = openDatabase(dataDir);
       cleanup.push(() => again.close());
@@ -274,22 +284,27 @@ describe('CNT-08 CNT-15 the archive design', () => {
 });
 
 describe('CNT-08 asking for the archive', () => {
-  it('asks only from ARCHIVE_FROM to ARCHIVE_UNTIL, every 30 minutes', async () => {
-    const { archive, requests, at } = setup({ at: '07:59' });
-    expect(ARCHIVE_PATTERN).toBe('0,30 * * * *');
+  it('CNT-21 asks every hour from ARCHIVE_FROM to the end of the day, and never gives up the day itself', async () => {
+    const { archive, requests, at, rows, alerts } = setup({ answers: [404], at: '07:59' });
+    expect(ARCHIVE_PATTERN).toBe('0 * * * *');
     expect(await archive.check()).toEqual({ outcome: 'outside' });
-    at('15:01');
-    expect(await archive.check()).toEqual({ outcome: 'missing' });
     expect(requests).toEqual([]);
+    for (const time of ['08:00', '15:00', '16:00', '23:00']) {
+      at(time);
+      expect(await archive.check(), time).toEqual({ outcome: 'waiting' });
+    }
+    expect(requests).toHaveLength(4);
+    expect(rows()).toEqual([]);
+    expect(alerts).toEqual([]);
   });
 
   it("asks for today's date with the secret, and asks again while the site has no archive yet", async () => {
     const { archive, requests, at, posts, alerts, rows } = setup({ answers: [404, 404, ARCHIVE] });
     expect(await archive.check()).toEqual({ outcome: 'waiting' });
-    at('08:30');
+    at('09:00');
     expect(await archive.check()).toEqual({ outcome: 'waiting' });
     expect(posts.list()).toEqual([]);
-    at('09:00');
+    at('10:00');
     expect(await archive.check()).toMatchObject({ outcome: 'posted' });
     expect(requests).toHaveLength(3);
     expect(requests[0]).toEqual({ url: `https://site.test/api/social/archive?date=${DAY}`, auth: `Bearer ${SECRET}` });
@@ -364,7 +379,7 @@ describe('CNT-08 asking for the archive', () => {
     expect(await archive.check()).toEqual({ outcome: 'too_few' });
     expect(posts.list()).toEqual([]);
     expect(rows()).toEqual([{ day: DAY, outcome: 'too_few', tender_count: 49, post_id: null, reason: null }]);
-    at('08:30');
+    at('09:00');
     expect(await archive.check()).toEqual({ outcome: 'done' });
     expect(requests).toHaveLength(1);
   });
@@ -378,82 +393,147 @@ describe('CNT-08 asking for the archive', () => {
     const { archive, posts, at, restart, requests } = setup();
     const [a, b] = await Promise.all([archive.check(), archive.check()]);
     expect(a).toEqual(b);
-    at('08:30');
+    at('09:00');
     expect(await archive.check()).toEqual({ outcome: 'done' });
     expect(await restart().check()).toEqual({ outcome: 'done' });
     expect(posts.list()).toHaveLength(1);
     expect(requests).toHaveLength(1);
     // Even when the admin rejected it: the day stays done.
     posts.reject(1, 1, 'board');
-    at('09:00');
+    at('10:00');
     expect(await archive.check()).toEqual({ outcome: 'done' });
   });
 
   it('asks again the next day: each Cairo day has its own archive post and image', async () => {
-    const next = { ...ARCHIVE, date: '2026-11-27', public_url: 'https://www.tenderegypt.test/archive/2026-11-27' };
-    const { archive, posts, at, requests, dataDir } = setup({ answers: [ARCHIVE, next] });
+    const { archive, posts, at, requests, dataDir } = setup({ answers: [ARCHIVE, archiveOf(NEXT)] });
     await archive.check();
-    at('08:00', '2026-11-27');
+    at('08:00', NEXT);
     expect(await archive.check()).toMatchObject({ outcome: 'posted' });
-    expect(requests[1]!.url).toContain('date=2026-11-27');
+    expect(requests).toHaveLength(2);
+    expect(requests[1]!.url).toContain(`date=${NEXT}`);
     expect(posts.list().map((p) => [p.items[0]!.id, p.endsAt, p.image])).toEqual([
       [DAY, `${DAY}T23:59`, path.join(dataDir, 'images', DAY, 'archive.png')],
-      ['2026-11-27', '2026-11-27T23:59', path.join(dataDir, 'images', '2026-11-27', 'archive.png')],
+      [NEXT, `${NEXT}T23:59`, path.join(dataDir, 'images', NEXT, 'archive.png')],
     ]);
   });
 });
 
-describe('CNT-08 when the archive does not come', () => {
-  it('gives up at the last check of the window and tells the admin once', async () => {
-    const { archive, at, alerts, rows, logged } = setup({ answers: [404], at: '14:30' });
+describe("CNT-21 a day's archive that comes the next day (ADR-088)", () => {
+  it("makes yesterday's post first, with its own date, due at once and ending with today", async () => {
+    const { archive, posts, at, requests, dataDir, logged, offered } = setup({ answers: [404, ARCHIVE, 404] });
     expect(await archive.check()).toEqual({ outcome: 'waiting' });
-    expect(alerts).toEqual([]);
-    at('15:00');
-    expect(await archive.check()).toEqual({ outcome: 'missing' });
-    expect(alerts).toEqual([expect.stringContaining(`مفيش بوست أرشيف النهارده: the site had no archive for ${DAY} by 15:00`)]);
-    expect(rows()).toMatchObject([{ day: DAY, outcome: 'missing', post_id: null }]);
-    expect(logged.at(-1)).toContain('No archive post today');
+    at('09:00', NEXT);
+    expect(await archive.check()).toEqual({ outcome: 'waiting' });
+    expect(requests.map((r) => r.url.split('date=')[1])).toEqual([DAY, DAY, NEXT]);
+    const [post] = posts.list();
+    expect(post).toMatchObject({ kind: 'archive', endsAt: `${NEXT}T23:59`, items: [{ kind: 'archive_day', id: DAY }], captions: { telegram: on('telegram').telegram } });
+    expect(new Set(post!.targets.map((t) => t.at))).toEqual(new Set([`${NEXT}T09:00`, `${NEXT}T09:01`]));
+    expect(post!.image).toBe(path.join(dataDir, 'images', DAY, 'archive.png'));
+    expect(logged).toContain(`The archive post of ${DAY} made: post 1, 1237 tenders (its archive came the next day)`);
+    expect(offered).toEqual([1]);
   });
 
-  it('tells the admin once when the window passed with the day undecided: the program was stopped at its last check (RV22-01)', async () => {
-    const { archive, at, alerts, rows, requests } = setup({ at: '16:10' });
-    expect(await archive.check()).toEqual({ outcome: 'missing' });
-    expect(alerts).toEqual(['مفيش بوست أرشيف النهارده: no archive post was made by 15:00: the program was stopped, or its last check did not finish']);
+  it("on Saturday makes Friday's post, then Saturday's", async () => {
+    const { archive, posts, at, requests, rows } = setup({ answers: [404, 404, archiveOf(NEXT), archiveOf(SAT)], history: [...BEFORE, DAY] });
+    at('08:00', NEXT);
+    expect(await archive.check()).toEqual({ outcome: 'waiting' });
+    at('23:00', NEXT);
+    expect(await archive.check()).toEqual({ outcome: 'waiting' });
+    at('10:00', SAT);
+    expect(await archive.check()).toEqual({ outcome: 'posted', postId: 2 });
+    expect(requests.map((r) => r.url.split('date=')[1])).toEqual([NEXT, NEXT, NEXT, SAT]);
+    expect(posts.list().map((p) => [p.items[0]!.id, p.endsAt])).toEqual([
+      [NEXT, `${SAT}T23:59`],
+      [SAT, `${SAT}T23:59`],
+    ]);
+    expect(rows(NEXT)).toMatchObject([{ outcome: 'posted', post_id: 1 }]);
+    expect(rows(SAT)).toMatchObject([{ outcome: 'posted', post_id: 2 }]);
+  });
+
+  it('asks for yesterday only while it is undecided: a day posted, too few or given up is not asked for again', async () => {
+    const { archive, at, requests } = setup({ answers: [{ ...ARCHIVE, tender_count: 3, sectors: [], sector_count: 0 }, 404] });
+    expect(await archive.check()).toEqual({ outcome: 'too_few' });
+    at('08:00', NEXT);
+    expect(await archive.check()).toEqual({ outcome: 'waiting' });
+    expect(requests.map((r) => r.url.split('date=')[1])).toEqual([DAY, NEXT]);
+  });
+});
+
+describe('CNT-08 CNT-21 when the archive does not come', () => {
+  it("gives the day up at the next day's last check (23:00) and tells the admin once", async () => {
+    const { archive, at, alerts, rows, logged } = setup({ answers: [404], at: '23:00' });
+    expect(await archive.check()).toEqual({ outcome: 'waiting' });
+    at('22:00', NEXT);
+    expect(await archive.check()).toEqual({ outcome: 'waiting' });
+    expect(alerts).toEqual([]);
+    at('23:00', NEXT);
+    // What the check gives back is today's outcome; yesterday's is in its row.
+    expect(await archive.check()).toEqual({ outcome: 'waiting' });
+    expect(alerts).toEqual([expect.stringContaining(`مفيش بوست أرشيف ليوم ${DAY}: the site had no archive for ${DAY} by the end of ${NEXT}`)]);
     expect(rows()).toMatchObject([{ day: DAY, outcome: 'missing', post_id: null }]);
-    at('16:30');
-    expect(await archive.check()).toEqual({ outcome: 'done' });
+    expect(rows(NEXT)).toEqual([]);
+    expect(logged).toContainEqual(expect.stringContaining(`No archive post for ${DAY}: the site had no archive`));
+    at('08:00', SAT);
+    expect(await archive.check()).toEqual({ outcome: 'waiting' });
     expect(alerts).toHaveLength(1);
-    expect(requests).toEqual([]);
+  });
+
+  it('gives up a day whose wait ended with no check, and tells the admin once: the program was stopped (RV22-01)', async () => {
+    const { archive, at, alerts, rows, requests } = setup({ answers: [404] });
+    at('08:00', SAT);
+    expect(await archive.check()).toEqual({ outcome: 'waiting' });
+    expect(alerts).toEqual([`مفيش بوست أرشيف ليوم ${DAY}: no archive post was made by the end of ${NEXT}: the program was stopped, or its last check did not finish`]);
+    expect(rows()).toMatchObject([{ day: DAY, outcome: 'missing', post_id: null }]);
+    // The day given up is not asked for; Friday's and Saturday's are.
+    expect(requests.map((r) => r.url.split('date=')[1])).toEqual([NEXT, SAT]);
+    at('09:00', SAT);
+    await archive.check();
+    expect(alerts).toHaveLength(1);
   });
 
   it('points at the endpoint and SITE_API_URL when the site never had the archive (RV22-05)', async () => {
-    const { archive, alerts } = setup({ answers: [404], at: '15:00' });
+    const { archive, alerts, at } = setup({ answers: [404] });
+    at('23:00', NEXT);
     await archive.check();
     expect(alerts[0]).toContain('check that the site serves /api/social/archive and SITE_API_URL');
   });
 
-  it('counts the last check from the window, not the clock: 14:45 is not the last when the window ends at 15:00', async () => {
-    const { archive, at } = setup({ answers: [404], at: '14:45' });
-    expect(await archive.check()).toEqual({ outcome: 'waiting' });
-    at('15:00');
-    expect(await archive.check()).toEqual({ outcome: 'missing' });
+  it("counts the last check from the clock's hour: 22:59 on the next day is not the last", async () => {
+    const { archive, at, rows } = setup({ answers: [404] });
+    at('22:59', NEXT);
+    await archive.check();
+    expect(rows()).toEqual([]);
+    at('23:00', NEXT);
+    await archive.check();
+    expect(rows()).toMatchObject([{ outcome: 'missing' }]);
   });
 
   it('asks again after a site that does not answer, telling the admin only of a refusal or a broken answer, once a day', async () => {
     const { archive, at, alerts, logged } = setup({ answers: [500, new Error('connection reset'), 401, 401, ARCHIVE] });
     expect(await archive.check()).toEqual({ outcome: 'failed' });
-    at('08:30');
-    expect(await archive.check()).toEqual({ outcome: 'failed' });
-    expect(alerts).toEqual([]);
     at('09:00');
     expect(await archive.check()).toEqual({ outcome: 'failed' });
-    at('09:30');
+    expect(alerts).toEqual([]);
+    at('10:00');
+    expect(await archive.check()).toEqual({ outcome: 'failed' });
+    at('11:00');
     expect(await archive.check()).toEqual({ outcome: 'failed' });
     expect(alerts).toHaveLength(1);
     expect(alerts[0]).toContain('401');
-    at('10:00');
+    expect(alerts[0]).toContain(`أرشيف يوم ${DAY}`);
+    at('12:00');
     expect(await archive.check()).toMatchObject({ outcome: 'posted' });
     expect(logged.join('\n')).not.toContain(SECRET);
+  });
+
+  it("CNT-21 tells of a refusal once for each archive day, not once for each check", async () => {
+    const { archive, at, alerts } = setup({ answers: [401] });
+    expect(await archive.check()).toEqual({ outcome: 'failed' });
+    at('08:00', NEXT);
+    expect(await archive.check()).toEqual({ outcome: 'failed' });
+    at('09:00', NEXT);
+    await archive.check();
+    expect(alerts).toEqual([expect.stringContaining(`أرشيف يوم ${DAY} `), expect.stringContaining(`أرشيف يوم ${NEXT} `)]);
   });
 
   it('FIX-05 CNT-08: an answer that is not JSON says what came instead, in the alert and the log', async () => {
@@ -471,12 +551,13 @@ describe('CNT-08 when the archive does not come', () => {
 
   it('tells the admin of an answer that breaks the contract, and gives up at the last check', async () => {
     const broken = { ...ARCHIVE, tender_count: -1 };
-    const { archive, at, alerts, rows } = setup({ answers: [broken] });
+    const { archive, at, alerts, rows } = setup({ answers: [broken, broken, 404] });
     expect(await archive.check()).toEqual({ outcome: 'failed' });
     expect(alerts).toHaveLength(1);
-    at('15:00');
-    expect(await archive.check()).toEqual({ outcome: 'missing' });
+    at('23:00', NEXT);
+    expect(await archive.check()).toEqual({ outcome: 'waiting' });
     expect(alerts).toHaveLength(2);
+    expect(alerts[1]).toContain(`مفيش بوست أرشيف ليوم ${DAY}`);
     expect(rows()).toMatchObject([{ outcome: 'missing' }]);
   });
 
@@ -492,7 +573,7 @@ describe('CNT-08 when the archive does not come', () => {
     expect(posts.list()).toEqual([]);
     expect(alerts).toHaveLength(1);
     fail = false;
-    at('08:30');
+    at('09:00');
     expect(await archive.check()).toMatchObject({ outcome: 'posted' });
   });
 
@@ -516,7 +597,7 @@ describe('CNT-08 when the archive does not come', () => {
     expect(existsSync(image)).toBe(false);
     expect(existsSync(story)).toBe(false);
     refuse = false;
-    at('08:30');
+    at('09:00');
     expect(await archive.check()).toEqual({ outcome: 'posted', postId: 1 });
     // The retry takes the first names: no file is left from the refused try.
     expect(posts.list()[0]!.image).toBe(image);
@@ -535,7 +616,7 @@ describe('CNT-08 when the archive does not come', () => {
     expect(posts.list()).toEqual([]);
     expect(existsSync(path.join(dataDir, 'images', DAY, 'archive.png'))).toBe(false);
     fail = false;
-    at('08:30');
+    at('09:00');
     expect(await archive.check()).toEqual({ outcome: 'posted', postId: 1 });
     expect(posts.list()[0]!.storyImage).toBe(path.join(dataDir, 'images', DAY, 'archive-story.png'));
   });
@@ -592,31 +673,44 @@ describe('APR-07 the archive post and a platform switched off on the board (ADR-
     expect(await archive.check()).toEqual({ outcome: 'off' });
     expect(requests).toEqual([]);
     // Said once a day, not at every check (RV50-05).
-    at('10:47');
+    at('11:00');
     expect(await archive.check()).toEqual({ outcome: 'off' });
-    expect(logged).toEqual(['No archive post yet: every archive platform is switched off on the board; a check of the window makes it once one is on']);
+    expect(logged).toEqual(['No archive post yet: every archive platform is switched off on the board; a later check makes it once one is on']);
     posts.setPlatformSwitch('facebook', true);
     expect(await archive.check()).toEqual({ outcome: 'posted', postId: 1 });
     expect(posts.get(1)!.targets.map((t) => `${t.platform} ${t.format}`)).toEqual(['facebook feed', 'facebook story']);
   });
 
-  it('every archive platform still switched off when the window has passed: the day is decided missing with that reason, and nobody is alerted (RV51-01)', async () => {
-    const { archive, posts, rows, alerts, logged, at } = setup({ at: '14:30', rules: { ...RULES, platforms: ['telegram'] } });
+  it("every archive platform still switched off at the next day's last check: the day is decided missing with that reason, and nobody is alerted (RV51-01)", async () => {
+    const { archive, posts, rows, alerts, logged, at, requests } = setup({ answers: [archiveOf(NEXT)], at: '14:00', rules: { ...RULES, platforms: ['telegram'] } });
     posts.setPlatformSwitch('telegram', false);
     expect(await archive.check()).toEqual({ outcome: 'off' });
-    at('15:30');
-    expect(await archive.check()).toEqual({ outcome: 'missing' });
-    expect(rows()).toMatchObject([{ outcome: 'missing', reason: 'every archive platform was switched off on the board until 15:00' }]);
+    at('23:00', NEXT);
+    expect(await archive.check()).toEqual({ outcome: 'off' });
+    const why = `every archive platform was switched off on the board until the end of ${NEXT}`;
+    expect(rows()).toMatchObject([{ outcome: 'missing', reason: why }]);
     expect(alerts).toEqual([]);
-    expect(logged.at(-1)).toBe('No archive post today: every archive platform was switched off on the board until 15:00');
+    expect(logged).toContain(`No archive post for ${DAY}: ${why}`);
+    expect(requests).toEqual([]);
     posts.setPlatformSwitch('telegram', true);
-    expect(await archive.check()).toEqual({ outcome: 'done' });
+    expect(await archive.check()).toEqual({ outcome: 'posted', postId: 1 });
+    expect(posts.get(1)!.items).toEqual([{ kind: 'archive_day', id: NEXT }]);
+  });
+
+  it('CNT-21 a day whose wait ended with every archive platform off is decided missing with that reason, not alerted (RV51-01)', async () => {
+    const { archive, posts, rows, alerts, at } = setup({ rules: { ...RULES, platforms: ['telegram'] } });
+    posts.setPlatformSwitch('telegram', false);
+    at('08:00', SAT);
+    expect(await archive.check()).toEqual({ outcome: 'off' });
+    expect(rows()).toMatchObject([{ outcome: 'missing', reason: `every archive platform was switched off on the board until the end of ${NEXT}` }]);
+    expect(rows(NEXT)).toEqual([]);
+    expect(alerts).toEqual([]);
   });
 
   it('every archive platform switched off while the post is made, even at the last check: off, the day undecided, no image kept (RV48-03)', async () => {
     let turn = () => {};
-    const { archive, posts, rows, alerts, dataDir } = setup({
-      at: '15:00',
+    const { archive, posts, rows, alerts, dataDir, at } = setup({
+      answers: [ARCHIVE, ARCHIVE, archiveOf(NEXT)],
       rules: { ...RULES, platforms: ['telegram', 'facebook'] },
       render: async () => {
         turn();
@@ -627,6 +721,7 @@ describe('APR-07 the archive post and a platform switched off on the board (ADR-
       posts.setPlatformSwitch('telegram', false);
       posts.setPlatformSwitch('facebook', false);
     };
+    at('23:00', NEXT);
     expect(await archive.check()).toEqual({ outcome: 'off' });
     expect(posts.list()).toEqual([]);
     expect(rows()).toEqual([]);
@@ -635,7 +730,8 @@ describe('APR-07 the archive post and a platform switched off on the board (ADR-
 
     turn = () => {};
     posts.setPlatformSwitch('facebook', true);
-    expect(await archive.check()).toEqual({ outcome: 'posted', postId: 1 });
+    expect(await archive.check()).toEqual({ outcome: 'posted', postId: 2 });
+    expect(posts.list().map((p) => p.items[0]!.id)).toEqual([DAY, NEXT]);
   });
 });
 

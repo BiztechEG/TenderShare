@@ -30,7 +30,7 @@ describe('ENV-01 settings', () => {
       },
       dailyLimits: { instagram: 10, linkedin: 2, whatsapp: 2 },
       paidEvery: 3,
-      archive: { platforms: ['telegram', 'facebook', 'instagram', 'linkedin', 'whatsapp'], from: '08:00', until: '15:00', minTenders: 50 },
+      archive: { platforms: ['telegram', 'facebook', 'instagram', 'linkedin', 'whatsapp'], from: '08:00', minTenders: 50 },
       education: { platforms: ['telegram', 'facebook', 'instagram'], weekday: 2, time: '12:00', url: 'https://tenderegypt.com', dailyCost: null },
       digestSize: 5,
       skippedTenderTypes: ['استدراك', 'نتيجة'],
@@ -49,6 +49,7 @@ describe('ENV-01 settings', () => {
         linkedin: { url: null, name: null },
         whatsapp: { url: null, name: null },
       },
+      ignored: [],
     });
   });
 
@@ -533,17 +534,24 @@ describe('CNT-07 the share of paid teasers', () => {
 
 describe('CNT-08 archive post settings', () => {
   it('reads the platforms, in the usual order, the times and the fewest tenders', () => {
-    const config = loadConfig({ ...valid, ARCHIVE_PLATFORMS: ' WhatsApp, telegram ,', ARCHIVE_FROM: '09:30', ARCHIVE_UNTIL: '13:00', ARCHIVE_MIN_TENDERS: '1' }, root);
-    expect(config.archive).toEqual({ platforms: ['telegram', 'whatsapp'], from: '09:30', until: '13:00', minTenders: 1 });
+    const config = loadConfig({ ...valid, ARCHIVE_PLATFORMS: ' WhatsApp, telegram ,', ARCHIVE_FROM: '09:30', ARCHIVE_MIN_TENDERS: '1' }, root);
+    expect(config.archive).toEqual({ platforms: ['telegram', 'whatsapp'], from: '09:30', minTenders: 1 });
   });
 
-  it('refuses an unknown platform, a time that is not HH:MM, an empty window and a count out of range', () => {
+  it('CNT-21 an ARCHIVE_UNTIL left in .env is not read and not refused, whatever its value: it is said at start', () => {
+    for (const until of ['15:00', '23:30', '25:00']) {
+      const config = loadConfig({ ...valid, ARCHIVE_FROM: '16:00', ARCHIVE_UNTIL: until }, root);
+      expect(config.archive).toEqual({ platforms: ['telegram', 'facebook', 'instagram', 'linkedin', 'whatsapp'], from: '16:00', minTenders: 50 });
+      expect(config.ignored).toEqual([expect.stringMatching(/^ARCHIVE_UNTIL in \.env is no longer read: .*CNT-21/)]);
+    }
+    expect(loadConfig(valid, root).ignored).toEqual([]);
+  });
+
+  it('refuses an unknown platform, a time that is not HH:MM and a count out of range', () => {
     for (const [env, problem] of [
       [{ ARCHIVE_PLATFORMS: 'telegram,twitter' }, /ARCHIVE_PLATFORMS must name platforms from telegram, facebook, instagram, linkedin, whatsapp, got "twitter"/],
       [{ ARCHIVE_PLATFORMS: ' , ' }, 'ARCHIVE_PLATFORMS must name at least one platform'],
       [{ ARCHIVE_FROM: '8:00' }, /ARCHIVE_FROM must be a time like 08:00, got "8:00"/],
-      [{ ARCHIVE_UNTIL: '25:00' }, /ARCHIVE_UNTIL must be a time like 08:00, got "25:00"/],
-      [{ ARCHIVE_FROM: '15:00', ARCHIVE_UNTIL: '15:00' }, 'ARCHIVE_FROM (15:00) must be earlier than ARCHIVE_UNTIL (15:00)'],
       [{ ARCHIVE_MIN_TENDERS: '0' }, /ARCHIVE_MIN_TENDERS must be a whole number from 1 to 10000/],
     ] as const) {
       expect(() => loadConfig({ ...valid, ...env }, root), JSON.stringify(env)).toThrow(problem);
