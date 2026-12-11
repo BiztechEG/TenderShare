@@ -470,7 +470,7 @@ Assumption (kept, ADR-069): the line reads "تابعنا على كل منصات�
 - 2026-12-09 [approved] The supervisor approved the merge of PR #80 after review batch 80 (RV80-01 fixed)
 
 ## CNT-21 · The archive is asked for every hour, and a day's archive may come the next day
-> status: review | priority: P1 | layer: core | size: M | phase: 6 | depends: CNT-08
+> status: done | priority: P1 | layer: core | size: M | phase: 6 | depends: CNT-08
 
 On 2026-12-11 the site's archive came out after 15:00 (358 tenders), the program gave up at `ARCHIVE_UNTIL` and no
 archive post was made; it was made by hand at 20:37 (the `missing` row deleted, `ARCHIVE_UNTIL=23:30` in `.env` for now,
@@ -489,3 +489,5 @@ Assumption: no ask before `ARCHIVE_FROM` (08:00); asked every hour to the end of
 - 2026-12-11 [created] From the supervisor's message on the missing archive of 2026-12-11 and the answer "اسأل مرة كل ساعة بدون توقف حتي يصدر لنفس اليوم لكن ممكن الارشيف ينزل تاني يوم خصوصا يوم الجمعة" (S26)
 - 2026-12-11 [start] Branch `CNT-21-archive-hourly-next-day`, worktree `../TenderShare-CNT-21`
 - 2026-12-11 [done] The archive job runs every hour (`0 * * * *`) from `ARCHIVE_FROM` to the end of the day; each check asks for the days still waiting, yesterday's first, then today's (`src/tenders/archive-post.ts`, `checkOnce` and `checkDay`). Yesterday's archive found today is posted with its own date and image folder, due at once and ending with today. Today is never given up; yesterday at the next day's 23:00 check, or at the next check when its wait ended with the program stopped (RV22-01), with the same reasons and one alert; a failure is told once for each archive day. `ARCHIVE_UNTIL` is no longer read: one left in `.env` is named in the log at start (`src/config.ts` `ignored`, `src/main.ts`). ADR-088; `.env.example`, overview.md. Test: `npx vitest run test/archive-post.test.ts test/config.test.ts` (the CNT-21 tests: yesterday's post first, Friday's and Saturday's on Saturday, the 23:00 give-up, the overdue day, one alert per day); live: with the archive not yet on the site, the log says `The archive of <day> is not on the site yet; asking again within the hour` each hour
+- 2026-12-11 [review] Batch 104 (Codex): RV104-01 rejected, the failure alert and the give-up alert are two different things (as in CNT-08); ADR-088's wording made explicit
+- 2026-12-11 [approved] The supervisor's standing approval to merge card after card ("اشتغل تاسك ورا تاسك وارفع وادمج انا موافق")

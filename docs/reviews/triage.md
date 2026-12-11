@@ -109,6 +109,7 @@
 | 101 | PM-03 release 1.1.0 (PR #95, commit `5b2c77b`), the diff given in a file | Codex (`gpt-6-luna`, `~/.codex`) | triaged: no findings |
 | 102 | FIX-19 refused media_publish checks the container (PR #96, commit `a9188f6`), the diff given in a file | Codex (`gpt-6-luna`, `~/.codex`) | triaged: 1 accepted and fixed |
 | 103 | FIX-20 a refused Instagram media_publish is never sent again (PR #97, commit `1c9ebda`), the diff given in a file | Codex (`gpt-6-luna`, `~/.codex`) | triaged: 1 accepted and fixed, 1 rejected |
+| 104 | CNT-21 the archive asked for every hour, that day and the next (PR #98, commit `ed20412`), the diff given in a file | Codex (`gpt-6-luna`, `~/.codex`) | triaged: 1 rejected (ADR wording made explicit) |
 
 <!-- One section per batch:
 
@@ -1111,3 +1112,9 @@ No findings: the reviewer checked the 1.1.0 section against the cards and ADRs, 
 |---|---|---|
 | RV103-01 | rejected | True that the looks wait on plain timers that `publisher.stop()` does not cut, so a stop during them waits up to about two minutes. But a look is part of a send going, and `stop()` is meant to wait for those (its own comment): cutting it would drop a link that may come at the next look. The container's status waits already work so. The program is stopped by killing its process (`scripts/task-restart.ps1`, `Stop-Process -Force`), and a target killed mid-send is found `publishing` at start and made `unknown` (`posts.interrupted`, PUB-06), the same outcome as a look cut short. No change |
 | RV103-02 | accepted and fixed | True: a story has no caption, so a story of another post sent at the same time (sends run in parallel) could be the only story since the attempt and be taken for the refused one, giving it a wrong link and losing the alert. The publisher now keeps the media IDs it made public itself and leaves them out of the candidates. A story published by hand at the same moment is still possible but not the program's doing. ADR-087 says so. Test: `test/instagram.test.ts` "RV103-02 a story this publisher made public itself, for another post at the same time, is not taken for the refused one" |
+
+## Batch 104: CNT-21, The archive is asked for every hour, and a day's archive may come the next day
+
+| Finding | Verdict | Notes |
+|---|---|---|
+| RV104-01 | rejected | True that a day whose archive failed (a refusal, a broken answer, a post not made) and was then given up tells the admin twice. That is meant and unchanged from CNT-08 (its test "gives up at the last check" expected the same two alerts): the first says the day is tried again every hour, the second that the day has no archive post; folding the second into the first would leave the admin not knowing the day was given up. "Once for each archive day" is about the failure alert, which each check no longer repeats (test "CNT-21 tells of a refusal once for each archive day"). ADR-088 now says the give-up is its own alert. No code change |

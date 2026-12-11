@@ -23,7 +23,8 @@ same day or the next.
 - Yesterday's archive found today is posted with its own date and image folder; it is due at once like any archive
   post and is dropped at the end of the day it is made (today).
 - A failure (a refusal, a broken answer, a post that could not be made) is told once for each archive day; each check
-  tries again.
+  tries again. Giving the day up is its own alert, as in ADR-008: a day that failed and was then given up tells the
+  admin twice, first that it is tried again, then that it has no post (RV104-01).
 - The rest of ADR-008 (the endpoint, the template, the minimum of tenders) and ADR-025 stand.
 
 ## Consequences
