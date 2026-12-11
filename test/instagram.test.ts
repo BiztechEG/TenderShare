@@ -26,7 +26,7 @@ function imageFile(name = '501.png'): string {
   return file;
 }
 
-type Step = 'limit' | 'photo' | 'images' | 'container' | 'status' | 'publish' | 'permalink';
+type Step = 'limit' | 'photo' | 'images' | 'container' | 'status' | 'publish' | 'permalink' | 'latest';
 type Answer = { status: number; body: unknown } | Error | 'cut';
 const OK: Record<Step, Answer> = {
   limit: { status: 200, body: { data: [{ quota_usage: 2, config: { quota_total: 50, quota_duration: 86400 } }] } },
@@ -36,6 +36,7 @@ const OK: Record<Step, Answer> = {
   status: { status: 200, body: { status_code: 'FINISHED' } },
   publish: { status: 200, body: { id: '17999999' } },
   permalink: { status: 200, body: { permalink: 'https://www.instagram.com/p/ABC123/' } },
+  latest: { status: 200, body: { data: [] } },
 };
 
 function stepOf(url: string): Step {
@@ -46,6 +47,7 @@ function stepOf(url: string): Step {
   if (url.includes('?fields=status_code')) return 'status';
   if (url.endsWith(`/${ACCOUNT}/media_publish`)) return 'publish';
   if (url.includes('?fields=permalink')) return 'permalink';
+  if (url.includes(`/${ACCOUNT}/media?`) || url.includes(`/${ACCOUNT}/stories?`)) return 'latest';
   throw new Error(`unexpected request ${url}`);
 }
 
@@ -92,6 +94,9 @@ async function failure(promise: Promise<unknown>): Promise<Error> {
   }
   throw new Error('it did not fail');
 }
+
+/** Meta's refusal of media_publish on 2026-12-11 */
+const LIMIT = { status: 400, body: { error: { message: '(#4) Application request limit reached', code: 4 } } };
 
 const timeout = () => Object.assign(new Error('The operation was aborted due to timeout'), { name: 'TimeoutError' });
 
@@ -178,8 +183,8 @@ describe('PUB-03 the Instagram publisher', () => {
     }
   });
 
-  it("media_publish: Meta's refusal is NothingPublished; a 5xx, a timeout, a body cut off or a success without an ID may have gone out", async () => {
-    const refused = meta({ publish: { status: 400, body: { error: { message: '(#4) Application request limit reached', code: 4 } } } });
+  it("media_publish: Meta's refusal of a container not published is NothingPublished; a 5xx, a timeout, a body cut off or a success without an ID may have gone out", async () => {
+    const refused = meta({ publish: LIMIT, status: [OK.status, OK.status] });
     const err = await failure(publisher(refused.fetch).publish(claimed()));
     expect(err).toBeInstanceOf(NothingPublished);
     expect(err.message).toBe('إنستجرام رفض: (#4) Application request limit reached');
@@ -197,6 +202,83 @@ describe('PUB-03 the Instagram publisher', () => {
       const { fetch } = meta({ permalink: answer });
       expect(await publisher(fetch).publish(claimed()), JSON.stringify(answer)).toBe('https://www.instagram.com/?media=17999999');
     }
+  });
+});
+
+describe('FIX-19 a media_publish refused but published all the same', () => {
+  /** What Meta answered post 49 on 2026-12-11, three times, each time publishing it */
+  const published = { status: 200, body: { status_code: 'PUBLISHED' } };
+  /** The account's latest posts: the one just made, with its caption, first */
+  function latest(caption: string, at = new Date()) {
+    const stamp = at.toISOString().replace(/\.\d{3}Z$/, '+0000');
+    return {
+      status: 200,
+      body: {
+        data: [
+          { id: '17999998', permalink: 'https://www.instagram.com/p/OTHER/', caption: 'another post', timestamp: stamp },
+          { id: '17999999', permalink: 'https://www.instagram.com/p/SAME/', caption, timestamp: stamp },
+        ],
+      },
+    };
+  }
+
+  it('FIX-19 a container that shows PUBLISHED is a published post, with the link of the newest post with its caption', async () => {
+    const post = claimed();
+    const caption = post.post.captions.instagram!;
+    const { fetch, steps } = meta({ publish: LIMIT, status: [OK.status, published], latest: latest(caption) });
+    expect(await publisher(fetch).publish(post)).toBe('https://www.instagram.com/p/SAME/');
+    expect(steps().filter((s) => s === 'publish')).toHaveLength(1);
+  });
+
+  it('FIX-19 a story whose container shows PUBLISHED is published, with the link of its newest story since the attempt', async () => {
+    const post = claimed({ storyImage: imageFile('501-story.png') });
+    const story: Claimed = { ...post, target: { ...post.target, format: 'story' } };
+    const { fetch, sent } = meta({ publish: LIMIT, status: [OK.status, published], latest: { status: 200, body: { data: [{ id: '18000001', permalink: 'https://www.instagram.com/stories/tender.egypt/18000001', timestamp: new Date().toISOString().replace(/\.\d{3}Z$/, '+0000') }] } } });
+    expect(await publisher(fetch).publish(story)).toBe('https://www.instagram.com/stories/tender.egypt/18000001');
+    expect(sent.some((s) => s.url.includes(`/${ACCOUNT}/stories?`))).toBe(true);
+  });
+
+  it('FIX-19 published, but no post with its caption since the attempt (only older ones): unknown, never NothingPublished', async () => {
+    const post = claimed();
+    const caption = post.post.captions.instagram!;
+    for (const answer of [latest(caption, new Date(Date.now() - 3_600_000)), { status: 200, body: { data: [] } }, { status: 400, body: { error: { message: 'nope', code: 10 } } }]) {
+      const { fetch } = meta({ publish: LIMIT, status: [OK.status, published], latest: answer });
+      const err = await failure(publisher(fetch).publish(post));
+      expect(err, JSON.stringify(answer)).not.toBeInstanceOf(NothingPublished);
+      expect(err.message).toContain('اتنشر');
+    }
+  });
+
+  it('FIX-19 a container that cannot be read after the refusal may have gone out: unknown, never NothingPublished', async () => {
+    for (const answer of [timeout(), { status: 500, body: 'oops' }, { status: 400, body: { error: { message: 'nope', code: 100 } } }, { status: 200, body: {} }]) {
+      const { fetch } = meta({ publish: LIMIT, status: [OK.status, answer] });
+      const err = await failure(publisher(fetch).publish(claimed()));
+      expect(err, JSON.stringify(answer)).not.toBeInstanceOf(NothingPublished);
+      expect(err.message).not.toContain(TOKEN);
+    }
+  });
+
+  it('FIX-19 in the minute publishing: published once, saved published with its link, no retry and no alert', async () => {
+    let clock = new Date('2026-11-27T08:00');
+    const posts = createPosts(postsDb(), { kinds: TEST_KINDS, now: () => clock });
+    const id = posts.create(ready({ image: imageFile(), targets: [{ platform: 'instagram', at: '2026-11-27T10:00' }] }));
+    posts.approve(id, 1, 'board', 'admin');
+    clock = new Date('2026-11-27T10:00');
+    const { fetch, steps } = meta({ publish: LIMIT, status: [OK.status, published], latest: latest(posts.get(id)!.captions.instagram!) });
+    const alerts: string[] = [];
+    const publishing = createPublishing({ posts, publishers: { instagram: publisher(fetch) }, log: { info: () => {}, error: () => {} }, alert: (t) => alerts.push(t), retryWaits: [0, 0] });
+    await publishing.run();
+    await publishing.run();
+    expect(steps().filter((s) => s === 'publish')).toHaveLength(1);
+    expect(posts.get(id)!.targets[0]).toMatchObject({ state: 'published', externalId: 'https://www.instagram.com/p/SAME/' });
+    expect(alerts).toEqual([]);
+  });
+
+  it("FIX-19 Meta's error_subcode is in the refusal's message", async () => {
+    const { fetch } = meta({ container: { status: 400, body: { error: { message: 'Action is blocked', code: 9, error_subcode: 2207051 } } } });
+    const err = await failure(publisher(fetch).publish(claimed()));
+    expect(err).toBeInstanceOf(NothingPublished);
+    expect(err.message).toBe('إنستجرام رفض: Action is blocked (subcode 2207051)');
   });
 });
 

@@ -57,9 +57,15 @@ export function createInstagramPublisher({ accountId, pageId, statusWaits = STAT
 
       goOn(stillGo);
 
-      // The step that makes the post public: only Meta's refusal shows nothing went out (ADR-016).
+      // The step that makes the post public: only Meta's refusal shows nothing went out (ADR-016), and even that only
+      // once the container says it was not published (FIX-19).
+      const sentAt = Date.now();
       const published = await graph.request(`${accountId}/media_publish`, form({ creation_id: container }));
-      if (!published.ok) throw graph.refused(published) ?? graph.failed(published);
+      if (!published.ok) {
+        const refusal = graph.refused(published);
+        if (!refusal) throw graph.failed(published);
+        return afterRefusal(graph, { accountId, container, story, caption, sentAt, refusal });
+      }
       const mediaId = published.body?.id;
       if (typeof mediaId !== 'string' || !/^\d+$/.test(mediaId)) throw new Error(`إنستجرام رد بنجاح من غير رقم البوست (${published.status}): ${published.text.slice(0, 200)}`);
       return permalink(graph, mediaId);
@@ -72,6 +78,41 @@ export function createInstagramPublisher({ accountId, pageId, statusWaits = STAT
       return true;
     },
   };
+}
+
+/**
+ * After Meta refused media_publish. On 2026-12-11 Meta answered "(#4) Application request limit reached" three times
+ * and published the post each time, so each retry made a copy (FIX-19). The container's status tells: not published,
+ * the refusal stands and the post may go again; published, the link is that of the account's newest post with its
+ * caption (a story: its newest story) since the attempt. Anything else may have gone out: a plain error, never sent again.
+ */
+async function afterRefusal(
+  graph: Graph,
+  { accountId, container, story, caption, sentAt, refusal }: { accountId: string; container: string; story: boolean; caption: string; sentAt: number; refusal: NothingPublished },
+): Promise<string> {
+  const unsure = (why: string) => new Error(`${refusal.message}، بس يمكن يكون اتنشر: ${why}. شوف الحساب قبل ما تديله ميعاد جديد`);
+  let status: unknown;
+  try {
+    const answer = await graph.request(`${container}?fields=status_code`);
+    status = answer.ok ? answer.body?.status_code : undefined;
+  } catch {
+    status = undefined;
+  }
+  if (status === 'FINISHED' || status === 'ERROR' || status === 'EXPIRED') throw refusal;
+  if (status !== 'PUBLISHED') throw unsure('حالة الـ container ماتقريتش');
+
+  // A minute's slack for a clock behind Meta's.
+  const since = sentAt - 60_000;
+  let latest: { permalink?: unknown; caption?: unknown; timestamp?: unknown }[] = [];
+  try {
+    const answer = await graph.request(`${accountId}/${story ? 'stories' : 'media'}?fields=id,permalink,caption,timestamp&limit=10`);
+    if (answer.ok) latest = (answer.body?.data as typeof latest | undefined) ?? [];
+  } catch {
+    // Not found below.
+  }
+  const found = latest.find((m) => typeof m.timestamp === 'string' && Date.parse(m.timestamp) >= since && (story || m.caption === caption));
+  if (typeof found?.permalink === 'string' && found.permalink.startsWith('https://')) return found.permalink;
+  throw unsure('الـ container بيقول إنه اتنشر ومالقيتش البوست في آخر بوستات الحساب');
 }
 
 /** The ID of the account's post or story with this link, among its latest 50; undefined when none has it */
