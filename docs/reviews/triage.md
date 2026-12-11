@@ -106,6 +106,7 @@
 | 98 | APR-15 (PR #92, commit `91c2ea1`), the diff given in a file | Codex (`gpt-6-luna`, `~/.codex`) | triaged: 1 accepted and fixed |
 | 99 | ENG-04 (PR #93, commit `1fa3481`), the diff given in a file | Codex (`gpt-6-luna`, `~/.codex`) | triaged: 2 accepted and fixed (1 code, 1 docs) |
 | 100 | ENG-06 (PR #94, commit `ac04af1`), the diff given in a file | Codex (`gpt-6-luna`, `~/.codex`) | triaged: 1 accepted and fixed |
+| 101 | PM-03 release 1.1.0 (PR #95, commit `5b2c77b`), the diff given in a file | Codex (`gpt-6-luna`, `~/.codex`) | triaged: no findings |
 
 <!-- One section per batch:
 
@@ -1091,3 +1092,7 @@ Batch 92 reviewed nothing: Git refused the repository (`dubious ownership`), so 
 | Finding | Verdict | Notes |
 |---|---|---|
 | RV100-01 | accepted and fixed | True: two presses of "ظهّره تاني" at once (two tabs, or a press while the first waits on Meta) both read `shown_at` as null before either recorded it, so Meta was asked twice and both said shown. Harmless on the platform (showing a shown comment again changes nothing) but against the rule that each action is done once. `show` now keeps the comments being shown in memory: a second press while one runs is refused with "التعليق ده بيتظهر دلوقتي: استنى نتيجته" and calls nothing; the mark is taken off after a failure too, so a retry works. One program runs at a time (ENV-05's single port), so memory is enough. Deleting a reply needs no such lock: it runs in the replies' queue, one at a time, and reads the reply's state there. Test: `test/hides.test.ts` "ENG-06: two presses at once show it once" |
+
+## Batch 101: PM-03, Release 1.1.0
+
+No findings: the reviewer checked the 1.1.0 section against the cards and ADRs, the update steps against README, ADR-085 against PM-03, ENV-07, FIX-18 and ADR-028, and the version bump. Nothing to fix.

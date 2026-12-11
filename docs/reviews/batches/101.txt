@@ -1,0 +1,9 @@
+Batch 101: PM-03, release 1.1.0 (docs and version only, no code).
+Diff: git diff main...PM-03-release-1.1.0 (commit 5b2c77b), saved in tools/review/logs/batch-101.diff.
+Files: CHANGELOG.md (the new 1.1.0 section), docs/adr/085-release-1-1-0-backups-stay-on-the-pc.md, docs/adr/README.md,
+docs/board/cards/00-pm.md (PM-03), 02-env.md (new ENV-07), 03-fix.md (new FIX-18), docs/plan.md, package.json, package-lock.json.
+Check: every 1.1.0 CHANGELOG claim against the cards in docs/board/cards/ and the ADRs it names (defaults, limits, platforms,
+times, card IDs); cards merged since tag v1.0.0 (git log v1.0.0..main) that are missing or misattributed; settings named
+that do not exist in .env.example; the update steps against README "Updating to a new release"; ADR-085 consistent with
+the PM-03, ENV-07 and FIX-18 cards and with ADR-028; the version bump complete.
+Skip: the 1.0.0 section and older history. Run no builds or tests.
