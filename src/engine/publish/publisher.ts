@@ -76,6 +76,55 @@ export class PageDidNotOpen extends NothingPublished {
   }
 }
 
+/**
+ * The platform showed a sign-in page, a security check or a restriction notice (ENG-04, ADR-083): nothing was sent,
+ * and nothing more is tried there until the admin signs in again and turns it back on (stopPlatform). The message, in
+ * Arabic, says what was seen and the steps.
+ */
+export class PlatformBlocked extends NothingPublished {
+  readonly platform: Platform;
+
+  constructor(platform: Platform, message: string, screenshot?: string) {
+    super(message, screenshot);
+    this.name = 'PlatformBlocked';
+    this.platform = platform;
+  }
+}
+
+/**
+ * Stops all work on a blocked platform (ENG-04, ADR-083): its switch goes off (ADR-046), which holds its publishing,
+ * its replies, deletes and comment reads, and the admin is told with the page's picture. Seen again while it is off,
+ * it is only logged, so the admin is told once until they turn it back on. Never throws.
+ */
+export function stopPlatform(
+  posts: Pick<Posts, 'platformSwitches' | 'setPlatformSwitch'>,
+  blocked: PlatformBlocked,
+  { log, alert }: { log: { info(text: string): void; error(text: string): void }; alert: (text: string) => void },
+): void {
+  const picture = blocked.screenshot ? `\nصورة الصفحة ساعتها: ${blocked.screenshot}` : '';
+  const tell = (text: string) => {
+    try {
+      alert(text);
+    } catch (err) {
+      log.error(`The admin could not be told that ${blocked.platform} is blocked: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  };
+  try {
+    if (!posts.platformSwitches()[blocked.platform].on) {
+      log.info(`${blocked.platform} is still blocked, and its switch is off: ${blocked.message}`);
+      return;
+    }
+    posts.setPlatformSwitch(blocked.platform, false);
+  } catch (err) {
+    const why = err instanceof Error ? err.message : String(err);
+    log.error(`${blocked.platform} is blocked, but its switch could not be turned off: ${why}`);
+    tell(`${blocked.message}${picture}\n\nبس المنصة ماتقفلتش من البورد (${why}): اقفلها بنفسك`);
+    return;
+  }
+  log.error(`${blocked.platform} is blocked, and its switch was turned off: ${blocked.message}`);
+  tell(blocked.message + picture);
+}
+
 /** A browser publisher stopped after the step that makes the post public: it may have gone out (ADR-016, PUB-04) */
 export class MayHavePublished extends Error {
   /** The picture of the page when it stopped, a file path */
@@ -196,6 +245,20 @@ export function createPublishing({ posts, publishers, log, alert, retryWaits = R
           return;
         }
         const why = err instanceof Error ? err.message : String(err);
+        if (err instanceof PlatformBlocked) {
+          // Nothing went out, and nothing more goes there until the admin signs in again (ENG-04, ADR-083): the target
+          // waits, approved, like any other on a platform switched off.
+          stopPlatform(posts, err, { log, alert: tell });
+          try {
+            posts.dropRetry(target.id, 'platform off', why);
+            log.info(`Post ${post.id} on ${on}: ${target.platform} is blocked and switched off; the post is approved again and waits`);
+          } catch (dbErr) {
+            const dbWhy = dbErr instanceof Error ? dbErr.message : String(dbErr);
+            log.error(`Post ${post.id} on ${on}: it could not be put back to approved: ${dbWhy}`);
+            if (save(post.id, target.id, { state: 'failed', error: why }, where)) tell(`${where} ماتنشرش، ومارجعش يستنى (${dbWhy}): اديله ميعاد جديد من البورد بعد ما تفتح ${targetName(target)}`);
+          }
+          return;
+        }
         const nothing = err instanceof NothingPublished;
         // A browser publisher's page, kept on the target and named in the alert however it ends (RV84-02).
         const screenshot = err instanceof NothingPublished || err instanceof MayHavePublished ? err.screenshot : undefined;

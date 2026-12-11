@@ -41,7 +41,7 @@ describe('ENV-01 settings', () => {
       whatsapp: null,
       images: null,
       captions: null,
-      comments: { everyMinutes: 5, sort: null, replies: { approval: true, perDay: 30 } },
+      comments: { everyMinutes: 5, sort: null, replies: { approval: true, perDay: 30 }, linkedinPerDay: 5 },
       follow: {
         telegram: { url: null, name: null },
         facebook: { url: null, name: null },
@@ -452,6 +452,15 @@ describe('ENG-02 reply settings', () => {
     expect(loadConfig({ ...valid, OPENAI_REPLIES_PER_DAY: '200' }, root).comments.replies.perDay).toBe(200);
     expect(() => loadConfig({ ...valid, OPENAI_REPLIES_PER_DAY: '201' }, root)).toThrow('OPENAI_REPLIES_PER_DAY must be a whole number from 0 to 200, got "201"');
     expect(() => loadConfig({ ...valid, OPENAI_REPLIES_PER_DAY: '1.5' }, root)).toThrow('OPENAI_REPLIES_PER_DAY must be a whole number');
+  });
+});
+
+describe('ENG-04 LinkedIn comment settings', () => {
+  it('ENG-04: LinkedIn takes 5 replies and deletes a day by default, 0 to 50', () => {
+    expect(loadConfig(valid, root).comments.linkedinPerDay).toBe(5);
+    expect(loadConfig({ ...valid, LINKEDIN_ACTIONS_PER_DAY: '0' }, root).comments.linkedinPerDay).toBe(0);
+    expect(loadConfig({ ...valid, LINKEDIN_ACTIONS_PER_DAY: '50' }, root).comments.linkedinPerDay).toBe(50);
+    expect(() => loadConfig({ ...valid, LINKEDIN_ACTIONS_PER_DAY: '51' }, root)).toThrow('LINKEDIN_ACTIONS_PER_DAY must be a whole number from 0 to 50, got "51"');
   });
 });
 

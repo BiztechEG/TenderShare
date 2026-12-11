@@ -1,6 +1,6 @@
 import type { Page } from 'playwright';
 import { type Browser, checkImage, humanPause, pageOf, publishClick, screenshot, squeeze, waitEnabled } from './browser.ts';
-import { checkCaptionFits, MayHavePublished, NothingPublished, PageDidNotOpen, type Publisher } from './publisher.ts';
+import { checkCaptionFits, MayHavePublished, NothingPublished, PageDidNotOpen, PlatformBlocked, type Publisher } from './publisher.ts';
 
 export const LINKEDIN_SITE = 'https://www.linkedin.com';
 
@@ -58,13 +58,47 @@ export interface LinkedInPublisherOptions {
   log?: { error(text: string): void };
 }
 
-/** Said when LinkedIn shows its login page instead of the page's admin */
+/** Said when LinkedIn does not show the page's admin, and no sign-in page or security check either */
 export const LOGIN_NOTE = 'لينكدإن طلب تسجيل الدخول (أو الحساب مش أدمن على الصفحة): وقّف البرنامج، شغّل npm run browser:login -- linkedin وادخل، وبعدها اديله ميعاد جديد';
+
+/** What the admin does after a LinkedIn block (ENG-04, ADR-083) */
+const BLOCK_STEPS =
+  'كل شغل لينكدإن وقف (النشر وقراية التعليقات والرد عليها ومسحها) ولينكدإن اتقفلت من البورد. وقّف البرنامج، شغّل npm run browser:login -- linkedin وادخل، شغّل البرنامج، وبعدين افتح لينكدإن من البورد';
+
+/** The headings of LinkedIn's notices that stop all its work (ENG-04, ADR-083), in English (ADR-042) */
+const BLOCK_HEADINGS = {
+  restricted: /(account|profile) (has been |is |was )?(temporarily )?(restricted|suspended)/i,
+  check: /security (check|verification)|verify (that )?(it'?s|it is) (you|really you)|unusual activity/i,
+};
+
+/**
+ * Whether LinkedIn shows a sign-in page, a security check or a restriction notice instead of the page asked for
+ * (ENG-04, ADR-083): the alert's message with the steps, or null. Read from the address first, then the page's
+ * headings; a page still loading counts as none.
+ */
+export async function linkedInBlock(page: Page): Promise<string | null> {
+  let where = '';
+  try {
+    where = new URL(page.url()).pathname;
+  } catch {
+    // Not a page of the site yet.
+  }
+  if (where.startsWith('/checkpoint/')) return `لينكدإن طلب security check (يتأكد إن ده انت): ${BLOCK_STEPS}`;
+  if (/^\/(login|uas\/|authwall|signup)/.test(where)) return `لينكدإن طلب تسجيل الدخول تاني: ${BLOCK_STEPS}`;
+  try {
+    if ((await page.getByRole('heading', { name: BLOCK_HEADINGS.restricted }).count()) > 0) return `لينكدإن بيقول إن الحساب عليه قيود (restricted): ${BLOCK_STEPS}`;
+    if ((await page.getByRole('heading', { name: BLOCK_HEADINGS.check }).count()) > 0) return `لينكدإن طلب security check (يتأكد إن ده انت): ${BLOCK_STEPS}`;
+  } catch {
+    // The page moved on while it was read: what it moved to is read next time.
+  }
+  return null;
+}
 
 /**
  * The LinkedIn company page's publisher (PUB-04, ADR-040, ADR-041, ADR-042), through the program's browser at the
  * post's time:
- * 1. opens the page's admin posts, where the composer posts as the page; a login page means the session ran out;
+ * 1. opens the page's admin posts, where the composer posts as the page; a sign-in page, a security check or a
+ *    restriction notice, then or at any step before Post, is PlatformBlocked: all LinkedIn work stops (ENG-04);
  * 2. opens the composer and adds the image through the media button, gives it the post's alt text when it can
  *    (CNT-14: never in the way, a failure is only logged), then Next;
  * 3. puts the caption in after the image, and checks it reads back the same and the image is still there;
@@ -99,6 +133,9 @@ export function createLinkedInPublisher({ browser, pageId, screenshotDir, pause 
           } catch (err) {
             throw new PageDidNotOpen(`ما اتنشرش على لينكدإن: صفحة البوستات مافتحتش: ${err instanceof Error ? err.message : String(err)}`);
           }
+          // A sign-in page or a security check stops all LinkedIn work, not only this post (ENG-04, ADR-083).
+          const block = await linkedInBlock(page);
+          if (block) throw new PlatformBlocked('linkedin', block);
           if (!onAdmin()) throw new NothingPublished(LOGIN_NOTE);
           const lang = (await page.locator('html').getAttribute('lang')) ?? '';
           if (!/^en/i.test(lang)) throw new NothingPublished(`لغة لينكدإن في الحساب ده "${lang}"، والبرنامج بيقرا الصفحة بالإنجليزي: خليها English من Settings ← Account preferences ← Language`);
@@ -137,6 +174,9 @@ export function createLinkedInPublisher({ browser, pageId, screenshotDir, pause 
         } catch (err) {
           const why = err instanceof Error ? err.message : String(err);
           if (err instanceof PageDidNotOpen) throw new PageDidNotOpen(why, await shot());
+          // LinkedIn may show it a moment after the page loaded, in the middle of a step.
+          const block = err instanceof PlatformBlocked ? why : await linkedInBlock(page);
+          if (block) throw new PlatformBlocked('linkedin', block, await shot());
           const message = err instanceof NothingPublished ? why : !onAdmin() ? LOGIN_NOTE : `ما اتنشرش على لينكدإن: ${why}`;
           throw new NothingPublished(message, await shot());
         }

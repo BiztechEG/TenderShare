@@ -1,0 +1,12 @@
+Review card ENG-04 (LinkedIn comments through the browser) and ADR-083, on branch ENG-04-linkedin-comments.
+The diff of commit 1fa3481 against main is saved in tools/review/logs/batch-99.diff (Git may refuse to run here: read that file).
+Main files: src/engine/comments/linkedin.ts (new: read, reply, delete as the page, the daily cap, the stop),
+src/engine/comments/{comments,hides,replies}.ts, src/engine/publish/{linkedin,publisher}.ts (linkedInBlock,
+PlatformBlocked, stopPlatform), src/program.ts, src/main.ts, src/config.ts, test/linkedin-comments.test.ts,
+test/linkedin.test.ts, docs/board/cards/15-eng.md (ENG-04 criteria), docs/adr/083-*.md.
+Check: each ENG-04 criterion is met and tested; nothing is replied or deleted past the kill switch, LinkedIn's switch
+or the day's cap, and the cap is never passed by two actions at once; no reply is ever sent twice (an error after the
+click must not be retried); the page acts as the company page, never as the member; the page's and the member's own
+comments are never kept; a block stops publishing, reads, replies and deletes and alerts once; a post being published
+goes back to approved; the engine boundary (ADR-017); the docs agree with the code. Skip the rest of the repo except to
+confirm a fact. Run no builds or tests.
