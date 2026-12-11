@@ -116,6 +116,8 @@ interface Site {
   sendName?: string;
   /** LinkedIn does not take the reply: the editor stays, with an error */
   replyFails?: boolean;
+  /** The page has no link to the logged-in member's profile */
+  noMember?: boolean;
 }
 
 /**
@@ -245,7 +247,7 @@ document.addEventListener('click', (e) => {
     const top = comments.filter((c) => !c.parent);
     const later = top.filter((c) => c.later);
     return `<!doctype html><html lang="${site.lang ?? 'en'}"><head><meta charset="utf-8"></head><body>
-<header><a href="${SITE}${MEMBER.path}/" aria-label="View ${MEMBER.name}’s profile">Me</a></header>
+<header>${site.noMember ? '' : `<a href="${SITE}${MEMBER.path}/" aria-label="View ${MEMBER.name}’s profile">Me</a>`}</header>
 <button aria-label="Open control menu for post by ${PAGE_NAME}">…</button>
 <p>كابشن لينكدإن</p>
 <button aria-label="Comment">${comments.length} comments</button>
@@ -487,6 +489,15 @@ describe('ENG-04 the LinkedIn comments through the browser', { timeout: 30_000 }
     expect(one.logs.filter((l) => l.startsWith('warn LinkedIn comments'))).toEqual([
       `warn LinkedIn comments: the page of post 2 (${SITE}/feed/update/urn:li:share:7400000000000000910/) shows no post; passed over`,
     ]);
+  });
+
+  it('ENG-04 RV99-01 a page with no link to the admin member keeps nothing: their own comments would be answered', async () => {
+    const s = setup([people.sara, people.member], { noMember: true });
+    const err = await failure(s.read());
+    expect(err).toBeInstanceOf(NotSetUp);
+    expect(err.message).toContain('مفيهاش رابط حساب الأدمن');
+    expect(err.message).toContain('صورة الصفحة');
+    expect(s.kept()).toEqual([]);
   });
 
   it('ENG-04 LinkedIn in another language is NotSetUp: its page is read by its English names', async () => {

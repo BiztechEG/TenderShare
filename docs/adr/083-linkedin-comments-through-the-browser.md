@@ -21,11 +21,14 @@ deleted with their approval.
   no post due opens nothing and changes nothing (a problem told stays told until a read). Each comment is a
   `CommentComponentReference_<urn>` element; its URN (`urn:li:comment:(activity:…,<id>)`) is its ID, and its time is
   the ID's top bits (`id >> 22`, milliseconds since 1970). Left out: the page's own (the "Author" badge or the page's
-  link), and the logged-in member's (the admin). A reply's parent is the comment it sits inside, when it does. A post
+  link), and the logged-in member's (the admin): a page with no link to the member's profile keeps nothing and is
+  `NotSetUp` (RV99-01). A reply's parent is the comment it sits inside, when it does. A post
   whose page shows no post is passed over and logged once; a post with comments counted but none found means the page
   changed: told once, with its screenshot (`NotSetUp`, ADR-078); so is LinkedIn in another language than English
   (ADR-042) and no due post showing at all. The post's own link is read only from a feed link (`/feed/update/…`): a post
-  whose link the publisher could not read (the admin posts page instead) is not read.
+  whose link the publisher could not read (the admin posts page instead) is not read. A post page that does not load
+  (the network, LinkedIn slow) is logged once and read again at the next check, with no alert, as ENG-01's platforms
+  not reached are (RV99-02).
 - **Acting as the page:** the browser's member comments as themself by default, so a reply or a delete first opens
   "Switch to different account" and picks the post's author (the page, named on the post's control menu).
 - **Replying:** the comment's own Reply button opens an editor already holding a mention; the reply's text goes in

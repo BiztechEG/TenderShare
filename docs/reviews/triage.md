@@ -104,6 +104,7 @@
 | 96 | ENG-03 (PR #90, commit `d495d52`), the diff given in a file | Codex (`gpt-6-luna`, `~/.codex`) | triaged: 2 accepted and fixed |
 | 97 | ENG-05 (PR #91, commit `33d9c11`), the diff given in a file | Codex (`gpt-6-luna`, `~/.codex`) | triaged: 2 accepted and fixed |
 | 98 | APR-15 (PR #92, commit `91c2ea1`), the diff given in a file | Codex (`gpt-6-luna`, `~/.codex`) | triaged: 1 accepted and fixed |
+| 99 | ENG-04 (PR #93, commit `1fa3481`), the diff given in a file | Codex (`gpt-6-luna`, `~/.codex`) | triaged: 2 accepted and fixed (1 code, 1 docs) |
 
 <!-- One section per batch:
 
@@ -1077,3 +1078,10 @@ Batch 92 reviewed nothing: Git refused the repository (`dubious ownership`), so 
 | Finding | Verdict | Notes |
 |---|---|---|
 | RV98-01 | accepted and fixed | True that ADR-082 and the README said a warning while `src/config.ts` refuses the start. The refusal stays, as the safer rule: with approval off a post must reach the admin with its delete button, and `.env.example` already says off needs the bot. ADR-082 (written in this card, not merged yet) and the README now say the start is refused; the program's own warning stays for a caller that skips the settings. No code change; the refusal's test is `test/config.test.ts` "APR-15: APPROVAL=off needs the bot and a chat" |
+
+## Batch 99: ENG-04, LinkedIn comments through the browser
+
+| Finding | Verdict | Notes |
+|---|---|---|
+| RV99-01 | accepted and fixed | True: with no link to the member's profile on the post page, `memberPath` gave null and the read went on, so the admin's own comments from their account could be kept and answered. The read now stops with `NotSetUp` and the page's screenshot (told once, ADR-078), keeping nothing. ADR-083 says so. Test: `test/linkedin-comments.test.ts` "ENG-04 RV99-01 a page with no link to the admin member keeps nothing" |
+| RV99-02 | accepted and fixed (docs) | True that the criterion's words cover a page that did not open, while a post page that does not load is `NotReached`: logged once, read again at the next check, no screenshot and no alert. That is meant: the comments are read every few minutes, and a network blip alerting each time is noise; Facebook's and Instagram's reads not reached are the same (ENG-01). A changed page (comments counted but none found, no post shown, another language, no member link) is the one told once with its screenshot. ADR-083 and the card's criterion now say it. No code change |

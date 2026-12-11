@@ -342,6 +342,11 @@ export function createLinkedInComments(options: LinkedInCommentsOptions): Linked
         shown++;
         missing.delete(target.id);
         member ??= await memberPath(page);
+        // Without it the admin's own comments would be kept and answered (RV99-01).
+        if (member === null) {
+          const file = store.problem('linkedin') === null ? await shot() : undefined;
+          throw new NotSetUp(`صفحة البوست على لينكدإن مفيهاش رابط حساب الأدمن (View …’s profile)، فمش هعرف أفصل تعليقاته: يمكن لينكدإن غيّر الصفحة${picture(file)}`);
+        }
         const theirs: NewComment[] = [];
         for (const c of read.comments) {
           const id = /,(\d+)\)$/.exec(c.urn)?.[1];
