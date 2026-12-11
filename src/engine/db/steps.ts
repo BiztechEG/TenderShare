@@ -325,5 +325,13 @@ export const ENGINE_SCHEMA: SchemaOwner = {
       );
       CREATE INDEX published_messages_pending ON published_messages (pending, closed_at);`,
     },
+    {
+      step: 12,
+      name: 'comment_hides.shown_at and shown_by',
+      // A hidden comment the admin showed again from the board (ENG-06, ADR-084): when, and who as JSON. Its state stays
+      // `hidden`, so it is never hidden again by itself.
+      sql: `ALTER TABLE comment_hides ADD COLUMN shown_at TEXT;
+      ALTER TABLE comment_hides ADD COLUMN shown_by TEXT;`,
+    },
   ],
 };

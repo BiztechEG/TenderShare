@@ -172,6 +172,10 @@ export function createComments(options: CommentsOptions) {
       await sortWaiting();
       if (!stopped) await hides.check();
     },
+    /** Shows again a comment the program hid, as the admin asked from the board (ENG-06, ADR-084): `hides.show` */
+    show(id: number, by: string): Promise<string> {
+      return hides.show(id, by);
+    },
     /** No more calls to the platforms or the AI: a check going on ends after the call it is in */
     stop(): void {
       stopped = true;

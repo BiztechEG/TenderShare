@@ -120,13 +120,16 @@ The program reads the comments on its own posts and sorts them, so the next card
 - 2026-12-10 [approved] The supervisor, in the session: work card after card, open, review and merge until needed
 
 ## ENG-06 · Comments and replies on the board
-> status: todo | priority: P3 | layer: ui | size: M | phase: 6 | depends: ENG-02, ENG-03, ENG-04, ENG-05
+> status: review | priority: P3 | layer: ui | size: M | phase: 6 | depends: ENG-02, ENG-03, ENG-04, ENG-05
 
-- [ ] A board page lists the comments and messages per day and per post: the text, its sort, the program's reply or that it was hidden, and links to them
-- [ ] The admin can delete a reply and show a hidden comment again (where the platform allows), each recorded
-- [ ] Tests for each rule, with `ENG-06` in their names
+- [x] A board page lists the comments and messages per day and per post: the text, its sort, the program's reply or that it was hidden, and links to them
+- [x] The admin can delete a reply and show a hidden comment again (where the platform allows), each recorded
+- [x] Tests for each rule, with `ENG-06` in their names
 
 #### Log
 - 2026-12-10 [created] From the supervisor's request in the session (S25)
 - 2026-12-10 [decision] ADR-075: hiding a comment waits for no approval; it is undone here
 - 2026-12-10 [fix] RV93-03: depends on ENG-04 and ENG-05 too, whose comments and messages it lists
+- 2026-12-11 [start] Branch `ENG-06-comments-board` (worktree `../TenderShare-ENG-06`)
+- 2026-12-11 [decision] ADR-084: the `/comments` page by Cairo day and post, a sent reply deleted through the replies' queue, a Facebook or Instagram hide undone and recorded (engine step 12); no button where the platform cannot
+- 2026-12-11 [done] The board's "التعليقات" page (`/comments`): a Cairo day's comments by post with their sort, reply, hide and links, then its messages; "امسح الرد" deletes a sent comment reply (`deleteReply`, `deleted_by` `"board"`), "ظهّره تاني" shows a Facebook or Instagram hide again (`show`, `shown_at`/`shown_by`, engine step 12, never hidden again). Files: `src/engine/board/comments.ts`, `src/engine/board/server.ts`, `src/engine/comments/{replies,hides,comments}.ts`, `src/engine/db/steps.ts`, `src/program.ts`, tests `test/comments-board.test.ts`, `test/replies.test.ts`, `test/hides.test.ts`, `test/database.test.ts`. Test: `npx vitest run test/comments-board.test.ts test/replies.test.ts test/hides.test.ts -t ENG-06`; on the running program open `http://127.0.0.1:4300/comments`, pick a day with comments, press "امسح الرد" on a sent reply and check it is gone from its platform and the page says "اتمسح من البورد"

@@ -737,3 +737,63 @@ describe('ENG-02 the bot hands the replies their presses and the admin texts', (
     expect(b.texts).toHaveLength(1);
   });
 });
+
+describe('ENG-06 deleting a sent reply from the board (ADR-084)', () => {
+  it('ENG-06: a sent reply is deleted on its platform, recorded as deleted by the board, and its delete button comes off in every chat', async () => {
+    const s = setup({ approval: false });
+    const c = s.comment();
+    await s.replies.check();
+    s.tg.clear();
+    expect(await s.replies.deleteReply(1)).toBe('اتمسح الرد على التعليق على البوست 1 (تليجرام)');
+    expect(s.tg.of('deleteMessage').map((m) => m.payload)).toEqual([{ chat_id: GROUP, message_id: 700 }]);
+    expect(s.reply(c)).toMatchObject({ state: 'deleted', deleted_by: '"board"' });
+    expect(s.logs).toContain('info Replies: reply 1 on post 1 (telegram) deleted from the board');
+    await s.replies.check();
+    expect(s.edits()).toEqual([
+      [ADMIN, 701],
+      [OTHER_ADMIN, 702],
+    ]);
+    // The bot's chats are not told: the admin is on the board.
+    expect(s.told()).toEqual([]);
+    await expect(s.replies.deleteReply(1)).rejects.toThrow('الرد ده اتمسح قبل كده');
+  });
+
+  it('ENG-06: works with the kill switch on, as it publishes nothing', async () => {
+    const s = setup({ approval: false });
+    const c = s.comment({ platform: 'facebook', commentId: '2000002_3001' });
+    s.meta.answer('POST 2000002_3001/comments', { id: '2000002_4001' });
+    await s.replies.check();
+    s.posts.setKillSwitch(true);
+    await s.replies.deleteReply(1);
+    expect(s.meta.calls.filter((call) => call.method === 'DELETE').map((call) => call.path)).toEqual(['2000002_4001']);
+    expect(s.reply(c)).toMatchObject({ state: 'deleted', deleted_by: '"board"' });
+  });
+
+  it('ENG-06: a reply not sent, or one the platform will not delete, is refused with the reason and stays as it was', async () => {
+    const s = setup();
+    const waiting = s.comment();
+    await s.replies.check();
+    await expect(s.replies.deleteReply(1)).rejects.toThrow('الرد ده ماتنشرش، فمفيش حاجة تتمسح');
+    await expect(s.replies.deleteReply(99)).rejects.toThrow('الرد ده مبقاش موجود');
+    expect(s.reply(waiting)).toMatchObject({ state: 'waiting' });
+
+    const auto = setup({ approval: false });
+    const kept = auto.comment();
+    await auto.replies.check();
+    auto.tg.fails.set('deleteMessage', { code: 400, description: "Bad Request: message can't be deleted" });
+    await expect(auto.replies.deleteReply(1)).rejects.toThrow(
+      "ماقدرتش أمسح الرد على التعليق على البوست 1 (تليجرام): تليجرام رفض: Bad Request: message can't be deleted. جرّب تاني أو امسحه من تليجرام نفسها",
+    );
+    expect(auto.reply(kept)).toMatchObject({ state: 'sent', deleted_by: null });
+    expect(auto.logs.some((l) => l.startsWith('warn Replies: reply 1 on post 1 (telegram) could not be deleted from the board'))).toBe(true);
+  });
+
+  it('ENG-06: after the stop nothing is deleted', async () => {
+    const s = setup({ approval: false });
+    const c = s.comment();
+    await s.replies.check();
+    await s.replies.stop();
+    await expect(s.replies.deleteReply(1)).rejects.toThrow('البرنامج بيقفل دلوقتي: جرّب تاني بعد ما يشتغل');
+    expect(s.reply(c)).toMatchObject({ state: 'sent' });
+  });
+});

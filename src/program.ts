@@ -204,7 +204,12 @@ export async function startProgram(options: ProgramOptions): Promise<Program> {
     throw new StartError(`Expired approvals could not be closed: ${reason(err)}`);
   }
   scheduler.add({ name: EXPIRY_JOB, pattern: '* * * * *', run: expire });
-  const board = buildBoardServer({ version, posts, log, ...(actions ? { actions } : {}), ...(options.restoreItems ? { restoreItems: options.restoreItems } : {}), ...(options.searchLabel ? { searchLabel: options.searchLabel } : {}), ...(pages ? { pages } : {}), setUp: Object.keys(publishers) as Platform[], imageDir: path.join(dataDir, 'images', 'own'), selfApproving });
+  // The comments page (ENG-06, ADR-084): a sent reply deleted and a hidden comment shown again from it.
+  const replies = comments?.replies;
+  const boardComments = comments
+    ? { db, deleteReply: replies ? (id: number) => replies.deleteReply(id) : undefined, showComment: (id: number, by: string) => comments.show(id, by) }
+    : undefined;
+  const board = buildBoardServer({ version, posts, log, ...(actions ? { actions } : {}), ...(boardComments ? { comments: boardComments } : {}), ...(options.restoreItems ? { restoreItems: options.restoreItems } : {}), ...(options.searchLabel ? { searchLabel: options.searchLabel } : {}), ...(pages ? { pages } : {}), setUp: Object.keys(publishers) as Platform[], imageDir: path.join(dataDir, 'images', 'own'), selfApproving });
   try {
     await board.listen({ host: BOARD_HOST, port: boardPort });
   } catch (err) {

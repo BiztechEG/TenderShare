@@ -9,6 +9,8 @@ import type { Logger } from '../logger.ts';
 import { type Format, FORMATS, PLATFORM_NAMES, PLATFORMS, type Platform, targetName, targetNames } from '../platforms.ts';
 import { adminActions, type IdeaActions } from '../posts/actions.ts';
 import { type Post, PostRefused, type Posts } from '../posts/posts.ts';
+import type { Db } from '../db/database.ts';
+import { commentsBody, commentsPage, commentsView } from './comments.ts';
 import { historyPage, historyView } from './history.ts';
 import { board, type BoardLink, esc, type Flash, page, type PageOptions, restoreBody, type RestoreItem, restorePage, type RestoreView, shell } from './page.ts';
 
@@ -37,6 +39,17 @@ export interface BoardOptions {
   pages?: readonly BoardPage[];
   /** APPROVAL=off (APR-15): a waiting post says why the program did not approve it, an approved one that it did */
   selfApproving?: boolean;
+  /** The comments page (ENG-06, ADR-084), when the comments are read; its actions where the program can take them */
+  comments?: BoardComments;
+}
+
+/** The comments page's database and what the admin can do on it (ENG-06, ADR-084) */
+export interface BoardComments {
+  db: Db;
+  /** Deletes a sent reply to a comment; its answer, or a PostRefused with the reason */
+  deleteReply?: ((id: number) => Promise<string>) | undefined;
+  /** Shows again a comment the program hid; its answer, or a PostRefused with the reason */
+  showComment?: ((id: number, by: string) => Promise<string>) | undefined;
 }
 
 /** A read-only page the idea adds to the board (ADR-071), such as its clicks report */
@@ -70,7 +83,7 @@ const FAVICON =
  * site's page cannot send to it.
  */
 export function buildBoardServer(options: BoardOptions): FastifyInstance {
-  const { version, posts, actions = {}, log, restoreItems = [], searchLabel, setUp, imageDir, pages = [], selfApproving = false } = options;
+  const { version, posts, actions = {}, log, restoreItems = [], searchLabel, setUp, imageDir, pages = [], selfApproving = false, comments } = options;
   const app = Fastify({ logger: false });
 
   app.addHook('onRequest', async (request, reply) => {
@@ -93,7 +106,7 @@ export function buildBoardServer(options: BoardOptions): FastifyInstance {
   app.get('/favicon.ico', async (_request, reply) => reply.type('image/svg+xml').header('cache-control', 'max-age=86400').send(FAVICON));
   if (!posts) return app;
 
-  const links: BoardLink[] = pages.map((p) => ({ href: p.path, title: p.title }));
+  const links: BoardLink[] = [...(comments ? [{ href: '/comments', title: 'التعليقات' }] : []), ...pages.map((p) => ({ href: p.path, title: p.title }))];
   const pageOptions: PageOptions = {
     links,
     describe: actions.describe?.bind(actions),
@@ -124,6 +137,7 @@ export function buildBoardServer(options: BoardOptions): FastifyInstance {
   app.get('/history', async (request, reply) =>
     html(reply, historyPage(historyView(posts, (request.query ?? {}) as Record<string, unknown>, { describe: pageOptions.describe, items: restoreItems, searchLabel, now: posts.now(), links }))),
   );
+  if (comments) commentRoutes(comments, posts);
   // The idea's own pages (ADR-071): read only; an unexpected failure is a line on the page, its details in the log.
   for (const p of pages) {
     app.get(p.path, async (request, reply) => {
@@ -342,6 +356,34 @@ export function buildBoardServer(options: BoardOptions): FastifyInstance {
   });
 
   return app;
+
+  /**
+   * The comments page (ENG-06, ADR-084): one day of comments and messages; a sent reply deleted and a hidden comment
+   * shown again from it, each answered with the day's page and what came of it. Works with the kill switch on.
+   */
+  function commentRoutes(c: BoardComments, posts: Posts): void {
+    const view = (params: Record<string, unknown>) =>
+      commentsView(c.db, posts, params, { describe: pageOptions.describe, now: posts.now(), canDelete: c.deleteReply !== undefined, canShow: c.showComment !== undefined, links });
+    app.get('/comments', async (request, reply) => html(reply, commentsPage(view((request.query ?? {}) as Record<string, unknown>))));
+    const commentAct = (url: string, what: string, run: (id: number) => Promise<string>) =>
+      app.post<{ Params: { id: string } }>(url, async (request, reply) => {
+        const form = request.body instanceof URLSearchParams ? request.body : new URLSearchParams();
+        let flash: Flash;
+        try {
+          flash = { ok: true, text: await run(Number(request.params.id)) };
+        } catch (err) {
+          if (err instanceof PostRefused) flash = { ok: false, text: err.message };
+          else {
+            log?.error(`Board action ${url} on ${request.params.id} failed: ${err instanceof Error ? (err.stack ?? err.message) : String(err)}`);
+            flash = { ok: false, text: `حصل خطأ مش متوقع و${what}. التفاصيل في اللوج.` };
+          }
+        }
+        return html(reply, commentsBody(view({ day: form.get('day') ?? '' }), flash));
+      });
+    const { deleteReply, showComment } = c;
+    if (deleteReply) commentAct('/comments/replies/:id/delete', 'الرد ماتمسحش', (id) => deleteReply(id));
+    if (showComment) commentAct('/comments/:id/show', 'التعليق ماظهرش', (id) => showComment(id, JSON.stringify('board')));
+  }
 }
 
 /** The board's form with a file (APR-08), read by the Web's own FormData; null when it is not one */

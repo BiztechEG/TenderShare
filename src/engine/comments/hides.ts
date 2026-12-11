@@ -1,7 +1,7 @@
 import type { Db } from '../db/database.ts';
 import type { Logger } from '../logger.ts';
 import { PLATFORM_NAMES, type Platform } from '../platforms.ts';
-import { localTime, type Posts } from '../posts/posts.ts';
+import { localTime, PostRefused, type Posts } from '../posts/posts.ts';
 import { form, type Graph } from '../publish/graph.ts';
 import { askMeta, NotReached, Refused, telegramFailure, telegramGone, telegramMessage } from './calls.ts';
 import { type CommentSort, SORT_NAMES } from './sort.ts';
@@ -100,18 +100,26 @@ export function createHides(options: HidesOptions) {
       }
     };
   }
+  // Only Facebook and Instagram hide, so only they show a comment again (ENG-06, ADR-084).
+  const showers: Partial<Record<Platform, (commentId: string) => Promise<unknown>>> = {};
   if (facebook) {
     hiders.facebook = async (commentId) => {
       await askMeta(facebook, commentId, form({ is_hidden: 'true' }));
       return 'hidden';
     };
+    showers.facebook = (commentId) => askMeta(facebook, commentId, form({ is_hidden: 'false' }));
   }
   if (instagram) {
     hiders.instagram = async (commentId) => {
       await askMeta(instagram, commentId, form({ hide: 'true' }));
       return 'hidden';
     };
+    showers.instagram = (commentId) => askMeta(instagram, commentId, form({ hide: 'false' }));
   }
+  const hiddenOne = db.prepare(
+    `SELECT c.id, c.platform, c.comment_id, c.post_id, h.state, h.shown_at FROM comments c JOIN comment_hides h ON h.comment_id = c.id WHERE c.id = ?`,
+  );
+  const markShown = db.prepare(`UPDATE comment_hides SET shown_at = ?, shown_by = ? WHERE comment_id = ? AND state = 'hidden' AND shown_at IS NULL`);
 
   // A passing failure is logged once until it changes or things work again.
   const told = new Map<string, string>();
@@ -143,7 +151,7 @@ export function createHides(options: HidesOptions) {
       alert(`اتمسح تعليق ${sort} ${deletes.note}\n${where(c)}\n\nمش هيرجع، بس نصه محفوظ في البرنامج.`);
     } else {
       log.info(`Hides: comment ${c.id} on post ${c.post_id} (${c.platform}) hidden: ${c.sort}`);
-      alert(`اتخفى تعليق ${sort} على ${name}\n${where(c)}\n\nلو عايز ترجّعه، تقدر تظهره تاني من ${name}.`);
+      alert(`اتخفى تعليق ${sort} على ${name}\n${where(c)}\n\nلو عايز ترجّعه، ظهّره تاني من صفحة التعليقات على البورد أو من ${name}.`);
     }
   }
 
@@ -224,6 +232,32 @@ export function createHides(options: HidesOptions) {
       } catch (err) {
         once('check', `Hides: a check could not finish; trying again at the next one: ${reason(err)}`);
       }
+    },
+    /**
+     * Shows again a comment the program hid on Facebook or Instagram (ENG-06, ADR-084), as the admin asked from the board;
+     * recorded with who asked, and never hidden again by itself. The answer for the admin; a refusal or a failure is a
+     * PostRefused with the reason, and nothing is recorded. Works with the kill switch on: it publishes nothing new.
+     */
+    async show(id: number, by: string): Promise<string> {
+      if (stopped) throw new PostRefused('البرنامج بيقفل دلوقتي: جرّب تاني بعد ما يشتغل');
+      const c = hiddenOne.get(id) as { id: number; platform: Platform; comment_id: string; post_id: number; state: State; shown_at: string | null } | undefined;
+      if (!c || c.state !== 'hidden') throw new PostRefused('التعليق ده مش مستخبي');
+      if (c.shown_at !== null) throw new PostRefused('التعليق ده اتظهر تاني قبل كده');
+      const name = PLATFORM_NAMES[c.platform];
+      if (DELETES[c.platform]) throw new PostRefused(`التعليق ده اتمسح من ${name} (مفيهاش إخفاء)، فمايرجعش: نصه محفوظ هنا بس`);
+      const show = showers[c.platform];
+      if (!show) throw new PostRefused(`إعدادات ${name} مش موجودة، فمش هقدر أظهره من هنا: ظهّره من ${name} نفسها`);
+      try {
+        await show(c.comment_id);
+      } catch (err) {
+        const why = reason(err);
+        log.warn(`Hides: comment ${c.id} on post ${c.post_id} (${c.platform}) could not be shown again from the board: ${why}`);
+        const what = err instanceof NotReached ? `مقدرتش أوصل لـ ${name}` : err instanceof Refused ? `${name} رفضت` : 'مش معروف اتعمل ولا لأ';
+        throw new PostRefused(`التعليق ماظهرش: ${what} (${why}). جرّب تاني أو ظهّره من ${name} نفسها`);
+      }
+      markShown.run(stamp(), by, c.id);
+      log.info(`Hides: comment ${c.id} on post ${c.post_id} (${c.platform}) shown again from the board`);
+      return `التعليق ظهر تاني على ${name}، ومش هيستخبى تاني لوحده`;
     },
     /** No more calls to the platforms: a check going on ends after the call it is in */
     stop(): void {
