@@ -107,6 +107,7 @@
 | 99 | ENG-04 (PR #93, commit `1fa3481`), the diff given in a file | Codex (`gpt-6-luna`, `~/.codex`) | triaged: 2 accepted and fixed (1 code, 1 docs) |
 | 100 | ENG-06 (PR #94, commit `ac04af1`), the diff given in a file | Codex (`gpt-6-luna`, `~/.codex`) | triaged: 1 accepted and fixed |
 | 101 | PM-03 release 1.1.0 (PR #95, commit `5b2c77b`), the diff given in a file | Codex (`gpt-6-luna`, `~/.codex`) | triaged: no findings |
+| 102 | FIX-19 refused media_publish checks the container (PR #96, commit `a9188f6`), the diff given in a file | Codex (`gpt-6-luna`, `~/.codex`) | triaged: 1 accepted and fixed |
 
 <!-- One section per batch:
 
@@ -1096,3 +1097,9 @@ Batch 92 reviewed nothing: Git refused the repository (`dubious ownership`), so 
 ## Batch 101: PM-03, Release 1.1.0
 
 No findings: the reviewer checked the 1.1.0 section against the cards and ADRs, the update steps against README, ADR-085 against PM-03, ENV-07, FIX-18 and ADR-028, and the version bump. Nothing to fix.
+
+## Batch 102: FIX-19, A refused Instagram media_publish checks the container
+
+| Finding | Verdict | Notes |
+|---|---|---|
+| RV102-01 | accepted and fixed | True: the container does not name the post it made, so the newest post with the same caption (a story: any story since the attempt) could be another one, and APR-15's delete would then use the wrong link. The caption holds the post's own tracking link, so two feed matches mean copies of the same post, but a story has no caption. Now only one candidate is taken as the post; two or more leave the target `unknown` with "لقيت أكتر من بوست ممكن يكون هو", and the admin finds it. ADR-086, its index row and the overview say "only". Test: `test/instagram.test.ts` "RV102-01 two posts or stories that could be it since the attempt: unknown, no link guessed" |

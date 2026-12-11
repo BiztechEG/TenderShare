@@ -73,9 +73,11 @@ export function createGraph({ token, version, fetch: send = fetch }: GraphOption
     refused(answer: GraphAnswer): NothingPublished | null {
       const error = answer.body?.error;
       if (answer.ok || answer.status >= 500 || !error || typeof error !== 'object') return null;
-      const { message, code } = error as { message?: unknown; code?: unknown };
-      // Hidden again: JSON escapes in the text (\u0045 for E) hid the token from the first pass (RV32-02).
-      const said = hide(typeof message === 'string' ? message : `code ${String(code)}`);
+      const { message, code, error_subcode: subcode } = error as { message?: unknown; code?: unknown; error_subcode?: unknown };
+      // Hidden again: JSON escapes in the text (\u0045 for E) hid the token from the first pass (RV32-02). The subcode
+      // tells Meta's refusals of one code apart (FIX-19).
+      const sub = typeof subcode === 'number' ? ` (subcode ${subcode})` : '';
+      const said = hide(typeof message === 'string' ? message : `code ${String(code)}`) + sub;
       if (typeof code === 'number' && TOKEN_CODES.has(code)) {
         return new NothingPublished(`توكن صفحة فيسبوك مش شغال (انتهى أو اتلغى): اعمل واحد جديد وحطه في FACEBOOK_PAGE_TOKEN (${said})`);
       }
