@@ -223,6 +223,9 @@ export function createHides(options: HidesOptions) {
     }
   }
 
+  // The comments being shown again from the board now: a second press waits for none and calls the platform not (RV100-01)
+  const showing = new Set<number>();
+
   return {
     /** Hides what is sorted negative or spam; a failure of the check itself is logged and tried again at the next */
     async check(): Promise<void> {
@@ -247,6 +250,8 @@ export function createHides(options: HidesOptions) {
       if (DELETES[c.platform]) throw new PostRefused(`التعليق ده اتمسح من ${name} (مفيهاش إخفاء)، فمايرجعش: نصه محفوظ هنا بس`);
       const show = showers[c.platform];
       if (!show) throw new PostRefused(`إعدادات ${name} مش موجودة، فمش هقدر أظهره من هنا: ظهّره من ${name} نفسها`);
+      if (showing.has(c.id)) throw new PostRefused('التعليق ده بيتظهر دلوقتي: استنى نتيجته');
+      showing.add(c.id);
       try {
         await show(c.comment_id);
       } catch (err) {
@@ -254,6 +259,8 @@ export function createHides(options: HidesOptions) {
         log.warn(`Hides: comment ${c.id} on post ${c.post_id} (${c.platform}) could not be shown again from the board: ${why}`);
         const what = err instanceof NotReached ? `مقدرتش أوصل لـ ${name}` : err instanceof Refused ? `${name} رفضت` : 'مش معروف اتعمل ولا لأ';
         throw new PostRefused(`التعليق ماظهرش: ${what} (${why}). جرّب تاني أو ظهّره من ${name} نفسها`);
+      } finally {
+        showing.delete(c.id);
       }
       markShown.run(stamp(), by, c.id);
       log.info(`Hides: comment ${c.id} on post ${c.post_id} (${c.platform}) shown again from the board`);

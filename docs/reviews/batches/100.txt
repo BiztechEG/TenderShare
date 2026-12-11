@@ -1,0 +1,11 @@
+Review card ENG-06 (Comments and replies on the board) and ADR-084, on branch ENG-06-comments-board.
+The diff of commit ac04af1 against main is saved in tools/review/logs/batch-100.diff (Git may refuse to run here: read that file).
+Main files: src/engine/board/comments.ts (new: the /comments page), src/engine/board/server.ts (its routes),
+src/engine/comments/replies.ts (deleteReply, deleteSent), src/engine/comments/hides.ts (show), src/engine/db/steps.ts
+(step 12), src/program.ts, test/comments-board.test.ts, test/{replies,hides,database}.test.ts, docs/adr/084-*.md.
+Check: each ENG-06 criterion is met and tested; every text from a comment, a message, an author, an error or a link is
+escaped, and only an http(s) link is rendered; a POST needs htmx and no foreign origin; the day bounds are Cairo days;
+a reply is deleted only once, only when sent, never twice at once with the bot's delete; a show only for a Facebook or
+Instagram hide not shown yet, and a shown comment is never hidden again; nothing is recorded when the platform refused;
+the schema step keeps data; the engine boundary (ADR-017); the docs agree with the code. Skip the rest of the repo
+except to confirm a fact. Run no builds or tests.

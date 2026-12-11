@@ -476,6 +476,18 @@ describe('ENG-06 showing a hidden comment again from the board (ADR-084)', () =>
     expect(shownOf(s, c.id)).toMatchObject({ shown_by: '"board"' });
   });
 
+  it('ENG-06: two presses at once show it once; the second is told to wait (RV100-01)', async () => {
+    const s = setup();
+    const c = s.comment();
+    await s.hides.check();
+    s.meta.calls.length = 0;
+    const [first, second] = await Promise.allSettled([s.hides.show(c.id, '"board"'), s.hides.show(c.id, '"board"')]);
+    expect(first).toEqual({ status: 'fulfilled', value: 'التعليق ظهر تاني على فيسبوك، ومش هيستخبى تاني لوحده' });
+    expect(second.status).toBe('rejected');
+    expect((second as PromiseRejectedResult).reason.message).toBe('التعليق ده بيتظهر دلوقتي: استنى نتيجته');
+    expect(s.meta.calls).toHaveLength(1);
+  });
+
   it('ENG-06: after the stop nothing is shown', async () => {
     const s = setup();
     const c = s.comment();
