@@ -4,6 +4,8 @@ import { checkCaptionFits, NothingPublished, type Publisher } from './publisher.
 
 /** The waits before each look at whether Instagram has the image ready: at once, then after 2, 5 and 10 seconds */
 export const STATUS_WAITS_MS: readonly number[] = [0, 2_000, 5_000, 10_000];
+/** The waits before each look for a post whose media_publish Meta refused: after 5, 15, 30 and 60 seconds (FIX-20) */
+export const LOOK_WAITS_MS: readonly number[] = [5_000, 15_000, 30_000, 60_000];
 
 export interface InstagramPublisherOptions {
   /** The Instagram business account's ID, digits */
@@ -18,6 +20,8 @@ export interface InstagramPublisherOptions {
   fetch?: typeof fetch;
   /** The waits before each status look; STATUS_WAITS_MS by default */
   statusWaits?: readonly number[];
+  /** The waits before each look for a refused post on the account; LOOK_WAITS_MS by default */
+  lookWaits?: readonly number[];
 }
 
 /**
@@ -30,7 +34,7 @@ export interface InstagramPublisherOptions {
  * ADR-051) takes the same steps with the post's story image and a `STORIES` container, without a caption. A post's
  * container carries its alt text (`alt_text`, CNT-14); a story's cannot.
  */
-export function createInstagramPublisher({ accountId, pageId, statusWaits = STATUS_WAITS_MS, ...options }: InstagramPublisherOptions): Publisher {
+export function createInstagramPublisher({ accountId, pageId, statusWaits = STATUS_WAITS_MS, lookWaits = LOOK_WAITS_MS, ...options }: InstagramPublisherOptions): Publisher {
   const graph = createGraph(options, 'إنستجرام');
 
   return {
@@ -57,14 +61,14 @@ export function createInstagramPublisher({ accountId, pageId, statusWaits = STAT
 
       goOn(stillGo);
 
-      // The step that makes the post public: only Meta's refusal shows nothing went out (ADR-016), and even that only
-      // once the container says it was not published (FIX-19).
+      // The step that makes the post public. Even Meta's refusal here does not show that nothing went out (FIX-19,
+      // FIX-20, ADR-087): it is never sent again.
       const sentAt = Date.now();
       const published = await graph.request(`${accountId}/media_publish`, form({ creation_id: container }));
       if (!published.ok) {
         const refusal = graph.refused(published);
         if (!refusal) throw graph.failed(published);
-        return afterRefusal(graph, { accountId, container, story, caption, sentAt, refusal });
+        return afterRefusal(graph, { accountId, container, story, caption, sentAt, refusal, lookWaits });
       }
       const mediaId = published.body?.id;
       if (typeof mediaId !== 'string' || !/^\d+$/.test(mediaId)) throw new Error(`إنستجرام رد بنجاح من غير رقم البوست (${published.status}): ${published.text.slice(0, 200)}`);
@@ -81,40 +85,36 @@ export function createInstagramPublisher({ accountId, pageId, statusWaits = STAT
 }
 
 /**
- * After Meta refused media_publish. On 2026-12-11 Meta answered "(#4) Application request limit reached" three times
- * and published the post each time, so each retry made a copy (FIX-19). The container's status tells: not published,
- * the refusal stands and the post may go again; published, the link is that of the account's only post with its
- * caption (a story: its only story) since the attempt. Anything else may have gone out: a plain error, never sent again.
+ * After Meta refused media_publish. On 2026-12-11 Meta answered "Application request limit reached (subcode 2207051)"
+ * to posts 49, 50 and 52, three times each, and published the post each time; right after the refusal the container
+ * did not show PUBLISHED yet (FIX-19, FIX-20). So the refusal is never sent again: the account's latest posts are read a
+ * few times, and the account's only post with the caption (a story: its only story) since the attempt is the post.
+ * Not found by the last look, the target is `unknown` (a plain error): the admin looks at the account (ADR-087).
  */
 async function afterRefusal(
   graph: Graph,
-  { accountId, container, story, caption, sentAt, refusal }: { accountId: string; container: string; story: boolean; caption: string; sentAt: number; refusal: NothingPublished },
+  { accountId, container, story, caption, sentAt, refusal, lookWaits }: { accountId: string; container: string; story: boolean; caption: string; sentAt: number; refusal: NothingPublished; lookWaits: readonly number[] },
 ): Promise<string> {
-  const unsure = (why: string) => new Error(`${refusal.message}، بس يمكن يكون اتنشر: ${why}. شوف الحساب قبل ما تديله ميعاد جديد`);
-  let status: unknown;
-  try {
-    const answer = await graph.request(`${container}?fields=status_code`);
-    status = answer.ok ? answer.body?.status_code : undefined;
-  } catch {
-    status = undefined;
-  }
-  if (status === 'FINISHED' || status === 'ERROR' || status === 'EXPIRED') throw refusal;
-  if (status !== 'PUBLISHED') throw unsure('حالة الـ container ماتقريتش');
-
   // A minute's slack for a clock behind Meta's.
   const since = sentAt - 60_000;
-  let latest: { permalink?: unknown; caption?: unknown; timestamp?: unknown }[] = [];
-  try {
-    const answer = await graph.request(`${accountId}/${story ? 'stories' : 'media'}?fields=id,permalink,caption,timestamp&limit=10`);
-    if (answer.ok) latest = (answer.body?.data as typeof latest | undefined) ?? [];
-  } catch {
-    // Not found below.
+  let found: { permalink?: unknown }[] = [];
+  for (const wait of lookWaits) {
+    if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
+    let latest: { permalink?: unknown; caption?: unknown; timestamp?: unknown }[] = [];
+    try {
+      const answer = await graph.request(`${accountId}/${story ? 'stories' : 'media'}?fields=id,permalink,caption,timestamp&limit=10`);
+      if (answer.ok) latest = (answer.body?.data as typeof latest | undefined) ?? [];
+    } catch {
+      // Looked at again after the next wait.
+    }
+    found = latest.filter((m) => typeof m.timestamp === 'string' && Date.parse(m.timestamp) >= since && (story || m.caption === caption));
+    // Only one candidate is taken as it: two leave the link to the admin (RV102-01).
+    if (found.length > 1) break;
+    const link = found[0]?.permalink;
+    if (typeof link === 'string' && link.startsWith('https://')) return link;
   }
-  // The container does not name its post, so only one candidate is taken as it: two leave the link to the admin (RV102-01).
-  const found = latest.filter((m) => typeof m.timestamp === 'string' && Date.parse(m.timestamp) >= since && (story || m.caption === caption));
-  const link = found.length === 1 ? found[0]!.permalink : undefined;
-  if (typeof link === 'string' && link.startsWith('https://')) return link;
-  throw unsure(found.length > 1 ? 'الـ container بيقول إنه اتنشر ولقيت أكتر من بوست ممكن يكون هو' : 'الـ container بيقول إنه اتنشر ومالقيتش البوست في آخر بوستات الحساب');
+  const why = found.length > 1 ? 'لقيت أكتر من بوست ممكن يكون هو' : 'مالقيتش البوست في آخر بوستات الحساب';
+  throw new Error(`${refusal.message}، بس يمكن يكون اتنشر (container ${container}): ${why}. شوف الحساب: لو اتنشر علّمه منشور من البورد، ولو لأ اديله ميعاد جديد`);
 }
 
 /** The ID of the account's post or story with this link, among its latest 50; undefined when none has it */

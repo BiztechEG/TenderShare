@@ -1,6 +1,6 @@
 # ADR-086: A refused Instagram media_publish is tried again only when its container was not published
 
-- Status: accepted
+- Status: superseded by ADR-087
 - Date: 2026-12-11
 - Cards: FIX-19
 

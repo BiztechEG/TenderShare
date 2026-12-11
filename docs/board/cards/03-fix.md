@@ -418,3 +418,22 @@ comments reads and the post's story went out in the same minutes, so the refusal
 - 2026-12-11 [note] Review batch 102 (Codex): one finding, RV102-01, accepted and fixed
 - 2026-12-11 [fix] RV102-01: after `PUBLISHED`, the link is taken only when exactly one post with the caption (a story: one story) is found since the attempt; two or more leave the target `unknown`
 - 2026-12-11 [approved] The supervisor asked for this fix after post 49's three copies, under the standing request to merge each card after its review
+
+## FIX-20 · An Instagram post refused at media_publish is never sent again
+> status: review | priority: P1 | layer: core | size: S | phase: 6 | depends: FIX-19
+
+FIX-19 did not stop the copies. On 2026-12-11 post 50 (20:00) and the archive post 52 (21:44) were refused three times
+each with "Application request limit reached (subcode 2207051)", and each attempt published the post again: three
+copies each. Right after the refusal the container did not read `PUBLISHED` yet, so FIX-19 kept the refusal and the
+post was sent again after 60 s and 300 s. Subcode 2207051 is Instagram's action block on the account.
+
+- [x] A refused `media_publish` (post or story) is never sent again, whatever the refusal
+- [x] After it the account's latest posts (a story: stories) are read a few times over about two minutes; the only post with its caption (a story: the only story) since the attempt saves the target published with its link
+- [x] Not found by the last look, or two candidates: the target is `unknown`, the admin told with the refusal and the container's ID
+- [x] Tests for each case with the ID FIX-20; `run-checks.mjs` passes, the PR's CI passes
+
+#### Log
+- 2026-12-11 [created] Found from the supervisor's report that Instagram failed again at 20:00: post 50 has three copies on the account despite FIX-19. Post 50's target 210 was marked published on its first copy (Dg0UoxajeV6) with the supervisor's OK; the supervisor deleted its two extra copies and switched Instagram off on the board until this fix is in
+- 2026-12-11 [start] Branch `FIX-20-instagram-refusal-never-retried` in the worktree `../TenderShare-FIX-20`
+- 2026-12-11 [issue] While the question about switching Instagram off was open, the archive post 52 was approved and its Instagram post was refused three times and published three times (Dg0giAaDBkI, Dg0grJsjGmC, Dg0hRbjFdG0); its target 216 is `failed`
+- 2026-12-11 [done] `instagram.ts`: after a refused `media_publish`, `afterRefusal` no longer reads the container and never rethrows the refusal: it reads the account's latest posts (a story: stories) after `LOOK_WAITS_MS` (5, 15, 30, 60 s; `lookWaits` option), and the only post with the caption (a story: the only story) since a minute before the attempt is returned as the link; two candidates stop the looks; none by the last look is a plain error naming the refusal and the container (`unknown`, no retry, the admin told). ADR-087 supersedes ADR-086; `docs/architecture/overview.md`. Tests: the FIX-19 block rewritten as FIX-19/FIX-20 in `test/instagram.test.ts` (failing first: 9 failed, then 33 passed), RV32-02 moved to the container step. Test: `npx vitest run test/instagram.test.ts`, `node tools/checks/run-checks.mjs` (all passed, `npm test` 70 s)
