@@ -384,3 +384,13 @@ test that spawns nothing, so fixing tests one by one does not end it.
 - 2026-12-09 [done] Cause confirmed: RV20-02 takes 0.08 s alone (its file's slowest 0.4 s); under 24 busy loops on 12 cores `test/day-posts.test.ts` alone failed 5 tests at 5 s (slowest 10.5 s), and the full suite 14 tests in 6 files (`day-posts`, `feed`, `own-image`, `scheduler`, `sector-images`, `task-scripts` RV77-04), the slowest with no limit of its own at 19.1 s, then 21.3 s; that load ran the suite in 573 s against 225 s on the failed CI runs. `vitest.config.ts`: `TEST_LIMIT_MS` 60 s for `testTimeout` and `hookTimeout` (a hook times out the same way), with the reason; the spawn tests keep their 40 s over their spawn's 30 s (FIX-12, FIX-16). New `test/test-limits.test.ts`: a test with no limit gets 60 s (fails with `--testTimeout=5000`), the limit is over 2.5 times the slowest measured and at most 120 s. A test that never ends failed with "Test timed out in 60000ms" and its name (a temporary file, removed). After it, `day-posts` under the same load passed 98 of 98. Files: `vitest.config.ts`, `test/test-limits.test.ts`, `test/task-scripts.test.ts` (comments), `docs/testing.md`. Test: `npx vitest run test/test-limits.test.ts`, `node tools/checks/run-checks.mjs`; the PR's CI
 - 2026-12-09 [note] The first local `run-checks.mjs` failed once in `test/whatsapp.test.ts:320` on Playwright's own 3 s click limit inside the test (not Vitest's), with the machine's memory nearly full; it passed alone (31 of 31) and in the next full run. If it fails on CI it gets its own card
 - 2026-12-09 [approved] The supervisor approved FIX-17 and the merge of PR #85 after review batch 89 (no findings) and a green CI
+
+## FIX-18 · The new site's sector names checked against the old site's
+> status: blocked | priority: P2 | layer: core | size: S | phase: 6 | depends: CNT-12, SRC-09
+
+Split from PM-03 (ADR-085): the check waits on the new site's deploy, so the release does not. Run it together with SRC-09's live sample day.
+
+- [ ] From CNT-12: once the new system's sector names are corrected too (ADR-048), `npm run contract:check` shows the same names on both and no sector the program does not know
+
+#### Log
+- 2026-12-11 [created] From PM-03's last criterion, moved here with the release 1.1.0 decision (ADR-085); blocked until the new site is deployed
