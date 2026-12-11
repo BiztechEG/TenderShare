@@ -1,0 +1,10 @@
+Batch 103: FIX-20, an Instagram media_publish refused by Meta is never sent again (ADR-087, superseding ADR-086).
+Read the diff of main...FIX-20-instagram-refusal-never-retried (commit 1c9ebda), saved in tools/review/logs/batch-103.diff.
+Files: src/engine/publish/instagram.ts (afterRefusal, LOOK_WAITS_MS, lookWaits option), test/instagram.test.ts
+(the FIX-19/FIX-20 describe block, the media_publish refusal test, RV32-02), docs/adr/087-*.md, docs/adr/086-*.md,
+docs/adr/README.md, docs/architecture/overview.md, docs/board/cards/03-fix.md (card FIX-20).
+Context: Meta answered "Application request limit reached (subcode 2207051)" and still published, three times per post;
+the container's status did not read PUBLISHED right after the refusal. Look for: any path where a refused media_publish
+can still be retried (NothingPublished reaching publisher.ts), a wrong post taken as the published one, the waits
+blocking the program's stop or other targets, the token leaking into a message, tests that do not prove the rule.
+Skip style. Run no builds or tests.

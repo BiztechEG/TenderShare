@@ -76,8 +76,8 @@ function meta(over: Partial<Record<Step, Answer | Answer[]>> = {}) {
   return { sent, fetch: fake, steps: () => sent.map((s) => s.step) };
 }
 
-const publisher = (answers: typeof fetch, statusWaits: readonly number[] = [0]) =>
-  createInstagramPublisher({ accountId: ACCOUNT, pageId: PAGE, token: TOKEN, version: 'v26.0', fetch: answers, statusWaits });
+const publisher = (answers: typeof fetch, statusWaits: readonly number[] = [0], lookWaits: readonly number[] = [0]) =>
+  createInstagramPublisher({ accountId: ACCOUNT, pageId: PAGE, token: TOKEN, version: 'v26.0', fetch: answers, statusWaits, lookWaits });
 
 function claimed(over: Parameters<typeof ready>[0] = {}): Claimed {
   const posts = createPosts(postsDb(), { kinds: TEST_KINDS, now: () => new Date('2026-11-27T08:00') });
@@ -183,13 +183,8 @@ describe('PUB-03 the Instagram publisher', () => {
     }
   });
 
-  it("media_publish: Meta's refusal of a container not published is NothingPublished; a 5xx, a timeout, a body cut off or a success without an ID may have gone out", async () => {
-    const refused = meta({ publish: LIMIT, status: [OK.status, OK.status] });
-    const err = await failure(publisher(refused.fetch).publish(claimed()));
-    expect(err).toBeInstanceOf(NothingPublished);
-    expect(err.message).toBe('إنستجرام رفض: (#4) Application request limit reached');
-
-    for (const answer of [{ status: 500, body: { error: { message: 'An unknown error occurred', code: 1 } } }, { status: 502, body: 'Bad Gateway' }, timeout(), 'cut' as const, { status: 200, body: { success: true } }]) {
+  it("media_publish: Meta's refusal (FIX-20), a 5xx, a timeout, a body cut off or a success without an ID may all have gone out", async () => {
+    for (const answer of [LIMIT, { status: 500, body: { error: { message: 'An unknown error occurred', code: 1 } } }, { status: 502, body: 'Bad Gateway' }, timeout(), 'cut' as const, { status: 200, body: { success: true } }]) {
       const { fetch } = meta({ publish: answer });
       const lost = await failure(publisher(fetch).publish(claimed()));
       expect(lost, JSON.stringify(answer)).not.toBeInstanceOf(NothingPublished);
@@ -205,10 +200,8 @@ describe('PUB-03 the Instagram publisher', () => {
   });
 });
 
-describe('FIX-19 a media_publish refused but published all the same', () => {
-  /** What Meta answered post 49 on 2026-12-11, three times, each time publishing it */
-  const published = { status: 200, body: { status_code: 'PUBLISHED' } };
-  /** The account's latest posts: the one just made, with its caption, first */
+describe('FIX-19 FIX-20 a media_publish refused but published all the same', () => {
+  /** The account's latest posts: the one just made, with its caption, and another */
   function latest(caption: string, at = new Date()) {
     const stamp = at.toISOString().replace(/\.\d{3}Z$/, '+0000');
     return {
@@ -221,31 +214,77 @@ describe('FIX-19 a media_publish refused but published all the same', () => {
       },
     };
   }
+  const NONE = { status: 200, body: { data: [] } };
+  /** What Meta answered posts 49, 50 and 52 on 2026-12-11, each time publishing them */
+  const BLOCKED = { status: 400, body: { error: { message: 'Application request limit reached', code: 4, error_subcode: 2207051 } } };
 
-  it('FIX-19 a container that shows PUBLISHED is a published post, with the link of the only post with its caption since the attempt', async () => {
+  it('FIX-19 a refused post found on the account is published, with the link of the only post with its caption since the attempt', async () => {
     const post = claimed();
     const caption = post.post.captions.instagram!;
-    const { fetch, steps } = meta({ publish: LIMIT, status: [OK.status, published], latest: latest(caption) });
+    const { fetch, steps } = meta({ publish: LIMIT, latest: latest(caption) });
     expect(await publisher(fetch).publish(post)).toBe('https://www.instagram.com/p/SAME/');
     expect(steps().filter((s) => s === 'publish')).toHaveLength(1);
   });
 
-  it('FIX-19 a story whose container shows PUBLISHED is published, with the link of its newest story since the attempt', async () => {
+  it('FIX-20 the post shows on the account only at a later look: published with its link, media_publish sent once', async () => {
+    const post = claimed();
+    const caption = post.post.captions.instagram!;
+    const { fetch, steps } = meta({ publish: BLOCKED, latest: [NONE, NONE, latest(caption)] });
+    expect(await publisher(fetch, [0], [0, 0, 0, 0]).publish(post)).toBe('https://www.instagram.com/p/SAME/');
+    expect(steps().filter((s) => s === 'latest')).toHaveLength(3);
+    expect(steps().filter((s) => s === 'publish')).toHaveLength(1);
+  });
+
+  it('FIX-20 the container is not read after the refusal: on 2026-12-11 it was not PUBLISHED yet while the post was out', async () => {
+    const post = claimed();
+    const { fetch, steps } = meta({ publish: BLOCKED, latest: latest(post.post.captions.instagram!) });
+    await publisher(fetch).publish(post);
+    expect(steps().slice(steps().indexOf('publish'))).toEqual(['publish', 'latest']);
+  });
+
+  it('FIX-19 a refused story found on the account is published, with the link of its only story since the attempt', async () => {
     const post = claimed({ storyImage: imageFile('501-story.png') });
     const story: Claimed = { ...post, target: { ...post.target, format: 'story' } };
-    const { fetch, sent } = meta({ publish: LIMIT, status: [OK.status, published], latest: { status: 200, body: { data: [{ id: '18000001', permalink: 'https://www.instagram.com/stories/tender.egypt/18000001', timestamp: new Date().toISOString().replace(/\.\d{3}Z$/, '+0000') }] } } });
-    expect(await publisher(fetch).publish(story)).toBe('https://www.instagram.com/stories/tender.egypt/18000001');
+    const found = { status: 200, body: { data: [{ id: '18000001', permalink: 'https://www.instagram.com/stories/tender.egypt/18000001', timestamp: new Date().toISOString().replace(/\.\d{3}Z$/, '+0000') }] } };
+    const { fetch, sent } = meta({ publish: LIMIT, latest: [NONE, found] });
+    expect(await publisher(fetch, [0], [0, 0]).publish(story)).toBe('https://www.instagram.com/stories/tender.egypt/18000001');
     expect(sent.some((s) => s.url.includes(`/${ACCOUNT}/stories?`))).toBe(true);
   });
 
-  it('FIX-19 published, but no post with its caption since the attempt (only older ones): unknown, never NothingPublished', async () => {
+  it('RV103-02 a story this publisher made public itself, for another post at the same time, is not taken for the refused one', async () => {
+    const stamp = new Date().toISOString().replace(/\.\d{3}Z$/, '+0000');
+    const asStory = (c: Claimed): Claimed => ({ ...c, target: { ...c.target, format: 'story' } });
+    const first = asStory(claimed({ storyImage: imageFile('501-story.png') }));
+    const second = asStory(claimed({ storyImage: imageFile('502-story.png') }));
+    const theirs = { id: '18000001', permalink: 'https://www.instagram.com/stories/tender.egypt/18000001', timestamp: stamp };
+    const its = { id: '18000002', permalink: 'https://www.instagram.com/stories/tender.egypt/18000002', timestamp: stamp };
+
+    const alone = meta({ publish: [{ status: 200, body: { id: '18000001' } }, LIMIT], latest: { status: 200, body: { data: [theirs] } } });
+    const once = publisher(alone.fetch);
+    await once.publish(first);
+    const err = await failure(once.publish(second));
+    expect(err).not.toBeInstanceOf(NothingPublished);
+    expect(err.message).toContain('مالقيتش البوست');
+
+    const both = meta({ publish: [{ status: 200, body: { id: '18000001' } }, LIMIT], latest: { status: 200, body: { data: [its, theirs] } } });
+    const twice = publisher(both.fetch);
+    await twice.publish(first);
+    expect(await twice.publish(second)).toBe('https://www.instagram.com/stories/tender.egypt/18000002');
+  });
+
+  it('FIX-20 not found at any look (only older posts, none, or the lookup refused): unknown with the container named, never NothingPublished, never sent again', async () => {
     const post = claimed();
     const caption = post.post.captions.instagram!;
-    for (const answer of [latest(caption, new Date(Date.now() - 3_600_000)), { status: 200, body: { data: [] } }, { status: 400, body: { error: { message: 'nope', code: 10 } } }]) {
-      const { fetch } = meta({ publish: LIMIT, status: [OK.status, published], latest: answer });
-      const err = await failure(publisher(fetch).publish(post));
-      expect(err, JSON.stringify(answer)).not.toBeInstanceOf(NothingPublished);
-      expect(err.message).toContain('اتنشر');
+    for (const answer of [latest(caption, new Date(Date.now() - 3_600_000)), NONE, { status: 400, body: { error: { message: 'nope', code: 10 } } }, timeout()]) {
+      const { fetch, steps } = meta({ publish: BLOCKED, latest: answer });
+      const err = await failure(publisher(fetch, [0], [0, 0, 0]).publish(post));
+      expect(err, String(answer)).not.toBeInstanceOf(NothingPublished);
+      expect(err.message).toContain('Application request limit reached (subcode 2207051)');
+      expect(err.message).toContain('يمكن يكون اتنشر');
+      expect(err.message).toContain('17890001');
+      expect(err.message).not.toContain(TOKEN);
+      expect(steps().filter((s) => s === 'latest')).toHaveLength(3);
+      expect(steps().filter((s) => s === 'publish')).toHaveLength(1);
     }
   });
 
@@ -254,7 +293,7 @@ describe('FIX-19 a media_publish refused but published all the same', () => {
     const caption = post.post.captions.instagram!;
     const stamp = new Date().toISOString().replace(/\.\d{3}Z$/, '+0000');
     const twice = { status: 200, body: { data: [1, 2].map((n) => ({ id: `1799999${n}`, permalink: `https://www.instagram.com/p/SAME${n}/`, caption, timestamp: stamp })) } };
-    const feed = meta({ publish: LIMIT, status: [OK.status, published], latest: twice });
+    const feed = meta({ publish: LIMIT, latest: twice });
     const err = await failure(publisher(feed.fetch).publish(post));
     expect(err).not.toBeInstanceOf(NothingPublished);
     expect(err.message).toContain('أكتر من بوست');
@@ -262,17 +301,8 @@ describe('FIX-19 a media_publish refused but published all the same', () => {
     const storyPost = claimed({ storyImage: imageFile('501-story.png') });
     const story: Claimed = { ...storyPost, target: { ...storyPost.target, format: 'story' } };
     const two = { status: 200, body: { data: [1, 2].map((n) => ({ id: `1800000${n}`, permalink: `https://www.instagram.com/stories/tender.egypt/1800000${n}`, timestamp: stamp })) } };
-    const stories = meta({ publish: LIMIT, status: [OK.status, published], latest: two });
+    const stories = meta({ publish: LIMIT, latest: two });
     expect(await failure(publisher(stories.fetch).publish(story))).not.toBeInstanceOf(NothingPublished);
-  });
-
-  it('FIX-19 a container that cannot be read after the refusal may have gone out: unknown, never NothingPublished', async () => {
-    for (const answer of [timeout(), { status: 500, body: 'oops' }, { status: 400, body: { error: { message: 'nope', code: 100 } } }, { status: 200, body: {} }]) {
-      const { fetch } = meta({ publish: LIMIT, status: [OK.status, answer] });
-      const err = await failure(publisher(fetch).publish(claimed()));
-      expect(err, JSON.stringify(answer)).not.toBeInstanceOf(NothingPublished);
-      expect(err.message).not.toContain(TOKEN);
-    }
   });
 
   it('FIX-19 in the minute publishing: published once, saved published with its link, no retry and no alert', async () => {
@@ -281,7 +311,7 @@ describe('FIX-19 a media_publish refused but published all the same', () => {
     const id = posts.create(ready({ image: imageFile(), targets: [{ platform: 'instagram', at: '2026-11-27T10:00' }] }));
     posts.approve(id, 1, 'board', 'admin');
     clock = new Date('2026-11-27T10:00');
-    const { fetch, steps } = meta({ publish: LIMIT, status: [OK.status, published], latest: latest(posts.get(id)!.captions.instagram!) });
+    const { fetch, steps } = meta({ publish: LIMIT, latest: latest(posts.get(id)!.captions.instagram!) });
     const alerts: string[] = [];
     const publishing = createPublishing({ posts, publishers: { instagram: publisher(fetch) }, log: { info: () => {}, error: () => {} }, alert: (t) => alerts.push(t), retryWaits: [0, 0] });
     await publishing.run();
@@ -289,6 +319,22 @@ describe('FIX-19 a media_publish refused but published all the same', () => {
     expect(steps().filter((s) => s === 'publish')).toHaveLength(1);
     expect(posts.get(id)!.targets[0]).toMatchObject({ state: 'published', externalId: 'https://www.instagram.com/p/SAME/' });
     expect(alerts).toEqual([]);
+  });
+
+  it('FIX-20 in the minute publishing: a refused post not found is unknown at once, sent once, the admin told once', async () => {
+    let clock = new Date('2026-11-27T08:00');
+    const posts = createPosts(postsDb(), { kinds: TEST_KINDS, now: () => clock });
+    const id = posts.create(ready({ image: imageFile(), targets: [{ platform: 'instagram', at: '2026-11-27T10:00' }] }));
+    posts.approve(id, 1, 'board', 'admin');
+    clock = new Date('2026-11-27T10:00');
+    const { fetch, steps } = meta({ publish: BLOCKED });
+    const alerts: string[] = [];
+    const publishing = createPublishing({ posts, publishers: { instagram: publisher(fetch) }, log: { info: () => {}, error: () => {} }, alert: (t) => alerts.push(t), retryWaits: [0, 0] });
+    await publishing.run();
+    await publishing.run();
+    expect(steps().filter((s) => s === 'publish')).toHaveLength(1);
+    expect(posts.get(id)!.targets[0]!.state).toBe('unknown');
+    expect(alerts).toHaveLength(1);
   });
 
   it("FIX-19 Meta's error_subcode is in the refusal's message", async () => {
@@ -411,7 +457,7 @@ describe('PUB-03 review batch 32', () => {
   it("RV32-02 a token written with JSON escapes in Meta's error is hidden too", async () => {
     // The same token with its first letter written as E, as JSON may: the raw text never holds the token.
     const escaped = `{"error":{"message":"Invalid token \\u0045${TOKEN.slice(1)}","code":100}}`;
-    const { fetch: answers } = meta({ publish: { status: 400, body: escaped } });
+    const { fetch: answers } = meta({ container: { status: 400, body: escaped } });
     const err = await failure(publisher(answers).publish(claimed()));
     expect(err).toBeInstanceOf(NothingPublished);
     expect(err.message).toBe('إنستجرام رفض: Invalid token <token>');
