@@ -2,7 +2,7 @@ import { type Api, GrammyError, InlineKeyboard } from 'grammy';
 import type { Db } from '../db/database.ts';
 import type { Logger } from '../logger.ts';
 import { PLATFORM_NAMES, type Platform } from '../platforms.ts';
-import { localTime, type Post, type Posts, type Who } from '../posts/posts.ts';
+import { localTime, type Post, PostRefused, type Posts, type Who } from '../posts/posts.ts';
 import { createGraph, form, type Graph, type GraphOptions } from '../publish/graph.ts';
 import type { AdminText, Press } from '../telegram/bot.ts';
 import { askMeta, NotReached, Refused, telegramFailure, telegramGone, telegramMessage } from './calls.ts';
@@ -570,27 +570,34 @@ export function createReplyFlow<T extends DraftRow>(options: FlowOptions, source
     }
   }
 
+  /**
+   * Deletes a sent reply on its platform and records who asked (the bot's admin, or the board: ENG-06, ADR-084); the
+   * answer for the admin. Nothing is recorded when the platform could not delete it.
+   */
+  async function deleteSent(r: ReplyRow, who: Who | 'board'): Promise<{ ok: boolean; text: string }> {
+    const name = PLATFORM_NAMES[r.platform];
+    const client = clients[r.platform];
+    if (!client?.remove || r.sent_id === null) return { ok: false, text: `ماقدرتش أمسح الرد ده من هنا: امسحه من ${name} نفسها` };
+    const from = who === 'board' ? 'the board' : 'the bot';
+    try {
+      await client.remove(r.sent_id);
+    } catch (err) {
+      log.warn(`${logName}: reply ${r.id}${words.on(r)} could not be deleted from ${from}: ${reason(err)}`);
+      return { ok: false, text: `ماقدرتش أمسح الرد على ${words.the(r)}: ${reason(err)}. جرّب تاني أو امسحه من ${name} نفسها` };
+    }
+    markDeleted.run(stamp(), JSON.stringify(who), r.id);
+    log.info(`${logName}: reply ${r.id}${words.on(r)} deleted from ${from}`);
+    return { ok: true, text: `اتمسح الرد على ${words.the(r)}` };
+  }
+
   /** Deletes a sent reply on its platform, then tells the chat it was pressed in; works with the kill switch on */
   async function remove(id: number, chat: string, messageId: number, who: Who): Promise<void> {
     const r = one.get(id) as ReplyRow | undefined;
     // Deleted from another chat meanwhile: its buttons come off.
     if (!r || r.state !== 'sent') return sync();
-    const name = PLATFORM_NAMES[r.platform];
-    const client = clients[r.platform];
-    if (!client?.remove || r.sent_id === null) {
-      await say(chat, messageId, `ماقدرتش أمسح الرد ده من هنا: امسحه من ${name} نفسها`);
-      return setButtons(chat, messageId, id, keyboard('sent', id));
-    }
-    try {
-      await client.remove(r.sent_id);
-    } catch (err) {
-      log.warn(`${logName}: reply ${id}${words.on(r)} could not be deleted: ${reason(err)}`);
-      await say(chat, messageId, `ماقدرتش أمسح الرد على ${words.the(r)}: ${reason(err)}. جرّب تاني أو امسحه من ${name} نفسها`);
-      return setButtons(chat, messageId, id, keyboard('sent', id));
-    }
-    markDeleted.run(stamp(), JSON.stringify(who), id);
-    log.info(`${logName}: reply ${id}${words.on(r)} deleted from the bot`);
-    await say(chat, messageId, `اتمسح الرد على ${words.the(r)}`);
+    const done = await deleteSent(r, who);
+    await say(chat, messageId, done.text);
+    if (!done.ok) return setButtons(chat, messageId, id, keyboard('sent', id));
     await sync();
   }
 
@@ -671,6 +678,34 @@ export function createReplyFlow<T extends DraftRow>(options: FlowOptions, source
       await t.reply(answer);
       if (go) void queue(round);
       return true;
+    },
+    /**
+     * Deletes a sent reply as the admin asked from the board (ENG-06, ADR-084), in turn with the rounds, so it may wait
+     * for one going on; the bot's delete button comes off its messages. The answer for the admin; a refusal or a failure
+     * is a PostRefused. Works with the kill switch on: it publishes nothing.
+     */
+    deleteReply(id: number): Promise<string> {
+      return new Promise<string>((resolve, reject) => {
+        if (stopped) {
+          reject(new PostRefused('البرنامج بيقفل دلوقتي: جرّب تاني بعد ما يشتغل'));
+          return;
+        }
+        void queue(async () => {
+          try {
+            const r = one.get(id) as ReplyRow | undefined;
+            if (!r) throw new PostRefused(GONE);
+            if (r.state === 'deleted') throw new PostRefused('الرد ده اتمسح قبل كده');
+            if (r.state !== 'sent') throw new PostRefused('الرد ده ماتنشرش، فمفيش حاجة تتمسح');
+            const done = await deleteSent(r, 'board');
+            if (!done.ok) throw new PostRefused(done.text);
+            resolve(done.text);
+          } catch (err) {
+            reject(err);
+            return;
+          }
+          await sync();
+        });
+      });
     },
     /** No new round, nor any call to the platforms or the AI; the round going on ends after the call it is in */
     stop(): Promise<void> {

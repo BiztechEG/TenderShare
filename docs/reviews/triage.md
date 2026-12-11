@@ -105,6 +105,7 @@
 | 97 | ENG-05 (PR #91, commit `33d9c11`), the diff given in a file | Codex (`gpt-6-luna`, `~/.codex`) | triaged: 2 accepted and fixed |
 | 98 | APR-15 (PR #92, commit `91c2ea1`), the diff given in a file | Codex (`gpt-6-luna`, `~/.codex`) | triaged: 1 accepted and fixed |
 | 99 | ENG-04 (PR #93, commit `1fa3481`), the diff given in a file | Codex (`gpt-6-luna`, `~/.codex`) | triaged: 2 accepted and fixed (1 code, 1 docs) |
+| 100 | ENG-06 (PR #94, commit `ac04af1`), the diff given in a file | Codex (`gpt-6-luna`, `~/.codex`) | triaged: 1 accepted and fixed |
 
 <!-- One section per batch:
 
@@ -1085,3 +1086,8 @@ Batch 92 reviewed nothing: Git refused the repository (`dubious ownership`), so 
 |---|---|---|
 | RV99-01 | accepted and fixed | True: with no link to the member's profile on the post page, `memberPath` gave null and the read went on, so the admin's own comments from their account could be kept and answered. The read now stops with `NotSetUp` and the page's screenshot (told once, ADR-078), keeping nothing. ADR-083 says so. Test: `test/linkedin-comments.test.ts` "ENG-04 RV99-01 a page with no link to the admin member keeps nothing" |
 | RV99-02 | accepted and fixed (docs) | True that the criterion's words cover a page that did not open, while a post page that does not load is `NotReached`: logged once, read again at the next check, no screenshot and no alert. That is meant: the comments are read every few minutes, and a network blip alerting each time is noise; Facebook's and Instagram's reads not reached are the same (ENG-01). A changed page (comments counted but none found, no post shown, another language, no member link) is the one told once with its screenshot. ADR-083 and the card's criterion now say it. No code change |
+## Batch 100: ENG-06, Comments and replies on the board
+
+| Finding | Verdict | Notes |
+|---|---|---|
+| RV100-01 | accepted and fixed | True: two presses of "ظهّره تاني" at once (two tabs, or a press while the first waits on Meta) both read `shown_at` as null before either recorded it, so Meta was asked twice and both said shown. Harmless on the platform (showing a shown comment again changes nothing) but against the rule that each action is done once. `show` now keeps the comments being shown in memory: a second press while one runs is refused with "التعليق ده بيتظهر دلوقتي: استنى نتيجته" and calls nothing; the mark is taken off after a failure too, so a retry works. One program runs at a time (ENV-05's single port), so memory is enough. Deleting a reply needs no such lock: it runs in the replies' queue, one at a time, and reads the reply's state there. Test: `test/hides.test.ts` "ENG-06: two presses at once show it once" |

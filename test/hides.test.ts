@@ -154,7 +154,7 @@ describe('ENG-03 hiding negative comments and spam', () => {
         '',
         `التعليق:\n${RUDE}`,
         '',
-        'لو عايز ترجّعه، تقدر تظهره تاني من فيسبوك.',
+        'لو عايز ترجّعه، ظهّره تاني من صفحة التعليقات على البورد أو من فيسبوك.',
       ].join('\n'),
     ]);
     expect(s.logs).toContain(`info Hides: comment ${c.id} on post ${s.postId} (facebook) hidden: negative`);
@@ -413,5 +413,87 @@ describe('ENG-03 what holds the hides', () => {
     await s.hides.check();
     expect(stateOf(s, tg.id)).toBe('hidden');
     expect(s.meta.calls).toEqual([]);
+  });
+});
+
+const shownOf = (w: World, id: number) => w.db.prepare('SELECT state, shown_at, shown_by FROM comment_hides WHERE comment_id = ?').get(id);
+
+describe('ENG-06 showing a hidden comment again from the board (ADR-084)', () => {
+  it('ENG-06: a comment hidden on Facebook is shown with is_hidden=false, recorded with who asked, and never hidden again', async () => {
+    const s = setup();
+    const c = s.comment();
+    await s.hides.check();
+    s.meta.calls.length = 0;
+    expect(await s.hides.show(c.id, '"board"')).toBe('التعليق ظهر تاني على فيسبوك، ومش هيستخبى تاني لوحده');
+    expect(s.meta.calls).toEqual([{ method: 'POST', path: c.commentId, body: { is_hidden: 'false', access_token: 'page-token-test' } }]);
+    expect(shownOf(s, c.id)).toEqual({ state: 'hidden', shown_at: NOW.toISOString(), shown_by: '"board"' });
+    expect(s.logs).toContain(`info Hides: comment ${c.id} on post ${s.postId} (facebook) shown again from the board`);
+    await s.hides.check();
+    expect(s.meta.calls).toHaveLength(1);
+    await expect(s.hides.show(c.id, '"board"')).rejects.toThrow('التعليق ده اتظهر تاني قبل كده');
+  });
+
+  it('ENG-06: a comment hidden on Instagram is shown with hide=false, even with the kill switch on', async () => {
+    const s = setup();
+    const c = s.comment({ platform: 'instagram', sort: 'spam', text: SPAM });
+    await s.hides.check();
+    s.posts.setKillSwitch(true);
+    await s.hides.show(c.id, '"board"');
+    expect(s.meta.calls.at(-1)).toEqual({ method: 'POST', path: c.commentId, body: { hide: 'false', access_token: 'page-token-test' } });
+    expect(shownOf(s, c.id)).toMatchObject({ shown_by: '"board"' });
+  });
+
+  it('ENG-06: a comment Telegram deleted, one not hidden, or one with no Meta settings cannot be shown; nothing is called or recorded', async () => {
+    const s = setup({ without: ['instagram'] });
+    const tg = s.comment({ platform: 'telegram' });
+    const failed = s.comment();
+    const fine = s.comment({ sort: 'question' });
+    const ig = s.comment({ platform: 'instagram' });
+    s.meta.answer(failed.commentId, { error: { message: '(#200) Requires pages_manage_engagement permission', code: 200 } }, 403);
+    await s.hides.check();
+    s.db.prepare("INSERT INTO comment_hides (comment_id, state, made_at) VALUES (?, 'hidden', ?)").run(ig.id, NOW.toISOString());
+    const before = s.meta.calls.length;
+    await expect(s.hides.show(tg.id, '"board"')).rejects.toThrow('التعليق ده اتمسح من تليجرام (مفيهاش إخفاء)، فمايرجعش: نصه محفوظ هنا بس');
+    await expect(s.hides.show(failed.id, '"board"')).rejects.toThrow('التعليق ده مش مستخبي');
+    await expect(s.hides.show(fine.id, '"board"')).rejects.toThrow('التعليق ده مش مستخبي');
+    await expect(s.hides.show(ig.id, '"board"')).rejects.toThrow('إعدادات إنستجرام مش موجودة، فمش هقدر أظهره من هنا: ظهّره من إنستجرام نفسها');
+    expect(s.meta.calls).toHaveLength(before);
+    expect(s.tg.calls.filter((c) => c.method === 'deleteMessage')).toHaveLength(1);
+    expect(s.db.prepare('SELECT COUNT(*) AS n FROM comment_hides WHERE shown_at IS NOT NULL').get()).toEqual({ n: 0 });
+  });
+
+  it("ENG-06: Meta's refusal or no answer is said with its reason, and nothing is recorded, so it can be tried again", async () => {
+    const s = setup();
+    const c = s.comment();
+    await s.hides.check();
+    s.meta.answer(c.commentId, { error: { message: '(#10) Permission denied', code: 10 } }, 403);
+    await expect(s.hides.show(c.id, '"board"')).rejects.toThrow('التعليق ماظهرش: فيسبوك رفضت (فيسبوك رفض: (#10) Permission denied). جرّب تاني أو ظهّره من فيسبوك نفسها');
+    s.meta.fail(c.commentId, Object.assign(new TypeError('fetch failed'), { cause: { code: 'ENOTFOUND' } }));
+    await expect(s.hides.show(c.id, '"board"')).rejects.toThrow(/^التعليق ماظهرش: مقدرتش أوصل لـ فيسبوك/);
+    expect(shownOf(s, c.id)).toEqual({ state: 'hidden', shown_at: null, shown_by: null });
+    s.meta.clear();
+    await s.hides.show(c.id, '"board"');
+    expect(shownOf(s, c.id)).toMatchObject({ shown_by: '"board"' });
+  });
+
+  it('ENG-06: two presses at once show it once; the second is told to wait (RV100-01)', async () => {
+    const s = setup();
+    const c = s.comment();
+    await s.hides.check();
+    s.meta.calls.length = 0;
+    const [first, second] = await Promise.allSettled([s.hides.show(c.id, '"board"'), s.hides.show(c.id, '"board"')]);
+    expect(first).toEqual({ status: 'fulfilled', value: 'التعليق ظهر تاني على فيسبوك، ومش هيستخبى تاني لوحده' });
+    expect(second.status).toBe('rejected');
+    expect((second as PromiseRejectedResult).reason.message).toBe('التعليق ده بيتظهر دلوقتي: استنى نتيجته');
+    expect(s.meta.calls).toHaveLength(1);
+  });
+
+  it('ENG-06: after the stop nothing is shown', async () => {
+    const s = setup();
+    const c = s.comment();
+    await s.hides.check();
+    s.hides.stop();
+    await expect(s.hides.show(c.id, '"board"')).rejects.toThrow('البرنامج بيقفل دلوقتي: جرّب تاني بعد ما يشتغل');
+    expect(s.meta.calls).toHaveLength(1);
   });
 });
