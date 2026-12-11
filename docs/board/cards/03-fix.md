@@ -396,7 +396,7 @@ Split from PM-03 (ADR-085): the check waits on the new site's deploy, so the rel
 - 2026-12-11 [created] From PM-03's last criterion, moved here with the release 1.1.0 decision (ADR-085); blocked until the new site is deployed
 
 ## FIX-19 · An Instagram post refused at media_publish but published anyway is not sent again
-> status: review | priority: P1 | layer: core | size: S | phase: 6 | depends: PUB-03
+> status: done | priority: P1 | layer: core | size: S | phase: 6 | depends: PUB-03
 
 On 2026-12-11 post 49's Instagram feed target (205, at 14:30) failed three times with "إنستجرام رفض: Application
 request limit reached", and the account shows the post three times (14:30:13, 14:31:30, 14:36:52): each `media_publish`
@@ -415,3 +415,6 @@ comments reads and the post's story went out in the same minutes, so the refusal
 - 2026-12-11 [start] Branch `FIX-19-instagram-published-twice` in the worktree `../TenderShare-FIX-19`
 - 2026-12-11 [issue] Deleting the two extra copies (18103588175102666, 18136414954759597) through the Graph API was refused: "(#10) Insufficient permissions to access this data"; the page token lacks `instagram_manage_contents` (ADR-082), so they are deleted by hand from the Instagram app
 - 2026-12-11 [done] `instagram.ts`: after a refused `media_publish` (`afterRefusal`) the container's `status_code` is read: `FINISHED`/`ERROR`/`EXPIRED` keep the refusal (NothingPublished, retried as before); `PUBLISHED` returns the permalink of the account's newest post with the same caption (a story: newest story) timestamped from a minute before the attempt; no answer, another status, or no such post is a plain error (`unknown`, no retry, the admin told to look at the account). `graph.ts`: `refused` adds ` (subcode N)` when Meta gives `error_subcode`. ADR-086; `docs/architecture/overview.md`. Tests: six new FIX-19 tests in `test/instagram.test.ts` (failing first, then passing), the old media_publish refusal test now with a `FINISHED` container. Test: `npx vitest run test/instagram.test.ts`, `node tools/checks/run-checks.mjs` (all passed, `npm test` 105 s)
+- 2026-12-11 [note] Review batch 102 (Codex): one finding, RV102-01, accepted and fixed
+- 2026-12-11 [fix] RV102-01: after `PUBLISHED`, the link is taken only when exactly one post with the caption (a story: one story) is found since the attempt; two or more leave the target `unknown`
+- 2026-12-11 [approved] The supervisor asked for this fix after post 49's three copies, under the standing request to merge each card after its review

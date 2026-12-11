@@ -1,0 +1,9 @@
+Review FIX-19 (card in docs/board/cards/03-fix.md, decision docs/adr/086-instagram-refused-publish-checks-the-container.md).
+Read the diff: git diff main...FIX-19-instagram-published-twice (commit a9188f6).
+Files: src/engine/publish/instagram.ts (afterRefusal after a refused media_publish), src/engine/publish/graph.ts
+(error_subcode in refused), test/instagram.test.ts (FIX-19 tests), docs/architecture/overview.md.
+Context: Meta refused media_publish with "(#4) Application request limit reached" yet published, three times; the
+publisher retried each refusal (ADR-016) and made copies. Check that no path can send media_publish again for a
+container that may be published, that a real refusal still retries, that the token never shows in a message, and
+that the post-lookup cannot pick another post's link.
+Skip: everything outside these files. Run no builds or tests.

@@ -17,8 +17,8 @@ link. The supervisor asked for the fix on 2026-12-11.
 
 - After a refused `media_publish`, the publisher reads the container's `status_code`:
   - `FINISHED`, `ERROR` or `EXPIRED`: the refusal stands (NothingPublished, tried again as before).
-  - `PUBLISHED`: the target is published, with the link of the account's newest post with the same caption (a story:
-    its newest story) since a minute before the attempt.
+  - `PUBLISHED`: the target is published, with the link of the account's only post with the same caption (a story:
+    its only story) since a minute before the attempt; two or more such leave it `unknown` (RV102-01).
   - Anything else (no answer, another status), or published with no such post found: a plain error, so the target is
     `unknown`, never sent again, and the admin is told to look at the account.
 - Meta's `error_subcode`, when given, is added to every Graph refusal's message.

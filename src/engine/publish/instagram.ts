@@ -83,8 +83,8 @@ export function createInstagramPublisher({ accountId, pageId, statusWaits = STAT
 /**
  * After Meta refused media_publish. On 2026-12-11 Meta answered "(#4) Application request limit reached" three times
  * and published the post each time, so each retry made a copy (FIX-19). The container's status tells: not published,
- * the refusal stands and the post may go again; published, the link is that of the account's newest post with its
- * caption (a story: its newest story) since the attempt. Anything else may have gone out: a plain error, never sent again.
+ * the refusal stands and the post may go again; published, the link is that of the account's only post with its
+ * caption (a story: its only story) since the attempt. Anything else may have gone out: a plain error, never sent again.
  */
 async function afterRefusal(
   graph: Graph,
@@ -110,9 +110,11 @@ async function afterRefusal(
   } catch {
     // Not found below.
   }
-  const found = latest.find((m) => typeof m.timestamp === 'string' && Date.parse(m.timestamp) >= since && (story || m.caption === caption));
-  if (typeof found?.permalink === 'string' && found.permalink.startsWith('https://')) return found.permalink;
-  throw unsure('الـ container بيقول إنه اتنشر ومالقيتش البوست في آخر بوستات الحساب');
+  // The container does not name its post, so only one candidate is taken as it: two leave the link to the admin (RV102-01).
+  const found = latest.filter((m) => typeof m.timestamp === 'string' && Date.parse(m.timestamp) >= since && (story || m.caption === caption));
+  const link = found.length === 1 ? found[0]!.permalink : undefined;
+  if (typeof link === 'string' && link.startsWith('https://')) return link;
+  throw unsure(found.length > 1 ? 'الـ container بيقول إنه اتنشر ولقيت أكتر من بوست ممكن يكون هو' : 'الـ container بيقول إنه اتنشر ومالقيتش البوست في آخر بوستات الحساب');
 }
 
 /** The ID of the account's post or story with this link, among its latest 50; undefined when none has it */

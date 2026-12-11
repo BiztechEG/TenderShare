@@ -222,7 +222,7 @@ describe('FIX-19 a media_publish refused but published all the same', () => {
     };
   }
 
-  it('FIX-19 a container that shows PUBLISHED is a published post, with the link of the newest post with its caption', async () => {
+  it('FIX-19 a container that shows PUBLISHED is a published post, with the link of the only post with its caption since the attempt', async () => {
     const post = claimed();
     const caption = post.post.captions.instagram!;
     const { fetch, steps } = meta({ publish: LIMIT, status: [OK.status, published], latest: latest(caption) });
@@ -247,6 +247,23 @@ describe('FIX-19 a media_publish refused but published all the same', () => {
       expect(err, JSON.stringify(answer)).not.toBeInstanceOf(NothingPublished);
       expect(err.message).toContain('اتنشر');
     }
+  });
+
+  it('RV102-01 two posts or stories that could be it since the attempt: unknown, no link guessed', async () => {
+    const post = claimed();
+    const caption = post.post.captions.instagram!;
+    const stamp = new Date().toISOString().replace(/\.\d{3}Z$/, '+0000');
+    const twice = { status: 200, body: { data: [1, 2].map((n) => ({ id: `1799999${n}`, permalink: `https://www.instagram.com/p/SAME${n}/`, caption, timestamp: stamp })) } };
+    const feed = meta({ publish: LIMIT, status: [OK.status, published], latest: twice });
+    const err = await failure(publisher(feed.fetch).publish(post));
+    expect(err).not.toBeInstanceOf(NothingPublished);
+    expect(err.message).toContain('أكتر من بوست');
+
+    const storyPost = claimed({ storyImage: imageFile('501-story.png') });
+    const story: Claimed = { ...storyPost, target: { ...storyPost.target, format: 'story' } };
+    const two = { status: 200, body: { data: [1, 2].map((n) => ({ id: `1800000${n}`, permalink: `https://www.instagram.com/stories/tender.egypt/1800000${n}`, timestamp: stamp })) } };
+    const stories = meta({ publish: LIMIT, status: [OK.status, published], latest: two });
+    expect(await failure(publisher(stories.fetch).publish(story))).not.toBeInstanceOf(NothingPublished);
   });
 
   it('FIX-19 a container that cannot be read after the refusal may have gone out: unknown, never NothingPublished', async () => {
