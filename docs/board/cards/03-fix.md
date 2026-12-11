@@ -415,12 +415,15 @@ comments reads and the post's story went out in the same minutes, so the refusal
 - 2026-12-11 [start] Branch `FIX-19-instagram-published-twice` in the worktree `../TenderShare-FIX-19`
 - 2026-12-11 [issue] Deleting the two extra copies (18103588175102666, 18136414954759597) through the Graph API was refused: "(#10) Insufficient permissions to access this data"; the page token lacks `instagram_manage_contents` (ADR-082), so they are deleted by hand from the Instagram app
 - 2026-12-11 [done] `instagram.ts`: after a refused `media_publish` (`afterRefusal`) the container's `status_code` is read: `FINISHED`/`ERROR`/`EXPIRED` keep the refusal (NothingPublished, retried as before); `PUBLISHED` returns the permalink of the account's newest post with the same caption (a story: newest story) timestamped from a minute before the attempt; no answer, another status, or no such post is a plain error (`unknown`, no retry, the admin told to look at the account). `graph.ts`: `refused` adds ` (subcode N)` when Meta gives `error_subcode`. ADR-086; `docs/architecture/overview.md`. Tests: six new FIX-19 tests in `test/instagram.test.ts` (failing first, then passing), the old media_publish refusal test now with a `FINISHED` container. Test: `npx vitest run test/instagram.test.ts`, `node tools/checks/run-checks.mjs` (all passed, `npm test` 105 s)
+- 2026-12-11 [note] Review batch 103: RV103-01 rejected (a stop waits for a send going, looks included; a kill mid-look leaves the target `unknown` at start), RV103-02 accepted
+- 2026-12-11 [fix] RV103-02: the publisher keeps the media IDs it made public itself and leaves them out of a refused post's candidates, so a story of another post sent at the same time is not taken for it. ADR-087. Test: `test/instagram.test.ts` RV103-02 (34 passed)
+- 2026-12-11 [approved] The supervisor, under the standing request to work card after card and merge ("اشتغل تاسك ورا تاسك وارفع وادمج انا موافق لحد ما تحتاجني")
 - 2026-12-11 [note] Review batch 102 (Codex): one finding, RV102-01, accepted and fixed
 - 2026-12-11 [fix] RV102-01: after `PUBLISHED`, the link is taken only when exactly one post with the caption (a story: one story) is found since the attempt; two or more leave the target `unknown`
 - 2026-12-11 [approved] The supervisor asked for this fix after post 49's three copies, under the standing request to merge each card after its review
 
 ## FIX-20 · An Instagram post refused at media_publish is never sent again
-> status: review | priority: P1 | layer: core | size: S | phase: 6 | depends: FIX-19
+> status: done | priority: P1 | layer: core | size: S | phase: 6 | depends: FIX-19
 
 FIX-19 did not stop the copies. On 2026-12-11 post 50 (20:00) and the archive post 52 (21:44) were refused three times
 each with "Application request limit reached (subcode 2207051)", and each attempt published the post again: three

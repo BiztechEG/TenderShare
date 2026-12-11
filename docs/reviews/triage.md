@@ -108,6 +108,7 @@
 | 100 | ENG-06 (PR #94, commit `ac04af1`), the diff given in a file | Codex (`gpt-6-luna`, `~/.codex`) | triaged: 1 accepted and fixed |
 | 101 | PM-03 release 1.1.0 (PR #95, commit `5b2c77b`), the diff given in a file | Codex (`gpt-6-luna`, `~/.codex`) | triaged: no findings |
 | 102 | FIX-19 refused media_publish checks the container (PR #96, commit `a9188f6`), the diff given in a file | Codex (`gpt-6-luna`, `~/.codex`) | triaged: 1 accepted and fixed |
+| 103 | FIX-20 a refused Instagram media_publish is never sent again (PR #97, commit `1c9ebda`), the diff given in a file | Codex (`gpt-6-luna`, `~/.codex`) | triaged: 1 accepted and fixed, 1 rejected |
 
 <!-- One section per batch:
 
@@ -1103,3 +1104,10 @@ No findings: the reviewer checked the 1.1.0 section against the cards and ADRs, 
 | Finding | Verdict | Notes |
 |---|---|---|
 | RV102-01 | accepted and fixed | True: the container does not name the post it made, so the newest post with the same caption (a story: any story since the attempt) could be another one, and APR-15's delete would then use the wrong link. The caption holds the post's own tracking link, so two feed matches mean copies of the same post, but a story has no caption. Now only one candidate is taken as the post; two or more leave the target `unknown` with "لقيت أكتر من بوست ممكن يكون هو", and the admin finds it. ADR-086, its index row and the overview say "only". Test: `test/instagram.test.ts` "RV102-01 two posts or stories that could be it since the attempt: unknown, no link guessed" |
+
+## Batch 103: FIX-20, A refused Instagram media_publish is never sent again
+
+| Finding | Verdict | Notes |
+|---|---|---|
+| RV103-01 | rejected | True that the looks wait on plain timers that `publisher.stop()` does not cut, so a stop during them waits up to about two minutes. But a look is part of a send going, and `stop()` is meant to wait for those (its own comment): cutting it would drop a link that may come at the next look. The container's status waits already work so. The program is stopped by killing its process (`scripts/task-restart.ps1`, `Stop-Process -Force`), and a target killed mid-send is found `publishing` at start and made `unknown` (`posts.interrupted`, PUB-06), the same outcome as a look cut short. No change |
+| RV103-02 | accepted and fixed | True: a story has no caption, so a story of another post sent at the same time (sends run in parallel) could be the only story since the attempt and be taken for the refused one, giving it a wrong link and losing the alert. The publisher now keeps the media IDs it made public itself and leaves them out of the candidates. A story published by hand at the same moment is still possible but not the program's doing. ADR-087 says so. Test: `test/instagram.test.ts` "RV103-02 a story this publisher made public itself, for another post at the same time, is not taken for the refused one" |

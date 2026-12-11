@@ -20,6 +20,8 @@ minute. The supervisor asked for the fix on 2026-12-11 and switched Instagram of
 - After it, the publisher reads the account's latest posts (a story: its stories) after 5, 15, 30 and 60 seconds.
   The account's only post with the same caption (a story: its only story) since a minute before the attempt is the
   post: the target is published with its link. Two or more such leave it to the admin (RV102-01).
+  A post or story this publisher made public itself is never one of them: a story of another post sent at the same
+  time is not taken for the refused one (RV103-02).
 - Not found by the last look: a plain error, so the target is `unknown`, the admin told with the refusal and the
   container's ID, to look at the account and mark it published or give it a new time from the board.
 - The container's `status_code` is not read after the refusal.

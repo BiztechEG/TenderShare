@@ -251,6 +251,27 @@ describe('FIX-19 FIX-20 a media_publish refused but published all the same', () 
     expect(sent.some((s) => s.url.includes(`/${ACCOUNT}/stories?`))).toBe(true);
   });
 
+  it('RV103-02 a story this publisher made public itself, for another post at the same time, is not taken for the refused one', async () => {
+    const stamp = new Date().toISOString().replace(/\.\d{3}Z$/, '+0000');
+    const asStory = (c: Claimed): Claimed => ({ ...c, target: { ...c.target, format: 'story' } });
+    const first = asStory(claimed({ storyImage: imageFile('501-story.png') }));
+    const second = asStory(claimed({ storyImage: imageFile('502-story.png') }));
+    const theirs = { id: '18000001', permalink: 'https://www.instagram.com/stories/tender.egypt/18000001', timestamp: stamp };
+    const its = { id: '18000002', permalink: 'https://www.instagram.com/stories/tender.egypt/18000002', timestamp: stamp };
+
+    const alone = meta({ publish: [{ status: 200, body: { id: '18000001' } }, LIMIT], latest: { status: 200, body: { data: [theirs] } } });
+    const once = publisher(alone.fetch);
+    await once.publish(first);
+    const err = await failure(once.publish(second));
+    expect(err).not.toBeInstanceOf(NothingPublished);
+    expect(err.message).toContain('مالقيتش البوست');
+
+    const both = meta({ publish: [{ status: 200, body: { id: '18000001' } }, LIMIT], latest: { status: 200, body: { data: [its, theirs] } } });
+    const twice = publisher(both.fetch);
+    await twice.publish(first);
+    expect(await twice.publish(second)).toBe('https://www.instagram.com/stories/tender.egypt/18000002');
+  });
+
   it('FIX-20 not found at any look (only older posts, none, or the lookup refused): unknown with the container named, never NothingPublished, never sent again', async () => {
     const post = claimed();
     const caption = post.post.captions.instagram!;

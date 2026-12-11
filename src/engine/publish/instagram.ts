@@ -36,6 +36,8 @@ export interface InstagramPublisherOptions {
  */
 export function createInstagramPublisher({ accountId, pageId, statusWaits = STATUS_WAITS_MS, lookWaits = LOOK_WAITS_MS, ...options }: InstagramPublisherOptions): Publisher {
   const graph = createGraph(options, 'إنستجرام');
+  // The media this publisher made public itself: never taken for a refused one's (RV103-02).
+  const mine = new Set<string>();
 
   return {
     async publish({ post, target }, stillGo) {
@@ -68,10 +70,11 @@ export function createInstagramPublisher({ accountId, pageId, statusWaits = STAT
       if (!published.ok) {
         const refusal = graph.refused(published);
         if (!refusal) throw graph.failed(published);
-        return afterRefusal(graph, { accountId, container, story, caption, sentAt, refusal, lookWaits });
+        return afterRefusal(graph, { accountId, container, story, caption, sentAt, refusal, lookWaits, mine });
       }
       const mediaId = published.body?.id;
       if (typeof mediaId !== 'string' || !/^\d+$/.test(mediaId)) throw new Error(`إنستجرام رد بنجاح من غير رقم البوست (${published.status}): ${published.text.slice(0, 200)}`);
+      mine.add(mediaId);
       return permalink(graph, mediaId);
     },
     // The media ID from the link its publish gave, or from the account's latest posts or stories (APR-15, ADR-082).
@@ -88,26 +91,36 @@ export function createInstagramPublisher({ accountId, pageId, statusWaits = STAT
  * After Meta refused media_publish. On 2026-12-11 Meta answered "Application request limit reached (subcode 2207051)"
  * to posts 49, 50 and 52, three times each, and published the post each time; right after the refusal the container
  * did not show PUBLISHED yet (FIX-19, FIX-20). So the refusal is never sent again: the account's latest posts are read a
- * few times, and the account's only post with the caption (a story: its only story) since the attempt is the post.
+ * few times, and the account's only post with the caption (a story: its only story) since the attempt is the post;
+ * one this publisher made public itself, a story of another post sent at the same time, is left out (RV103-02).
  * Not found by the last look, the target is `unknown` (a plain error): the admin looks at the account (ADR-087).
  */
 async function afterRefusal(
   graph: Graph,
-  { accountId, container, story, caption, sentAt, refusal, lookWaits }: { accountId: string; container: string; story: boolean; caption: string; sentAt: number; refusal: NothingPublished; lookWaits: readonly number[] },
+  {
+    accountId,
+    container,
+    story,
+    caption,
+    sentAt,
+    refusal,
+    lookWaits,
+    mine,
+  }: { accountId: string; container: string; story: boolean; caption: string; sentAt: number; refusal: NothingPublished; lookWaits: readonly number[]; mine: ReadonlySet<string> },
 ): Promise<string> {
   // A minute's slack for a clock behind Meta's.
   const since = sentAt - 60_000;
   let found: { permalink?: unknown }[] = [];
   for (const wait of lookWaits) {
     if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
-    let latest: { permalink?: unknown; caption?: unknown; timestamp?: unknown }[] = [];
+    let latest: { id?: unknown; permalink?: unknown; caption?: unknown; timestamp?: unknown }[] = [];
     try {
       const answer = await graph.request(`${accountId}/${story ? 'stories' : 'media'}?fields=id,permalink,caption,timestamp&limit=10`);
       if (answer.ok) latest = (answer.body?.data as typeof latest | undefined) ?? [];
     } catch {
       // Looked at again after the next wait.
     }
-    found = latest.filter((m) => typeof m.timestamp === 'string' && Date.parse(m.timestamp) >= since && (story || m.caption === caption));
+    found = latest.filter((m) => typeof m.timestamp === 'string' && Date.parse(m.timestamp) >= since && (story || m.caption === caption) && !(typeof m.id === 'string' && mine.has(m.id)));
     // Only one candidate is taken as it: two leave the link to the admin (RV102-01).
     if (found.length > 1) break;
     const link = found[0]?.permalink;
