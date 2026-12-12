@@ -152,3 +152,21 @@ Split from PM-03 by the supervisor's choice (ADR-085): release 1.1.0 keeps the c
 
 #### Log
 - 2026-12-11 [created] From PM-03's `BACKUP_DIR` criteria, moved here by the supervisor's choice (ADR-085)
+
+## ENV-08 · Meta's Advanced Access for the message replies
+> status: in-progress | priority: P2 | layer: infra | size: S | phase: 6 | depends: ENG-05
+
+Found on 2026-12-12 with the new page token: ENG-05's replies to Messenger messages reach only people with a role on the app. Meta refused the reply to a customer with `(#551) This person isn't available at the moment (subcode 1545041)`, while the supervisor's own message got its reply. The app TenderPublisher is Live, but `pages_messaging` (and the other new permissions) say "Ready for testing", that is Standard Access. Comment reading and comment replies on the page work with it.
+
+- [x] `docs/meta-app-review.md` holds what Meta's App Review asks for `pages_messaging` and `instagram_manage_messages`: how the app uses each, the screencast's steps and what must be in place first
+- [ ] The supervisor submits the request from the app's dashboard; the card log says when
+- [ ] Meta grants Advanced Access to `pages_messaging`: a reply approved on Telegram reaches a customer with no role on the app (no `(#551)` in the log)
+- [ ] The same for `instagram_manage_messages` with an Instagram direct message
+- Assumption: Meta's review needs Business Verification of the company; if it does, the supervisor does it first
+
+#### Log
+- 2026-12-12 [created] The supervisor chose to ask Meta for App Review after the refused Messenger reply
+- 2026-12-12 [start] Branch `ENV-08-meta-app-review`
+- 2026-12-12 [progress] `docs/meta-app-review.md` written: what to set up first (one call in 30 days, Business Verification, a tester for the screencast, Instagram's message access), the texts for `pages_messaging` and `instagram_manage_messages` (they say a message's text goes to OpenAI to sort it and draft the reply), the screencast's steps with English captions; README's messages paragraph links it
+- 2026-12-12 [note] No review batch: docs only, no code
+- 2026-12-12 [approved] The documents part merged under the supervisor's standing request to merge card after card; the card stays `in-progress` until Meta answers
