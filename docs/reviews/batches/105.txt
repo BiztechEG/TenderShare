@@ -1,0 +1,8 @@
+Batch 105: ENV-08, Meta's App Review texts for the message replies (pages_messaging, instagram_manage_messages).
+Read the diff of commit b9e1cfd, saved in tools/review/logs/batch-105.diff.
+Files: docs/meta-app-review.md (new), README.md (the messages paragraph), docs/board/cards/02-env.md (card ENV-08).
+These texts are pasted into Meta's App Review form, so every claim must match the code. Check them against
+src/engine/comments/messages.ts, replies.ts, sort.ts, bot.ts and program.ts: what is read, what goes to OpenAI and
+what does not, who approves a reply and how, the 24-hour window, what is stored and where, data deletion. Look for:
+a claim the code does not keep, a data use left undisclosed, a screencast step that cannot be done as written, a
+prerequisite missing for submission. Skip style. Run no builds or tests.

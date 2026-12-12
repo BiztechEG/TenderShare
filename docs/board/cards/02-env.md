@@ -154,12 +154,12 @@ Split from PM-03 by the supervisor's choice (ADR-085): release 1.1.0 keeps the c
 - 2026-12-11 [created] From PM-03's `BACKUP_DIR` criteria, moved here by the supervisor's choice (ADR-085)
 
 ## ENV-08 · Meta's Advanced Access for the message replies
-> status: in-progress | priority: P2 | layer: infra | size: S | phase: 6 | depends: ENG-05
+> status: in-progress | priority: P2 | layer: infra | size: S | phase: 6 | depends: ENG-05, ENV-09
 
 Found on 2026-12-12 with the new page token: ENG-05's replies to Messenger messages reach only people with a role on the app. Meta refused the reply to a customer with `(#551) This person isn't available at the moment (subcode 1545041)`, while the supervisor's own message got its reply. The app TenderPublisher is Live, but `pages_messaging` (and the other new permissions) say "Ready for testing", that is Standard Access. Comment reading and comment replies on the page work with it.
 
 - [x] `docs/meta-app-review.md` holds what Meta's App Review asks for `pages_messaging` and `instagram_manage_messages`: how the app uses each, the screencast's steps and what must be in place first
-- [ ] The supervisor submits the request from the app's dashboard; the card log says when
+- [ ] The supervisor submits the request from the app's dashboard once ENV-09's paragraph is live on tenderegypt.com (the data deletion instructions URL, ADR-089); the card log says when
 - [ ] Meta grants Advanced Access to `pages_messaging`: a reply approved on Telegram reaches a customer with no role on the app (no `(#551)` in the log)
 - [ ] The same for `instagram_manage_messages` with an Instagram direct message
 - Assumption: Meta's review needs Business Verification of the company; if it does, the supervisor does it first
@@ -170,3 +170,18 @@ Found on 2026-12-12 with the new page token: ENG-05's replies to Messenger messa
 - 2026-12-12 [progress] `docs/meta-app-review.md` written: what to set up first (one call in 30 days, Business Verification, a tester for the screencast, Instagram's message access), the texts for `pages_messaging` and `instagram_manage_messages` (they say a message's text goes to OpenAI to sort it and draft the reply), the screencast's steps with English captions; README's messages paragraph links it
 - 2026-12-12 [note] No review batch: docs only, no code
 - 2026-12-12 [approved] The documents part merged under the supervisor's standing request to merge card after card; the card stays `in-progress` until Meta answers
+- 2026-12-12 [fix] RV105-01: the texts say a message goes to OpenAI with the public data and link of the tender it links to, and nothing else about the person
+- 2026-12-12 [decision] ADR-089: RV105-02, a person's message data is deleted by hand on request, told in a privacy policy paragraph on both sites (ENV-09), whose address is the data deletion URL; submit after ENV-09 is live (the supervisor, 2026-12-12)
+
+## ENV-09 · The privacy policy tells about the Page messages and their deletion
+> status: todo | priority: P2 | layer: infra | size: S | phase: 6 | depends: ENG-05
+
+Meta's App Review (ENV-08) asks for a data deletion instructions URL. The site's privacy policy gives a general right to delete one's data but says nothing about the messages and comments sent to the Page and the Instagram account, or the AI service they go to (RV105-02, ADR-089).
+
+- [ ] The privacy policy of the old site (`I:\wamp64\www\Laravel6`, `resources/views/static/privacy.blade.php`) has a paragraph with its own anchor: messages and comments to the Facebook Page and Instagram account are read by an internal tool to answer them; their text, with the public data of a tender they link to, goes to OpenAI's API to sort them and draft a reply; they are kept on the company's computer to avoid answering twice; a person asks for their deletion by a message to the Page or at info@tenderegypt.com, done within 30 days
+- [ ] The new site (`TenderEgypt`, its `privacy_policy` legal page sections) has the same paragraph, Arabic and English, the same way
+- [ ] The paragraph is live on `https://tenderegypt.com/privacy-policy`, and `docs/meta-app-review.md` gives its address as the data deletion instructions URL
+- Assumption: the supervisor approves the paragraph's wording before it goes on the sites
+
+#### Log
+- 2026-12-12 [created] From review batch 105 (RV105-02) and the supervisor's choice of a privacy policy paragraph only (ADR-089)

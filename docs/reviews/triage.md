@@ -110,6 +110,7 @@
 | 102 | FIX-19 refused media_publish checks the container (PR #96, commit `a9188f6`), the diff given in a file | Codex (`gpt-6-luna`, `~/.codex`) | triaged: 1 accepted and fixed |
 | 103 | FIX-20 a refused Instagram media_publish is never sent again (PR #97, commit `1c9ebda`), the diff given in a file | Codex (`gpt-6-luna`, `~/.codex`) | triaged: 1 accepted and fixed, 1 rejected |
 | 104 | CNT-21 the archive asked for every hour, that day and the next (PR #98, commit `ed20412`), the diff given in a file | Codex (`gpt-6-luna`, `~/.codex`) | triaged: 1 rejected (ADR wording made explicit) |
+| 105 | ENV-08 Meta App Review texts (PR #100, commit `b9e1cfd`), the diff given in a file | Codex (`gpt-6-luna`, `~/.codex`) | triaged: 1 accepted and fixed, 1 supervisor decision (ADR-089, card ENV-09) |
 
 <!-- One section per batch:
 
@@ -1118,3 +1119,10 @@ No findings: the reviewer checked the 1.1.0 section against the cards and ADRs, 
 | Finding | Verdict | Notes |
 |---|---|---|
 | RV104-01 | rejected | True that a day whose archive failed (a refusal, a broken answer, a post not made) and was then given up tells the admin twice. That is meant and unchanged from CNT-08 (its test "gives up at the last check" expected the same two alerts): the first says the day is tried again every hour, the second that the day has no archive post; folding the second into the first would leave the admin not knowing the day was given up. "Once for each archive day" is about the failure alert, which each check no longer repeats (test "CNT-21 tells of a refusal once for each archive day"). ADR-088 now says the give-up is its own alert. No code change |
+
+## Batch 105: ENV-08, Meta App Review texts for the message replies
+
+| Finding | Verdict | Notes |
+|---|---|---|
+| RV105-01 | accepted and fixed (docs) | True: `replyInput` (src/tenders/replies.ts) sends the linked tender's facts and tracked link with the message, and the texts said only "its text is sent". Both texts now say the message goes to OpenAI with the public data and link of the tender it links to, and nothing else about the person (not their name or ID); `sort` sends only the text. No code change |
+| RV105-02 | supervisor decision: a privacy policy paragraph only (ADR-089) | True: the doc asks for a data deletion URL but none exists, and the program keeps `messages` (text, `sender_id`) with no limit and no way to delete one person's rows. The site's `/privacy-policy` gives a general deletion right only. The supervisor chose (2026-12-12) a paragraph in the privacy policy of both sites, its address the data deletion URL, a request done by hand within 30 days, no program change. New card ENV-09; ENV-08 is submitted after it is live; the doc says so |
