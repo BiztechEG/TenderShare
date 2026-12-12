@@ -13,8 +13,8 @@ Nothing else needs review now: the comments (read, reply, hide) work on the page
 - **Business Verification** of the company (Meta Business Suite > Settings > Business info), if the dashboard asks
   for it.
 - **App Settings > Basic:** the privacy policy URL (`https://tenderegypt.com/privacy-policy`), a data deletion
-  instructions URL (the address of the privacy policy's paragraph on the Page messages, ENV-09, ADR-089: submit only
-  once it is live), the app icon, the category and a contact email.
+  instructions URL (`https://tenderegypt.com/privacy-policy#social-messages`, the privacy policy's paragraph on the
+  Page messages, ENV-09, ADR-089: submit only once it is live), the app icon, the category and a contact email.
 - **A tester for the screencast:** add a colleague as **Tester** under **App roles** (they accept it at
   developers.facebook.com). Until the review passes, only such a person gets the replies, so the recording uses them.
 - **Instagram:** in the Instagram app, Settings > Messages and story replies > Message controls (or Connected tools):
