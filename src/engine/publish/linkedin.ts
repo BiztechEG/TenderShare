@@ -114,6 +114,7 @@ export function createLinkedInPublisher({ browser, pageId, screenshotDir, pause 
 
   return {
     browser: true,
+    held: () => browser.shown(),
     async publish({ post, target }, stillGo) {
       const caption = post.captions.linkedin ?? '';
       checkCaptionFits('linkedin', caption, true);

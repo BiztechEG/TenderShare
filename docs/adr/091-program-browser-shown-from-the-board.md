@@ -38,4 +38,8 @@ The supervisor asked for the best way, with no hurry (S27).
 - The admin sees exactly what the program sees, and logs it in, without stopping it or typing a command.
 - A post or a comments read due while the window is open waits, at most 15 minutes and the time to close: within the
   hour a post may be late (PUB-07). A post due just before its time runs out may still miss it.
+- While the window is asked for or open, a LinkedIn or WhatsApp target that falls due is not claimed: it stays
+  `approved` and the next run after the close sends it, so a restart meanwhile never leaves it `unknown` (RV107-01).
+  LinkedIn's comments are not read and its replies and hides wait for a later check, instead of queueing behind it.
+- A window cancelled while it opens is closed at once, and never overwrites a window asked again since (RV107-02).
 - What the admin does in the window (a click, a message) is theirs: the program does not watch or log it.

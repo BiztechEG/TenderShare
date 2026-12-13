@@ -409,6 +409,17 @@ describe('ENG-04 the LinkedIn comments through the browser', { timeout: 30_000 }
     expect(linkedInTime(idAt('2026-11-27T10:10:00.000Z', 5)).toISOString()).toBe('2026-11-27T10:10:00.000Z');
   });
 
+  it("RV107-01 PUB-11: while the program's browser is shown to the admin, no read waits for it and a reply is not reached", async () => {
+    const s = setup([people.sara]);
+    expect(s.fake.browser.show('لينكدإن', `${SITE}/`)).toBe(true);
+    expect(await s.read()).toBeNull();
+    expect(s.kept()).toEqual([]);
+    expect(await failure(s.linkedin.client.send(row(urnOf(SARA), 'أهلًا')))).toBeInstanceOf(NotReached);
+    expect(s.fake.replies).toEqual([]);
+    s.fake.browser.closeWindow();
+    expect(await s.read()).toBe(1);
+  });
+
   it('ENG-04 reads the comments and replies of a published post, loads the hidden ones, and leaves out the page and the admin member', async () => {
     const s = setup([people.sara, people.omar, people.pageReply, people.pageComment, people.member, { ...people.mona, later: true }]);
     expect(await s.read()).toBe(3);

@@ -3,9 +3,10 @@ import { type Browser as Chromium, type BrowserContext, chromium } from 'playwri
 import { buildBoardServer, type BoardBrowser } from '../src/engine/board/server.ts';
 import { createPosts } from '../src/engine/posts/posts.ts';
 import { BROWSER_WINDOW_MS, createBrowser, type WindowState } from '../src/engine/publish/browser.ts';
-import { BLOCK_STEPS, LOGIN_NOTE as LINKEDIN_LOGIN } from '../src/engine/publish/linkedin.ts';
-import { LOGIN_NOTE as WHATSAPP_LOGIN } from '../src/engine/publish/whatsapp.ts';
-import { postsDb, TEST_KINDS } from './fixtures/posts.ts';
+import { BLOCK_STEPS, createLinkedInPublisher, LOGIN_NOTE as LINKEDIN_LOGIN } from '../src/engine/publish/linkedin.ts';
+import { createPublishing } from '../src/engine/publish/publisher.ts';
+import { createWhatsAppPublisher, LOGIN_NOTE as WHATSAPP_LOGIN } from '../src/engine/publish/whatsapp.ts';
+import { postsDb, ready, TEST_KINDS } from './fixtures/posts.ts';
 
 let chromiumBrowser: Chromium;
 beforeAll(async () => {
@@ -21,6 +22,7 @@ afterEach(async () => {
 });
 
 const WHATSAPP = 'https://web.whatsapp.com/';
+const LINKEDIN = 'https://www.linkedin.com/company/1/admin/page-posts/published/';
 
 /** Waits until `ok` holds, or fails after `ms` */
 async function until(ok: () => boolean, ms = 5_000): Promise<void> {
@@ -39,24 +41,28 @@ async function pending(promise: Promise<unknown>, ms = 300): Promise<boolean> {
 
 /**
  * The program's browser on a headless Chromium: each open is a new context whose every address answers a small page,
- * recorded with the options it was opened with
+ * recorded with the options it was opened with. With `gate`, a visible open waits until the test releases it, or fails it.
  */
-function programBrowser(options: { windowMs?: number; failVisible?: string } = {}) {
-  const opens: { visible: boolean; context: BrowserContext }[] = [];
+function programBrowser(options: { windowMs?: number; failVisible?: string; gate?: boolean } = {}) {
+  const opens: { visible: boolean; context: BrowserContext; closed: boolean }[] = [];
   const lines: string[] = [];
+  const gates: ((fail?: string) => void)[] = [];
   const browser = createBrowser(
     async ({ visible }) => {
+      if (visible && options.gate) await new Promise<void>((resolve, reject) => gates.push((fail) => (fail ? reject(new Error(fail)) : resolve())));
       if (visible && options.failVisible) throw new Error(options.failVisible);
       const context = await chromiumBrowser.newContext();
       await context.route('**/*', (route) => route.fulfill({ contentType: 'text/html', body: '<title>site</title><p>site</p>' }));
-      opens.push({ visible, context });
+      const opened = { visible, context, closed: false };
+      context.on('close', () => (opened.closed = true));
+      opens.push(opened);
       cleanup.push(() => context.close().catch(() => {}));
       return context;
     },
     { info: (line) => lines.push(line) },
     options.windowMs === undefined ? {} : { windowMs: options.windowMs },
   );
-  return { browser, opens, lines };
+  return { browser, opens, lines, gated: () => gates.length, release: (fail?: string) => gates.shift()!(fail) };
 }
 
 describe("PUB-11 the program's browser shown on the screen", { timeout: 30_000 }, () => {
@@ -147,6 +153,92 @@ describe("PUB-11 the program's browser shown on the screen", { timeout: 30_000 }
     const state = browser.window();
     expect(state.state === 'closed' && state.last).toMatchObject({ why: 'failed', error: 'profile in use' });
     expect(await browser.use(async () => 'after')).toBe('after');
+  });
+
+  it('RV107-02 PUB-11: a window dropped while it opens is closed at once, and one asked again meanwhile is not overwritten', async () => {
+    const { browser, opens, gated, release } = programBrowser({ gate: true });
+    browser.show('واتساب', WHATSAPP);
+    await until(() => gated() === 1);
+    expect(browser.closeWindow()).toBe(true);
+    expect(browser.show('لينكدإن', LINKEDIN)).toBe(true);
+    release();
+    await until(() => gated() === 1);
+    expect(opens).toHaveLength(1);
+    await until(() => opens[0]!.closed);
+    expect(browser.window()).toEqual({ state: 'waiting', site: 'لينكدإن' });
+    release();
+    await until(() => browser.window().state === 'open');
+    expect(browser.window()).toMatchObject({ state: 'open', site: 'لينكدإن' });
+    expect(browser.closeWindow()).toBe(true);
+    await until(() => browser.window().state === 'closed');
+    expect(opens.map((o) => o.closed)).toEqual([true, true]);
+  });
+
+  it('RV107-02 PUB-11: a window dropped while it fails to open leaves a window asked again meanwhile as it is', async () => {
+    const { browser, opens, gated, release } = programBrowser({ gate: true });
+    browser.show('واتساب', WHATSAPP);
+    await until(() => gated() === 1);
+    browser.closeWindow();
+    expect(browser.show('لينكدإن', LINKEDIN)).toBe(true);
+    release('profile in use');
+    await until(() => gated() === 1);
+    expect(browser.window()).toEqual({ state: 'waiting', site: 'لينكدإن' });
+    // The new ask's own cancel still works, also while it opens.
+    expect(browser.closeWindow()).toBe(true);
+    release();
+    expect(await browser.use(async () => 'after')).toBe('after');
+    expect(opens.filter((o) => o.visible).map((o) => o.closed)).toEqual([true]);
+    const state = browser.window();
+    expect(state.state === 'closed' && state.last).toMatchObject({ site: 'لينكدإن', why: 'dropped' });
+  });
+
+  it('RV107-01 PUB-11: the browser publishers are held while a window is asked for or open', async () => {
+    const { browser } = programBrowser();
+    const publishers = [
+      createLinkedInPublisher({ browser, pageId: '1', screenshotDir: '.' }),
+      createWhatsAppPublisher({ browser, channel: 'Test', screenshotDir: '.' }),
+    ];
+    expect(publishers.map((p) => p.held?.())).toEqual([false, false]);
+    browser.show('واتساب', WHATSAPP);
+    expect(publishers.map((p) => p.held?.())).toEqual([true, true]);
+    await until(() => browser.window().state === 'open');
+    expect(publishers.map((p) => p.held?.())).toEqual([true, true]);
+    browser.closeWindow();
+    await until(() => browser.window().state === 'closed');
+    expect(publishers.map((p) => p.held?.())).toEqual([false, false]);
+  });
+
+  it("RV107-01 PUB-11: the publish run leaves a held browser publisher's due target approved, not claimed, and sends it once free", async () => {
+    let clock = new Date('2026-11-27T08:00');
+    const posts = createPosts(postsDb(), { kinds: TEST_KINDS, now: () => clock });
+    const id = posts.create(ready());
+    posts.approve(id, 1, 'board', 'admin');
+    clock = new Date('2026-11-27T10:00');
+    let held = true;
+    const sent: string[] = [];
+    const publishing = createPublishing({
+      posts,
+      publishers: {
+        facebook: {
+          browser: true,
+          held: () => held,
+          publish: async ({ target }) => {
+            sent.push(target.platform);
+            return 'https://www.facebook.com/1/posts/2';
+          },
+        },
+      },
+      log: { info: () => {}, error: () => {} },
+      alert: () => {},
+    });
+    const target = () => posts.get(id)!.targets.find((t) => t.platform === 'facebook')!;
+    await publishing.run();
+    expect(target().state).toBe('approved');
+    expect(sent).toEqual([]);
+    held = false;
+    await publishing.run();
+    expect(target().state).toBe('published');
+    expect(sent).toEqual(['facebook']);
   });
 
   it('PUB-11: the login and block alerts point to the board page first, and still give the command', () => {

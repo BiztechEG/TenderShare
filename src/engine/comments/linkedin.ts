@@ -193,6 +193,8 @@ export function createLinkedInComments(options: LinkedInCommentsOptions): Linked
 
   /** Opens the program's browser for one work; a browser that does not open did nothing there */
   async function use<T>(name: string, work: (page: Page, shot: Shot) => Promise<T>): Promise<T> {
+    // Not behind the window shown to the admin for up to its 15 minutes: tried again at a later check (RV107-01).
+    if (browser.shown()) throw new NotReached('متصفح البرنامج مفتوح على الشاشة من البورد: هيتعمل بعد ما يتقفل');
     try {
       return await browser.use(async (context) => {
         const page = await pageOf(context);
@@ -315,7 +317,7 @@ export function createLinkedInComments(options: LinkedInCommentsOptions): Linked
   }
 
   async function read(list: readonly { post: Post; target: Target }[], store: CommentStore): Promise<number | null> {
-    if (stopped || !posts.platformSwitches().linkedin.on) return null;
+    if (stopped || !posts.platformSwitches().linkedin.on || browser.shown()) return null;
     const at = now().getTime();
     const every = (target: Target) => (at - new Date(target.at).getTime() < DAY_MS ? READ_EVERY_MS.young : READ_EVERY_MS.old);
     const due = list

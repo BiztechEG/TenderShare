@@ -1,0 +1,10 @@
+Batch 107: PUB-11, the board's "متصفح البرنامج" page shows the program's browser profile on the screen while it runs.
+Read the diff main...PUB-11-program-browser-from-board (commit 260dfd6), saved in tools/review/logs/batch-107.diff.
+Files: src/engine/publish/browser.ts (show, window, closeWindow in the shared queue), src/engine/board/browser-page.ts,
+src/engine/board/server.ts (/browser routes), src/main.ts, src/program.ts, the alert notes in linkedin.ts and
+whatsapp.ts, test/browser-window.test.ts, ADR-091, README, docs/architecture/overview.md, card PUB-11 in 13-pub.md.
+Context: ADR-040 (one profile, off the screen) and ADR-042/ADR-083 (one FIFO queue for posts and LinkedIn comments).
+Look for: a race in the window's state (a re-ask, a close while it opens, a close during context.close), a way a
+work runs while the window is open or the queue stalls for good, a post that may be lost or doubled while it waits,
+a board action another site can trigger, HTML not escaped, tests that do not prove what they claim, docs that
+disagree with the code. Skip style. Run no builds or tests.

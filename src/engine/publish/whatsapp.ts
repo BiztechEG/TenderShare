@@ -80,6 +80,7 @@ export function createWhatsAppPublisher({ browser, channel, screenshotDir, pause
 
   return {
     browser: true,
+    held: () => browser.shown(),
     async publish({ post, target }, stillGo) {
       const caption = (post.captions.whatsapp ?? '').replace(/\r\n?/g, '\n');
       checkCaptionFits('whatsapp', caption, true);

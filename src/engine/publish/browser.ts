@@ -67,6 +67,8 @@ export interface Browser {
   show(site: string, url: string): boolean;
   /** The window shown to the admin */
   window(): WindowState;
+  /** A window is asked for or open: the browser works asked now wait for it (PUB-11) */
+  shown(): boolean;
   /** Closes the window shown to the admin, or drops it while it waits; false when there is none */
   closeWindow(): boolean;
 }
@@ -101,9 +103,16 @@ export function createBrowser(
     try {
       context = await open({ visible: true });
     } catch (err) {
+      say(`The program's browser did not open on the screen for ${site}: ${why(err)}`);
+      // Dropped while it opened: the board already says so, and a window asked again since is not touched (RV107-02).
+      if (dropped()) return;
       shown = { state: 'closed', last: { site, why: 'failed', at: new Date(), error: why(err) } };
       end = undefined;
-      say(`The program's browser did not open on the screen for ${site}: ${why(err)}`);
+      return;
+    }
+    if (dropped()) {
+      await context.close().catch(() => {});
+      say(`The program's browser window for ${site} was dropped while it opened, and closed`);
       return;
     }
     const until = new Date(Date.now() + windowMs);
@@ -150,6 +159,7 @@ export function createBrowser(
       return true;
     },
     window: () => shown,
+    shown: () => shown.state !== 'closed',
     closeWindow() {
       if (!end) return false;
       end('asked');
