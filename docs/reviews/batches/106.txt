@@ -1,0 +1,9 @@
+Batch 106: FIX-21, the WhatsApp publisher finds the channel's message box in its pane, not by the channel's name.
+Read the diff of commit ed99c6e (main...FIX-21-whatsapp-composer-by-pane), saved in tools/review/logs/batch-106.diff.
+Files: src/engine/publish/whatsapp.ts, test/whatsapp.test.ts, docs/adr/090-whatsapp-message-box-by-its-pane.md,
+docs/adr/README.md, docs/architecture/overview.md, docs/board/cards/03-fix.md (card FIX-21).
+Context: after a channel rename WhatsApp Web kept the old name on the box ("Type a message to Test Chanel"); see
+ADR-043 step 3 and ADR-090. Look for: a way the new lookup can take a box that is not this channel's admin box
+(another pane, a chat, a search box), a case where it now publishes when it should not or stops when it should not,
+a gap in the tests (does the fake page model the real one well enough), and docs that disagree with the code.
+Skip style. Run no builds or tests.
