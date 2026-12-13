@@ -113,6 +113,7 @@
 | 105 | ENV-08 Meta App Review texts (PR #100, commit `b9e1cfd`), the diff given in a file | Codex (`gpt-6-luna`, `~/.codex`) | triaged: 1 accepted and fixed, 1 supervisor decision (ADR-089, card ENV-09) |
 | 106 | FIX-21 WhatsApp message box by its pane (PR #103, commit `ed99c6e`), the diff given in a file | Codex (`gpt-6-astra`, `~/.codex-work`) | triaged: 1 accepted and fixed |
 | 107 | PUB-11 program's browser opened from the board (PR #104, commit `260dfd6`), the diff given in a file | Codex (`gpt-6-astra`, `~/.codex-work`) | triaged: 2 accepted and fixed |
+| 108 | APR-16 the history shows a failure's screenshot (PR #105, commit `7418c7b`), the diff given in a file | Codex (`gpt-6-astra`, `~/.codex-work`) | triaged: 2 accepted and fixed, 1 rejected |
 
 <!-- One section per batch:
 
@@ -1141,3 +1142,11 @@ No findings: the reviewer checked the 1.1.0 section against the cards and ADRs, 
 |---|---|---|
 | RV107-01 | accepted and fixed | True: `publisher.ts` claimed a LinkedIn or WhatsApp target (`publishing`) and only then waited in the browser's queue behind the window, up to its 15 minutes; a restart meanwhile turned it `unknown`, never sent by itself. A publisher now has `held()` (the LinkedIn and WhatsApp ones: the window is asked for or open, `browser.shown()`), and the run leaves a held publisher's due targets `approved`, unclaimed, for the run after the close. LinkedIn's comments read returns nothing and its replies and hides throw `NotReached` (tried at a later check) while the window is shown, instead of queueing behind it. Tests: the publishers' `held`, the run leaving the target approved then sending it once free, and the comments read not waiting. Left as it was: a LinkedIn page that did not open is retried 5 minutes later inside the same send (ADR-083), and that retry may still wait behind a window asked in those 5 minutes; narrow, and it is already claimed by then. |
 | RV107-02 | accepted and fixed | True: a window cancelled while `open()` ran still opened and held the queue for its 15 minutes, and its success or failure overwrote a window asked again meanwhile. The turn now checks the cancel after `open()`: on success it closes the context at once, on failure it leaves the state alone. Tests with a gated open: cancel then ask again, with the first open succeeding and failing. |
+
+## Batch 108: APR-16, the history shows a failure's screenshot
+
+| Finding | Verdict | Notes |
+|---|---|---|
+| RV108-01 | accepted and fixed | True: the route checked the name only, and `readFile` followed a link planted in `screenshots` to a file outside it. Planting one needs write access to the data folder, so little was at stake, but the card says this folder only. The route now serves a real file only (`lstat().isFile()`). Test first: a file link named `link.png` answered 200 before, 404 now; a folder named `folder.png` too. |
+| RV108-02 | rejected | The requirement is PNG files of this folder by name. Only the program writes there (Playwright's `page.screenshot`), and the answer is `image/png` with `nosniff`: a wrong file planted there shows as a broken picture and runs nothing, and who can plant it can already read it. Reading the content adds a rule with no case. The test compares the bytes served; decoding them is the browser's. Windows device names: `NUL.png` and `CON.png` are not found by their full path, and are now in the refused names' test. |
+| RV108-03 | accepted and fixed | True: the test merged the links of the line and the record and sorted them, so two swapped pictures would pass. It now checks each platform's line and its record line apart, and a second test covers a later failure without a picture (the line links none, the record keeps the earlier one) and a send cut off by a restart. |

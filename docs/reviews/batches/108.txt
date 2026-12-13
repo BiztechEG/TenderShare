@@ -1,0 +1,9 @@
+Batch 108: APR-16, the history page links a failed or unknown target's screenshot and the board serves it (PR #105).
+Read the diff main...APR-16-failure-screenshot (commit 7418c7b), saved in tools/review/logs/batch-108.diff.
+Files: src/engine/board/history.ts (the links), src/engine/board/server.ts (/screenshots/:name, screenshotUrl),
+src/program.ts (the folder), test/history.test.ts, docs/architecture/overview.md, card APR-16 in 12-apr.md.
+Context: ADR-042 (a browser publisher's screenshot), APR-16 in docs/requirements.md, ADR-010 (the board on localhost).
+Look for: a path that serves a file outside <DATA_DIR>/screenshots or not a PNG (encoding, separators, Windows
+names), HTML not escaped, a link missing or on the wrong target (retries, a new time, stories, restart recovery),
+a stored screenshot path the link misses, tests that do not prove what they claim, docs that disagree with the code.
+Skip style. Run no builds or tests.

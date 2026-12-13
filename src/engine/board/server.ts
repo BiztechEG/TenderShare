@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
-import { readFile } from 'node:fs/promises';
+import { lstat, readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
@@ -191,9 +191,12 @@ export function buildBoardServer(options: BoardOptions): FastifyInstance {
   app.get<{ Params: { id: string } }>('/posts/:id/image', async (request, reply) => sendImage(reply, posts.get(Number(request.params.id))?.image));
   app.get<{ Params: { id: string } }>('/posts/:id/story-image', async (request, reply) => sendImage(reply, posts.get(Number(request.params.id))?.storyImage));
   // Only a PNG of the screenshots folder, asked by its name (APR-16); anything else is a 404
-  app.get<{ Params: { name: string } }>('/screenshots/:name', async (request, reply) =>
-    sendImage(reply, screenshotDir && SCREENSHOT_NAME.test(request.params.name) ? path.join(screenshotDir, request.params.name) : null),
-  );
+  app.get<{ Params: { name: string } }>('/screenshots/:name', async (request, reply) => {
+    const { name } = request.params;
+    const file = screenshotDir && SCREENSHOT_NAME.test(name) ? path.join(screenshotDir, name) : null;
+    // A real file only: a link in the folder would be followed out of it (RV108-01)
+    return sendImage(reply, file && (await lstat(file).then((s) => s.isFile(), () => false)) ? file : null);
+  });
 
   /** Runs an action and answers with the board again and what came of it; a refusal is shown, not thrown */
   const act = (name: string, run: (id: number, revision: number, form: URLSearchParams, request: FastifyRequest) => Promise<string> | string) =>

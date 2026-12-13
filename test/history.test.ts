@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
@@ -578,23 +578,55 @@ describe('APR-16 the history shows a failure\'s screenshot', () => {
     const app = buildBoardServer({ version: 't', posts, screenshotDir: dir });
     cleanup.push(() => app.close());
     const get = (url: string) => app.inject({ method: 'GET', url });
-    return { data, dir, id, fail, get };
+    const at = (time: string) => (now = new Date(time));
+    return { data, dir, id, fail, get, posts, at };
   }
 
   const links = (html: string) => [...html.matchAll(/<a href="(\/screenshots\/[^"]*)"[^>]*>صورة الشاشة<\/a>/g)].map((m) => m[1]);
+  /** A platform's links on its target's line, and in its line of the record, each apart */
+  const linksOf = (row: string, platform: string) => {
+    const [main, records] = row.split('<tr class="record"') as [string, string];
+    const lines = [...main.matchAll(/<div class="p">.*?<\/div>/g)].map((m) => m[0]);
+    const recorded = [...records.matchAll(/<li class="[a-z]*">.*?<\/li>/g)].map((m) => m[0]).filter((li) => /فشل على |مش معروف اتنشر على /.test(li));
+    return { line: links(lines.filter((l) => l.includes(platform)).join('')), record: links(recorded.filter((l) => l.includes(platform)).join('')) };
+  };
+  const history = '/history?from=2026-11-30&to=2026-11-30';
 
   it('APR-16 links the screenshot of a failed and an unknown target, on the target and in its record, and shows the image', async () => {
     const { dir, id, fail, get } = shots();
     fail('whatsapp', { state: 'failed', error: 'login', screenshot: path.join(dir, 'whatsapp-1.png') });
     fail('linkedin', { state: 'unknown', error: 'timeout', screenshot: path.join(dir, 'linkedin-2.png') });
     fail('facebook', { state: 'failed', error: 'token' });
-    const row = rowOf((await get('/history?from=2026-11-30&to=2026-11-30')).body, id);
-    // Once on each target's line and once in the record; a target with no screenshot links none.
-    expect(links(row).sort()).toEqual(['/screenshots/linkedin-2.png', '/screenshots/linkedin-2.png', '/screenshots/whatsapp-1.png', '/screenshots/whatsapp-1.png']);
+    const row = rowOf((await get(history)).body, id);
+    expect(linksOf(row, 'واتساب')).toEqual({ line: ['/screenshots/whatsapp-1.png'], record: ['/screenshots/whatsapp-1.png'] });
+    expect(linksOf(row, 'لينكدإن')).toEqual({ line: ['/screenshots/linkedin-2.png'], record: ['/screenshots/linkedin-2.png'] });
+    expect(linksOf(row, 'فيسبوك')).toEqual({ line: [], record: [] });
     const image = await get('/screenshots/whatsapp-1.png');
     expect(image.statusCode).toBe(200);
     expect(image.headers['content-type']).toBe('image/png');
     expect(image.rawPayload).toEqual(PNG);
+  });
+
+  it('APR-16 the target links its last failure only: an earlier picture stays in the record', async () => {
+    const { dir, id, fail, get, posts, at } = shots();
+    fail('whatsapp', { state: 'failed', error: 'login', screenshot: path.join(dir, 'whatsapp-1.png') });
+    const again = (time: string) => {
+      posts.setTime(id, posts.get(id)!.revision, 'whatsapp', `2026-11-30T${time}`, 'board');
+      posts.approve(id, posts.get(id)!.revision, 'board', 'board');
+      at(`2026-11-30T${time}`);
+    };
+    again('21:00');
+    // Waiting again, it shows no picture on its line.
+    at('2026-11-30T20:30');
+    expect(linksOf(rowOf((await get(history)).body, id), 'واتساب').line).toEqual([]);
+    at('2026-11-30T21:00');
+    fail('whatsapp', { state: 'failed', error: 'no page' });
+    expect(linksOf(rowOf((await get(history)).body, id), 'واتساب')).toEqual({ line: [], record: ['/screenshots/whatsapp-1.png'] });
+    // One cut off by a restart is unknown with no picture, whatever came before.
+    again('22:00');
+    expect(posts.claim(posts.get(id)!.targets.find((t) => t.platform === 'whatsapp')!.id)).not.toBeNull();
+    posts.interrupted();
+    expect(linksOf(rowOf((await get(history)).body, id), 'واتساب')).toEqual({ line: [], record: ['/screenshots/whatsapp-1.png'] });
   });
 
   it('APR-16 links no file outside the screenshots folder, only says it was kept', async () => {
@@ -606,8 +638,11 @@ describe('APR-16 the history shows a failure\'s screenshot', () => {
   });
 
   it('APR-16 serves only a PNG of the screenshots folder by its name', async () => {
-    const { get } = shots();
-    for (const name of ['notes.txt', 'missing.png', 'deeper%2Fin.png', 'deeper/in.png', '..%2Fout.png', '..%5Cout.png', '%2E%2E%2Fout.png', 'out.png']) {
+    const { data, dir, get } = shots();
+    // A link in the folder that leads out of it, and a folder named like a picture (RV108-01)
+    symlinkSync(path.join(data, 'out.png'), path.join(dir, 'link.png'), 'file');
+    mkdirSync(path.join(dir, 'folder.png'));
+    for (const name of ['notes.txt', 'missing.png', 'deeper%2Fin.png', 'deeper/in.png', '..%2Fout.png', '..%5Cout.png', '%2E%2E%2Fout.png', 'out.png', 'link.png', 'folder.png', 'NUL.png', 'CON.png']) {
       expect((await get(`/screenshots/${name}`)).statusCode, name).toBe(404);
     }
   });
