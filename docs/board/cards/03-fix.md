@@ -440,3 +440,26 @@ post was sent again after 60 s and 300 s. Subcode 2207051 is Instagram's action 
 - 2026-12-11 [start] Branch `FIX-20-instagram-refusal-never-retried` in the worktree `../TenderShare-FIX-20`
 - 2026-12-11 [issue] While the question about switching Instagram off was open, the archive post 52 was approved and its Instagram post was refused three times and published three times (Dg0giAaDBkI, Dg0grJsjGmC, Dg0hRbjFdG0); its target 216 is `failed`
 - 2026-12-11 [done] `instagram.ts`: after a refused `media_publish`, `afterRefusal` no longer reads the container and never rethrows the refusal: it reads the account's latest posts (a story: stories) after `LOOK_WAITS_MS` (5, 15, 30, 60 s; `lookWaits` option), and the only post with the caption (a story: the only story) since a minute before the attempt is returned as the link; two candidates stop the looks; none by the last look is a plain error naming the refusal and the container (`unknown`, no retry, the admin told). ADR-087 supersedes ADR-086; `docs/architecture/overview.md`. Tests: the FIX-19 block rewritten as FIX-19/FIX-20 in `test/instagram.test.ts` (failing first: 9 failed, then 33 passed), RV32-02 moved to the container step. Test: `npx vitest run test/instagram.test.ts`, `node tools/checks/run-checks.mjs` (all passed, `npm test` 70 s)
+
+## FIX-21 · WhatsApp publishing stopped after the channel was renamed: the message box kept the old name
+> status: done | priority: P2 | layer: core | size: S | phase: 6 | depends: PUB-05
+
+Found from the supervisor's report on 2026-12-13 that WhatsApp posts fail. Post 53 (2026-12-12 17:15) and post 58
+(2026-12-13 10:01) failed with "الحساب ده مش أدمن على القناة "مناقصات مصر | Tender Egypt"", though their screenshots
+show the channel open with the admin's "Type an update" box. The channel was renamed from "Test Chanel" after post 57
+(2026-12-12 14:06), the last one published. Read on 2026-12-13 through the program's profile, nothing sent: the channel
+list and the "Channel info" button carry the new name, but the message box is still "Type a message to Test Chanel".
+The publisher looks for "Type a message to <WHATSAPP_CHANNEL>" (ADR-043 step 3), finds none and says the account is
+not an admin.
+
+- [x] The message box is found in the open channel's pane by the start of its name ("Type a message to "), whatever channel name follows
+- [x] A channel with no such box still publishes nothing; the alert says the box was not found, most likely because the account is not an admin, with the screenshot
+- [x] Tests with the ID FIX-21, failing first; `run-checks.mjs` passes, the PR's CI passes
+- [x] Checked on the real channel through the program's profile, nothing sent: the box is found
+
+#### Log
+- 2026-12-13 [created] From the supervisor's report that WhatsApp posts fail; the cause read on the real page with the program's profile, nothing sent
+- 2026-12-13 [start] Branch `FIX-21-whatsapp-composer-by-pane` in the worktree `../TenderShare-FIX-21`
+- 2026-12-13 [done] `WHATSAPP_UI.composer` is now the start of the box's name (`/^Type a message to /`), looked for inside the channel's pane (`#main`); none there is still NothingPublished, the alert now "مالقيتش خانة الكتابة في القناة …: غالباً الحساب ده مش أدمن عليها، أو واتساب غيّر شكل الصفحة (شوف الصورة)". Checked on the real channel with the program's profile, nothing typed or sent: one box in `#main`, "Type a message to Test Chanel", and Attach. ADR-090 (replaces only ADR-043's step 3 box lookup), `docs/architecture/overview.md`. Files: `src/engine/publish/whatsapp.ts`, `test/whatsapp.test.ts` (the fake page takes the channel's name, the box's old name and a box outside the pane; 2 FIX-21 tests failed first, then 33 passed). Test: `npx vitest run test/whatsapp.test.ts`, `node tools/checks/run-checks.mjs`; live, the next approved post with WhatsApp shows on the channel
+- 2026-12-13 [fix] RV106-01: a test gives the box in the channel's pane another name (the fake page takes the box's whole name): nothing is published; it fails if the name rule is removed. 34 tests pass
+- 2026-12-13 [approved] The supervisor, in the session: work card after card, open, review and merge until needed

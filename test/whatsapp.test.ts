@@ -69,6 +69,14 @@ interface Site {
   loadsStuck?: number;
   /** How many requests for the page fail, as on 2026-12-09 with the network back but slow (PUB-10) */
   pageFails?: number;
+  /** The channel's name in the list and its header; CHANNEL by default */
+  channel?: string;
+  /** The channel name the message box's label carries: after a rename WhatsApp kept the old one (FIX-21) */
+  composerName?: string;
+  /** A message box with the same start of name outside the channel's pane, as a chat's could be (FIX-21) */
+  strayComposer?: boolean;
+  /** The message box's whole name, when WhatsApp renamed the box itself (RV106-01); "Type a message to <name>" by default */
+  composerLabel?: string;
 }
 
 /**
@@ -87,7 +95,8 @@ function fakeWhatsApp(site: Site = {}) {
   const html = (load: number) => `<!doctype html><html lang="${site.lang ?? 'en'}"><body><div id="app">Loading your chats</div>
 <script>
 const app = document.getElementById('app');
-const channel = ${JSON.stringify(CHANNEL)};
+const channel = ${JSON.stringify(site.channel ?? CHANNEL)};
+const composerLabel = ${JSON.stringify(site.composerLabel ?? `Type a message to ${site.composerName ?? site.channel ?? CHANNEL}`)};
 const caption = ${JSON.stringify(site.caption ?? CAPTION)};
 // The same text, for the preview, where \`caption\` is the caption box.
 const approved = caption;
@@ -141,9 +150,10 @@ function openChannel() {
   const updates = document.getElementById('updates');
   updates.append(update('بوست قديم', 'old-1', 'wds-ic-delivered'));
   if (${flag(site.earlier)}) updates.append(update(caption, 'old-2', 'wds-ic-delivered'));
+  if (${flag(site.strayComposer)}) document.getElementById('side').insertAdjacentHTML('beforeend', '<div role="textbox" contenteditable="true" aria-label="Type a message to Someone"></div>');
   if (${flag(site.notAdmin)}) return;
   const tools = () => {
-    main.insertAdjacentHTML('beforeend', '<div role="textbox" contenteditable="true" aria-label="Type a message to ' + channel + '"></div><button aria-label="Attach">+</button>');
+    main.insertAdjacentHTML('beforeend', '<div role="textbox" contenteditable="true" aria-label="' + composerLabel + '"></div><button aria-label="Attach">+</button>');
     main.querySelector('[aria-label="Attach"]').onclick = attach;
   };
   if (${flag(site.composerLate)}) setTimeout(tools, 500); else tools();
@@ -589,5 +599,34 @@ describe('PUB-10 WhatsApp Web that did not open (ADR-067)', { timeout: 30_000 },
     const notAdmin = await failure(publisher(fakeWhatsApp({ notAdmin: true }).browser).publisher.publish(claimed(), () => true));
     expect(notAdmin).toBeInstanceOf(NothingPublished);
     expect(notAdmin).not.toBeInstanceOf(PageDidNotOpen);
+  });
+});
+
+describe("FIX-21 WhatsApp kept the channel's old name on the message box after a rename", { timeout: 30_000 }, () => {
+  const renamed = 'مناقصات مصر | Tender Egypt';
+
+  it('FIX-21: publishes to the renamed channel whose message box still carries its old name', async () => {
+    const site = fakeWhatsApp({ channel: renamed, composerName: CHANNEL });
+    expect(await publisher(site.browser, renamed).publisher.publish(claimed(), () => true)).toBe(WHATSAPP_SITE);
+    expect(site.sent).toHaveLength(1);
+  });
+
+  it("FIX-21: publishes nothing when the channel's pane has no message box, even with one elsewhere on the page, and says why with a screenshot", async () => {
+    const site = fakeWhatsApp({ notAdmin: true, strayComposer: true });
+    const err = await failure(publisher(site.browser).publisher.publish(claimed(), () => true));
+    expect(err).toBeInstanceOf(NothingPublished);
+    expect(err.message).toContain('خانة الكتابة');
+    expect(err.message).toContain('مش أدمن');
+    expect(existsSync((err as NothingPublished).screenshot!)).toBe(true);
+    expect(site.sent).toEqual([]);
+  });
+
+  it("RV106-01 FIX-21: publishes nothing when the box in the channel's pane has another name, as if WhatsApp renamed the box itself", async () => {
+    const site = fakeWhatsApp({ composerLabel: 'Write an update' });
+    const err = await failure(publisher(site.browser).publisher.publish(claimed(), () => true));
+    expect(err).toBeInstanceOf(NothingPublished);
+    expect(err.message).toContain('خانة الكتابة');
+    expect(existsSync((err as NothingPublished).screenshot!)).toBe(true);
+    expect(site.sent).toEqual([]);
   });
 });
