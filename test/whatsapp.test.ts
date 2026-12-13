@@ -75,6 +75,8 @@ interface Site {
   composerName?: string;
   /** A message box with the same start of name outside the channel's pane, as a chat's could be (FIX-21) */
   strayComposer?: boolean;
+  /** The message box's whole name, when WhatsApp renamed the box itself (RV106-01); "Type a message to <name>" by default */
+  composerLabel?: string;
 }
 
 /**
@@ -94,7 +96,7 @@ function fakeWhatsApp(site: Site = {}) {
 <script>
 const app = document.getElementById('app');
 const channel = ${JSON.stringify(site.channel ?? CHANNEL)};
-const composerName = ${JSON.stringify(site.composerName ?? site.channel ?? CHANNEL)};
+const composerLabel = ${JSON.stringify(site.composerLabel ?? `Type a message to ${site.composerName ?? site.channel ?? CHANNEL}`)};
 const caption = ${JSON.stringify(site.caption ?? CAPTION)};
 // The same text, for the preview, where \`caption\` is the caption box.
 const approved = caption;
@@ -151,7 +153,7 @@ function openChannel() {
   if (${flag(site.strayComposer)}) document.getElementById('side').insertAdjacentHTML('beforeend', '<div role="textbox" contenteditable="true" aria-label="Type a message to Someone"></div>');
   if (${flag(site.notAdmin)}) return;
   const tools = () => {
-    main.insertAdjacentHTML('beforeend', '<div role="textbox" contenteditable="true" aria-label="Type a message to ' + composerName + '"></div><button aria-label="Attach">+</button>');
+    main.insertAdjacentHTML('beforeend', '<div role="textbox" contenteditable="true" aria-label="' + composerLabel + '"></div><button aria-label="Attach">+</button>');
     main.querySelector('[aria-label="Attach"]').onclick = attach;
   };
   if (${flag(site.composerLate)}) setTimeout(tools, 500); else tools();
@@ -615,6 +617,15 @@ describe("FIX-21 WhatsApp kept the channel's old name on the message box after a
     expect(err).toBeInstanceOf(NothingPublished);
     expect(err.message).toContain('خانة الكتابة');
     expect(err.message).toContain('مش أدمن');
+    expect(existsSync((err as NothingPublished).screenshot!)).toBe(true);
+    expect(site.sent).toEqual([]);
+  });
+
+  it("RV106-01 FIX-21: publishes nothing when the box in the channel's pane has another name, as if WhatsApp renamed the box itself", async () => {
+    const site = fakeWhatsApp({ composerLabel: 'Write an update' });
+    const err = await failure(publisher(site.browser).publisher.publish(claimed(), () => true));
+    expect(err).toBeInstanceOf(NothingPublished);
+    expect(err.message).toContain('خانة الكتابة');
     expect(existsSync((err as NothingPublished).screenshot!)).toBe(true);
     expect(site.sent).toEqual([]);
   });
