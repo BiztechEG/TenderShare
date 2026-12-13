@@ -58,12 +58,12 @@ export interface LinkedInPublisherOptions {
   log?: { error(text: string): void };
 }
 
-/** Said when LinkedIn does not show the page's admin, and no sign-in page or security check either */
-export const LOGIN_NOTE = 'لينكدإن طلب تسجيل الدخول (أو الحساب مش أدمن على الصفحة): وقّف البرنامج، شغّل npm run browser:login -- linkedin وادخل، وبعدها اديله ميعاد جديد';
+/** Said when LinkedIn does not show the page's admin, and no sign-in page or security check either; the board's browser page first (PUB-11) */
+export const LOGIN_NOTE = 'لينكدإن طلب تسجيل الدخول (أو الحساب مش أدمن على الصفحة): من البورد افتح "متصفح البرنامج" ← لينكدإن وادخل (أو وقّف البرنامج وشغّل npm run browser:login -- linkedin)، وبعدها اديله ميعاد جديد';
 
-/** What the admin does after a LinkedIn block (ENG-04, ADR-083) */
-const BLOCK_STEPS =
-  'كل شغل لينكدإن وقف (النشر وقراية التعليقات والرد عليها ومسحها) ولينكدإن اتقفلت من البورد. وقّف البرنامج، شغّل npm run browser:login -- linkedin وادخل، شغّل البرنامج، وبعدين افتح لينكدإن من البورد';
+/** What the admin does after a LinkedIn block (ENG-04, ADR-083); the board's browser page first (PUB-11) */
+export const BLOCK_STEPS =
+  'كل شغل لينكدإن وقف (النشر وقراية التعليقات والرد عليها ومسحها) ولينكدإن اتقفلت من البورد. من البورد افتح "متصفح البرنامج" ← لينكدإن وادخل أو عدّي فحص الأمان (أو وقّف البرنامج وشغّل npm run browser:login -- linkedin وبعدين شغّله)، وبعدين افتح لينكدإن من البورد';
 
 /** The headings of LinkedIn's notices that stop all its work (ENG-04, ADR-083), in English (ADR-042) */
 const BLOCK_HEADINGS = {
@@ -114,6 +114,7 @@ export function createLinkedInPublisher({ browser, pageId, screenshotDir, pause 
 
   return {
     browser: true,
+    held: () => browser.shown(),
     async publish({ post, target }, stillGo) {
       const caption = post.captions.linkedin ?? '';
       checkCaptionFits('linkedin', caption, true);

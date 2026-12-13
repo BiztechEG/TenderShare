@@ -358,3 +358,16 @@ afterwards (S25).
 - 2026-12-11 [done] `APPROVAL=off` (default `on`): every minute and at start the program approves each waiting post by itself (`posts.selfApprove`, by `scheduler`, "اتوافق عليه لوحده" in the history), except a post with a full AI image (`holds` from the day posts) or one an approval rule refuses, which waits with its reason on the board ("✋ ماتوافقش عليه لوحده") and in the bot; the bot offers a self-approved post with reject and swap only. Once a post is out each admin chat gets "✅ اتنشر" with its links and "امسحه 🗑️" (`src/engine/telegram/published.ts`, `published_messages` at engine step 11), which asks once more, then deletes it through each publisher's new `remove` (Telegram `deleteMessage`, Facebook and Instagram `DELETE`), names LinkedIn, WhatsApp and a Facebook story to delete by hand, and keeps the button on a failure; the board and history show "اتمسح" and the comments' job skips the deleted target. Turned back on, `takeBackSelfApprovals` returns what the program approved and has not sent to waiting. Files: `src/config.ts`, `src/main.ts`, `src/program.ts`, `src/engine/posts/posts.ts`, `src/engine/telegram/{bot,published}.ts`, `src/engine/publish/{publisher,telegram,facebook,instagram,graph}.ts`, `src/engine/board/{page,history,server}.ts`, `src/engine/comments/comments.ts`, `src/engine/db/steps.ts`, `src/tenders/day-posts.ts`; tests in `test/approval-off.test.ts`, `test/published-notices.test.ts` and the APR-15 tests in the config, program, bot, publish, Facebook, Instagram, board, history, comments, day-posts and database tests; README, `.env.example`, `docs/architecture/overview.md`, `CLAUDE.md`, ADR-082. Test: `npx vitest run -t "APR-15"`; by hand, `APPROVAL=off` with the bot set, restart (the start log warns that posts go by themselves), a post's time a few minutes ahead on a private test channel: the bot offers it with no approve button, it goes out, "✅ اتنشر" comes with its links, "امسحه 🗑️" then "أيوه، امسحه من كل مكان" deletes it and the board shows "اتمسح"
 - 2026-12-11 [fix] RV98-01: ADR-082 and the README now say APPROVAL=off without the bot and TELEGRAM_CHAT_IDS is refused at start, as the code does
 - 2026-12-11 [approved] The supervisor, in the session: work card after card, open, review and merge until needed
+
+## APR-16 · The history shows a failure's screenshot
+> status: todo | priority: P2 | layer: ui | size: S | phase: 6 | depends: APR-06, PUB-06
+
+A browser publisher's failure keeps a screenshot (ADR-042), but the history only says "(صورة الشاشة محفوظة)", and the
+alerts give a file path, so the admin cannot see it (S27).
+
+- [ ] On the history page, a failed or unknown target with a screenshot links it; the link shows the image
+- [ ] The board serves only PNG files inside the program's screenshots folder (`<DATA_DIR>/screenshots`), by name; any other path is refused
+- [ ] Tests with `APR-16` in their names; `run-checks.mjs` passes, the PR's CI passes
+
+#### Log
+- 2026-12-13 [created] Found while looking at the WhatsApp failures (S27): the screenshot that explains a failure never reaches the admin

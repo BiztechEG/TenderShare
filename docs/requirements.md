@@ -36,6 +36,7 @@ Every requirement of TenderShare with a stable ID. Format: [conventions.md](conv
 | S24 | Conversation with the supervisor: more than one account in `TELEGRAM_CHAT_IDS` takes the approval messages; the history must say which one approved, by the person's Telegram name | 2026-12-10 |
 | S25 | Conversation with the supervisor: the program replies to comments on every platform where it can, and to Facebook and Instagram messages; questions and thanks get a reply written by AI from the tender's data, negative comments and spam are hidden; LinkedIn through the program's browser now. Approval before publishing was only until the program is stable: a setting turns it off, then posts and replies go out directly and the admin fixes a problem afterwards | 2026-12-10 |
 | S26 | The supervisor's message: on 2026-12-11 the archive came out on the site after 15:00, so no archive post was made; the program asks once an hour with no cutoff until a day's archive comes, and a day's archive may come the next day (Friday's on Saturday, with Saturday's) | 2026-12-11 |
+| S27 | The supervisor's message: WhatsApp posts fail, and the board has no way to open WhatsApp or another platform in the program's own browser, as the program sees it, to understand a problem or log in without code; solve it calmly, the best way | 2026-12-13 |
 
 ## SRC · Site data API
 
@@ -97,6 +98,7 @@ Every requirement of TenderShare with a stable ID. Format: [conventions.md](conv
 | APR-13 | A post that waits for its time can be approved until 1 minute before it, not 30 (changes APR-03's 30 minutes); a new time can be any minute that leaves that minute, the first after now included; ADR-068 | change | S22 | agreed |
 | APR-14 | An approval, rejection or swap through the Telegram bot records who pressed it: the person's Telegram name and @username as they were at the press, and the chat ID; the history shows the name beside "من تليجرام" | feature | S24 | agreed |
 | APR-15 | A setting (`APPROVAL`, on by default) turns approval off for the posts: then every post is published at its time with no approval, and the admin gets each one on Telegram as it goes out with a button that deletes it; with it on, APR-03 stands; a post with a full AI image waits for approval either way; the replies have their own setting (ENG-02); ADR-073, ADR-075, ADR-077 | change | S25 | agreed |
+| APR-16 | The history page links the screenshot of a failed or unknown target, and the board shows it, from the program's screenshots folder only | feature | S27 | agreed |
 
 ## PUB · Publishing
 
@@ -112,6 +114,7 @@ Every requirement of TenderShare with a stable ID. Format: [conventions.md](conv
 | PUB-08 | How does Instagram get the image at a public URL: an unpublished Facebook photo (proposed) or an upload endpoint in both sites? Answer: an unpublished Facebook photo (ADR-006) | question | S1 | agreed |
 | PUB-09 | Once LinkedIn grants the Community Management API, approved LinkedIn posts go out through it instead of the browser, behind the same publisher interface (ADR-041) | feature | S8 | agreed |
 | PUB-10 | A browser publisher (LinkedIn, WhatsApp) whose page did not open, nothing typed in it, tries once more 5 minutes later; any later failure keeps PUB-06's rule (no retry, an alert); ADR-067 | change | S21 | agreed |
+| PUB-11 | A board page, "متصفح البرنامج", opens the program's own browser profile in a window on the screen, on WhatsApp Web or the LinkedIn company page's admin page as the program sees it, while the program runs: for the admin to see a problem, scan the QR code or log in, with no command. A browser work in progress finishes first; the browser works asked meanwhile wait until the admin closes the window, the board closes it, or 15 minutes pass. Telegram, Facebook and Instagram go through their APIs and have no browser; ADR-091 | feature | S27 | agreed |
 
 ## EXT · Later
 

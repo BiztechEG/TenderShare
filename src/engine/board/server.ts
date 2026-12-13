@@ -8,8 +8,10 @@ import { checkImage, fitsInstagram, IMAGE_EXTENSIONS, imageFileInfo, type ImageI
 import type { Logger } from '../logger.ts';
 import { type Format, FORMATS, PLATFORM_NAMES, PLATFORMS, type Platform, targetName, targetNames } from '../platforms.ts';
 import { adminActions, type IdeaActions } from '../posts/actions.ts';
+import { BROWSER_WINDOW_MS, type Browser } from '../publish/browser.ts';
 import { type Post, PostRefused, type Posts } from '../posts/posts.ts';
 import type { Db } from '../db/database.ts';
+import { BROWSER_TITLE, browserBody, browserPage, type BrowserView } from './browser-page.ts';
 import { commentsBody, commentsPage, commentsView } from './comments.ts';
 import { historyPage, historyView } from './history.ts';
 import { board, type BoardLink, esc, type Flash, page, type PageOptions, restoreBody, type RestoreItem, restorePage, type RestoreView, shell } from './page.ts';
@@ -41,6 +43,15 @@ export interface BoardOptions {
   selfApproving?: boolean;
   /** The comments page (ENG-06, ADR-084), when the comments are read; its actions where the program can take them */
   comments?: BoardComments;
+  /** The program's browser page (PUB-11, ADR-091), when a browser platform is set up */
+  browser?: BoardBrowser;
+}
+
+/** The browser platforms the board can open the program's browser on, and its window (PUB-11, ADR-091) */
+export interface BoardBrowser {
+  /** Each platform with the page its window opens on, in the order of their buttons */
+  sites: readonly { platform: Platform; url: string }[];
+  window: Pick<Browser, 'show' | 'window' | 'closeWindow'>;
 }
 
 /** The comments page's database and what the admin can do on it (ENG-06, ADR-084) */
@@ -83,7 +94,7 @@ const FAVICON =
  * site's page cannot send to it.
  */
 export function buildBoardServer(options: BoardOptions): FastifyInstance {
-  const { version, posts, actions = {}, log, restoreItems = [], searchLabel, setUp, imageDir, pages = [], selfApproving = false, comments } = options;
+  const { version, posts, actions = {}, log, restoreItems = [], searchLabel, setUp, imageDir, pages = [], selfApproving = false, comments, browser } = options;
   const app = Fastify({ logger: false });
 
   app.addHook('onRequest', async (request, reply) => {
@@ -106,7 +117,11 @@ export function buildBoardServer(options: BoardOptions): FastifyInstance {
   app.get('/favicon.ico', async (_request, reply) => reply.type('image/svg+xml').header('cache-control', 'max-age=86400').send(FAVICON));
   if (!posts) return app;
 
-  const links: BoardLink[] = [...(comments ? [{ href: '/comments', title: 'التعليقات' }] : []), ...pages.map((p) => ({ href: p.path, title: p.title }))];
+  const links: BoardLink[] = [
+    ...(comments ? [{ href: '/comments', title: 'التعليقات' }] : []),
+    ...pages.map((p) => ({ href: p.path, title: p.title })),
+    ...(browser ? [{ href: '/browser', title: BROWSER_TITLE }] : []),
+  ];
   const pageOptions: PageOptions = {
     links,
     describe: actions.describe?.bind(actions),
@@ -138,6 +153,7 @@ export function buildBoardServer(options: BoardOptions): FastifyInstance {
     html(reply, historyPage(historyView(posts, (request.query ?? {}) as Record<string, unknown>, { describe: pageOptions.describe, items: restoreItems, searchLabel, now: posts.now(), links }))),
   );
   if (comments) commentRoutes(comments, posts);
+  if (browser) browserRoutes(browser);
   // The idea's own pages (ADR-071): read only; an unexpected failure is a line on the page, its details in the log.
   for (const p of pages) {
     app.get(p.path, async (request, reply) => {
@@ -383,6 +399,40 @@ export function buildBoardServer(options: BoardOptions): FastifyInstance {
     const { deleteReply, showComment } = c;
     if (deleteReply) commentAct('/comments/replies/:id/delete', 'الرد ماتمسحش', (id) => deleteReply(id));
     if (showComment) commentAct('/comments/:id/show', 'التعليق ماظهرش', (id) => showComment(id, JSON.stringify('board')));
+  }
+
+  /**
+   * The program's browser page (PUB-11, ADR-091): opens its own profile on the screen on a browser platform's page, after
+   * the browser work in progress; the window's state is polled by the page while one is asked for or open.
+   */
+  function browserRoutes(b: BoardBrowser): void {
+    const view = (): BrowserView => ({ platforms: b.sites.map((s) => s.platform), state: b.window.window(), minutes: BROWSER_WINDOW_MS / 60_000, links });
+    app.get('/browser', async (_request, reply) => html(reply, browserPage(view())));
+    app.get('/browser/state', async (_request, reply) => html(reply, browserBody(view())));
+    app.post('/browser/open', async (request, reply) => {
+      const form = request.body instanceof URLSearchParams ? request.body : new URLSearchParams();
+      const platform = form.get('platform') ?? '';
+      const site = b.sites.find((s) => s.platform === platform);
+      let flash: Flash;
+      if (!site) {
+        const name = (PLATFORMS as readonly string[]).includes(platform) ? PLATFORM_NAMES[platform as Platform] : `"${platform}"`;
+        flash = { ok: false, text: `${name} مالهاش متصفح هنا: بتتنشر بالـ API` };
+      } else if (!b.window.show(PLATFORM_NAMES[site.platform], site.url)) {
+        flash = { ok: false, text: 'فيه شباك مطلوب أو مفتوح بالفعل: اقفله الأول' };
+      } else {
+        log?.info(`The program's browser was asked for on ${site.platform} from the board`);
+        flash = { ok: true, text: `شباك ${PLATFORM_NAMES[site.platform]} اتطلب` };
+      }
+      return html(reply, browserBody(view(), flash));
+    });
+    app.post('/browser/close', async (_request, reply) => {
+      // An open window closes in a moment, and the page's polling then shows it closed.
+      const was = b.window.window().state;
+      const flash: Flash = !b.window.closeWindow()
+        ? { ok: false, text: 'مفيش شباك مفتوح أو مطلوب' }
+        : { ok: true, text: was === 'waiting' ? 'طلب الشباك اتلغى' : 'الشباك بيتقفل، والبرنامج بيكمّل شغله' };
+      return html(reply, browserBody(view(), flash));
+    });
   }
 }
 

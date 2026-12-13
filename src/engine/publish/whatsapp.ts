@@ -58,8 +58,8 @@ export interface WhatsAppPublisherOptions {
   log?: Pick<Logger, 'info' | 'warn'>;
 }
 
-/** Said when WhatsApp Web shows its QR code instead of the chats */
-export const LOGIN_NOTE = 'واتساب ويب طلب ربط الجهاز (QR code): وقّف البرنامج، شغّل npm run browser:login -- whatsapp وامسح الكود من الموبايل، وبعدها اديله ميعاد جديد';
+/** Said when WhatsApp Web shows its QR code instead of the chats; the board's browser page first (PUB-11) */
+export const LOGIN_NOTE = 'واتساب ويب طلب ربط الجهاز (QR code): من البورد افتح "متصفح البرنامج" ← واتساب وامسح الكود من الموبايل (أو وقّف البرنامج وشغّل npm run browser:login -- whatsapp)، وبعدها اديله ميعاد جديد';
 
 /**
  * The WhatsApp channel's publisher (PUB-05, ADR-040, ADR-042, ADR-043), through the program's browser at the post's
@@ -80,6 +80,7 @@ export function createWhatsAppPublisher({ browser, channel, screenshotDir, pause
 
   return {
     browser: true,
+    held: () => browser.shown(),
     async publish({ post, target }, stillGo) {
       const caption = (post.captions.whatsapp ?? '').replace(/\r\n?/g, '\n');
       checkCaptionFits('whatsapp', caption, true);

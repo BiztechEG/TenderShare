@@ -112,6 +112,7 @@
 | 104 | CNT-21 the archive asked for every hour, that day and the next (PR #98, commit `ed20412`), the diff given in a file | Codex (`gpt-6-luna`, `~/.codex`) | triaged: 1 rejected (ADR wording made explicit) |
 | 105 | ENV-08 Meta App Review texts (PR #100, commit `b9e1cfd`), the diff given in a file | Codex (`gpt-6-luna`, `~/.codex`) | triaged: 1 accepted and fixed, 1 supervisor decision (ADR-089, card ENV-09) |
 | 106 | FIX-21 WhatsApp message box by its pane (PR #103, commit `ed99c6e`), the diff given in a file | Codex (`gpt-6-astra`, `~/.codex-work`) | triaged: 1 accepted and fixed |
+| 107 | PUB-11 program's browser opened from the board (PR #104, commit `260dfd6`), the diff given in a file | Codex (`gpt-6-astra`, `~/.codex-work`) | triaged: 2 accepted and fixed |
 
 <!-- One section per batch:
 
@@ -1133,3 +1134,10 @@ No findings: the reviewer checked the 1.1.0 section against the cards and ADRs, 
 | Finding | Verdict | Notes |
 |---|---|---|
 | RV106-01 | accepted and fixed (test) | True: the fake page always named its box "Type a message to …", so dropping the name rule and taking any textbox in `#main` would have passed. The fake now takes the box's whole name (`composerLabel`); a new test gives the box in the pane another name, with Attach there: NothingPublished, a screenshot, nothing sent. Checked by removing the name rule from the code for one run: the new test failed. No code change |
+
+## Batch 107: PUB-11, the program's browser opened from the board
+
+| Finding | Verdict | Notes |
+|---|---|---|
+| RV107-01 | accepted and fixed | True: `publisher.ts` claimed a LinkedIn or WhatsApp target (`publishing`) and only then waited in the browser's queue behind the window, up to its 15 minutes; a restart meanwhile turned it `unknown`, never sent by itself. A publisher now has `held()` (the LinkedIn and WhatsApp ones: the window is asked for or open, `browser.shown()`), and the run leaves a held publisher's due targets `approved`, unclaimed, for the run after the close. LinkedIn's comments read returns nothing and its replies and hides throw `NotReached` (tried at a later check) while the window is shown, instead of queueing behind it. Tests: the publishers' `held`, the run leaving the target approved then sending it once free, and the comments read not waiting. Left as it was: a LinkedIn page that did not open is retried 5 minutes later inside the same send (ADR-083), and that retry may still wait behind a window asked in those 5 minutes; narrow, and it is already claimed by then. |
+| RV107-02 | accepted and fixed | True: a window cancelled while `open()` ran still opened and held the queue for its 15 minutes, and its success or failure overwrote a window asked again meanwhile. The turn now checks the cancel after `open()`: on success it closes the context at once, on failure it leaves the state alone. Tests with a gated open: cancel then ask again, with the first open succeeding and failing. |

@@ -20,6 +20,12 @@ export interface Publisher {
    * more (ADR-067)
    */
   browser?: boolean;
+  /**
+   * A browser publisher's: true while the program's browser is shown to the admin (PUB-11, ADR-091). Its due targets
+   * are not claimed then and wait, approved, for the next run: a target claimed would wait in the browser's queue as
+   * `publishing`, and a restart meanwhile would leave it `unknown` (RV107-01).
+   */
+  held?(): boolean;
 }
 
 /**
@@ -340,7 +346,7 @@ export function createPublishing({ posts, publishers, log, alert, retryWaits = R
       const sends: Promise<void>[] = [];
       for (const due of posts.due()) {
         const publisher = publishers[due.platform];
-        if (!publisher) continue;
+        if (!publisher || publisher.held?.()) continue;
         const claimed = posts.claim(due.targetId);
         if (!claimed) continue;
         sends.push(track(send(claimed, publisher)));

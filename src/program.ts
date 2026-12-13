@@ -1,6 +1,6 @@
 import path from 'node:path';
 import type { FastifyInstance } from 'fastify';
-import { BOARD_HOST, type BoardPage, buildBoardServer } from './engine/board/server.ts';
+import { BOARD_HOST, type BoardBrowser, type BoardPage, buildBoardServer } from './engine/board/server.ts';
 import { type Comments, createComments } from './engine/comments/comments.ts';
 import { createLinkedInComments, type LinkedInCommentsSettings } from './engine/comments/linkedin.ts';
 import { createMessages, type Messages, type MessageWriter } from './engine/comments/messages.ts';
@@ -67,6 +67,8 @@ export interface ProgramOptions {
    * or with no platform, none are read.
    */
   comments?: CommentsSettings | undefined;
+  /** The board's page that opens the program's browser on the screen (PUB-11, ADR-091), when a browser platform is set up */
+  browser?: BoardBrowser | undefined;
 }
 
 export interface CommentsSettings {
@@ -209,7 +211,7 @@ export async function startProgram(options: ProgramOptions): Promise<Program> {
   const boardComments = comments
     ? { db, deleteReply: replies ? (id: number) => replies.deleteReply(id) : undefined, showComment: (id: number, by: string) => comments.show(id, by) }
     : undefined;
-  const board = buildBoardServer({ version, posts, log, ...(actions ? { actions } : {}), ...(boardComments ? { comments: boardComments } : {}), ...(options.restoreItems ? { restoreItems: options.restoreItems } : {}), ...(options.searchLabel ? { searchLabel: options.searchLabel } : {}), ...(pages ? { pages } : {}), setUp: Object.keys(publishers) as Platform[], imageDir: path.join(dataDir, 'images', 'own'), selfApproving });
+  const board = buildBoardServer({ version, posts, log, ...(actions ? { actions } : {}), ...(boardComments ? { comments: boardComments } : {}), ...(options.restoreItems ? { restoreItems: options.restoreItems } : {}), ...(options.searchLabel ? { searchLabel: options.searchLabel } : {}), ...(pages ? { pages } : {}), ...(options.browser ? { browser: options.browser } : {}), setUp: Object.keys(publishers) as Platform[], imageDir: path.join(dataDir, 'images', 'own'), selfApproving });
   try {
     await board.listen({ host: BOARD_HOST, port: boardPort });
   } catch (err) {

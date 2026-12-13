@@ -39,6 +39,18 @@ export async function openProfile(dir: string, options: { visible: boolean }): P
   }
 }
 
+/** How long the window shown to the admin stays open at most (PUB-11, ADR-091): the browser's other works wait for it */
+export const BROWSER_WINDOW_MS = 15 * 60_000;
+
+/** Why the last window shown to the admin closed: by the admin, from the board, its time, dropped while it waited, or it did not open */
+export type WindowEnd = 'closed' | 'asked' | 'time' | 'dropped' | 'failed';
+
+/** The window shown to the admin (PUB-11): none, waiting for a work in progress, or open until a time */
+export type WindowState =
+  | { state: 'closed'; last?: { site: string; why: WindowEnd; at: Date; error?: string } }
+  | { state: 'waiting'; site: string }
+  | { state: 'open'; site: string; until: Date };
+
 /** The program's browser, shared by the browser publishers (LinkedIn, WhatsApp) */
 export interface Browser {
   /**
@@ -47,34 +59,130 @@ export interface Browser {
    * took to open is logged (FIX-11).
    */
   use<T>(work: (context: BrowserContext) => Promise<T>): Promise<T>;
+  /**
+   * Shows the profile to the admin in a window on the screen, on `url` (PUB-11, ADR-091): a turn in the same queue, so
+   * it waits for a work in progress and the works asked meanwhile wait for it, until the admin closes the window,
+   * closeWindow, or its time. False when a window is already asked for.
+   */
+  show(site: string, url: string): boolean;
+  /** The window shown to the admin */
+  window(): WindowState;
+  /** A window is asked for or open: the browser works asked now wait for it (PUB-11) */
+  shown(): boolean;
+  /** Closes the window shown to the admin, or drops it while it waits; false when there is none */
+  closeWindow(): boolean;
 }
 
-export function createBrowser(open: () => Promise<BrowserContext>, log?: Pick<Logger, 'info'>): Browser {
+export function createBrowser(
+  open: (options: { visible: boolean }) => Promise<BrowserContext>,
+  log?: Pick<Logger, 'info'>,
+  options: { windowMs?: number } = {},
+): Browser {
+  const { windowMs = BROWSER_WINDOW_MS } = options;
   let queue: Promise<unknown> = Promise.resolve();
+  const inTurn = <T>(run: () => Promise<T>): Promise<T> => {
+    const result = queue.then(run, run);
+    queue = result.catch(() => {});
+    return result;
+  };
+  // A line that cannot be written changes nothing (RV62-01).
+  const say = (line: string) => {
+    try {
+      log?.info(line);
+    } catch {}
+  };
+  const why = (err: unknown) => (err instanceof Error ? err.message : String(err));
+  let shown: WindowState = { state: 'closed' };
+  /** Ends the window asked for: drops it while it waits, closes it once open */
+  let end: ((reason: WindowEnd) => void) | undefined;
+
+  /** The window's turn: opens the profile on the screen and waits until the window is closed or its time is up */
+  async function showTurn(site: string, url: string, dropped: () => boolean): Promise<void> {
+    if (dropped()) return;
+    let context: BrowserContext;
+    try {
+      context = await open({ visible: true });
+    } catch (err) {
+      say(`The program's browser did not open on the screen for ${site}: ${why(err)}`);
+      // Dropped while it opened: the board already says so, and a window asked again since is not touched (RV107-02).
+      if (dropped()) return;
+      shown = { state: 'closed', last: { site, why: 'failed', at: new Date(), error: why(err) } };
+      end = undefined;
+      return;
+    }
+    if (dropped()) {
+      await context.close().catch(() => {});
+      say(`The program's browser window for ${site} was dropped while it opened, and closed`);
+      return;
+    }
+    const until = new Date(Date.now() + windowMs);
+    const reason = await new Promise<WindowEnd>((resolve) => {
+      const timer = setTimeout(() => resolve('time'), windowMs);
+      const stop = (r: WindowEnd) => {
+        clearTimeout(timer);
+        resolve(r);
+      };
+      end = stop;
+      // The admin closing the window ends the browser, or at least its last page (ADR-091).
+      context.on('close', () => stop('closed'));
+      const watch = (page: Page) => page.on('close', () => context.pages().length === 0 && stop('closed'));
+      context.pages().forEach(watch);
+      context.on('page', watch);
+      shown = { state: 'open', site, until };
+      say(`The program's browser is on the screen for ${site} until ${until.toTimeString().slice(0, 5)} (PUB-11); its other works wait`);
+      // A page that does not load stays in the window, where the admin sees why.
+      void pageOf(context)
+        .then(async (page) => {
+          await page.goto(url);
+          await page.bringToFront();
+        })
+        .catch((err) => say(`The program's browser window for ${site} did not load ${url}: ${why(err)}`));
+    });
+    end = undefined;
+    await context.close().catch(() => {});
+    shown = { state: 'closed', last: { site, why: reason, at: new Date() } };
+    say(`The program's browser window for ${site} closed (${reason}); its other works go on`);
+  }
+
   return {
+    show(site, url) {
+      if (shown.state !== 'closed') return false;
+      let dropped = false;
+      shown = { state: 'waiting', site };
+      // While it waits, ending it drops its turn; the turn, once open, puts its own end here.
+      end = (reason) => {
+        dropped = true;
+        end = undefined;
+        shown = { state: 'closed', last: { site, why: reason === 'asked' ? 'dropped' : reason, at: new Date() } };
+      };
+      void inTurn(() => showTurn(site, url, () => dropped));
+      return true;
+    },
+    window: () => shown,
+    shown: () => shown.state !== 'closed',
+    closeWindow() {
+      if (!end) return false;
+      end('asked');
+      return true;
+    },
     use(work) {
-      const run = async () => {
+      return inTurn(async () => {
         let context: BrowserContext;
         const opening = Date.now();
         try {
-          context = await open();
+          context = await open({ visible: false });
         } catch (err) {
           throw new NothingPublished(`متصفح البرنامج ماتفتحش: ${err instanceof Error ? err.message : String(err)}`);
         }
         try {
           // Inside the try that closes the browser; a line that cannot be written changes nothing in the post (RV62-01).
-          try {
-            log?.info(`The program's browser opened in ${Math.round((Date.now() - opening) / 1000)} s`);
-          } catch {}
+          say(`The program's browser opened in ${Math.round((Date.now() - opening) / 1000)} s`);
           return await work(context);
         } finally {
           // The answer is already decided; a window that will not close changes nothing in it.
           await context.close().catch(() => {});
         }
-      };
-      const result = queue.then(run, run);
-      queue = result.catch(() => {});
-      return result;
+      });
     },
   };
 }

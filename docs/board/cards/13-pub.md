@@ -212,3 +212,27 @@ have gone out. ADR-067 allows one retry for that case only.
 - 2026-12-09 [fix] RV84-03: a test checks the 5-minute default wait with fake timers
 
 - 2026-12-09 [approved] The supervisor approved PUB-10 and asked to merge PR #83
+
+## PUB-11 · The program's browser opened from the board
+> status: done | priority: P2 | layer: core, ui | size: M | phase: 6 | depends: PUB-04, PUB-05
+
+On 2026-12-13 (S27) the WhatsApp posts failed, and the supervisor had no way to see the channel as the program sees
+it: the program's browser stays off the screen (ADR-040), and logging it in is a command run with the program stopped.
+The board gets a page that shows that browser on the screen, while the program runs (ADR-091).
+
+- [x] A page "متصفح البرنامج" (`/browser`), linked in the board's header when LinkedIn or WhatsApp is set up, has a button per set-up browser platform (even with its switch off): WhatsApp Web, and the LinkedIn company page's admin page
+- [x] A button opens the program's own profile in a window on the screen, on that page, after a browser work in progress (a post, a LinkedIn comments read); one window at a time
+- [x] The browser works asked while the window is open wait; the window closes when the admin closes it, from the page's close button, or after 15 minutes, then they go on
+- [x] The page shows the window's state (closed, waiting for a work to finish, open until HH:MM), updates by itself, and says why the last one closed or could not open
+- [x] The page says Telegram, Facebook and Instagram go through their APIs, so they have no browser
+- [x] The QR code and LinkedIn login alerts, and the LinkedIn block alert, point to this page first; `npm run browser:login` stays for when the program is stopped; README and `docs/architecture/overview.md` say so
+- [x] Tests with `PUB-11` in their names; `run-checks.mjs` passes, the PR's CI passes
+- Assumption: 15 minutes is enough to look or to log in, and short enough for a post due meanwhile (it waits, well within PUB-07's hour); a constant, no setting
+
+#### Log
+- 2026-12-13 [created] The supervisor's message (S27): no way from the board to open the program's browser; "نحل بهدوء والطريقة الافضل" (ADR-091)
+- 2026-12-13 [start] Branch `PUB-11-program-browser-from-board` in the worktree `../TenderShare-PUB-11`
+- 2026-12-13 [done] The board's "متصفح البرنامج" page (`/browser`, `src/engine/board/browser-page.ts`, routes in `server.ts`): a button per set-up browser platform asks the shared browser's new `show` (`src/engine/publish/browser.ts`), a turn in the same queue that opens the profile on the screen (`openProfile` visible) on WhatsApp Web or the LinkedIn admin posts page, after the work in progress, and holds the other works until the window (the browser or its last page) is closed, the page's button closes it or `BROWSER_WINDOW_MS` (15 min) passes; `window()` gives its state, polled every 3 s by the page; `closeWindow` closes it or drops it while it waits. Wired in `main.ts` and `program.ts` when LinkedIn or WhatsApp is set up. The QR code, LinkedIn login and LinkedIn block alerts point to the page first, `npm run browser:login` stays for a stopped program; README, overview and `.env.example` say so. Tests: `test/browser-window.test.ts` (14, `PUB-11`: a real headless Chromium for the queue, a stand-in window for the board). `run-checks.mjs` passes. How to test: after the merge and a restart, open http://127.0.0.1:4300/browser from the header, press "افتح واتساب": a Chromium window shows WhatsApp Web with the program's login; the page says until when it stays open; close it by hand or with "اقفل الشباك", and the page says why it closed
+- 2026-12-13 [fix] RV107-01: while the window is asked for or open, the LinkedIn and WhatsApp publishers are `held` and the run leaves their due targets `approved`, unclaimed (a restart no longer leaves them `unknown`); LinkedIn comments are not read and replies or hides wait for a later check (`publisher.ts`, `linkedin.ts`, `whatsapp.ts`, `comments/linkedin.ts`)
+- 2026-12-13 [fix] RV107-02: a window cancelled while it opens is closed at once and no longer overwrites one asked again meanwhile (`browser.ts`); tests in `browser-window.test.ts` and `linkedin-comments.test.ts`
+- 2026-12-13 [approved] The supervisor, in the session: work card after card, open, review and merge until needed

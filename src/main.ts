@@ -11,8 +11,8 @@ import { actionsByKind, ARCHIVE_KIND, type ArchivePost, createArchivePost } from
 import { createFacebookPublisher } from './engine/publish/facebook.ts';
 import { createInstagramPublisher } from './engine/publish/instagram.ts';
 import { createBrowser, openProfile, profileDir } from './engine/publish/browser.ts';
-import { createLinkedInPublisher } from './engine/publish/linkedin.ts';
-import { createWhatsAppPublisher } from './engine/publish/whatsapp.ts';
+import { createLinkedInPublisher, LINKEDIN_SITE } from './engine/publish/linkedin.ts';
+import { createWhatsAppPublisher, WHATSAPP_SITE } from './engine/publish/whatsapp.ts';
 import { createTelegramPublisher } from './engine/publish/telegram.ts';
 import { createDayPosts, DAY_POSTS_JOB, DAY_POSTS_PATTERN, DIGEST_KIND, type DayPosts } from './tenders/day-posts.ts';
 import { TENDERS_SCHEMA } from './tenders/db/steps.ts';
@@ -83,7 +83,12 @@ const commentSorter = commentText
     }, COMMENTS_ABOUT)
   : undefined;
 // The program's browser profile, shared by the browser publishers so it opens in one place at a time (ADR-040).
-const browser = createBrowser(() => openProfile(profileDir(config.dataDir), { visible: false }), log);
+const browser = createBrowser((options) => openProfile(profileDir(config.dataDir), options), log);
+// The board opens the same browser on the screen, on the page each browser platform is published from (PUB-11, ADR-091).
+const browserSites = [
+  ...(config.linkedin ? [{ platform: 'linkedin' as const, url: `${LINKEDIN_SITE}/company/${config.linkedin.pageId}/admin/page-posts/published/` }] : []),
+  ...(config.whatsapp ? [{ platform: 'whatsapp' as const, url: WHATSAPP_SITE }] : []),
+];
 // Made with the posts, so the board and the bot have its "swap" and "new image" from the start (CNT-10).
 let dayPosts: DayPosts | undefined;
 let archivePost: ArchivePost | undefined;
@@ -167,6 +172,7 @@ try {
       // The channel (PUB-05): the same browser, so a LinkedIn and a WhatsApp post due together wait in turn (ADR-042).
       ...(config.whatsapp ? { whatsapp: createWhatsAppPublisher({ browser, channel: config.whatsapp.channel, screenshotDir: path.join(config.dataDir, 'screenshots'), log }) } : {}),
     },
+    ...(browserSites.length > 0 ? { browser: { sites: browserSites, window: browser } } : {}),
     // The comments on the posts (ENG-01, ADR-078): Telegram's through the bot, Facebook's and Instagram's with the page's
     // token, every few minutes; sorted by OpenAI when a key is set. LinkedIn's through the program's browser (ENG-04).
     comments:
