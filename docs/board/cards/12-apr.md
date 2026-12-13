@@ -360,14 +360,16 @@ afterwards (S25).
 - 2026-12-11 [approved] The supervisor, in the session: work card after card, open, review and merge until needed
 
 ## APR-16 · The history shows a failure's screenshot
-> status: todo | priority: P2 | layer: ui | size: S | phase: 6 | depends: APR-06, PUB-06
+> status: review | priority: P2 | layer: ui | size: S | phase: 6 | depends: APR-06, PUB-06
 
 A browser publisher's failure keeps a screenshot (ADR-042), but the history only says "(صورة الشاشة محفوظة)", and the
 alerts give a file path, so the admin cannot see it (S27).
 
-- [ ] On the history page, a failed or unknown target with a screenshot links it; the link shows the image
-- [ ] The board serves only PNG files inside the program's screenshots folder (`<DATA_DIR>/screenshots`), by name; any other path is refused
+- [x] On the history page, a failed or unknown target with a screenshot links it; the link shows the image
+- [x] The board serves only PNG files inside the program's screenshots folder (`<DATA_DIR>/screenshots`), by name; any other path is refused
 - [ ] Tests with `APR-16` in their names; `run-checks.mjs` passes, the PR's CI passes
 
 #### Log
 - 2026-12-13 [created] Found while looking at the WhatsApp failures (S27): the screenshot that explains a failure never reaches the admin
+- 2026-12-13 [start] Branch `APR-16-failure-screenshot`, in the worktree `TenderShare-APR-16`
+- 2026-12-13 [done] A failed or unknown target with a screenshot links "صورة الشاشة" on its line and in the post's record; the board serves it at `/screenshots/<name>`, only a PNG right inside `<DATA_DIR>/screenshots` (`src/engine/board/history.ts`, `src/engine/board/server.ts`, `src/program.ts`, `test/history.test.ts`). How to test: after the merge and a restart, open `http://127.0.0.1:4300/history`, choose the state "فشل" and a range with a failed WhatsApp or LinkedIn post (2026-12-12 and 13 have WhatsApp's), and press "صورة الشاشة": the picture opens in a new tab. The alerts still give the file's path

@@ -37,6 +37,8 @@ export interface BoardOptions {
   setUp?: readonly Platform[];
   /** Where the admin's own images are kept (APR-08), in the program's data folder; without it the board takes none */
   imageDir?: string;
+  /** Where the browser publishers keep a failure's screenshot (APR-16); without it the board shows none */
+  screenshotDir?: string;
   /** The idea's own read-only pages (ADR-071), linked in the header after the history */
   pages?: readonly BoardPage[];
   /** APPROVAL=off (APR-15): a waiting post says why the program did not approve it, an approved one that it did */
@@ -82,6 +84,8 @@ const TOO_LARGE = 'الصورة أكبر من 8 ميجا: صغّرها وجرّ�
 const HTMX_FILE = createRequire(import.meta.url).resolve('htmx.org/dist/htmx.min.js');
 const IMAGE_TYPES: Record<string, string> = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp' };
 const LOCAL_HOSTS = new Set(['127.0.0.1', 'localhost']);
+/** A screenshot's file name as the browser publishers make it (ADR-042): no folder, no dots but its extension's */
+const SCREENSHOT_NAME = /^[A-Za-z0-9_-]+\.png$/;
 /** A time sent as one `at`, or as the board's day and time picked apart (FIX-07) */
 const timeOf = (form: URLSearchParams) => form.get('at') ?? (form.get('day') && form.get('time') ? `${form.get('day')}T${form.get('time')}` : '');
 const FAVICON =
@@ -94,7 +98,7 @@ const FAVICON =
  * site's page cannot send to it.
  */
 export function buildBoardServer(options: BoardOptions): FastifyInstance {
-  const { version, posts, actions = {}, log, restoreItems = [], searchLabel, setUp, imageDir, pages = [], selfApproving = false, comments, browser } = options;
+  const { version, posts, actions = {}, log, restoreItems = [], searchLabel, setUp, imageDir, screenshotDir, pages = [], selfApproving = false, comments, browser } = options;
   const app = Fastify({ logger: false });
 
   app.addHook('onRequest', async (request, reply) => {
@@ -148,9 +152,14 @@ export function buildBoardServer(options: BoardOptions): FastifyInstance {
   });
 
   app.get('/', async (_request, reply) => html(reply, page(posts.list(), pageOptions)));
+  /** The address of a kept screenshot, when it is one right inside the screenshots folder (APR-16) */
+  const screenshotUrl = (file: string) => {
+    const name = path.basename(file);
+    return screenshotDir && SCREENSHOT_NAME.test(name) && path.relative(screenshotDir, file) === name ? `/screenshots/${name}` : null;
+  };
   // The history page (APR-06): read only, by day, with filters and a search by item
   app.get('/history', async (request, reply) =>
-    html(reply, historyPage(historyView(posts, (request.query ?? {}) as Record<string, unknown>, { describe: pageOptions.describe, items: restoreItems, searchLabel, now: posts.now(), links }))),
+    html(reply, historyPage(historyView(posts, (request.query ?? {}) as Record<string, unknown>, { describe: pageOptions.describe, items: restoreItems, searchLabel, now: posts.now(), links, screenshot: screenshotUrl }))),
   );
   if (comments) commentRoutes(comments, posts);
   if (browser) browserRoutes(browser);
@@ -181,6 +190,10 @@ export function buildBoardServer(options: BoardOptions): FastifyInstance {
   };
   app.get<{ Params: { id: string } }>('/posts/:id/image', async (request, reply) => sendImage(reply, posts.get(Number(request.params.id))?.image));
   app.get<{ Params: { id: string } }>('/posts/:id/story-image', async (request, reply) => sendImage(reply, posts.get(Number(request.params.id))?.storyImage));
+  // Only a PNG of the screenshots folder, asked by its name (APR-16); anything else is a 404
+  app.get<{ Params: { name: string } }>('/screenshots/:name', async (request, reply) =>
+    sendImage(reply, screenshotDir && SCREENSHOT_NAME.test(request.params.name) ? path.join(screenshotDir, request.params.name) : null),
+  );
 
   /** Runs an action and answers with the board again and what came of it; a refusal is shown, not thrown */
   const act = (name: string, run: (id: number, revision: number, form: URLSearchParams, request: FastifyRequest) => Promise<string> | string) =>

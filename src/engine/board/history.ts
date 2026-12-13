@@ -39,6 +39,8 @@ export interface HistoryView {
   note: string | null;
   /** The idea's own pages, linked in the header (ADR-071) */
   links?: readonly BoardLink[] | undefined;
+  /** The board's address of a browser publisher's screenshot (APR-16); null for one it does not serve */
+  screenshot?: ((file: string) => string | null) | undefined;
 }
 
 export interface HistoryOptions {
@@ -48,6 +50,7 @@ export interface HistoryOptions {
   searchLabel?: string | undefined;
   now: Date;
   links?: readonly BoardLink[] | undefined;
+  screenshot?: ((file: string) => string | null) | undefined;
 }
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -108,6 +111,7 @@ export function historyView(posts: Posts, params: Record<string, unknown>, optio
     searchLabel,
     note: notes.length > 0 ? notes.join('، ') : null,
     links: options.links,
+    screenshot: options.screenshot,
   };
 }
 
@@ -191,6 +195,15 @@ type Named = { platform: Platform; format: Format };
 const feed = (platform: Platform): Named => ({ platform, format: 'feed' });
 const story = (platform: Platform): Named => ({ platform, format: 'story' });
 const localOf = (iso: string) => localTime(new Date(iso));
+/**
+ * A browser publisher's screenshot of a failure (APR-16, ADR-042): a link that opens it when the board serves it, else
+ * only that it was kept; nothing without one
+ */
+function shotOf(file: unknown, view: HistoryView): string {
+  if (typeof file !== 'string' || file === '') return '';
+  const url = view.screenshot?.(file) ?? null;
+  return url ? ` <a href="${esc(url)}" target="_blank" rel="noreferrer">صورة الشاشة</a>` : ' (صورة الشاشة محفوظة)';
+}
 
 function row(post: Post, view: HistoryView): string {
   const events = view.events.get(post.id) ?? [];
@@ -208,14 +221,17 @@ function row(post: Post, view: HistoryView): string {
       const word = gone ? 'اتمسح' : t.state === 'expired' ? expiredWhy(t) : t.state === 'rejected' ? HISTORY_STATES.rejected.title : STATE_NAMES[t.state];
       const own = sameTime ? '' : ` <span class="why">${esc(t.at.slice(0, 10) === first.slice(0, 10) ? clock(t.at.slice(11, 16)) : when(t.at, view.today))}</span>`;
       const why = t.lastError && t.state !== 'published' ? ` <span class="why">${esc(t.lastError)}</span>` : '';
-      return `<div class="p">${targetLabel(t)}${own} <span class="s ${gone ? STATE_CLASS.rejected : STATE_CLASS[t.state]}">${stateMark(gone ? 'rejected' : t.state)} ${esc(word)}</span>${t.state === 'published' && !gone ? link(t.externalId) : ''}${why}</div>`;
+      // A failed or unknown target links the screenshot its last outcome kept (APR-16).
+      const outcome = t.state === 'failed' || t.state === 'unknown' ? events.filter((e) => (e.action === 'failed' || e.action === 'unknown') && e.platform === t.platform && e.format === t.format).at(-1) : undefined;
+      const shot = outcome ? shotOf(outcome.detail?.screenshot, view) : '';
+      return `<div class="p">${targetLabel(t)}${own} <span class="s ${gone ? STATE_CLASS.rejected : STATE_CLASS[t.state]}">${stateMark(gone ? 'rejected' : t.state)} ${esc(word)}</span>${t.state === 'published' && !gone ? link(t.externalId) : ''}${why}${shot}</div>`;
     })
     .join('');
   // A click opens the image with the post's captions, as on the board (FIX-07), a rejected platform's too (RV52-01)
   const thumb = image(post, 'thumb', true);
   const time = view.filters.item ? when(first, view.today) : clock(first.slice(11, 16));
   return `<tr data-post="${post.id}"><td class="time">${esc(time)}</td><td>${thumb}</td><td class="what"><b>${esc(view.name(post))}</b><span>بوست ${post.id}</span></td><td><div class="plats">${platforms}</div></td><td class="why decided">${esc(decision(post, events))}</td><td><button type="button" class="rec-btn" data-record="${post.id}" aria-expanded="false">السجل</button></td></tr>
-<tr class="record" id="record-${post.id}" hidden><td colspan="6"><ol>${record(events, first.slice(0, 10), view.today)}</ol></td></tr>`;
+<tr class="record" id="record-${post.id}" hidden><td colspan="6"><ol>${record(events, first.slice(0, 10), view)}</ol></td></tr>`;
 }
 
 /**
@@ -250,7 +266,8 @@ function decision(post: Post, events: PostEvent[]): string {
  * The post's record (APR-06), oldest first: one line per change, the same change to several platforms at once in one
  * line, each with its time
  */
-function record(events: PostEvent[], postDay: string, today: string): string {
+function record(events: PostEvent[], postDay: string, view: HistoryView): string {
+  const today = view.today;
   const lines: { e: PostEvent; targets: Named[] }[] = [];
   for (const e of events) {
     const last = lines.at(-1);
@@ -272,7 +289,7 @@ function record(events: PostEvent[], postDay: string, today: string): string {
   }
   return lines
     .map(({ e, targets }) => {
-      const line = describeEvent(e, targets, today);
+      const line = describeEvent(e, targets, view);
       if (line === null) return '';
       const local = localOf(e.at);
       const at = local.slice(0, 10) === postDay ? clock(local.slice(11, 16)) : when(local, today);
@@ -285,7 +302,8 @@ const GOOD = ['approved', 'published', 'marked published', 'recorded published']
 const BAD = ['failed', 'unknown', 'expired'];
 
 /** One recorded change as the admin reads it; null for one another line already says */
-function describeEvent(e: PostEvent, targets: Named[], today: string): { html: string; cls: string } | null {
+function describeEvent(e: PostEvent, targets: Named[], view: HistoryView): { html: string; cls: string } | null {
+  const today = view.today;
   const d = e.detail ?? {};
   const on = esc(names(targets));
   const from = esc(fromOf(e));
@@ -381,10 +399,10 @@ function describeEvent(e: PostEvent, targets: Named[], today: string): { html: s
       html = `اتسجل إنه اتنشر على ${on}${from}${link(d.link)}`;
       break;
     case 'failed':
-      html = `فشل على ${on}${error}${d.screenshot ? ' (صورة الشاشة محفوظة)' : ''}`;
+      html = `فشل على ${on}${error}${shotOf(d.screenshot, view)}`;
       break;
     case 'unknown':
-      html = `مش معروف اتنشر على ${on} ولا لأ${error}`;
+      html = `مش معروف اتنشر على ${on} ولا لأ${error}${shotOf(d.screenshot, view)}`;
       break;
     case 'recorded published':
       html = `اتسجل من صفحة الاسترجاع إنه اتنشر على ${on}${link(d.link)}`;

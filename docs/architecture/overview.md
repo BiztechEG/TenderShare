@@ -171,7 +171,7 @@ Files next to the database, all under `<DATA_DIR>/` (ignored by Git, or outside 
 - `<DATA_DIR>/images/`: the rendered PNGs, one folder per day.
 - `<DATA_DIR>/images/own/`: the admin's own images (APR-08), `post-<id>-<random>.png|.jpg`; the post's record points to its file.
 - `<DATA_DIR>/browser-profile/`: the Chromium profile logged in to LinkedIn and WhatsApp: from the board's "متصفح البرنامج" while the program runs (PUB-11), or `npm run browser:login -- linkedin|whatsapp` with the program stopped.
-- `<DATA_DIR>/screenshots/`: the page when a browser publisher failed, `<platform>-<target>-<time>.png` (ADR-042).
+- `<DATA_DIR>/screenshots/`: the page when a browser publisher failed, `<platform>-<target>-<time>.png` (ADR-042). The history page links a failed or unknown target's picture, and the board serves it at `/screenshots/<name>`: a PNG of this folder only, by its name (APR-16).
 - `<DATA_DIR>/logs/`: daily logs.
 
 In the repository (no client data, no secrets): the HTML templates (`templates/`), the sector image library (`assets/sectors/`, CNT-04), fonts and the logo.
