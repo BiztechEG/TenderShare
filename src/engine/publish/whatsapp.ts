@@ -14,7 +14,11 @@ export const WHATSAPP_UI = {
   channels: 'Channels',
   channelList: 'Channel list',
   channelInfo: (channel: string) => `Channel info ${channel}`,
-  composer: (channel: string) => `Type a message to ${channel}`,
+  /**
+   * The admin's message box, in the open channel's pane, by the start of its name: WhatsApp kept a renamed channel's
+   * old name after it ("Type a message to Test Chanel", read on 2026-12-13, FIX-21, ADR-090)
+   */
+  composer: /^Type a message to /,
   attach: 'Attach',
   photos: 'Photos & videos',
   caption: 'Add a caption',
@@ -142,9 +146,9 @@ export function createWhatsAppPublisher({ browser, channel, screenshotDir, pause
           }
           // Only an admin of the channel has the message box; it may show a moment after the header (RV38-04).
           try {
-            await page.getByRole('textbox', { name: WHATSAPP_UI.composer(channel), exact: true }).waitFor({ timeout: waits.step });
+            await page.locator(WHATSAPP_UI.pane).getByRole('textbox', { name: WHATSAPP_UI.composer }).first().waitFor({ timeout: waits.step });
           } catch {
-            throw new NothingPublished(`الحساب ده مش أدمن على القناة "${channel}"، فمش بيقدر ينشر فيها`);
+            throw new NothingPublished(`مالقيتش خانة الكتابة في القناة "${channel}": غالباً الحساب ده مش أدمن عليها، أو واتساب غيّر شكل الصفحة (شوف الصورة)`);
           }
           await remember();
 
