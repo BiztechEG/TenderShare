@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { ReplyUnavailable } from '../src/engine/comments/replies.ts';
+import { aiSorter, OWN_TENDER_LINK } from '../src/engine/comments/sort.ts';
 import { type Db, openDatabase, runSchemaSteps } from '../src/engine/db/database.ts';
 import { ENGINE_SCHEMA } from '../src/engine/db/steps.ts';
 import type { Post } from '../src/engine/posts/posts.ts';
@@ -17,6 +18,7 @@ import {
   NO_ANSWER,
   REPLY_INSTRUCTIONS,
   replyInput,
+  ownTenderLinks,
   tenderMessageReplies,
   tenderReplies,
   THANKS_REPLIES,
@@ -239,5 +241,30 @@ describe('ENG-05 the tender replies to messages (ADR-081)', () => {
   it('ENG-05: a thanks gets the fixed replies in turn', () => {
     const { replies } = writer(store());
     expect([3, 4, 5].map((id) => replies.thanks(input('شكرًا', id)))).toEqual([THANKS_REPLIES[0], THANKS_REPLIES[1], THANKS_REPLIES[2]]);
+  });
+});
+
+describe('ENG-07 a tender link of the company\'s own site is not spam', () => {
+  // A fake AI as unstable as the real one was: spam for any comment that still holds a link, a question otherwise.
+  const spamOnLink = async (_i: string, input: string) => (/https?:\/\/|\w\.[a-z]{2,}\//i.test(input.split('The comment:\n')[1]!) ? 'spam' : 'question');
+  const sorted = (db: Db, comment: string) => aiSorter(spamOnLink, 'a test page', ownTenderLinks(db)).sort({ comment, post: '' });
+
+  it('ENG-07: a question with a link to a tender page of the site is sorted by what it asks, any tender of the site', async () => {
+    const db = store(FULL);
+    for (const link of ['https://example.test/s/501', 'https://www.example.test/s/501?s=facebook', 'example.test/s/999', 'http://EXAMPLE.test/s/42/']) {
+      expect(await sorted(db, `هل التقديم متاح ؟ ${link}`), link).toBe('question');
+    }
+  });
+
+  it('ENG-07: a link to any other place can still make it spam', async () => {
+    const db = store(FULL);
+    for (const link of ['https://other.test/s/501', 'https://example.test/about', 'wa.me/201000000000']) {
+      expect(await sorted(db, `هل التقديم متاح ؟ ${link}`), link).toBe('spam');
+    }
+  });
+
+  it("ENG-07: the site's links become one neutral word, the rest of the text kept; with no tender yet nothing is the site's", () => {
+    expect(ownTenderLinks(store(FULL))('شوف https://example.test/s/501?s=facebook و https://other.test/s/1')).toBe(`شوف ${OWN_TENDER_LINK}?s=facebook و https://other.test/s/1`);
+    expect(ownTenderLinks(store())('شوف https://example.test/s/501')).toBe('شوف https://example.test/s/501');
   });
 });

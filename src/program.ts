@@ -80,8 +80,11 @@ export interface CommentsSettings {
   instagram?: (GraphOptions & { accountId: string }) | undefined;
   /** The company page's, through the program's browser (ENG-04, ADR-083): read, answered and deleted as the page */
   linkedin?: LinkedInCommentsSettings | undefined;
-  /** The AI that sorts them; without it they are kept unsorted */
-  sorter?: CommentSorter | undefined;
+  /**
+   * The AI that sorts them and the messages, given the database once it is open (ENG-07: the idea's links); without it
+   * they are kept unsorted
+   */
+  sorter?: ((db: Db) => CommentSorter) | undefined;
   /**
    * The replies to their questions and thanks (ENG-02, ADR-079): who writes them, given the database once it is open;
    * whether each waits for the admin's approval (REPLY_APPROVAL, ADR-075); and the questions the AI may answer on a
@@ -389,6 +392,8 @@ function commentsOf(
   const telegram = bot && settings.telegramChannel ? { api: bot.bot.api, channel: settings.telegramChannel, adminIds: engine.adminIds } : undefined;
   if (!telegram && !settings.facebook && !settings.instagram && !settings.linkedin) return null;
   // One for the comments' reads and deletes and for the replies, so they share LinkedIn's daily cap.
+  // One sorter for the comments and the messages (ENG-07).
+  const sorter = settings.sorter?.(engine.db);
   const linkedin = settings.linkedin && createLinkedInComments({ ...settings.linkedin, db: engine.db, posts: engine.posts, log: engine.log, alert: engine.alert, now: engine.now });
   const comments = createComments({
     db: engine.db,
@@ -399,7 +404,7 @@ function commentsOf(
     facebook: settings.facebook,
     instagram: settings.instagram,
     linkedin,
-    sorter: settings.sorter,
+    sorter,
     ...(engine.now ? { now: engine.now } : {}),
   });
   if (telegram) bot?.takeGroupMessages((message) => comments.take(message));
@@ -424,14 +429,14 @@ function commentsOf(
       linkedin: linkedin?.client,
       ...(engine.now ? { now: engine.now } : {}),
     });
-    if (settings.replies.messages && settings.facebook && settings.sorter) {
+    if (settings.replies.messages && settings.facebook && sorter) {
       messages = createMessages({
         db: engine.db,
         posts: engine.posts,
         log: engine.log,
         alert: engine.alert,
         writer: settings.replies.messages(engine.db),
-        sorter: settings.sorter,
+        sorter,
         perDay: settings.replies.perDay,
         telegram: bot.bot.api,
         chatIds: engine.adminIds,

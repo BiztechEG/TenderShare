@@ -22,8 +22,9 @@ import { createDesigns } from './tenders/render/designs.ts';
 import { createGeneratedImages, openAiImages } from './tenders/render/generated-images.ts';
 import { openAiText, programCaptions, TextApiError } from './tenders/content/ai-captions.ts';
 import { aiSorter, SortUnavailable } from './engine/comments/sort.ts';
+import type { Db } from './engine/db/database.ts';
 import { libraryWarning } from './tenders/render/sector-images.ts';
-import { tenderMessageReplies, tenderReplies } from './tenders/replies.ts';
+import { ownTenderLinks, tenderMessageReplies, tenderReplies } from './tenders/replies.ts';
 import { createLessonPost, LESSON_KIND, type LessonPost } from './tenders/lesson-post.ts';
 import { createClicksPage } from './tenders/clicks-page.ts';
 import { getClicks } from './tenders/site/client.ts';
@@ -72,15 +73,21 @@ const siteClicks = ({ from, until }: { from: string; until: string }) => getClic
 // What the comments are sorted with (ENG-01): OpenAI's text API, with the page named so the AI knows the posts.
 const COMMENTS_ABOUT = '«مناقصات مصر» (Tender Egypt), a site of tender alerts in Egypt that posts new public tenders, the archive and tips on taking part';
 const commentText = config.comments.sort && openAiText(config.comments.sort);
+// A link to a tender page of the site is never spam by itself (ENG-07): the sorter reads it as one neutral word.
 const commentSorter = commentText
-  ? aiSorter(async (instructions, input) => {
-      try {
-        return await commentText.write(instructions, input);
-      } catch (err) {
-        // OpenAI not answering counts no try against the comment (ADR-078).
-        throw err instanceof TextApiError && err.unavailable ? new SortUnavailable(err.message) : err;
-      }
-    }, COMMENTS_ABOUT)
+  ? (db: Db) =>
+      aiSorter(
+        async (instructions, input) => {
+          try {
+            return await commentText.write(instructions, input);
+          } catch (err) {
+            // OpenAI not answering counts no try against the comment (ADR-078).
+            throw err instanceof TextApiError && err.unavailable ? new SortUnavailable(err.message) : err;
+          }
+        },
+        COMMENTS_ABOUT,
+        ownTenderLinks(db),
+      )
   : undefined;
 // The program's browser profile, shared by the browser publishers so it opens in one place at a time (ADR-040).
 const browser = createBrowser((options) => openProfile(profileDir(config.dataDir), options), log);
