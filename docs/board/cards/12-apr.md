@@ -391,6 +391,7 @@ Found in the look at the live program on 2026-12-21 (S29). An alert is made per 
 - 2026-12-21 [created] From the supervisor's request to record the improvements found in the live program's 2026-12-07 to 2026-12-21 run (S29)
 - 2026-12-21 [start] Grouping the expiry alerts of one call by post and reason
 - 2026-12-21 [done] `expiredTexts` groups the targets of one `onExpired` call by post and reason into one alert naming its platforms by time (each approval's close when they differ, each `DAILY_LIMIT_*`); `expiredText` is its one-target case. Files: `src/program.ts`, `test/one-alert-per-post.test.ts`, `test/program.test.ts`, ADR-095, overview. Test: `npx vitest run test/one-alert-per-post.test.ts test/program.test.ts`
+- 2026-12-21 [fix] RV113-01: an approval alert whose targets' closes differ names each one's close; RV113-02: the one-target texts are checked against the old texts written out
 
 ## APR-18 · A reminder for an archive post still waiting
 > status: todo | priority: P2 | layer: core | size: S | phase: 6 | depends: APR-12

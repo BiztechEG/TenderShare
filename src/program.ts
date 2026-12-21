@@ -478,13 +478,17 @@ export function expiredTexts(expired: readonly Expired[]): string[] {
 function oneAlert(group: Expired[]): string {
   const { post, closedAt, reason } = group[0]!;
   const time = (at: string) => at.replace('T', ' ');
-  // Approvals that closed at different moments name each moment beside its time.
-  const oneClose = group.every((late) => late.closedAt === closedAt);
+  // Approvals that closed at different moments name each moment beside its time, so targets are put together only
+  // when both their time and their close are the same: a story's close can differ from its feed's at one time (RV113-01).
+  const eachClose = reason === 'approval' && !group.every((late) => late.closedAt === closedAt);
   const byTime = new Map<string, Expired[]>();
-  for (const late of group) byTime.set(late.target.at, [...(byTime.get(late.target.at) ?? []), late]);
-  const parts = [...byTime].map(([at, same]) => {
-    const closed = reason === 'approval' && !oneClose ? `، الموافقة قفلت ${time(same[0]!.closedAt)}` : '';
-    return `${targetNames(same.map((late) => late.target))} (ميعاده ${time(at)}${closed})`;
+  for (const late of group) {
+    const key = eachClose ? `${late.target.at} ${late.closedAt}` : late.target.at;
+    byTime.set(key, [...(byTime.get(key) ?? []), late]);
+  }
+  const parts = [...byTime.values()].map((same) => {
+    const closed = eachClose ? `، الموافقة قفلت ${time(same[0]!.closedAt)}` : '';
+    return `${targetNames(same.map((late) => late.target))} (ميعاده ${time(same[0]!.target.at)}${closed})`;
   });
   const where = `البوست ${post.id} على ${parts.join(' و')}`;
   if (reason === 'limit') {
@@ -497,7 +501,7 @@ function oneAlert(group: Expired[]): string {
   if (reason === 'missed')
     return `${where} اتوافق عليه بس ماتنشرش، وعدّى على ميعاده أكتر من ساعة (الجهاز كان مقفول، أو النشر كان واقف، أو المنصة كانت مقفولة من البورد): مش هيتنشر متأخر. اديله ميعاد جديد من البورد ووافق عليه تاني`;
   if (reason === 'ended') return `${where} اتوافق عليه بس ماتنشرش قبل آخره ${time(closedAt)}: اتشال ومش هيتنشر`;
-  const before = oneClose ? `قبل ${time(closedAt)}` : 'قبل ما الموافقة تقفل';
+  const before = eachClose ? 'قبل ما الموافقة تقفل' : `قبل ${time(closedAt)}`;
   return `${where} ماتوافقش عليه ${before}: مش هيتنشر. تقدر تديله ميعاد جديد من البورد`;
 }
 

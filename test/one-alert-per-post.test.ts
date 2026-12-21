@@ -62,6 +62,14 @@ describe('APR-17 one alert per post, not one per platform', () => {
     ]);
   });
 
+  it('targets at one time whose approvals closed at different moments name each close (RV113-01)', () => {
+    const [[telegram, facebook]] = closedAt('2026-11-27T09:32', {}) as [Expired[]];
+    const later: Expired = { ...facebook!, closedAt: '2026-11-27T09:31' };
+    expect(expiredTexts([telegram!, later])).toEqual([
+      `البوست 1 على تليجرام (ميعاده 2026-11-27 10:00، الموافقة قفلت 2026-11-27 09:30) وفيسبوك (ميعاده 2026-11-27 10:00، الموافقة قفلت 2026-11-27 09:31) ماتوافقش عليه قبل ما الموافقة تقفل: ${TAIL}`,
+    ]);
+  });
+
   it("the day's limit on several platforms names each platform's setting", () => {
     const [[telegram, facebook]] = closedAt('2026-11-27T09:31', {}) as [Expired[]];
     const limit = (e: Expired): Expired => ({ ...e, reason: 'limit', closedAt: '2026-11-27T09:31' });
@@ -70,9 +78,22 @@ describe('APR-17 one alert per post, not one per platform', () => {
     ]);
   });
 
-  it('one target alone reads as it did before', () => {
-    const [[telegram]] = closedAt('2026-11-27T09:31', {}) as [Expired[]];
-    expect(expiredTexts([telegram!])).toEqual([expiredText(telegram!)]);
+  it('one target alone reads as it did before, for each reason (RV113-02)', () => {
+    const [[telegram, , story]] = closedAt('2026-11-27T09:31', { storyImage: 'C:/data/images/2026-11-27/1-story.png' }) as [Expired[]];
+    const as = (e: Expired, reason: Expired['reason'], closed: string): Expired => ({ ...e, reason, closedAt: closed });
+    expect([
+      expiredText(telegram!),
+      expiredText(story!),
+      expiredText(as(telegram!, 'limit', '2026-11-27T10:00')),
+      expiredText(as(telegram!, 'missed', '2026-11-27T11:00')),
+      expiredText(as(telegram!, 'ended', '2026-11-27T09:00')),
+    ]).toEqual([
+      `البوست 1 على تليجرام (ميعاده 2026-11-27 10:00) ماتوافقش عليه قبل 2026-11-27 09:30: ${TAIL}`,
+      `البوست 1 على ستوري فيسبوك (ميعاده 2026-11-27 10:01) ماتوافقش عليه قبل 2026-11-27 09:30: ${TAIL}`,
+      'البوست 1 على تليجرام (ميعاده 2026-11-27 10:00) ماتنشرش: تليجرام وصل لحده في اليوم ده (DAILY_LIMIT_TELEGRAM). اديله ميعاد في يوم تاني من البورد ووافق عليه تاني، أو شيله',
+      'البوست 1 على تليجرام (ميعاده 2026-11-27 10:00) اتوافق عليه بس ماتنشرش، وعدّى على ميعاده أكتر من ساعة (الجهاز كان مقفول، أو النشر كان واقف، أو المنصة كانت مقفولة من البورد): مش هيتنشر متأخر. اديله ميعاد جديد من البورد ووافق عليه تاني',
+      'البوست 1 على تليجرام (ميعاده 2026-11-27 10:00) اتوافق عليه بس ماتنشرش قبل آخره 2026-11-27 09:00: اتشال ومش هيتنشر',
+    ]);
     expect(expiredTexts([])).toEqual([]);
   });
 });
