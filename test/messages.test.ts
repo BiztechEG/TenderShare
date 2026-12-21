@@ -288,7 +288,7 @@ describe('ENG-05 a reply always waits for the press and goes within the window',
     expect(told.map((m) => m.payload.chat_id)).toEqual([ADMIN, OTHER_ADMIN]);
     expect(told[0]!.payload.text).toBe(
       [
-        `رد على رسالة على فيسبوك مستني موافقتك\nالمحادثة: ${LINK}\nمن سارة محمد · 2026-11-27 13:00`,
+        `رد على رسالة على فيسبوك مستني موافقتك\nالمحادثة: ${LINK}\nمن سارة محمد · 2026-11-27 13:00\nتقدر ترد لحد 2026-11-28 12:50`,
         'الرسالة:\nآخر ميعاد إمتى؟',
         `الرد:\n${ANSWER}`,
         'لو عايز رد تاني، رد على الرسالة دي بالنص وهيتنشر هو بداله.',
@@ -372,5 +372,100 @@ describe('ENG-05 a reply always waits for the press and goes within the window',
     await s.messages.check();
     expect(s.meta.calls).toEqual([]);
     expect(s.told()).toEqual([]);
+  });
+});
+
+describe('ENG-08 a message reply shows when its window ends, with a reminder before', () => {
+  const question = () => messenger(said('m_1', 'آخر ميعاد إمتى؟', '2026-11-27T11:00:00.000Z'));
+  const reminded = (s: ReturnType<typeof setup>) => s.db.prepare('SELECT reminded_at FROM message_replies WHERE id = 1').get() as { reminded_at: string | null };
+  const toApprove = 'ميعاد الرد على رسالة من سارة محمد على فيسبوك بيقفل 2026-11-28 12:50، والرد لسه مستني موافقتك: دوس "انشر الرد ✅" أو ابعت ردك على رسالة البوت قبل كده';
+
+  it("ENG-08: the bot's message of a waiting reply says until when it can be sent, 10 minutes before 24 hours from the person's last message", async () => {
+    const s = setup({ instagram: false, sort: async () => 'negative' });
+    s.meta.conversations.messenger = [question()];
+    await s.messages.check();
+    const text = String(s.told()[0]!.payload.text);
+    expect(text).toContain('رسالة على فيسبوك محتاجة ردك');
+    expect(text.split('\n\n')[0]!.split('\n')).toEqual(['رسالة على فيسبوك محتاجة ردك', `المحادثة: ${LINK}`, 'من سارة محمد · 2026-11-27 13:00', 'تقدر ترد لحد 2026-11-28 12:50']);
+  });
+
+  it('ENG-08: 2 hours before, a reply still waiting gets one reminder with the person and the platform, kept so it never comes twice', async () => {
+    const s = setup({ instagram: false });
+    s.meta.conversations.messenger = [question()];
+    await s.messages.check();
+    s.at('2026-11-28T08:49:00Z');
+    await s.messages.check();
+    expect(s.alerts).toEqual([]);
+    s.at('2026-11-28T08:50:00Z');
+    await s.messages.check();
+    s.at('2026-11-28T09:30:00Z');
+    await s.messages.check();
+
+    expect(s.alerts).toEqual([toApprove]);
+    expect(reminded(s).reminded_at).toBe('2026-11-28T08:50:00.000Z');
+    expect(s.logs).toContain('info Message replies: reply 1 to a message on facebook reminded, its window ends 2026-11-28 12:50');
+  });
+
+  it("ENG-08: one the admin must write is reminded that it needs the admin's reply", async () => {
+    const s = setup({ instagram: false, sort: async () => 'negative' });
+    s.meta.conversations.messenger = [question()];
+    await s.messages.check();
+    s.at('2026-11-28T09:00:00Z');
+    await s.messages.check();
+    expect(s.alerts).toEqual(['ميعاد الرد على رسالة من سارة محمد على فيسبوك بيقفل 2026-11-28 12:50، والرسالة لسه محتاجة ردك: ابعت ردك على رسالة البوت قبل كده']);
+  });
+
+  it('ENG-08: none for a reply already decided: sent, left without a reply, or approved and held by its platform switched off', async () => {
+    const sent = setup({ instagram: false });
+    sent.meta.conversations.messenger = [question()];
+    await sent.messages.check();
+    await sent.press('dm-ok:1');
+    const dropped = setup({ instagram: false });
+    dropped.meta.conversations.messenger = [question()];
+    await dropped.messages.check();
+    await dropped.press('dm-no:1');
+    const held = setup({ instagram: false });
+    held.meta.conversations.messenger = [question()];
+    await held.messages.check();
+    held.posts.setPlatformSwitch('facebook', false);
+    await held.press('dm-ok:1');
+
+    for (const s of [sent, dropped, held]) {
+      s.at('2026-11-28T09:00:00Z');
+      await s.messages.check();
+      expect(s.alerts).toEqual([]);
+    }
+    expect([sent, dropped, held].map((s) => s.reply(1)!.state)).toEqual(['sent', 'dropped', 'approved']);
+  });
+
+  it('ENG-08: a window that closed while the program was off gets no reminder, only the notice that the reply is late', async () => {
+    const s = setup({ instagram: false });
+    s.meta.conversations.messenger = [question()];
+    await s.messages.check();
+    s.at('2026-11-28T11:00:00Z');
+    await s.messages.check();
+
+    expect(s.alerts).toEqual([`الرد على رسالة من سارة محمد على فيسبوك مش هيتبعت: فيسبوك بتسمح بالرد على الرسايل لحد 24 ساعة بس من آخر رسالة من سارة محمد. رد بنفسك من المحادثة (${LINK})`]);
+    expect(reminded(s).reminded_at).toBeNull();
+  });
+
+  it("ENG-08: a reminder moment missed while the program was off comes at the next check while the window is open; a newer message from the person moves it", async () => {
+    const missed = setup({ instagram: false });
+    missed.meta.conversations.messenger = [question()];
+    await missed.messages.check();
+    missed.at('2026-11-28T10:30:00Z');
+    await missed.messages.check();
+    expect(missed.alerts).toEqual([toApprove]);
+
+    const moved = setup({ instagram: false, sort: async (text) => (text === 'تمام' ? 'other' : 'question') });
+    moved.meta.conversations.messenger = [question()];
+    await moved.messages.check();
+    moved.at('2026-11-28T09:30:00Z');
+    moved.meta.conversations.messenger = [messenger(said('m_2', 'تمام', '2026-11-28T09:00:00.000Z'), said('m_1', 'آخر ميعاد إمتى؟', '2026-11-27T11:00:00.000Z'))];
+    await moved.messages.check();
+    expect(moved.alerts).toEqual([]);
+    moved.at('2026-11-29T06:50:00Z');
+    await moved.messages.check();
+    expect(moved.alerts).toEqual([toApprove.replace('2026-11-28 12:50', '2026-11-29 10:50')]);
   });
 });

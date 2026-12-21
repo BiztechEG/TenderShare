@@ -333,5 +333,11 @@ export const ENGINE_SCHEMA: SchemaOwner = {
       sql: `ALTER TABLE comment_hides ADD COLUMN shown_at TEXT;
       ALTER TABLE comment_hides ADD COLUMN shown_by TEXT;`,
     },
+    {
+      step: 13,
+      name: 'message_replies.reminded_at',
+      // When a message's reply still waiting for the admin was reminded that its window ends (ENG-08, ADR-097): once a reply.
+      sql: 'ALTER TABLE message_replies ADD COLUMN reminded_at TEXT;',
+    },
   ],
 };

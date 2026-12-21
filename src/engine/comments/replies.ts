@@ -64,6 +64,8 @@ export interface RepliesOptions {
  * from when the program read it, as its comments are read once or twice a day (ADR-093)
  */
 export const REPLY_WITHIN_MS = 24 * 60 * 60_000;
+/** A reply still waiting for the admin this long before its window ends gets one reminder (ENG-08, ADR-097) */
+export const REMIND_BEFORE_MS = 2 * 60 * 60_000;
 /** The most comments one check drafts a reply for; the rest wait for the next */
 const DRAFT_PER_CHECK = 10;
 /** The most replies one round sends */
@@ -159,6 +161,11 @@ export interface ReplySource<T extends DraftRow> {
   clients: Partial<Record<Platform, Client>>;
   /** Why the reply can no longer go (ENG-05's 24-hour window); null when it can */
   late?(r: ReplyRow): string | null;
+  /**
+   * Until when the reply can still go (ENG-08): shown in the admin's message, and a reminder 2 hours before. A source
+   * that has it keeps `reminded_at` in its replies' table
+   */
+  until?(r: ReplyRow): Date | null;
   words: {
     /** "comment 12:3 on post 3 (telegram)" */
     sentTo(r: ReplyRow): string;
@@ -297,6 +304,9 @@ export function createReplyFlow<T extends DraftRow>(options: FlowOptions, source
   );
   const markDeleted = db.prepare(`UPDATE ${table} SET state = 'deleted', deleted_at = ?, deleted_by = ? WHERE id = ? AND state = 'sent'`);
   const toTell = db.prepare(`${JOINED} WHERE r.state IN ('waiting', 'admin') OR (r.state = 'sent' AND r.auto = 1 AND r.sent_at >= ?) ORDER BY r.id`);
+  // Only a source with a window keeps when a reply was reminded (ENG-08): comment_replies has no reminded_at.
+  const toRemind = source.until ? db.prepare(`${JOINED} WHERE r.state IN ('waiting', 'admin') AND r.reminded_at IS NULL ORDER BY r.id`) : null;
+  const markReminded = source.until ? db.prepare(`UPDATE ${table} SET reminded_at = ? WHERE id = ? AND reminded_at IS NULL AND state IN ('waiting', 'admin')`) : null;
   const openMessages = db.prepare(
     `SELECT m.id, m.reply_id, m.purpose, m.chat_id, m.message_id, r.state, r.auto FROM ${messages} m JOIN ${table} r ON r.id = m.reply_id WHERE m.closed_at IS NULL ORDER BY m.id`,
   );
@@ -415,6 +425,25 @@ export function createReplyFlow<T extends DraftRow>(options: FlowOptions, source
     for (const r of open.all() as ReplyRow[]) lapse(r);
   }
 
+  /**
+   * A reply still waiting for the admin 2 hours before its window ends gets one reminder (ENG-08, ADR-097), after the
+   * late ones were marked: a window that closed while the program was off gets only the late notice
+   */
+  function remindAll(): void {
+    if (!source.until || !toRemind || !markReminded) return;
+    for (const r of toRemind.all() as ReplyRow[]) {
+      const until = source.until(r);
+      if (until === null || now().getTime() < until.getTime() - REMIND_BEFORE_MS) continue;
+      if (markReminded.run(stamp(), r.id).changes !== 1) continue;
+      const ends = shownTime(until);
+      log.info(`${logName}: reply ${r.id}${words.on(r)} reminded, its window ends ${ends}`);
+      const left = r.state === 'waiting'
+        ? 'والرد لسه مستني موافقتك: دوس "انشر الرد ✅" أو ابعت ردك على رسالة البوت قبل كده'
+        : `و${words.label} لسه محتاجة ردك: ابعت ردك على رسالة البوت قبل كده`;
+      alert(`ميعاد الرد على ${words.what(r)} بيقفل ${ends}، ${left}`);
+    }
+  }
+
   /** Sends the approved replies; the kill switch and each platform's switch are read again before each */
   async function sendApproved(): Promise<void> {
     const skip = new Set<Platform>();
@@ -478,8 +507,12 @@ export function createReplyFlow<T extends DraftRow>(options: FlowOptions, source
   function messageText(r: ReplyRow, purpose: Purpose): string {
     const [head, where] = words.intro(r, purpose);
     const said = r.said.length > COMMENT_SHOWN ? `${r.said.slice(0, COMMENT_SHOWN)}…` : r.said;
+    const first = [head, where, `من ${r.author_name ?? 'مش معروف'} · ${shownTime(new Date(r.created_at))}`];
+    // A reply the admin still decides shows until when it can go (ENG-08); the time is the one when the message was sent.
+    const until = purpose === 'sent' ? null : (source.until?.(r) ?? null);
+    if (until !== null) first.push(`تقدر ترد لحد ${shownTime(until)}`);
     const parts = [
-      [head, where, `من ${r.author_name ?? 'مش معروف'} · ${localTime(new Date(r.created_at)).replace('T', ' ')}`].join('\n'),
+      first.join('\n'),
       `${words.label}:\n${said || '(من غير نص)'}`,
     ];
     if (purpose === 'answer') {
@@ -538,13 +571,17 @@ export function createReplyFlow<T extends DraftRow>(options: FlowOptions, source
     }
   }
 
-  /** One round, in turn: the cut-off replies settled, the late ones told, the approved ones sent, the admin's messages brought up to date */
+  /**
+   * One round, in turn: the cut-off replies settled, the late ones told, the approved ones sent, the admin's messages
+   * brought up to date, then the reminders of the windows ending
+   */
   async function round(): Promise<void> {
     try {
       settleCutOff();
       lapseAll();
       await sendApproved();
       await sync();
+      remindAll();
       told.delete('round');
     } catch (err) {
       once('round', `${logName}: a round could not finish; trying again at the next one: ${reason(err)}`);
@@ -758,6 +795,11 @@ function metaClient(graph: Graph, edge: 'comments' | 'replies'): Client {
       await askMeta(graph, sentId, 'DELETE');
     },
   };
+}
+
+/** A time as the admin reads it: Cairo's, `2026-11-28 12:50` */
+function shownTime(date: Date): string {
+  return localTime(date).replace('T', ' ');
 }
 
 export function reason(err: unknown): string {
