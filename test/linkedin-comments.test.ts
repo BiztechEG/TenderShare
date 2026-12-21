@@ -346,6 +346,7 @@ function setup(start: FakeComment[] = [], site: Site = {}, o: { posts?: number; 
     screenshotDir: tempDir(),
     perDay: o.perDay ?? 5,
     readsPerDay: o.reads ?? 1,
+    checkEvery: 5,
     random: o.random ?? (() => 0),
     pause: async () => {
       pauses++;
@@ -446,14 +447,14 @@ describe('ENG-04 the LinkedIn comments through the browser', { timeout: 30_000 }
   });
 
   it('ENG-09 the comments are read once a Cairo day at a random time from then to 22:00, kept so a restart reads nothing more', async () => {
-    // Picked at 14:00 Cairo: halfway to 22:00 is 18:00.
+    // Picked at 14:00 Cairo: halfway to 21:55, the last time a check every 5 minutes still comes before 22:00, is 17:57.
     const s = setup([people.sara], {}, { random: () => 0.5 });
     expect(await s.read()).toBeNull();
-    expect(JSON.parse(s.reads()!)).toEqual({ day: '2026-11-27', times: [18 * 60], done: 0 });
-    s.at('2026-11-27T15:59:00Z');
+    expect(JSON.parse(s.reads()!)).toEqual({ day: '2026-11-27', times: [17 * 60 + 57], done: 0 });
+    s.at('2026-11-27T15:56:00Z');
     expect(await s.read()).toBeNull();
     expect(s.fake.opens()).toBe(0);
-    s.at('2026-11-27T16:00:00Z');
+    s.at('2026-11-27T15:57:00Z');
     expect(await s.read()).toBe(1);
     expect(s.fake.opens()).toBe(1);
     s.fake.comments.push(people.mona);
@@ -462,42 +463,124 @@ describe('ENG-04 the LinkedIn comments through the browser', { timeout: 30_000 }
     s.restart();
     expect(await s.read()).toBeNull();
     expect(s.fake.opens()).toBe(1);
-    // The next day, picked at 08:00: from 10:00, halfway to 22:00 is 16:00.
+    // The next day, picked at 08:00: from 10:00, halfway to 21:55 is 15:57.
     s.at('2026-11-28T06:00:00Z');
     expect(await s.read()).toBeNull();
-    expect(JSON.parse(s.reads()!)).toEqual({ day: '2026-11-28', times: [16 * 60], done: 0 });
-    s.at('2026-11-28T14:00:00Z');
+    expect(JSON.parse(s.reads()!)).toEqual({ day: '2026-11-28', times: [15 * 60 + 57], done: 0 });
+    s.at('2026-11-28T13:57:00Z');
     expect(await s.read()).toBe(1);
     expect(s.fake.opens()).toBe(2);
   });
 
-  it('ENG-09 twice a day the times are 3 hours apart; times missed make one read, none after 22:00, fewer when the day is short', async () => {
+  it('ENG-09 twice a day the reads are two, 3 hours apart and a check more, so a read a check late is still 3 hours from the next', async () => {
     const twice = setup([people.sara], {}, { reads: 2 });
     twice.at('2026-11-28T06:00:00Z');
     expect(await twice.read()).toBeNull();
-    expect(JSON.parse(twice.reads()!).times).toEqual([10 * 60, 13 * 60]);
-    // The program off from before 10:00 to 14:00: both times are gone, one read.
-    twice.at('2026-11-28T12:00:00Z');
+    expect(JSON.parse(twice.reads()!).times).toEqual([10 * 60, 13 * 60 + 5]);
+    twice.at('2026-11-28T08:00:00Z');
     expect(await twice.read()).toBe(1);
+    twice.at('2026-11-28T08:05:00Z');
     expect(await twice.read()).toBeNull();
-    expect(twice.fake.opens()).toBe(1);
+    twice.at('2026-11-28T11:05:00Z');
+    expect(await twice.read()).toBe(0);
+    expect(twice.fake.opens()).toBe(2);
+  });
 
+  it('ENG-09 RV111-01 times missed make one read, and the next waits until 3 hours after it', async () => {
+    const s = setup([people.sara], {}, { reads: 2 });
+    s.at('2026-11-28T06:00:00Z');
+    expect(await s.read()).toBeNull();
+    // The program off from before 10:00 to 12:55: the 10:00 read is taken then, and 13:05 waits until 15:55.
+    s.at('2026-11-28T10:55:00Z');
+    expect(await s.read()).toBe(1);
+    s.at('2026-11-28T11:05:00Z');
+    expect(await s.read()).toBeNull();
+    s.at('2026-11-28T13:50:00Z');
+    expect(await s.read()).toBeNull();
+    expect(s.fake.opens()).toBe(1);
+    s.at('2026-11-28T13:55:00Z');
+    expect(await s.read()).toBe(0);
+    expect(s.fake.opens()).toBe(2);
+
+    // Both times gone: one read.
+    const both = setup([people.sara], {}, { reads: 2 });
+    both.at('2026-11-28T06:00:00Z');
+    expect(await both.read()).toBeNull();
+    both.at('2026-11-28T12:00:00Z');
+    expect(await both.read()).toBe(1);
+    both.later(5 * 60_000);
+    expect(await both.read()).toBeNull();
+    expect(both.fake.opens()).toBe(1);
+  });
+
+  it('ENG-09 RV111-04 the last time a day can pick is one a check still comes to before 22:00; none after 22:00, fewer when the day is short', async () => {
     const late = setup([people.sara], {}, { random: () => 0.999 });
     late.at('2026-11-28T06:00:00Z');
     expect(await late.read()).toBeNull();
-    expect(JSON.parse(late.reads()!).times).toEqual([21 * 60 + 59]);
-    late.at('2026-11-28T20:00:00Z');
-    expect(await late.read()).toBeNull();
-    expect(late.fake.opens()).toBe(0);
+    expect(JSON.parse(late.reads()!).times).toEqual([21 * 60 + 54]);
+    late.at('2026-11-28T19:55:00Z');
+    expect(await late.read()).toBe(1);
+
+    // The program off from before 21:54 to 22:00: no read that day.
+    const off = setup([people.sara], {}, { random: () => 0.999 });
+    off.at('2026-11-28T06:00:00Z');
+    expect(await off.read()).toBeNull();
+    off.at('2026-11-28T20:00:00Z');
+    expect(await off.read()).toBeNull();
+    expect(off.fake.opens()).toBe(0);
 
     // Picked at 20:00, two reads 3 hours apart do not fit before 22:00: one is read.
     const short = setup([people.sara], {}, { reads: 2 });
     short.at('2026-11-27T18:00:00Z');
     expect(await short.read()).toBe(1);
     expect(JSON.parse(short.reads()!).times).toEqual([20 * 60]);
-    short.at('2026-11-27T19:59:00Z');
+    short.at('2026-11-27T19:55:00Z');
     expect(await short.read()).toBeNull();
     expect(short.fake.opens()).toBe(1);
+  });
+
+  it('ENG-09 RV111-06 a read that fails is not read again at the next checks or after a restart, only at the next time', async () => {
+    // The post's page does not show it at the first time, and does later.
+    const site: Site = { noPost: true };
+    const s = setup([people.sara], site, { reads: 2 });
+    s.at('2026-11-28T06:00:00Z');
+    expect(await s.read()).toBeNull();
+    s.at('2026-11-28T08:00:00Z');
+    expect(await failure(s.read())).toBeInstanceOf(NotSetUp);
+    site.noPost = false;
+    s.at('2026-11-28T08:05:00Z');
+    expect(await s.read()).toBeNull();
+    s.restart();
+    expect(await s.read()).toBeNull();
+    expect(s.fake.opens()).toBe(1);
+    s.at('2026-11-28T11:05:00Z');
+    expect(await s.read()).toBe(1);
+    expect(s.fake.opens()).toBe(2);
+  });
+
+  it('ENG-09 RV111-03 a read whose turn at the browser comes at 22:00 or later opens no post', async () => {
+    const s = setup([people.sara], {}, { random: () => 0.999 });
+    s.at('2026-11-28T06:00:00Z');
+    expect(await s.read()).toBeNull();
+    // A post being published holds the browser past 22:00.
+    let release = () => {};
+    let held = () => {};
+    const holding = new Promise<void>((done) => (held = done));
+    const busy = s.fake.browser.use(
+      () =>
+        new Promise<void>((done) => {
+          release = done;
+          held();
+        }),
+    );
+    await holding;
+    s.at('2026-11-28T19:55:00Z');
+    const read = s.read();
+    s.at('2026-11-28T20:01:00Z');
+    release();
+    await busy;
+    expect(await read).toBeNull();
+    expect(s.kept()).toEqual([]);
   });
 
   it('ENG-09 with LINKEDIN_COMMENT_READS_PER_DAY 0 no comment is read and no time is picked', async () => {

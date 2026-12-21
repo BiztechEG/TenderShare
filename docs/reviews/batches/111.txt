@@ -1,0 +1,10 @@
+Batch 111: ENG-09, LinkedIn comments read once or twice a Cairo day at random times (PR #108).
+Read the diff main...ENG-09-linkedin-comments-daily (commit 1c2cc0d), saved in tools/review/logs/batch-111.diff.
+Files: src/engine/comments/linkedin.ts (todaysReads, takeRead, read), src/config.ts, src/main.ts, .env.example,
+test/linkedin-comments.test.ts and test/config.test.ts (ENG-09 tests), ADR-092, docs/requirements.md,
+docs/architecture/overview.md, README.md, card ENG-09 in docs/board/cards/15-eng.md.
+Context: ENG-04 and ADR-083. LinkedIn warned the account about the hourly reads. The times are kept in settings_state
+so a restart reads nothing more; the day and the window are Cairo time (TZ is set in main).
+Look for: a way to read more often than asked (restarts, a failed read, day change, clock moves, several posts), a
+plan that can fall outside 10:00-22:00 or closer than 3 hours, a day with no read when one fits, tests that do not
+prove what they claim, docs that disagree with the code. Skip style. Run no builds or tests.

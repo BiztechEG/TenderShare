@@ -69,7 +69,7 @@ const READ_PER_CHECK = 10;
 const MORE_PER_POST = 10;
 /** The day's replies and deletes, `YYYY-MM-DD n`, in `settings_state` */
 const CAP_KEY = 'linkedin actions';
-/** The day's read times and how many are taken, `{"day","times","done"}`, in `settings_state` (ENG-09) */
+/** The day's read times, how many are taken and the minute of the last read, `{"day","times","done","last"}`, in `settings_state` (ENG-09) */
 const READS_KEY = 'linkedin reads';
 /** A post's link the publisher keeps (`…/feed/update/urn:li:share:1`); the admin posts page that stands in has none */
 const POST_LINK = /\/feed\/update\/urn:li:\w+:\d+/;
@@ -85,6 +85,8 @@ export interface LinkedInCommentsSettings {
   perDay: number;
   /** LINKEDIN_COMMENT_READS_PER_DAY: the comments' reads on a Cairo day, 0 for none (ENG-09) */
   readsPerDay: number;
+  /** COMMENTS_EVERY_MINUTES: how often the reads are asked for; a time is picked where a check still comes before 22:00 */
+  checkEvery: number;
   /** Picks the read times, from 0 up to 1; Math.random by default */
   random?: (() => number) | undefined;
   /** The pause before each page and click, as a person takes; 2 to 6 seconds by default (the tests give none) */
@@ -152,7 +154,7 @@ const picture = (file: string | undefined): string => (file ? ` (صورة الص
  *   (stopPlatform): nothing more is done there until the admin turns it back on.
  */
 export function createLinkedInComments(options: LinkedInCommentsOptions): LinkedInComments {
-  const { db, posts, log, alert, browser, pageId, screenshotDir, perDay, readsPerDay, random = Math.random, pause = humanPause, now = () => new Date() } = options;
+  const { db, posts, log, alert, browser, pageId, screenshotDir, perDay, readsPerDay, checkEvery, random = Math.random, pause = humanPause, now = () => new Date() } = options;
   const waits = { ...LINKEDIN_COMMENT_WAITS, ...options.waits };
   const UI = LINKEDIN_COMMENT_UI;
   const pagePath = `/company/${pageId}`;
@@ -198,12 +200,13 @@ export function createLinkedInComments(options: LinkedInCommentsOptions): Linked
 
   // ---- The day's reads (ENG-09, ADR-092)
 
-  type Reads = { day: string; times: number[]; done: number };
+  type Reads = { day: string; times: number[]; done: number; last?: number };
   const minuteOf = (date: Date) => date.getHours() * 60 + date.getMinutes();
 
   /**
    * Today's read times, picked the first time they are asked for that day and kept: from now on, as one picked after
-   * 10:00 is never already gone; fewer when the day has no room left for them 3 hours apart
+   * 10:00 is never already gone; fewer when the day has no room left for them. Each is one a check still comes to
+   * before 22:00 (RV111-04), and the next is 3 hours and a check after it, so a read a check late is 3 hours from it.
    */
   function todaysReads(): Reads {
     const day = today();
@@ -213,30 +216,35 @@ export function createLinkedInComments(options: LinkedInCommentsOptions): Linked
       if (reads.day === day) return reads;
     }
     const { from, to, gap } = READ_WINDOW;
+    const last = to - checkEvery;
+    const space = gap + checkEvery;
     const times: number[] = [];
     let start = Math.max(from, minuteOf(now()));
     let n = readsPerDay;
-    while (n > 0 && to - (n - 1) * gap <= start) n--;
+    while (n > 0 && last - (n - 1) * space <= start) n--;
     for (let i = 0; i < n; i++) {
       // Room is left for the times after it.
-      const end = to - (n - 1 - i) * gap;
+      const end = last - (n - 1 - i) * space;
       const at = start + Math.floor(random() * (end - start));
       times.push(at);
-      start = at + gap;
+      start = at + space;
     }
     const reads = { day, times, done: 0 };
     setCap.run(READS_KEY, JSON.stringify(reads), now().toISOString());
     return reads;
   }
 
-  /** Whether a read time has come and is not taken yet, before 22:00; it takes them all, so missed ones make one read */
+  /**
+   * Whether a read time has come and is not taken yet, before 22:00; it takes them all, so missed ones make one read.
+   * Never 3 hours from the last read: one taken late moves the next (RV111-01).
+   */
   function takeRead(): boolean {
     const reads = todaysReads();
     const minute = minuteOf(now());
     if (minute >= READ_WINDOW.to) return false;
     const due = reads.times.filter((t) => t <= minute).length;
-    if (due <= reads.done) return false;
-    setCap.run(READS_KEY, JSON.stringify({ ...reads, done: due }), now().toISOString());
+    if (due <= reads.done || (reads.last !== undefined && minute - reads.last < READ_WINDOW.gap)) return false;
+    setCap.run(READS_KEY, JSON.stringify({ ...reads, done: due, last: minute }), now().toISOString());
     return true;
   }
 
@@ -376,6 +384,8 @@ export function createLinkedInComments(options: LinkedInCommentsOptions): Linked
     // Taken before the read: a read that fails waits for the next time, rather than opening at every check.
     if (due.length === 0 || !takeRead()) return null;
     return use('linkedin-comments', async (page, shot) => {
+      // Its turn at the browser came after a post published past 22:00: no page then (RV111-03).
+      if (minuteOf(now()) >= READ_WINDOW.to) return null;
       let added = 0;
       let shown = 0;
       let member: string | null | undefined;

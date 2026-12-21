@@ -59,13 +59,14 @@ function world() {
      VALUES (?, ?, ?, ?, ?, '5001', ?, ?, ?, ?, ?, ?, ?)`,
   );
   /** A comment as the comments' check keeps it: a question on Telegram, sorted, unless the test says otherwise */
-  const comment = (o: { platform?: Platform; commentId?: string; parent?: string; text?: string; sort?: string | null; tries?: number; at?: string; postId?: number } = {}): number => {
+  const comment = (o: { platform?: Platform; commentId?: string; parent?: string; text?: string; sort?: string | null; tries?: number; at?: string; kept?: string; targetId?: number; postId?: number } = {}): number => {
     const platform = o.platform ?? 'telegram';
     const n = next++;
     const commentId = o.commentId ?? (platform === 'telegram' ? `${GROUP}:${n}` : platform === 'facebook' ? `2000002_${n}` : `1790${n}`);
     const sort = o.sort === undefined ? 'question' : o.sort;
     const made = o.at ?? '2026-11-27T10:10:00.000Z';
-    const result = store.run(platform, commentId, target(platform).id, o.postId ?? postId, o.parent ?? null, 'سارة محمد', o.text ?? 'آخر ميعاد إمتى؟', made, made, sort, sort === null ? null : made, o.tries ?? (sort === null ? 0 : 1));
+    const kept = o.kept ?? made;
+    const result = store.run(platform, commentId, o.targetId ?? target(platform).id, o.postId ?? postId, o.parent ?? null, 'سارة محمد', o.text ?? 'آخر ميعاد إمتى؟', made, kept, sort, sort === null ? null : made, o.tries ?? (sort === null ? 0 : 1));
     return Number(result.lastInsertRowid);
   };
   return { db, posts, postId, target, comment };
@@ -309,6 +310,16 @@ describe('ENG-02 a reply is drafted for each question and thanks', () => {
     expect(s.asked.map((a) => a.commentId)).toEqual([c]);
     expect(s.count()).toBe(1);
     expect(() => s.db.prepare("INSERT INTO comment_replies (comment_id, state, made_at) VALUES (?, 'admin', 'x')").run(c)).toThrow(/UNIQUE/);
+  });
+
+  it('ENG-09 RV111-05 a LinkedIn comment gets a reply up to 24 hours from when the program read it, not from when it was written', async () => {
+    const s = setup();
+    // Both written 30 hours ago and read now: LinkedIn's comments are read once a day.
+    const linkedin = s.comment({ platform: 'linkedin', commentId: 'urn:li:comment:(urn:li:activity:1,7000)', targetId: s.target('facebook').id, at: '2026-11-26T06:00:00.000Z', kept: NOW.toISOString() });
+    const facebook = s.comment({ platform: 'facebook', at: '2026-11-26T06:00:00.000Z', kept: NOW.toISOString() });
+    await s.replies.check();
+    expect(s.asked.map((a) => a.commentId)).toEqual([linkedin]);
+    expect(s.reply(facebook)).toBeUndefined();
   });
 
   it('nothing is drafted or sent while the kill switch is on', async () => {

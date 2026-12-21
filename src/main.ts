@@ -185,7 +185,7 @@ try {
             instagram: config.facebook && config.instagram ? { ...config.facebook, accountId: config.instagram.accountId } : undefined,
             // The same browser as the publishers: a read waits for a post due, and the other way round (ADR-083).
             linkedin: config.linkedin
-              ? { browser, pageId: config.linkedin.pageId, screenshotDir: path.join(config.dataDir, 'screenshots'), perDay: config.comments.linkedinPerDay, readsPerDay: config.comments.linkedinReadsPerDay }
+              ? { browser, pageId: config.linkedin.pageId, screenshotDir: path.join(config.dataDir, 'screenshots'), perDay: config.comments.linkedinPerDay, readsPerDay: config.comments.linkedinReadsPerDay, checkEvery: config.comments.everyMinutes }
               : undefined,
             sorter: commentSorter,
             // The replies to the questions and thanks (ENG-02, ADR-079): a question's from the post's tender, with the
