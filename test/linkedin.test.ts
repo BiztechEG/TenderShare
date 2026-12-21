@@ -6,7 +6,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { type Claimed, createPosts } from '../src/engine/posts/posts.ts';
 import { createBrowser } from '../src/engine/publish/browser.ts';
 import { CAPTION_LIMITS } from '../src/engine/caption-limits.ts';
-import { createLinkedInPublisher } from '../src/engine/publish/linkedin.ts';
+import { createLinkedInPublisher, linkedInBlock } from '../src/engine/publish/linkedin.ts';
 import { ALT_TEXT_MAX } from '../src/tenders/content/caption.ts';
 import { KillSwitchOn, MayHavePublished, NothingPublished, PageDidNotOpen, PlatformBlocked } from '../src/engine/publish/publisher.ts';
 import { postsDb, ready, TEST_KINDS, withCaptions } from './fixtures/posts.ts';
@@ -313,6 +313,22 @@ describe('PUB-04 the LinkedIn publisher', { timeout: 30_000 }, () => {
       expect(err.message).toContain('npm run browser:login -- linkedin');
       expect(existsSync((err as PlatformBlocked).screenshot!)).toBe(true);
       expect(site.posted).toEqual([]);
+    }
+  });
+
+  it('FIX-23 a logged-in page whose posts link to a sign-in and a sign-up is not a logout (RV110-01)', async () => {
+    const context = await chromiumBrowser.newContext();
+    const page = await context.newPage();
+    try {
+      await page.setContent(`<!doctype html><html><body><header><nav><a href="/feed/">Home</a></nav></header>
+<main><p>سجّل <a href="https://example.com/login">هنا</a> أو <a href="https://example.com/signup">اشترك</a></p>
+<p><a href="https://www.linkedin.com/login">Sign in</a> <a href="https://www.linkedin.com/signup/cold-join">Join now</a></p></main>
+</body></html>`);
+      expect(await linkedInBlock(page)).toBeNull();
+      await page.setContent(visitorHtml());
+      expect(await linkedInBlock(page)).toContain('لينكدإن طلب تسجيل الدخول تاني');
+    } finally {
+      await context.close();
     }
   });
 

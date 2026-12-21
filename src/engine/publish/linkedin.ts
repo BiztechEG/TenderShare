@@ -73,10 +73,10 @@ const BLOCK_HEADINGS = {
 
 /**
  * LinkedIn's visitor header, shown on any of its pages when the browser is logged out, at the page's own address
- * (FIX-23): links to its sign-in and its sign-up, the same in every language (read on the real page on 2026-12-21).
- * A logged-in page has neither.
+ * (FIX-23): links to its own sign-in and sign-up in the page's header, the same in every language (read on the real
+ * page on 2026-12-21). A logged-in page has neither there; such links in a post or a comment are not read (RV110-01).
  */
-const VISITOR_LINKS = { signIn: 'a[href*="/login"]', join: 'a[href*="/signup"]' };
+const VISITOR_LINKS = { signIn: 'header a[href^="https://www.linkedin.com/login"]', join: 'header a[href^="https://www.linkedin.com/signup"]' };
 
 /**
  * Whether LinkedIn shows a sign-in page, a security check or a restriction notice instead of the page asked for
