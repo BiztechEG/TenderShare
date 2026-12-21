@@ -465,7 +465,7 @@ not an admin.
 - 2026-12-13 [approved] The supervisor, in the session: work card after card, open, review and merge until needed
 
 ## FIX-22 · An Instagram post refused at media_publish is found on the account: its caption comes back with CRLF line breaks
-> status: review | priority: P1 | layer: core | size: S | phase: 6 | depends: FIX-20
+> status: done | priority: P1 | layer: core | size: S | phase: 6 | depends: FIX-20
 
 Found from the supervisor's report on 2026-12-21 that the program fails every day to tell whether an Instagram post went
 out. Since 2026-12-18 20:00 Meta answers every feed `media_publish` with "Application request limit reached (subcode
@@ -477,7 +477,7 @@ With the line breaks made the same, each of the 10 latest posts matches its own 
 
 - [x] After a refused `media_publish`, a post on the account whose caption differs from the post's only by its line breaks (`\r\n` or `\r` for `\n`) or by spaces at its ends is the post
 - [x] A post with another caption is still not taken; two candidates still leave it `unknown`
-- [ ] Tests with the ID FIX-22, the first failing before the fix; `run-checks.mjs` passes, the PR's CI passes
+- [x] Tests with the ID FIX-22, the first failing before the fix; `run-checks.mjs` passes, the PR's CI passes
 - Assumption: only the comparison changes; Meta's false refusal itself is Meta's (FIX-19, FIX-20, ADR-087) and is not worked around here
 
 #### Log
@@ -486,3 +486,4 @@ With the line breaks made the same, each of the 10 latest posts matches its own 
 - 2026-12-21 [done] `instagram.ts`: `afterRefusal` compares the account's caption with the post's through `sameCaption` (`\r\n` and `\r` made `\n`, the ends trimmed); the rest of FIX-20's look is unchanged. `docs/architecture/overview.md`. Tests: two `FIX-22` tests in `test/instagram.test.ts` (failing first: 2 failed, then 36 passed). Test: `npx vitest run test/instagram.test.ts -t FIX-22`, `node tools/checks/run-checks.mjs` (all passed, `npm test` 95 s); live: the next feed post refused by Meta is saved published with its link, no alert
 - 2026-12-21 [fix] RV109-01: a post or story found after a refusal joins the publisher's own media (`mine`), so a second refused post never takes its link; test `RV109-01` failed first
 - 2026-12-21 [note] The first checks run after RV109-01 failed once in `test/linkedin-comments.test.ts:526` (expected 'security check' in the error), not touched by this card; the second run passed (`npm test` 99.5 s)
+- 2026-12-21 [approved] The supervisor, in the session: commit, PR, review, merge and restart (and post 91's Instagram target saved published)
