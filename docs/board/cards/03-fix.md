@@ -503,6 +503,7 @@ Found in the look at the live program on 2026-12-21 (S29). On 2026-12-18 at 11:4
 - 2026-12-21 [created] From the supervisor's request to record the improvements found in the live program's 2026-12-07 to 2026-12-21 run (S29)
 - 2026-12-21 [start] The visitor's header of a LinkedIn page read as a login block, failing test first (worktree `TenderShare-FIX-23`)
 - 2026-12-21 [done] `linkedInBlock` reads LinkedIn's visitor header (visible links to its sign-in and sign-up, in any language) as a login block, so the comments reader and the publisher turn LinkedIn off with the login alert; `src/engine/publish/linkedin.ts`, `test/linkedin.test.ts`, `test/linkedin-comments.test.ts`, `docs/architecture/overview.md`; test: `npx vitest run test/linkedin.test.ts test/linkedin-comments.test.ts -t FIX-23` (both failed before the fix); checked against the real visitor page in English and Arabic
+- 2026-12-21 [fix] RV117-01: the guard is one file (`test/fixtures/browser-leaks.ts`) and catches a request never routed when it starts, so one that never ends is caught too; RV117-02: the fake check page is known by its address alone
 - 2026-12-21 [fix] RV110-01: the visitor links only in the page's header and on LinkedIn's own address (`header a[href^="https://www.linkedin.com/login"]`, `/signup`), so links in a post or a comment do not switch LinkedIn off; test `RV110-01`
 - 2026-12-21 [approved] The supervisor approved the merge of PR #107 and the program's restart
 

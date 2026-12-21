@@ -4,6 +4,7 @@ import path from 'node:path';
 import { Api } from 'grammy';
 import { type Browser as Chromium, type BrowserContext, chromium, type Request, type Route } from 'playwright';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { watchLeaks } from './fixtures/browser-leaks.ts';
 import { NotReached, Refused } from '../src/engine/comments/calls.ts';
 import { createComments } from '../src/engine/comments/comments.ts';
 import { createHides, type Hide } from '../src/engine/comments/hides.ts';
@@ -61,22 +62,11 @@ afterEach(() => {
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
-/**
- * The addresses of requests the fake did not answer, such as the request after a redirect it sent: those reach the
- * real site, and a slow network then fails the test (FIX-24). Every test ends with none.
- */
+/** The requests the fake did not answer, which reached the real LinkedIn (FIX-24): every test ends with none */
 const leaked: string[] = [];
 afterEach(() => {
   expect(leaked.splice(0), 'requests that reached the real LinkedIn').toEqual([]);
 });
-/** Records the context's requests that `answered` does not hold */
-function watchLeaks(context: BrowserContext, answered: WeakSet<Request>): void {
-  const check = (request: Request) => {
-    if (!answered.has(request)) leaked.push(request.url());
-  };
-  context.on('response', (response) => check(response.request()));
-  context.on('requestfailed', check);
-}
 function tempDir(): string {
   const dir = mkdtempSync(path.join(tmpdir(), 'tendershare-linkedin-comments-'));
   dirs.push(dir);
@@ -118,9 +108,9 @@ const people = {
   member: { id: MEMBER_COMMENT, author: `${SITE}${MEMBER.path}/`, name: MEMBER.name, text: 'تعليق من حساب الأدمن' },
 } satisfies Record<string, FakeComment>;
 
-/** LinkedIn's security check, at its own address */
+/** LinkedIn's security check, known by its address alone: its heading is tested in test/linkedin.test.ts (RV117-02) */
 const CHECKPOINT_HTML = `<!doctype html><html lang="en"><head><script>history.replaceState(null, '', '/checkpoint/challenge/test');</script></head>
-<body><h1>Let’s do a quick security check</h1></body></html>`;
+<body><h1>LinkedIn</h1></body></html>`;
 
 interface Site {
   /** The page's language; `en` by default */
@@ -333,7 +323,7 @@ ${later.length > 0 ? `<button id="more">Load more comments</button><template id=
     opens++;
     const context = await chromiumBrowser.newContext();
     await context.route(`${SITE}/**`, handle);
-    watchLeaks(context, answered);
+    watchLeaks(context, SITE, answered, leaked);
     return context;
   });
   return { browser, comments, replies, deletes, saves: () => saves, opens: () => opens, as: () => as };
