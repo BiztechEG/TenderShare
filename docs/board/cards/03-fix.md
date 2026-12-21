@@ -489,7 +489,7 @@ With the line breaks made the same, each of the 10 latest posts matches its own 
 - 2026-12-21 [approved] The supervisor, in the session: commit, PR, review, merge and restart (and post 91's Instagram target saved published)
 
 ## FIX-23 · A LinkedIn post page seen as a visitor is a logout, not a changed page
-> status: review | priority: P1 | layer: core | size: S | phase: 6 | depends: ENG-04
+> status: done | priority: P1 | layer: core | size: S | phase: 6 | depends: ENG-04
 
 Found in the look at the live program on 2026-12-21 (S29). On 2026-12-18 at 11:46 the LinkedIn comments reader opened 13 post pages and found no Comment button on any; its picture (`data/screenshots/linkedin-comments-2026-12-18T09-46-20-970Z.png`) shows the post as a visitor sees it, with "Sign in" and "Join now" and a "Sign in to view more content" box. `linkedInBlock` (`src/engine/publish/linkedin.ts`) looks for a sign-in address or heading only, so the alert said LinkedIn may have changed the page. LinkedIn stayed on until post 85's publish at 23:10 met the login page and switched it off; since then nothing goes to LinkedIn.
 
@@ -504,3 +504,4 @@ Found in the look at the live program on 2026-12-21 (S29). On 2026-12-18 at 11:4
 - 2026-12-21 [start] The visitor's header of a LinkedIn page read as a login block, failing test first (worktree `TenderShare-FIX-23`)
 - 2026-12-21 [done] `linkedInBlock` reads LinkedIn's visitor header (visible links to its sign-in and sign-up, in any language) as a login block, so the comments reader and the publisher turn LinkedIn off with the login alert; `src/engine/publish/linkedin.ts`, `test/linkedin.test.ts`, `test/linkedin-comments.test.ts`, `docs/architecture/overview.md`; test: `npx vitest run test/linkedin.test.ts test/linkedin-comments.test.ts -t FIX-23` (both failed before the fix); checked against the real visitor page in English and Arabic
 - 2026-12-21 [fix] RV110-01: the visitor links only in the page's header and on LinkedIn's own address (`header a[href^="https://www.linkedin.com/login"]`, `/signup`), so links in a post or a comment do not switch LinkedIn off; test `RV110-01`
+- 2026-12-21 [approved] The supervisor approved the merge of PR #107 and the program's restart
