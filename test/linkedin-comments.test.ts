@@ -108,6 +108,8 @@ interface Site {
   checkpoint?: boolean;
   /** The post's page shows no post */
   noPost?: boolean;
+  /** The post's page is shown as to a visitor, as when LinkedIn logged the browser out (FIX-23) */
+  visitor?: boolean;
   /** The comments have no componentkey, as when LinkedIn changed its page */
   changed?: boolean;
   /** A comment's menu has no Delete */
@@ -297,6 +299,7 @@ ${later.length > 0 ? `<button id="more">Load more comments</button><template id=
     if (url.pathname === `/feed/update/urn:li:share:${SHARE}/` || url.pathname === `/feed/update/urn:li:activity:${ACTIVITY}/`) {
       // LinkedIn sends a browser it doubts to its security check.
       if (site.checkpoint) return route.fulfill({ status: 302, headers: { location: `${SITE}/checkpoint/challenge/test` } });
+      if (site.visitor) return route.fulfill(page(visitorHtml()));
       if (!site.noPost) return route.fulfill(page(postHtml()));
     }
     if (url.pathname.startsWith('/feed/update/')) return route.fulfill(page('<!doctype html><html lang="en"><body><h1>This post cannot be displayed</h1></body></html>'));
@@ -310,6 +313,23 @@ ${later.length > 0 ? `<button id="more">Load more comments</button><template id=
     return context;
   });
   return { browser, comments, replies, deletes, saves: () => saves, opens: () => opens, as: () => as };
+}
+
+/**
+ * A LinkedIn post as a visitor sees it, built like the real one read on 2026-12-21 (FIX-23): LinkedIn's visitor header
+ * with Sign in and Join now, Like and Comment as links to its sign-up, and its "Sign in to view more content" box. The
+ * address stays the page's own. In Arabic, LinkedIn's names change but its links do not.
+ */
+function visitorHtml(lang = 'en'): string {
+  const [signIn, join, more] = lang === 'en' ? ['Sign in', 'Join now', 'Sign in to view more content'] : ['تسجيل الدخول', 'انضم الآن', 'تسجيل الدخول لعرض مزيد من المحتوى'];
+  return `<!doctype html><html lang="${lang}"><head><meta charset="utf-8"></head><body>
+<header><nav><a href="https://www.linkedin.com/signup/cold-join?trk=public_post_nav-header-join">${join}</a>
+<a href="https://www.linkedin.com/login?fromSignIn=true&trk=public_post_nav-header-signin">${signIn}</a></nav></header>
+<main><h1>Tender Egypt - مناقصات مصر’s Post</h1><p>كابشن لينكدإن</p>
+<a href="https://www.linkedin.com/signup/cold-join?trk=public_post_like-cta">Like</a>
+<a href="https://www.linkedin.com/signup/cold-join?trk=public_post_comment-cta">Comment</a></main>
+<div role="dialog"><h2>${more}</h2><a href="https://www.linkedin.com/signup/cold-join">${join}</a></div>
+</body></html>`;
 }
 
 /** A database with `posts` LinkedIn posts published at 10:00 Cairo; the first on the fake post's link unless `link` says otherwise */
@@ -539,6 +559,22 @@ describe('ENG-04 the LinkedIn comments through the browser', { timeout: 30_000 }
     expect(s.alerts).toHaveLength(2);
     expect(s.fake.deletes).toEqual([]);
     expect(s.cap()).toBeNull();
+  });
+
+  it('FIX-23 a post page shown as to a visitor is a logout: LinkedIn goes off and the admin is told once, not that the page changed', async () => {
+    const s = setup([people.sara], { visitor: true }, { posts: 2 });
+    const err = await failure(s.read());
+    expect(err).toBeInstanceOf(PlatformBlocked);
+    expect(err.message).toContain('لينكدإن طلب تسجيل الدخول تاني');
+    expect(err.message).not.toContain('غيّر الصفحة');
+    expect(s.posts.platformSwitches().linkedin.on).toBe(false);
+    expect(s.alerts).toHaveLength(1);
+    expect(s.alerts[0]).toContain('npm run browser:login -- linkedin');
+    expect(s.alerts[0]).toContain('صورة الصفحة ساعتها');
+    expect(s.logs.filter((l) => l.includes('shows no post'))).toEqual([]);
+    s.later(READ_EVERY_MS.old);
+    expect(await s.read()).toBeNull();
+    expect(s.fake.opens()).toBe(1);
   });
 
   it('ENG-04 replies as the page under the comment, picked once in Switch to different account, and counts it in the day', async () => {

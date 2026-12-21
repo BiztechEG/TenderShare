@@ -53,6 +53,8 @@ interface Site {
   pageFails?: number;
   /** The admin page shows LinkedIn's security check or its notice that the account is restricted (ENG-04) */
   notice?: 'check' | 'restricted';
+  /** The admin page is shown as to a visitor, in LinkedIn's English or Arabic, as when LinkedIn logged the browser out (FIX-23) */
+  visitor?: 'en' | 'ar';
 }
 
 /**
@@ -172,6 +174,7 @@ document.getElementById('start').onclick = () => {
       }
       // LinkedIn sends a logged-out browser to its login page.
       if (site.loggedOut) return route.fulfill({ contentType: 'text/html; charset=utf-8', body: '<script>location.replace("https://www.linkedin.com/login?session_redirect=x")</script>' });
+      if (site.visitor) return route.fulfill({ contentType: 'text/html; charset=utf-8', body: visitorHtml(site.visitor) });
       if (site.notice) {
         const heading = site.notice === 'check' ? 'Let’s do a quick security check' : 'Your account has been restricted';
         return route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><html lang="en"><body><h1>${heading}</h1></body></html>` });
@@ -189,6 +192,23 @@ document.getElementById('start').onclick = () => {
     return context;
   });
   return { browser, posted, opens: () => opens, uncovered: () => uncovered };
+}
+
+/**
+ * A LinkedIn post as a visitor sees it, built like the real one read on 2026-12-21 (FIX-23): LinkedIn's visitor header
+ * with Sign in and Join now, Like and Comment as links to its sign-up, and its "Sign in to view more content" box. The
+ * address stays the page's own. In Arabic, LinkedIn's names change but its links do not.
+ */
+function visitorHtml(lang = 'en'): string {
+  const [signIn, join, more] = lang === 'en' ? ['Sign in', 'Join now', 'Sign in to view more content'] : ['تسجيل الدخول', 'انضم الآن', 'تسجيل الدخول لعرض مزيد من المحتوى'];
+  return `<!doctype html><html lang="${lang}"><head><meta charset="utf-8"></head><body>
+<header><nav><a href="https://www.linkedin.com/signup/cold-join?trk=public_post_nav-header-join">${join}</a>
+<a href="https://www.linkedin.com/login?fromSignIn=true&trk=public_post_nav-header-signin">${signIn}</a></nav></header>
+<main><h1>Tender Egypt - مناقصات مصر’s Post</h1><p>كابشن لينكدإن</p>
+<a href="https://www.linkedin.com/signup/cold-join?trk=public_post_like-cta">Like</a>
+<a href="https://www.linkedin.com/signup/cold-join?trk=public_post_comment-cta">Comment</a></main>
+<div role="dialog"><h2>${more}</h2><a href="https://www.linkedin.com/signup/cold-join">${join}</a></div>
+</body></html>`;
 }
 
 function imageFile(): string {
@@ -278,6 +298,18 @@ describe('PUB-04 the LinkedIn publisher', { timeout: 30_000 }, () => {
       expect(err).toBeInstanceOf(PlatformBlocked);
       expect((err as PlatformBlocked).platform).toBe('linkedin');
       expect(err.message).toContain(says);
+      expect(err.message).toContain('npm run browser:login -- linkedin');
+      expect(existsSync((err as PlatformBlocked).screenshot!)).toBe(true);
+      expect(site.posted).toEqual([]);
+    }
+  });
+
+  it('FIX-23 a LinkedIn page shown as to a visitor, in English or Arabic, is a logout: PlatformBlocked with a screenshot', async () => {
+    for (const visitor of ['en', 'ar'] as const) {
+      const site = fakeLinkedIn({ visitor });
+      const err = await failure(publisher(site.browser).publisher.publish(claimed(), () => true));
+      expect(err).toBeInstanceOf(PlatformBlocked);
+      expect(err.message).toContain('لينكدإن طلب تسجيل الدخول تاني');
       expect(err.message).toContain('npm run browser:login -- linkedin');
       expect(existsSync((err as PlatformBlocked).screenshot!)).toBe(true);
       expect(site.posted).toEqual([]);
