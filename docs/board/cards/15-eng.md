@@ -165,3 +165,25 @@ Found in the look at the live program on 2026-12-21 (S29). Meta lets the page an
 
 #### Log
 - 2026-12-21 [created] From the supervisor's request to record the improvements found in the live program's 2026-12-07 to 2026-12-21 run (S29)
+
+## ENG-09 · LinkedIn's comments read once or twice a day, at random times
+> status: done | priority: P1 | layer: core | size: S | phase: 6 | depends: ENG-04
+
+LinkedIn sent the account a warning on 2026-12-21 (S30). ENG-04 read each post of the last 7 days hourly while under a day old, then every 6 hours, and all of them after every start: about 50 post pages a day at a steady rhythm. LinkedIn has been switched off since 2026-12-18 (a logout), so nothing was read when this was asked; it stays off until this is merged and the program restarted.
+
+- [x] `LINKEDIN_COMMENT_READS_PER_DAY` (1 by default, 0 to 2) reads a Cairo day; 0 reads none; in `src/config.ts`, `.env.example` and its test
+- [x] The day's times are random from 10:00 (or the moment they are picked, if later) to 22:00 Cairo, 3 hours apart, new each day, kept in the database: a restart reads nothing more that day
+- [x] A time missed while the program was off is read at the next check before 22:00; several missed make one read; a read that fails waits for the next time
+- [x] ADR-092 replaces ADR-083's reading pace only; the replies, deletes, cap and the stop on a block stay
+- [x] Tests with `ENG-09` in their names; `node tools/checks/run-checks.mjs` passes
+- Assumption: each read opens all the LinkedIn posts of the last 7 days (10 at most), as before; the window and the 3 hours are fixed in the code, not settings
+
+#### Log
+- 2026-12-21 [created] From the supervisor's message that LinkedIn sent a warning (S30); they chose once a day by default, 10:00 to 22:00, and LinkedIn kept off until the merge
+- 2026-12-21 [start] Branch `ENG-09-linkedin-comments-daily`, worktree `../TenderShare-ENG-09`
+- 2026-12-21 [decision] ADR-092: 1 read a day by default (0 to 2), random times from 10:00 to 22:00, 3 hours apart, kept in `settings_state`; replaces only ADR-083's reading pace
+- 2026-12-21 [done] The reads follow the day's random times (`todaysReads`, `takeRead` in `src/engine/comments/linkedin.ts`), setting in `src/config.ts`, `src/main.ts`, `.env.example`; docs: ADR-092, `docs/architecture/overview.md`, `README.md`. Test: `npx vitest run test/linkedin-comments.test.ts test/config.test.ts -t ENG-09`
+- 2026-12-21 [fix] RV111-01, RV111-03, RV111-04, RV111-06: a read never less than 3 hours after the day's last (`last` kept), times picked where a check still comes before 22:00 and 3 hours and a check apart (`checkEvery` from `COMMENTS_EVERY_MINUTES`), no page when the browser's turn comes at 22:00; tests for each and for a failed read not read again before the next time
+- 2026-12-21 [decision] ADR-093 (RV111-05, the supervisor): a LinkedIn comment gets a reply up to 24 hours from when the program read it (`kept_at`), not from when it was written; test `npx vitest run test/replies.test.ts -t RV111-05`
+- 2026-12-21 [fix] RV112-01, RV112-02, RV112-03 (ADR-094): a read's 3 hours count from when it opens its pages, a day first asked at its last check before 22:00 reads then, and tests that a LinkedIn comment read over 24 hours ago gets no reply, read again or after a restart; test `npx vitest run test/linkedin-comments.test.ts test/replies.test.ts -t RV112`
+- 2026-12-21 [approved] The supervisor approved the merge of PR #108 and the program's restart

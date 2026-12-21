@@ -59,7 +59,10 @@ export interface RepliesOptions {
   now?: () => Date;
 }
 
-/** A comment or message older than this gets no reply: a late reply reads oddly (ADR-079) */
+/**
+ * A comment or message older than this gets no reply: a late reply reads oddly (ADR-079). A LinkedIn comment counts
+ * from when the program read it, as its comments are read once or twice a day (ADR-093)
+ */
 export const REPLY_WITHIN_MS = 24 * 60 * 60_000;
 /** The most comments one check drafts a reply for; the rest wait for the next */
 const DRAFT_PER_CHECK = 10;
@@ -219,7 +222,7 @@ export function createReplies(options: RepliesOptions) {
     column: 'comment_id',
     messages: 'reply_messages',
     draftable: `SELECT c.id, c.platform, c.post_id, c.text, c.sort FROM comments c
-      WHERE c.created_at >= ? AND NOT EXISTS (SELECT 1 FROM comment_replies r WHERE r.comment_id = c.id)
+      WHERE (CASE c.platform WHEN 'linkedin' THEN c.kept_at ELSE c.created_at END) >= ? AND NOT EXISTS (SELECT 1 FROM comment_replies r WHERE r.comment_id = c.id)
         AND (c.sort IN ('question', 'thanks') OR (c.sort IS NULL AND c.sort_tries >= ?))
       ORDER BY c.id LIMIT ?`,
     joined: `SELECT r.id, r.kind, r.state, r.text, r.why, r.suggested, r.auto, r.sent_id, c.platform, c.comment_id AS about, c.parent_id,

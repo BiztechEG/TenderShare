@@ -41,7 +41,7 @@ describe('ENV-01 settings', () => {
       whatsapp: null,
       images: null,
       captions: null,
-      comments: { everyMinutes: 5, sort: null, replies: { approval: true, perDay: 30 }, linkedinPerDay: 5 },
+      comments: { everyMinutes: 5, sort: null, replies: { approval: true, perDay: 30 }, linkedinPerDay: 5, linkedinReadsPerDay: 1 },
       follow: {
         telegram: { url: null, name: null },
         facebook: { url: null, name: null },
@@ -462,6 +462,13 @@ describe('ENG-04 LinkedIn comment settings', () => {
     expect(loadConfig({ ...valid, LINKEDIN_ACTIONS_PER_DAY: '0' }, root).comments.linkedinPerDay).toBe(0);
     expect(loadConfig({ ...valid, LINKEDIN_ACTIONS_PER_DAY: '50' }, root).comments.linkedinPerDay).toBe(50);
     expect(() => loadConfig({ ...valid, LINKEDIN_ACTIONS_PER_DAY: '51' }, root)).toThrow('LINKEDIN_ACTIONS_PER_DAY must be a whole number from 0 to 50, got "51"');
+  });
+
+  it('ENG-09: LinkedIn comments are read once a day by default, 0 to 2', () => {
+    expect(loadConfig(valid, root).comments.linkedinReadsPerDay).toBe(1);
+    expect(loadConfig({ ...valid, LINKEDIN_COMMENT_READS_PER_DAY: '0' }, root).comments.linkedinReadsPerDay).toBe(0);
+    expect(loadConfig({ ...valid, LINKEDIN_COMMENT_READS_PER_DAY: '2' }, root).comments.linkedinReadsPerDay).toBe(2);
+    expect(() => loadConfig({ ...valid, LINKEDIN_COMMENT_READS_PER_DAY: '3' }, root)).toThrow('LINKEDIN_COMMENT_READS_PER_DAY must be a whole number from 0 to 2, got "3"');
   });
 });
 
