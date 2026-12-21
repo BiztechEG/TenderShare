@@ -505,3 +505,17 @@ Found in the look at the live program on 2026-12-21 (S29). On 2026-12-18 at 11:4
 - 2026-12-21 [done] `linkedInBlock` reads LinkedIn's visitor header (visible links to its sign-in and sign-up, in any language) as a login block, so the comments reader and the publisher turn LinkedIn off with the login alert; `src/engine/publish/linkedin.ts`, `test/linkedin.test.ts`, `test/linkedin-comments.test.ts`, `docs/architecture/overview.md`; test: `npx vitest run test/linkedin.test.ts test/linkedin-comments.test.ts -t FIX-23` (both failed before the fix); checked against the real visitor page in English and Arabic
 - 2026-12-21 [fix] RV110-01: the visitor links only in the page's header and on LinkedIn's own address (`header a[href^="https://www.linkedin.com/login"]`, `/signup`), so links in a post or a comment do not switch LinkedIn off; test `RV110-01`
 - 2026-12-21 [approved] The supervisor approved the merge of PR #107 and the program's restart
+
+## FIX-24 · The ENG-04 security check test fails now and then under the full run
+> status: todo | priority: P3 | layer: core | size: S | phase: 6 | depends: ENG-04
+
+Found on 2026-12-21 (S29) while doing FIX-22, FIX-23 and ENG-09. `test/linkedin-comments.test.ts` "ENG-04 a security check turns LinkedIn off and tells the admin once with its picture; nothing more opens until it is on again" failed four times in the full local `npm test` (each after about 5.2 s) and passed every time it ran alone or with the LinkedIn files only. The test's limit is 60 s (`TEST_LIMIT_MS`, FIX-17), so it is not the test's own timeout: about 5 s is the fake LinkedIn's `waits.step` (5 000 ms), so one of the reader's page waits (the security check's redirect, the page's `lang`, or the delete's step after the switch is turned on again) most likely runs out under load and gives another error than the one the test expects.
+
+- [ ] Reproduced under load (for instance with busy loops beside the run, as FIX-17 did) and the failing assertion and wait named in the card's log
+- [ ] Fixed at the cause: the test waits for what it needs, or the program's own handling is fixed if the wait shows a real bug (a security check under a slow page must still turn LinkedIn off)
+- [ ] The test passes under the same load 10 times in a row; the other LinkedIn tests with the same 5 s waits checked for the same gap
+- [ ] Tests with `FIX-24` in their names where a rule changes; `node tools/checks/run-checks.mjs` passes
+- Assumption: only the test is at fault (the live reader's waits are 30 s); a real bug found on the way stays in this card only if it is the same wait
+
+#### Log
+- 2026-12-21 [created] From the supervisor's request to give the flaky ENG-04 security check test its own card (failed in the full run on FIX-22, FIX-23 and twice on ENG-09)
