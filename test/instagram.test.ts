@@ -294,6 +294,28 @@ describe('FIX-19 FIX-20 a media_publish refused but published all the same', () 
     expect(await twice.publish(second)).toBe('https://www.instagram.com/stories/tender.egypt/18000002');
   });
 
+  it('RV109-01 a post or story found after a refusal is not taken again for a second refused one', async () => {
+    const stamp = new Date().toISOString().replace(/\.\d{3}Z$/, '+0000');
+    const caption = 'عملية نقل\n📅 آخر موعد';
+    const feedPost = withCaptions(claimed(), { instagram: caption });
+    const firstOut = { id: '17999990', permalink: 'https://www.instagram.com/p/FIRST/', caption: caption.replace(/\n/g, '\r\n'), timestamp: stamp };
+    const feed = meta({ publish: BLOCKED, latest: { status: 200, body: { data: [firstOut] } } });
+    const feedOnce = publisher(feed.fetch);
+    expect(await feedOnce.publish(feedPost)).toBe('https://www.instagram.com/p/FIRST/');
+    expect((await failure(feedOnce.publish(feedPost))).message).toContain('مالقيتش البوست');
+
+    const asStory = (c: Claimed): Claimed => ({ ...c, target: { ...c.target, format: 'story' } });
+    const first = asStory(claimed({ storyImage: imageFile('501-story.png') }));
+    const second = asStory(claimed({ storyImage: imageFile('502-story.png') }));
+    const out = { id: '18000001', permalink: 'https://www.instagram.com/stories/tender.egypt/18000001', timestamp: stamp };
+    const stories = meta({ publish: BLOCKED, latest: { status: 200, body: { data: [out] } } });
+    const once = publisher(stories.fetch);
+    expect(await once.publish(first)).toBe('https://www.instagram.com/stories/tender.egypt/18000001');
+    const err = await failure(once.publish(second));
+    expect(err).not.toBeInstanceOf(NothingPublished);
+    expect(err.message).toContain('مالقيتش البوست');
+  });
+
   it('FIX-20 not found at any look (only older posts, none, or the lookup refused): unknown with the container named, never NothingPublished, never sent again', async () => {
     const post = claimed();
     const caption = post.post.captions.instagram!;
