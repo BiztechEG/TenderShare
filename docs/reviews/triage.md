@@ -118,6 +118,7 @@
 | 110 | FIX-23 a LinkedIn post page shown as to a visitor read as a logout (PR #107, commit `73ba1a7`), the diff given in a file | Codex (`gpt-6-astra`, `~/.codex-work`) | triaged: 1 accepted and fixed |
 | 111 | ENG-09 LinkedIn comments read once or twice a Cairo day at random times (PR #108, commit `1c2cc0d`), the diff given in a file | Codex (`gpt-6-astra`, `~/.codex-work`) | triaged: 4 accepted and fixed, 1 supervisor decision (ADR-093) and fixed, 1 rejected |
 | 112 | ENG-09 re-review of the batch 111 fixes (PR #108, `1c2cc0d..c384712`), the diff given in a file | Codex (`gpt-6-astra`, `~/.codex-work`) | triaged: 3 accepted and fixed (ADR-094) |
+| 114 | APR-18 a reminder for an archive post still waiting (PR #110, commit `eee933d`), the diff given in a file | Codex (`gpt-6-astra`, `~/.codex-work`) | triaged: no findings |
 
 <!-- One section per batch:
 
@@ -1185,3 +1186,7 @@ No findings: the reviewer checked the 1.1.0 section against the cards and ADRs, 
 | RV112-01 | accepted and fixed | True: `last` was the minute the read was taken, before its turn at the browser, so a read held from 10:00 to 10:10 let the next open at 13:05. The read now writes `last` again when its turn comes and it opens its pages (ADR-094). Test first (`RV112-01`, the browser held until 10:10): 13:05 read before, now nothing until 13:10. |
 | RV112-02 | accepted and fixed | True: a day first asked at 21:55 with checks every 5 minutes planned no time, as the last one a check reaches was that minute. The plan now goes up to this check when it is past 22:00 less one check (ADR-094). Test first (`RV112-02`): the 21:55 check reads; at 22:00 none is picked. |
 | RV112-03 | accepted and fixed | True: the RV111-05 test showed only that a comment written 30 hours ago and read now is answered. Added (`RV112-03`): one read 24 hours and a minute ago gets nothing and one read exactly 24 hours ago is answered; reading it again (`keepRead`) keeps its first `kept_at`, and it still gets nothing, after a restart too. It passed at once: the limit was already right. |
+
+## Batch 114: APR-18, a reminder for an archive post still waiting
+
+No findings: the reviewer found the 30 minutes after `createdAt`, the check window, the start before and after the moment and the post's end as the card says.
