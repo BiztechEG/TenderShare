@@ -72,9 +72,16 @@ const BLOCK_HEADINGS = {
 };
 
 /**
+ * LinkedIn's visitor header, shown on any of its pages when the browser is logged out, at the page's own address
+ * (FIX-23): links to its own sign-in and sign-up in the page's header, the same in every language (read on the real
+ * page on 2026-12-21). A logged-in page has neither there; such links in a post or a comment are not read (RV110-01).
+ */
+const VISITOR_LINKS = { signIn: 'header a[href^="https://www.linkedin.com/login"]', join: 'header a[href^="https://www.linkedin.com/signup"]' };
+
+/**
  * Whether LinkedIn shows a sign-in page, a security check or a restriction notice instead of the page asked for
- * (ENG-04, ADR-083): the alert's message with the steps, or null. Read from the address first, then the page's
- * headings; a page still loading counts as none.
+ * (ENG-04, ADR-083), or the page as a visitor sees it (FIX-23): the alert's message with the steps, or null. Read
+ * from the address first, then the page's headings and links; a page still loading counts as none.
  */
 export async function linkedInBlock(page: Page): Promise<string | null> {
   let where = '';
@@ -88,6 +95,10 @@ export async function linkedInBlock(page: Page): Promise<string | null> {
   try {
     if ((await page.getByRole('heading', { name: BLOCK_HEADINGS.restricted }).count()) > 0) return `لينكدإن بيقول إن الحساب عليه قيود (restricted): ${BLOCK_STEPS}`;
     if ((await page.getByRole('heading', { name: BLOCK_HEADINGS.check }).count()) > 0) return `لينكدإن طلب security check (يتأكد إن ده انت): ${BLOCK_STEPS}`;
+    const shown = (selector: string) => page.locator(selector).filter({ visible: true }).count();
+    if ((await shown(VISITOR_LINKS.signIn)) > 0 && (await shown(VISITOR_LINKS.join)) > 0) {
+      return `لينكدإن طلب تسجيل الدخول تاني (الصفحة ظاهرة زي ما الزائر بيشوفها، بـ Sign in وJoin now): ${BLOCK_STEPS}`;
+    }
   } catch {
     // The page moved on while it was read: what it moved to is read next time.
   }
