@@ -115,6 +115,7 @@
 | 107 | PUB-11 program's browser opened from the board (PR #104, commit `260dfd6`), the diff given in a file | Codex (`gpt-6-astra`, `~/.codex-work`) | triaged: 2 accepted and fixed |
 | 108 | APR-16 the history shows a failure's screenshot (PR #105, commit `7418c7b`), the diff given in a file | Codex (`gpt-6-astra`, `~/.codex-work`) | triaged: 2 accepted and fixed, 1 rejected |
 | 109 | FIX-22 a refused Instagram post found by its caption whatever its line breaks (PR #106, commit `2eba095`), the diff given in a file | Codex (`gpt-6-astra`, `~/.codex-work`) | triaged: 1 accepted and fixed |
+| 110 | FIX-23 a LinkedIn post page shown as to a visitor read as a logout (PR #107, commit `73ba1a7`), the diff given in a file | Codex (`gpt-6-astra`, `~/.codex-work`) | triaged: 1 accepted and fixed |
 | 111 | ENG-09 LinkedIn comments read once or twice a Cairo day at random times (PR #108, commit `1c2cc0d`), the diff given in a file | Codex (`gpt-6-astra`, `~/.codex-work`) | triaged: 4 accepted and fixed, 1 supervisor decision (ADR-093) and fixed, 1 rejected |
 | 112 | ENG-09 re-review of the batch 111 fixes (PR #108, `1c2cc0d..c384712`), the diff given in a file | Codex (`gpt-6-astra`, `~/.codex-work`) | triaged: 3 accepted and fixed (ADR-094) |
 
@@ -1159,6 +1160,12 @@ No findings: the reviewer checked the 1.1.0 section against the cards and ADRs, 
 | Finding | Verdict | Notes |
 |---|---|---|
 | RV109-01 | accepted and fixed | True: a post found after a refusal was not added to `mine`, so a second refused post within the look's window could take its link: a story (no caption check), or a feed post with the same caption. It was there since FIX-20, and FIX-22 makes the feed look succeed. The found post's ID now joins `mine` before its link is returned. Test first (`RV109-01`, a feed post with CRLF and a story, each refused twice on one publisher): it failed before, the second is `unknown` now. |
+
+## Batch 110: FIX-23, a LinkedIn post page shown as to a visitor read as a logout
+
+| Finding | Verdict | Notes |
+|---|---|---|
+| RV110-01 | accepted and fixed | True: `a[href*="/login"]` and `a[href*="/signup"]` matched anywhere on the page, so a logged-in post or comment linking to `example.com/login` and `/signup` would switch LinkedIn off. On the real logged-out post page (read again on 2026-12-21) both links are in `header > nav` and start with `https://www.linkedin.com/login` and `/signup`; the selectors now ask for that. Test first (`RV110-01`, a logged-in page with both kinds of links in its content): it failed before, `null` now; the visitor page still blocks, and `linkedInBlock` still reads the real public page as a logout in English and Arabic. |
 
 ## Batch 111: ENG-09, LinkedIn comments read once or twice a Cairo day at random times
 

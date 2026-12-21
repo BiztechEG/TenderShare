@@ -1,0 +1,10 @@
+Batch 110: FIX-23, a LinkedIn post page shown as to a visitor is read as a logout (PR #107).
+Read the diff main...FIX-23-linkedin-visitor-page (commit 73ba1a7), saved in tools/review/logs/batch-110.diff.
+Files: src/engine/publish/linkedin.ts (VISITOR_LINKS in linkedInBlock), test/linkedin.test.ts and
+test/linkedin-comments.test.ts (FIX-23 tests), docs/architecture/overview.md, card FIX-23 in docs/board/cards/03-fix.md.
+Context: ENG-04 and ADR-083 (comments read in the program's browser), PUB-04 (the publisher). When logged out, LinkedIn
+keeps the /feed/update/ address and shows the post to a visitor with Sign in and Join now links; the comments took it
+for a changed page instead of a logout.
+Look for: a logged-in page that also shows both links and would now switch LinkedIn off, a logged-out page the check
+still misses, callers that treat the new block differently, tests that do not prove what they claim, docs that disagree
+with the code. Skip style. Run no builds or tests.
