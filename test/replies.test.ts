@@ -2,6 +2,7 @@ import { Api, HttpError } from 'grammy';
 import type { Update } from 'grammy/types';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { SORT_TRIES } from '../src/engine/comments/comments.ts';
+import { createCommentStore } from '../src/engine/comments/store.ts';
 import { createReplies, type Drafted, type ReplyInput, ReplyUnavailable, type ReplyWriter } from '../src/engine/comments/replies.ts';
 import type { Logger } from '../src/engine/logger.ts';
 import type { Platform } from '../src/engine/platforms.ts';
@@ -320,6 +321,26 @@ describe('ENG-02 a reply is drafted for each question and thanks', () => {
     await s.replies.check();
     expect(s.asked.map((a) => a.commentId)).toEqual([linkedin]);
     expect(s.reply(facebook)).toBeUndefined();
+  });
+
+  it('ENG-09 RV112-03 a LinkedIn comment read more than 24 hours ago gets none, read again or after a restart', async () => {
+    const s = setup();
+    const urn = 'urn:li:comment:(urn:li:activity:1,7001)';
+    const targetId = s.target('facebook').id;
+    const kept = new Date(NOW.getTime() - 24 * 60 * 60_000 - 60_000).toISOString();
+    const old = s.comment({ platform: 'linkedin', commentId: urn, targetId, at: '2026-11-25T12:00:00.000Z', kept });
+    // Exactly 24 hours from its read: still answered.
+    const edge = s.comment({ platform: 'linkedin', commentId: 'urn:li:comment:(urn:li:activity:1,7002)', targetId, at: '2026-11-25T12:00:00.000Z', kept: new Date(NOW.getTime() - 24 * 60 * 60_000).toISOString() });
+    await s.replies.check();
+    expect(s.asked.map((a) => a.commentId)).toEqual([edge]);
+    // The next read finds it again: its read time stays the first.
+    const store = createCommentStore(s.db, () => NOW);
+    store.keepRead([{ platform: 'linkedin', commentId: urn, targetId, postId: s.postId, parentId: null, authorId: '/in/sara', authorName: 'سارة', text: 'آخر ميعاد إمتى؟', createdAt: '2026-11-25T12:00:00.000Z' }], targetId, '2');
+    expect((s.db.prepare('SELECT kept_at FROM comments WHERE id = ?').get(old) as { kept_at: string }).kept_at).toBe(kept);
+    await s.replies.check();
+    await s.make().check();
+    expect(s.reply(old)).toBeUndefined();
+    expect(s.asked.map((a) => a.commentId)).toEqual([edge]);
   });
 
   it('nothing is drafted or sent while the kill switch is on', async () => {

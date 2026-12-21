@@ -539,6 +539,46 @@ describe('ENG-04 the LinkedIn comments through the browser', { timeout: 30_000 }
     expect(short.fake.opens()).toBe(1);
   });
 
+  it('ENG-09 RV112-01 a read that waits for the browser counts its 3 hours from when it starts', async () => {
+    const s = setup([people.sara], {}, { reads: 2 });
+    s.at('2026-11-28T06:00:00Z');
+    expect(await s.read()).toBeNull();
+    // 10:00 and 13:05; a post being published holds the browser until 10:10.
+    let release = () => {};
+    let held = () => {};
+    const holding = new Promise<void>((done) => (held = done));
+    const busy = s.fake.browser.use(
+      () =>
+        new Promise<void>((done) => {
+          release = done;
+          held();
+        }),
+    );
+    await holding;
+    s.at('2026-11-28T08:00:00Z');
+    const first = s.read();
+    s.at('2026-11-28T08:10:00Z');
+    release();
+    await busy;
+    expect(await first).toBe(1);
+    s.at('2026-11-28T11:05:00Z');
+    expect(await s.read()).toBeNull();
+    s.at('2026-11-28T11:10:00Z');
+    expect(await s.read()).toBe(0);
+  });
+
+  it('ENG-09 RV112-02 a day first asked at its last check before 22:00 still reads then', async () => {
+    const s = setup([people.sara]);
+    s.at('2026-11-28T19:55:00Z');
+    expect(await s.read()).toBe(1);
+    expect(JSON.parse(s.reads()!).times).toEqual([21 * 60 + 55]);
+    // At 22:00 a day picks nothing.
+    const late = setup([people.sara]);
+    late.at('2026-11-28T20:00:00Z');
+    expect(await late.read()).toBeNull();
+    expect(JSON.parse(late.reads()!).times).toEqual([]);
+  });
+
   it('ENG-09 RV111-06 a read that fails is not read again at the next checks or after a restart, only at the next time', async () => {
     // The post's page does not show it at the first time, and does later.
     const site: Site = { noPost: true };

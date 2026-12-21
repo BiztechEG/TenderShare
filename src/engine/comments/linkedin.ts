@@ -207,6 +207,7 @@ export function createLinkedInComments(options: LinkedInCommentsOptions): Linked
    * Today's read times, picked the first time they are asked for that day and kept: from now on, as one picked after
    * 10:00 is never already gone; fewer when the day has no room left for them. Each is one a check still comes to
    * before 22:00 (RV111-04), and the next is 3 hours and a check after it, so a read a check late is 3 hours from it.
+   * A day first asked at its last check before 22:00 reads at that check (RV112-02).
    */
   function todaysReads(): Reads {
     const day = today();
@@ -216,10 +217,10 @@ export function createLinkedInComments(options: LinkedInCommentsOptions): Linked
       if (reads.day === day) return reads;
     }
     const { from, to, gap } = READ_WINDOW;
-    const last = to - checkEvery;
     const space = gap + checkEvery;
     const times: number[] = [];
     let start = Math.max(from, minuteOf(now()));
+    const last = Math.max(to - checkEvery, Math.min(start + 1, to));
     let n = readsPerDay;
     while (n > 0 && last - (n - 1) * space <= start) n--;
     for (let i = 0; i < n; i++) {
@@ -246,6 +247,12 @@ export function createLinkedInComments(options: LinkedInCommentsOptions): Linked
     if (due <= reads.done || (reads.last !== undefined && minute - reads.last < READ_WINDOW.gap)) return false;
     setCap.run(READS_KEY, JSON.stringify({ ...reads, done: due, last: minute }), now().toISOString());
     return true;
+  }
+
+  /** A read that waited for the browser counts its 3 hours from when it opens the page (RV112-01) */
+  function readStarts(): void {
+    const reads = todaysReads();
+    setCap.run(READS_KEY, JSON.stringify({ ...reads, last: minuteOf(now()) }), now().toISOString());
   }
 
   // ---- The browser
@@ -386,6 +393,7 @@ export function createLinkedInComments(options: LinkedInCommentsOptions): Linked
     return use('linkedin-comments', async (page, shot) => {
       // Its turn at the browser came after a post published past 22:00: no page then (RV111-03).
       if (minuteOf(now()) >= READ_WINDOW.to) return null;
+      readStarts();
       let added = 0;
       let shown = 0;
       let member: string | null | undefined;

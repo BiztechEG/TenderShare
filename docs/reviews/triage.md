@@ -116,6 +116,7 @@
 | 108 | APR-16 the history shows a failure's screenshot (PR #105, commit `7418c7b`), the diff given in a file | Codex (`gpt-6-astra`, `~/.codex-work`) | triaged: 2 accepted and fixed, 1 rejected |
 | 109 | FIX-22 a refused Instagram post found by its caption whatever its line breaks (PR #106, commit `2eba095`), the diff given in a file | Codex (`gpt-6-astra`, `~/.codex-work`) | triaged: 1 accepted and fixed |
 | 111 | ENG-09 LinkedIn comments read once or twice a Cairo day at random times (PR #108, commit `1c2cc0d`), the diff given in a file | Codex (`gpt-6-astra`, `~/.codex-work`) | triaged: 4 accepted and fixed, 1 supervisor decision (ADR-093) and fixed, 1 rejected |
+| 112 | ENG-09 re-review of the batch 111 fixes (PR #108, `1c2cc0d..c384712`), the diff given in a file | Codex (`gpt-6-astra`, `~/.codex-work`) | triaged: 3 accepted and fixed (ADR-094) |
 
 <!-- One section per batch:
 
@@ -1169,3 +1170,11 @@ No findings: the reviewer checked the 1.1.0 section against the cards and ADRs, 
 | RV111-04 | accepted and fixed | True: a time picked at 21:59 came after the last check before 22:00. The reader now gets `checkEvery` (`COMMENTS_EVERY_MINUTES`) and picks up to 22:00 less one check, the next time 3 hours and a check after, so a read made a check late is still 3 hours from it. Test (`RV111-04`): random 0.999 picks 21:54 and the 21:55 check reads it. |
 | RV111-05 | supervisor decision, fixed | True: with one read a day at a random time, a LinkedIn comment can be seen up to about 36 hours after it was written, and ADR-079's 24 hours from `created_at` gave such a question no reply and no message to the admin. The supervisor chose to count LinkedIn's 24 hours from the read (`kept_at`); the other platforms are unchanged (ADR-093). Test first (`RV111-05`): a LinkedIn and a Facebook comment written 30 hours ago and read now; only the LinkedIn one is drafted. |
 | RV111-06 | accepted and fixed | True: no test read again the same day after a failed read, and the two-reads test merged missed times only. Added: a failed read, then checks and a restart open nothing until the next time, which reads; two reads made at their own times; a read taken late with the next waiting. |
+
+## Batch 112: ENG-09, re-review of the batch 111 fixes
+
+| Finding | Verdict | Notes |
+|---|---|---|
+| RV112-01 | accepted and fixed | True: `last` was the minute the read was taken, before its turn at the browser, so a read held from 10:00 to 10:10 let the next open at 13:05. The read now writes `last` again when its turn comes and it opens its pages (ADR-094). Test first (`RV112-01`, the browser held until 10:10): 13:05 read before, now nothing until 13:10. |
+| RV112-02 | accepted and fixed | True: a day first asked at 21:55 with checks every 5 minutes planned no time, as the last one a check reaches was that minute. The plan now goes up to this check when it is past 22:00 less one check (ADR-094). Test first (`RV112-02`): the 21:55 check reads; at 22:00 none is picked. |
+| RV112-03 | accepted and fixed | True: the RV111-05 test showed only that a comment written 30 hours ago and read now is answered. Added (`RV112-03`): one read 24 hours and a minute ago gets nothing and one read exactly 24 hours ago is answered; reading it again (`keepRead`) keeps its first `kept_at`, and it still gets nothing, after a restart too. It passed at once: the limit was already right. |

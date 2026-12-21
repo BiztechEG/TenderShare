@@ -1,0 +1,10 @@
+Batch 112: the fixes of review batch 111 on ENG-09, LinkedIn comments read once or twice a Cairo day (PR #108).
+Read the diff 1c2cc0d..c384712 (code, tests, ADR-093), saved in tools/review/logs/batch-112.diff.
+Files: src/engine/comments/linkedin.ts (todaysReads, takeRead, the check inside the browser turn), src/main.ts
+(checkEvery), src/engine/comments/replies.ts (draftable: a LinkedIn comment's 24 hours from kept_at),
+test/linkedin-comments.test.ts and test/replies.test.ts (ENG-09 and RV111 tests), docs/adr/093-*.md.
+Context: batch 111's findings and their triage in docs/reviews/triage.md (Batch 111); ADR-092, ADR-079.
+Look for: a way the fixes still let two reads come less than 3 hours apart or after 22:00, a day that can now lose a
+read that fits, a time that cannot be reached with COMMENTS_EVERY_MINUTES from 1 to 30, the kept_at change letting
+an old comment be answered that should not (a restart, a LinkedIn comment read again), tests that do not prove what
+they claim, ADR-093 disagreeing with the code. Skip style. Run no builds or tests.
