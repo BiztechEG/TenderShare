@@ -109,9 +109,10 @@ export interface Config {
    * OpenAI model that sorts them, null when no key is set: they are kept unsorted. The replies to their questions and
    * thanks (ENG-02, ADR-079): whether each waits for the admin's approval (`REPLY_APPROVAL`, ADR-075), and the
    * questions the AI may answer on a Cairo day. The replies and deletes on LinkedIn on a Cairo day
-   * (`LINKEDIN_ACTIONS_PER_DAY`, ENG-04, ADR-083), 0 for none.
+   * (`LINKEDIN_ACTIONS_PER_DAY`, ENG-04, ADR-083), 0 for none; and the reads of LinkedIn's comments on a Cairo day, at
+   * random times (`LINKEDIN_COMMENT_READS_PER_DAY`, ENG-09, ADR-092), 0 for none.
    */
-  comments: { everyMinutes: number; sort: { apiKey: string; model: string } | null; replies: { approval: boolean; perDay: number }; linkedinPerDay: number };
+  comments: { everyMinutes: number; sort: { apiKey: string; model: string } | null; replies: { approval: boolean; perDay: number }; linkedinPerDay: number; linkedinReadsPerDay: number };
   /**
    * Each platform's public link (`FOLLOW_<PLATFORM>`) and account name (`FOLLOW_NAME_<PLATFORM>`), named in every
    * caption of the other platforms (CNT-11); Instagram's captions take the names, since their links do not open. With
@@ -329,6 +330,7 @@ export function loadConfig(env: Env, rootDir: string): Config {
   if (replyApproval !== 'on' && replyApproval !== 'off') problems.push(`REPLY_APPROVAL must be "on" or "off", got "${replyApproval}"`);
   const repliesPerDay = wholeNumber('OPENAI_REPLIES_PER_DAY', 30, 0, 200);
   const linkedinPerDay = wholeNumber('LINKEDIN_ACTIONS_PER_DAY', 5, 0, 50);
+  const linkedinReadsPerDay = wholeNumber('LINKEDIN_COMMENT_READS_PER_DAY', 1, 0, 2);
 
   // Runtime data (database, browser profiles, logs) must never reach Git: inside the project only data/ is ignored.
   const dataDir = path.resolve(rootDir, value('DATA_DIR') ?? 'data');
@@ -390,6 +392,7 @@ export function loadConfig(env: Env, rootDir: string): Config {
       sort: openAiKey === undefined ? null : { apiKey: openAiKey, model: commentModel },
       replies: { approval: replyApproval === 'on', perDay: repliesPerDay },
       linkedinPerDay,
+      linkedinReadsPerDay,
     },
     follow,
   };

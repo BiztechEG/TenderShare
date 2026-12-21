@@ -39,6 +39,7 @@ Every requirement of TenderShare with a stable ID. Format: [conventions.md](conv
 | S27 | The supervisor's message: WhatsApp posts fail, and the board has no way to open WhatsApp or another platform in the program's own browser, as the program sees it, to understand a problem or log in without code; solve it calmly, the best way | 2026-12-13 |
 | S28 | Conversation with the supervisor while recording ENG-05's Meta App Review screencast: a Messenger and an Instagram message with a question and a link to a tender of the site were sorted spam and dropped with no notice; the supervisor asked to record the fix | 2026-12-17 |
 | S29 | Conversation with the supervisor: a look at how the live program ran from 2026-12-07 to 2026-12-21 (its database, log and alerts); the supervisor asked to record the improvements found as cards | 2026-12-21 |
+| S30 | The supervisor's message: LinkedIn sent the account a warning; stop reading the LinkedIn comments, once or twice a day is enough, and not at fixed times | 2026-12-21 |
 
 ## SRC · Site data API
 
@@ -144,3 +145,4 @@ Every requirement of TenderShare with a stable ID. Format: [conventions.md](conv
 | ENG-06 | The board shows the comments and messages with the program's replies and what it hid, per post and per day; the admin can delete a reply or show a hidden comment again | feature | S25 | agreed |
 | ENG-07 | A link to a tender's page on the company's own site never makes a comment or a message spam: a question that carries one is sorted by what it asks and is answered by ENG-02's and ENG-05's rules; links to other places can still make it spam | bug | S28 | agreed |
 | ENG-08 | A message reply waiting for the admin shows until when Meta's 24-hour window lets it be sent, and the admin gets one reminder on Telegram 2 hours before that window closes while it still waits | feature | S29 | agreed |
+| ENG-09 | LinkedIn's comments (ENG-04) are read once a Cairo day by default (a setting, 0 to 2, 0 for none), at random times from 10:00 to 22:00 picked each day, 3 hours apart; a restart reads nothing more; ADR-092 | change | S30 | agreed |
