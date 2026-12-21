@@ -375,3 +375,31 @@ alerts give a file path, so the admin cannot see it (S27).
 - 2026-12-13 [done] A failed or unknown target with a screenshot links "صورة الشاشة" on its line and in the post's record; the board serves it at `/screenshots/<name>`, only a PNG right inside `<DATA_DIR>/screenshots` (`src/engine/board/history.ts`, `src/engine/board/server.ts`, `src/program.ts`, `test/history.test.ts`). How to test: after the merge and a restart, open `http://127.0.0.1:4300/history`, choose the state "فشل" and a range with a failed WhatsApp or LinkedIn post (2026-12-12 and 13 have WhatsApp's), and press "صورة الشاشة": the picture opens in a new tab. The alerts still give the file's path
 - 2026-12-13 [fix] RV108-01: a link planted in the screenshots folder was followed out of it; only a real file there is served now. RV108-03: the tests check each target's line and record apart, a later failure without a picture and a restart. RV108-02 rejected (`docs/reviews/triage.md`)
 - 2026-12-13 [approved] The supervisor, in the session: commit, push, and merge once the CI passes
+
+## APR-17 · One alert per post, not one per platform
+> status: todo | priority: P2 | layer: core | size: S | phase: 6 | depends: APR-03, APR-11
+
+Found in the look at the live program on 2026-12-21 (S29). An alert is made per target and sent to each admin: when post 95's approval closed at 09:59 on 2026-12-21, each of the two admins got 6 messages (Telegram, Facebook, its story, Instagram, its story, WhatsApp), 12 in all, and 24 alerts went out that day. `expiredText` in `src/program.ts` writes one per target.
+
+- [ ] The alerts made at the same moment about the same post for the same reason (approval closed, missed, the day's limit, ended) are one message per admin that names all its platforms, each with its time when the times differ
+- [ ] Different posts, or different reasons, stay separate messages
+- [ ] A message Telegram does not take is still kept and sent later, once (APR-11)
+- [ ] Tests with `APR-17` in their names; `node tools/checks/run-checks.mjs` passes
+- Assumption: "the same moment" is the same run of the job that finds them (the one-minute check); alerts of other kinds (failed, unknown, comments) are left as they are
+
+#### Log
+- 2026-12-21 [created] From the supervisor's request to record the improvements found in the live program's 2026-12-07 to 2026-12-21 run (S29)
+
+## APR-18 · A reminder for an archive post still waiting
+> status: todo | priority: P2 | layer: core | size: S | phase: 6 | depends: APR-12
+
+Found in the look at the live program on 2026-12-21 (S29). The archive post is made when the day's archive comes on the site and goes out as soon as it is approved (ADR-008), so APR-12's reminder, made for posts that wait for a time, never covers it: post 99 went out 40 minutes after it was made, post 67 108 minutes and post 94 5.5 hours, all waiting for a press.
+
+- [ ] An archive post still waiting for approval 30 minutes after it was made gets one reminder on Telegram, in APR-12's words and form, to each admin
+- [ ] None when it was approved, rejected or swapped before then, and none a second time
+- [ ] It is still published as soon as it is approved; nothing else of ADR-008 changes
+- [ ] Tests with `APR-18` in their names; `node tools/checks/run-checks.mjs` passes
+- Assumption: one reminder, 30 minutes after it was made (APR-12's `REMINDER_BEFORE_MINUTES`); a moment that passed while the program was off is not sent, as APR-12
+
+#### Log
+- 2026-12-21 [created] From the supervisor's request to record the improvements found in the live program's 2026-12-07 to 2026-12-21 run (S29)

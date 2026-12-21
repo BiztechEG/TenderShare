@@ -37,6 +37,8 @@ Every requirement of TenderShare with a stable ID. Format: [conventions.md](conv
 | S25 | Conversation with the supervisor: the program replies to comments on every platform where it can, and to Facebook and Instagram messages; questions and thanks get a reply written by AI from the tender's data, negative comments and spam are hidden; LinkedIn through the program's browser now. Approval before publishing was only until the program is stable: a setting turns it off, then posts and replies go out directly and the admin fixes a problem afterwards | 2026-12-10 |
 | S26 | The supervisor's message: on 2026-12-11 the archive came out on the site after 15:00, so no archive post was made; the program asks once an hour with no cutoff until a day's archive comes, and a day's archive may come the next day (Friday's on Saturday, with Saturday's) | 2026-12-11 |
 | S27 | The supervisor's message: WhatsApp posts fail, and the board has no way to open WhatsApp or another platform in the program's own browser, as the program sees it, to understand a problem or log in without code; solve it calmly, the best way | 2026-12-13 |
+| S28 | Conversation with the supervisor while recording ENG-05's Meta App Review screencast: a Messenger and an Instagram message with a question and a link to a tender of the site were sorted spam and dropped with no notice; the supervisor asked to record the fix | 2026-12-17 |
+| S29 | Conversation with the supervisor: a look at how the live program ran from 2026-12-07 to 2026-12-21 (its database, log and alerts); the supervisor asked to record the improvements found as cards | 2026-12-21 |
 
 ## SRC · Site data API
 
@@ -99,6 +101,8 @@ Every requirement of TenderShare with a stable ID. Format: [conventions.md](conv
 | APR-14 | An approval, rejection or swap through the Telegram bot records who pressed it: the person's Telegram name and @username as they were at the press, and the chat ID; the history shows the name beside "من تليجرام" | feature | S24 | agreed |
 | APR-15 | A setting (`APPROVAL`, on by default) turns approval off for the posts: then every post is published at its time with no approval, and the admin gets each one on Telegram as it goes out with a button that deletes it; with it on, APR-03 stands; a post with a full AI image waits for approval either way; the replies have their own setting (ENG-02); ADR-073, ADR-075, ADR-077 | change | S25 | agreed |
 | APR-16 | The history page links the screenshot of a failed or unknown target, and the board shows it, from the program's screenshots folder only | feature | S27 | agreed |
+| APR-17 | The alerts the program sends at the same moment about the same post for the same reason (approval closed, missed, the day's limit) are one message per admin naming all its platforms, not one per platform | change | S29 | agreed |
+| APR-18 | An archive post still waiting for approval 30 minutes after it was made gets one reminder on Telegram; it is still published as soon as it is approved (ADR-008) | feature | S29 | agreed |
 
 ## PUB · Publishing
 
@@ -138,3 +142,5 @@ Every requirement of TenderShare with a stable ID. Format: [conventions.md](conv
 | ENG-04 | LinkedIn comments on the company page's posts are read, answered and hidden through the program's browser, with ENG-01 to ENG-03's rules and a small daily cap, until LinkedIn's API (PUB-09); ADR-076 | feature | S25 | agreed |
 | ENG-05 | Messages to the Facebook page (Messenger) and the Instagram account get the same replies as comments (ENG-02's rules), within Meta's 24-hour window; a message the program cannot answer, or one that is negative, goes to the admin on Telegram | feature | S25 | agreed |
 | ENG-06 | The board shows the comments and messages with the program's replies and what it hid, per post and per day; the admin can delete a reply or show a hidden comment again | feature | S25 | agreed |
+| ENG-07 | A link to a tender's page on the company's own site never makes a comment or a message spam: a question that carries one is sorted by what it asks and is answered by ENG-02's and ENG-05's rules; links to other places can still make it spam | bug | S28 | agreed |
+| ENG-08 | A message reply waiting for the admin shows until when Meta's 24-hour window lets it be sent, and the admin gets one reminder on Telegram 2 hours before that window closes while it still waits | feature | S29 | agreed |

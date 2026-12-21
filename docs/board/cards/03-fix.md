@@ -487,3 +487,16 @@ With the line breaks made the same, each of the 10 latest posts matches its own 
 - 2026-12-21 [fix] RV109-01: a post or story found after a refusal joins the publisher's own media (`mine`), so a second refused post never takes its link; test `RV109-01` failed first
 - 2026-12-21 [note] The first checks run after RV109-01 failed once in `test/linkedin-comments.test.ts:526` (expected 'security check' in the error), not touched by this card; the second run passed (`npm test` 99.5 s)
 - 2026-12-21 [approved] The supervisor, in the session: commit, PR, review, merge and restart (and post 91's Instagram target saved published)
+
+## FIX-23 · A LinkedIn post page seen as a visitor is a logout, not a changed page
+> status: todo | priority: P1 | layer: core | size: S | phase: 6 | depends: ENG-04
+
+Found in the look at the live program on 2026-12-21 (S29). On 2026-12-18 at 11:46 the LinkedIn comments reader opened 13 post pages and found no Comment button on any; its picture (`data/screenshots/linkedin-comments-2026-12-18T09-46-20-970Z.png`) shows the post as a visitor sees it, with "Sign in" and "Join now" and a "Sign in to view more content" box. `linkedInBlock` (`src/engine/publish/linkedin.ts`) looks for a sign-in address or heading only, so the alert said LinkedIn may have changed the page. LinkedIn stayed on until post 85's publish at 23:10 met the login page and switched it off; since then nothing goes to LinkedIn.
+
+- [ ] A LinkedIn page that shows the visitor's "Sign in" / "Join now" instead of the logged-in page is a login block: the same alert and switch-off as the login page (ADR-083), from the comments reader and the publisher alike
+- [ ] A post page with the member logged in that shows no post is still passed over as now
+- [ ] Tests with `FIX-23` in their names, the first failing before the fix (a page built like the 2026-12-18 picture); `node tools/checks/run-checks.mjs` passes
+- Assumption: told from the page itself (the Sign in / Join now links of LinkedIn's visitor header), not from the address, which stays the post's
+
+#### Log
+- 2026-12-21 [created] From the supervisor's request to record the improvements found in the live program's 2026-12-07 to 2026-12-21 run (S29)

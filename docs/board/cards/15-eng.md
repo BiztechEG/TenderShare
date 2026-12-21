@@ -135,3 +135,33 @@ The program reads the comments on its own posts and sorts them, so the next card
 - 2026-12-11 [done] The board's "التعليقات" page (`/comments`): a Cairo day's comments by post with their sort, reply, hide and links, then its messages; "امسح الرد" deletes a sent comment reply (`deleteReply`, `deleted_by` `"board"`), "ظهّره تاني" shows a Facebook or Instagram hide again (`show`, `shown_at`/`shown_by`, engine step 12, never hidden again). Files: `src/engine/board/comments.ts`, `src/engine/board/server.ts`, `src/engine/comments/{replies,hides,comments}.ts`, `src/engine/db/steps.ts`, `src/program.ts`, tests `test/comments-board.test.ts`, `test/replies.test.ts`, `test/hides.test.ts`, `test/database.test.ts`. Test: `npx vitest run test/comments-board.test.ts test/replies.test.ts test/hides.test.ts -t ENG-06`; on the running program open `http://127.0.0.1:4300/comments`, pick a day with comments, press "امسح الرد" on a sent reply and check it is gone from its platform and the page says "اتمسح من البورد"
 - 2026-12-11 [fix] RV100-01: two presses of "ظهّره تاني" at once called Meta twice; a second press while one runs is now refused and calls nothing
 - 2026-12-11 [approved] The supervisor, in the session: work card after card, open, review and merge until needed
+
+## ENG-07 · A tender link of the company's own site is not spam
+> status: todo | priority: P2 | layer: core | size: S | phase: 6 | depends: ENG-05
+
+Found on 2026-12-17 while recording ENG-05's Meta App Review screencast. The AI sorter's rule says a "link or a number to contact someone else" is spam (`src/engine/comments/sort.ts`). A Messenger and an Instagram message "هل التقديم متاح ؟" with `https://tenderegypt.com/s/<id>` were sorted spam (messages 18 and 19), so no reply was drafted and the admin got no Telegram notice: a customer's real question about a tender is dropped without a word. Two earlier messages with an Instagram link and no question were sorted question, so the sort on a link is also unstable. Meta's reviewers will send exactly this kind of message.
+
+- [ ] A comment or message that carries a link to a tender page of the company's own site is sorted by what it asks, not as spam: tested with a fake AI that answers `spam` to any text that still holds a link
+- [ ] A link to any other place can still make it spam
+- [ ] The comments and the messages share the rule (one sorter)
+- [ ] Tests with `ENG-07` in their names, the first failing before the fix; `node tools/checks/run-checks.mjs` passes
+- [ ] Checked live: a message with a question and a tender's link gets a reply drafted and the admin's Telegram notice, with no hand edit
+- Assumption: the rule is in code, not only in the AI's instructions: the site's tender links are replaced by a neutral word before the AI reads the text (the same link pattern as `TENDER_LINK` in `src/tenders/replies.ts`); a rule in the prompt alone is not stable
+- Open, not in this card: a message sorted spam is never told to the admin (it is silent by design in ENG-03/ENG-05); the supervisor decides if it should be
+
+#### Log
+- 2026-12-17 [created] From the supervisor's request to record it (S28), after the screencast attempt: messages 18 and 19 re-sorted to `question` by hand in the database, and a temporary `sort.ts` edit used for the recording, reverted
+
+## ENG-08 · A message reply shows when Meta's 24 hours end, with a reminder before
+> status: todo | priority: P2 | layer: core | size: S | phase: 6 | depends: ENG-05
+
+Found in the look at the live program on 2026-12-21 (S29). Meta lets the page answer a message only within 24 hours of the person's last message (ENG-05). Replies 3 to 7 (to three people, 2026-12-16 to 2026-12-18) were pressed after that and were not sent ("is late and is not sent"); the admin had no sign of the time left.
+
+- [ ] The bot's message of a reply waiting for the admin says until when it can be sent (Cairo time), from the person's last message
+- [ ] 2 hours before that, a reply still waiting gets one reminder on Telegram to each admin, with the person's name and the platform
+- [ ] None for a reply already decided, and none a second time; a window that closed while the program was off gets none
+- [ ] Tests with `ENG-08` in their names; `node tools/checks/run-checks.mjs` passes
+- Assumption: 2 hours before; the window closing still tells the admin as now
+
+#### Log
+- 2026-12-21 [created] From the supervisor's request to record the improvements found in the live program's 2026-12-07 to 2026-12-21 run (S29)
