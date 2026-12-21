@@ -167,7 +167,7 @@ Found in the look at the live program on 2026-12-21 (S29). Meta lets the page an
 - 2026-12-21 [created] From the supervisor's request to record the improvements found in the live program's 2026-12-07 to 2026-12-21 run (S29)
 
 ## ENG-09 · LinkedIn's comments read once or twice a day, at random times
-> status: review | priority: P1 | layer: core | size: S | phase: 6 | depends: ENG-04
+> status: done | priority: P1 | layer: core | size: S | phase: 6 | depends: ENG-04
 
 LinkedIn sent the account a warning on 2026-12-21 (S30). ENG-04 read each post of the last 7 days hourly while under a day old, then every 6 hours, and all of them after every start: about 50 post pages a day at a steady rhythm. LinkedIn has been switched off since 2026-12-18 (a logout), so nothing was read when this was asked; it stays off until this is merged and the program restarted.
 
@@ -186,3 +186,4 @@ LinkedIn sent the account a warning on 2026-12-21 (S30). ENG-04 read each post o
 - 2026-12-21 [fix] RV111-01, RV111-03, RV111-04, RV111-06: a read never less than 3 hours after the day's last (`last` kept), times picked where a check still comes before 22:00 and 3 hours and a check apart (`checkEvery` from `COMMENTS_EVERY_MINUTES`), no page when the browser's turn comes at 22:00; tests for each and for a failed read not read again before the next time
 - 2026-12-21 [decision] ADR-093 (RV111-05, the supervisor): a LinkedIn comment gets a reply up to 24 hours from when the program read it (`kept_at`), not from when it was written; test `npx vitest run test/replies.test.ts -t RV111-05`
 - 2026-12-21 [fix] RV112-01, RV112-02, RV112-03 (ADR-094): a read's 3 hours count from when it opens its pages, a day first asked at its last check before 22:00 reads then, and tests that a LinkedIn comment read over 24 hours ago gets no reply, read again or after a restart; test `npx vitest run test/linkedin-comments.test.ts test/replies.test.ts -t RV112`
+- 2026-12-21 [approved] The supervisor approved the merge of PR #108 and the program's restart
