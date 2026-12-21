@@ -1,0 +1,9 @@
+Batch 109: FIX-22, a refused Instagram media_publish is found on the account by its caption whatever its line breaks (PR #106).
+Read the diff main...FIX-22-instagram-caption-line-breaks (commit 2eba095), saved in tools/review/logs/batch-109.diff.
+Files: src/engine/publish/instagram.ts (sameCaption in afterRefusal), test/instagram.test.ts (two FIX-22 tests),
+docs/architecture/overview.md, card FIX-22 in docs/board/cards/03-fix.md.
+Context: FIX-19, FIX-20 and RV102-01, RV103-02 in the same file and card file; ADR-087. Instagram gives the caption back
+with \r\n where \n was sent, so no post matched and every refused post was left unknown.
+Look for: a caption change Instagram may make that the comparison still misses, a match that could now take another
+post for this one (two candidates, a story, the publisher's own posts), tests that do not prove what they claim, docs
+that disagree with the code. Skip style. Run no builds or tests.

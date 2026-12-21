@@ -114,6 +114,7 @@
 | 106 | FIX-21 WhatsApp message box by its pane (PR #103, commit `ed99c6e`), the diff given in a file | Codex (`gpt-6-astra`, `~/.codex-work`) | triaged: 1 accepted and fixed |
 | 107 | PUB-11 program's browser opened from the board (PR #104, commit `260dfd6`), the diff given in a file | Codex (`gpt-6-astra`, `~/.codex-work`) | triaged: 2 accepted and fixed |
 | 108 | APR-16 the history shows a failure's screenshot (PR #105, commit `7418c7b`), the diff given in a file | Codex (`gpt-6-astra`, `~/.codex-work`) | triaged: 2 accepted and fixed, 1 rejected |
+| 109 | FIX-22 a refused Instagram post found by its caption whatever its line breaks (PR #106, commit `2eba095`), the diff given in a file | Codex (`gpt-6-astra`, `~/.codex-work`) | triaged: 1 accepted and fixed |
 
 <!-- One section per batch:
 
@@ -1150,3 +1151,9 @@ No findings: the reviewer checked the 1.1.0 section against the cards and ADRs, 
 | RV108-01 | accepted and fixed | True: the route checked the name only, and `readFile` followed a link planted in `screenshots` to a file outside it. Planting one needs write access to the data folder, so little was at stake, but the card says this folder only. The route now serves a real file only (`lstat().isFile()`). Test first: a file link named `link.png` answered 200 before, 404 now; a folder named `folder.png` too. |
 | RV108-02 | rejected | The requirement is PNG files of this folder by name. Only the program writes there (Playwright's `page.screenshot`), and the answer is `image/png` with `nosniff`: a wrong file planted there shows as a broken picture and runs nothing, and who can plant it can already read it. Reading the content adds a rule with no case. The test compares the bytes served; decoding them is the browser's. Windows device names: `NUL.png` and `CON.png` are not found by their full path, and are now in the refused names' test. |
 | RV108-03 | accepted and fixed | True: the test merged the links of the line and the record and sorted them, so two swapped pictures would pass. It now checks each platform's line and its record line apart, and a second test covers a later failure without a picture (the line links none, the record keeps the earlier one) and a send cut off by a restart. |
+
+## Batch 109: FIX-22, a refused Instagram post found by its caption whatever its line breaks
+
+| Finding | Verdict | Notes |
+|---|---|---|
+| RV109-01 | accepted and fixed | True: a post found after a refusal was not added to `mine`, so a second refused post within the look's window could take its link: a story (no caption check), or a feed post with the same caption. It was there since FIX-20, and FIX-22 makes the feed look succeed. The found post's ID now joins `mine` before its link is returned. Test first (`RV109-01`, a feed post with CRLF and a story, each refused twice on one publisher): it failed before, the second is `unknown` now. |

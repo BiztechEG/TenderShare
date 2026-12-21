@@ -36,7 +36,8 @@ export interface InstagramPublisherOptions {
  */
 export function createInstagramPublisher({ accountId, pageId, statusWaits = STATUS_WAITS_MS, lookWaits = LOOK_WAITS_MS, ...options }: InstagramPublisherOptions): Publisher {
   const graph = createGraph(options, 'إنستجرام');
-  // The media this publisher made public itself: never taken for a refused one's (RV103-02).
+  // The media this publisher made public itself, or saved an earlier refusal as: never taken for a refused one's
+  // (RV103-02, RV109-01).
   const mine = new Set<string>();
 
   return {
@@ -92,7 +93,8 @@ export function createInstagramPublisher({ accountId, pageId, statusWaits = STAT
  * to posts 49, 50 and 52, three times each, and published the post each time; right after the refusal the container
  * did not show PUBLISHED yet (FIX-19, FIX-20). So the refusal is never sent again: the account's latest posts are read a
  * few times, and the account's only post with the caption (a story: its only story) since the attempt is the post;
- * one this publisher made public itself, a story of another post sent at the same time, is left out (RV103-02).
+ * one this publisher made public itself, a story of another post sent at the same time, is left out (RV103-02), and so
+ * is one an earlier refusal was saved as (RV109-01).
  * Not found by the last look, the target is `unknown` (a plain error): the admin looks at the account (ADR-087).
  */
 async function afterRefusal(
@@ -106,11 +108,11 @@ async function afterRefusal(
     refusal,
     lookWaits,
     mine,
-  }: { accountId: string; container: string; story: boolean; caption: string; sentAt: number; refusal: NothingPublished; lookWaits: readonly number[]; mine: ReadonlySet<string> },
+  }: { accountId: string; container: string; story: boolean; caption: string; sentAt: number; refusal: NothingPublished; lookWaits: readonly number[]; mine: Set<string> },
 ): Promise<string> {
   // A minute's slack for a clock behind Meta's.
   const since = sentAt - 60_000;
-  let found: { permalink?: unknown }[] = [];
+  let found: { id?: unknown; permalink?: unknown }[] = [];
   for (const wait of lookWaits) {
     if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
     let latest: { id?: unknown; permalink?: unknown; caption?: unknown; timestamp?: unknown }[] = [];
@@ -120,14 +122,29 @@ async function afterRefusal(
     } catch {
       // Looked at again after the next wait.
     }
-    found = latest.filter((m) => typeof m.timestamp === 'string' && Date.parse(m.timestamp) >= since && (story || m.caption === caption) && !(typeof m.id === 'string' && mine.has(m.id)));
+    found = latest.filter(
+      (m) => typeof m.timestamp === 'string' && Date.parse(m.timestamp) >= since && (story || sameCaption(m.caption, caption)) && !(typeof m.id === 'string' && mine.has(m.id)),
+    );
     // Only one candidate is taken as it: two leave the link to the admin (RV102-01).
     if (found.length > 1) break;
     const link = found[0]?.permalink;
-    if (typeof link === 'string' && link.startsWith('https://')) return link;
+    if (typeof link === 'string' && link.startsWith('https://')) {
+      // Taken as this post's, it is never another refused post's (RV109-01).
+      if (typeof found[0]?.id === 'string') mine.add(found[0].id);
+      return link;
+    }
   }
   const why = found.length > 1 ? 'لقيت أكتر من بوست ممكن يكون هو' : 'مالقيتش البوست في آخر بوستات الحساب';
   throw new Error(`${refusal.message}، بس يمكن يكون اتنشر (container ${container}): ${why}. شوف الحساب: لو اتنشر علّمه منشور من البورد، ولو لأ اديله ميعاد جديد`);
+}
+
+/**
+ * Whether the account's caption is the one sent: Instagram gives it back with `\r\n` where `\n` was sent (posts 84 to
+ * 99, FIX-22), so line breaks and the spaces at the ends are made the same first.
+ */
+function sameCaption(theirs: unknown, sent: string): boolean {
+  const plain = (text: string) => text.replace(/\r\n?/g, '\n').trim();
+  return typeof theirs === 'string' && plain(theirs) === plain(sent);
 }
 
 /** The ID of the account's post or story with this link, among its latest 50; undefined when none has it */
