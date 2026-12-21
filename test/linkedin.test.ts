@@ -1,7 +1,7 @@
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { type Browser as Chromium, type BrowserContext, chromium, type Route } from 'playwright';
+import { type Browser as Chromium, type BrowserContext, chromium, type Request, type Route } from 'playwright';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { type Claimed, createPosts } from '../src/engine/posts/posts.ts';
 import { createBrowser } from '../src/engine/publish/browser.ts';
@@ -26,6 +26,23 @@ const dirs: string[] = [];
 afterEach(() => {
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
+
+/**
+ * The addresses of requests the fake did not answer, such as the request after a redirect it sent: those reach the
+ * real site, and a slow network then fails the test (FIX-24). Every test ends with none.
+ */
+const leaked: string[] = [];
+afterEach(() => {
+  expect(leaked.splice(0), 'requests that reached the real LinkedIn').toEqual([]);
+});
+/** Records the context's requests that `answered` does not hold */
+function watchLeaks(context: BrowserContext, answered: WeakSet<Request>): void {
+  const check = (request: Request) => {
+    if (!answered.has(request)) leaked.push(request.url());
+  };
+  context.on('response', (response) => check(response.request()));
+  context.on('requestfailed', check);
+}
 function tempDir(): string {
   const dir = mkdtempSync(path.join(tmpdir(), 'tendershare-linkedin-'));
   dirs.push(dir);
@@ -157,7 +174,9 @@ document.getElementById('start').onclick = () => {
 </script></body></html>`;
 
   let failed = 0;
+  const answered = new WeakSet<Request>();
   const handle = async (route: Route) => {
+    answered.add(route.request());
     const url = new URL(route.request().url());
     if (url.pathname === '/__uncovered') {
       uncovered = true;
@@ -189,6 +208,7 @@ document.getElementById('start').onclick = () => {
     opens++;
     const context = await chromiumBrowser.newContext();
     await context.route('https://www.linkedin.com/**', handle);
+    watchLeaks(context, answered);
     return context;
   });
   return { browser, posted, opens: () => opens, uncovered: () => uncovered };

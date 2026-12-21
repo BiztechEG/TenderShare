@@ -9,7 +9,7 @@ What gets tested in TenderShare, with which tools, and what must pass before a p
 - **HTTP routes of the board:** Fastify's `inject` in Vitest, no real port.
 - **Type check:** `npm run typecheck` (`tsc`, strict); it is a check like the tests.
 - **Site API:** tests use recorded answers shaped like [specs/api-contract.md](specs/api-contract.md), never the live site. The live comparison of both systems is `npm run contract:check` (SRC-03).
-- **Rendered images and browser publishers:** Playwright; image tests compare the text put into the template with the API values, not pixels.
+- **Rendered images and browser publishers:** Playwright; image tests compare the text put into the template with the API values, not pixels. A fake site answers every request itself and never sends a redirect: Playwright does not route the request after one, so it reaches the real site. The LinkedIn tests fail on any request their fake did not answer (FIX-24).
 
 ## 2. What must be tested
 
