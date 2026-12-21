@@ -6,6 +6,7 @@ import { type CommentSort, SortUnavailable, UnclearSort } from '../src/engine/co
 import type { Logger } from '../src/engine/logger.ts';
 import { createPosts } from '../src/engine/posts/posts.ts';
 import type { AdminText, Press } from '../src/engine/telegram/bot.ts';
+import type { Db } from '../src/engine/db/database.ts';
 import { postsDb, TEST_KINDS } from './fixtures/posts.ts';
 import { TOKEN } from './fixtures/telegram.ts';
 
@@ -34,18 +35,20 @@ interface Call {
   payload: Record<string, unknown>;
 }
 
-/** Telegram's API: every call recorded and answered */
+/** Telegram's API: every call recorded and answered; `before` runs first, to move the clock or fail as the network */
 function fakeTelegram() {
   const api = new Api(TOKEN);
   const calls: Call[] = [];
   let next = 700;
+  const hooks: { before: ((method: string) => void) | null } = { before: null };
   api.config.use(async (_prev, method, payload) => {
     const p = payload as Record<string, unknown>;
+    hooks.before?.(method);
     calls.push({ method, payload: p });
     const result = method === 'sendMessage' ? { message_id: next++, date: 0, chat: { id: Number(p.chat_id), type: 'private' } } : true;
     return { ok: true, result } as never;
   });
-  return { api, calls, of: (method: string) => calls.filter((c) => c.method === method) };
+  return { api, calls, hooks, of: (method: string) => calls.filter((c) => c.method === method) };
 }
 
 /** A message as Meta lists it in a conversation */
@@ -84,15 +87,17 @@ function fakeMeta() {
 }
 
 /** The messages component with a writer answering every question with ANSWER and a sorter giving what the test sets */
-function setup(o: { instagram?: boolean; perDay?: number; sort?: (text: string) => Promise<CommentSort>; unanswerable?: (input: MessageInput) => string | null; answer?: () => Promise<Drafted> } = {}) {
-  const db = postsDb();
+/** `db`: the database of an earlier setup, as after a restart; `failAlerts`: how many alerts fail to be kept first */
+function setup(o: { instagram?: boolean; perDay?: number; sort?: (text: string) => Promise<CommentSort>; unanswerable?: (input: MessageInput) => string | null; answer?: () => Promise<Drafted>; db?: Db; failAlerts?: number; now?: Date } = {}) {
+  const db = o.db ?? postsDb();
   const posts = createPosts(db, { kinds: TEST_KINDS, now: () => new Date('2026-11-27T08:00') });
   const tg = fakeTelegram();
   const meta = fakeMeta();
   const logs: string[] = [];
   const alerts: string[] = [];
+  let failing = o.failAlerts ?? 0;
   const log: Logger = { info: (m) => logs.push(`info ${m}`), warn: (m) => logs.push(`warn ${m}`), error: (m) => logs.push(`error ${m}`) };
-  let clock = NOW;
+  let clock = o.now ?? NOW;
   const asked: MessageInput[] = [];
   const sorted: { comment: string; post: string }[] = [];
   const writer: MessageWriter = {
@@ -108,7 +113,13 @@ function setup(o: { instagram?: boolean; perDay?: number; sort?: (text: string) 
     db,
     posts,
     log,
-    alert: (text) => alerts.push(text),
+    alert: (text) => {
+      if (failing > 0) {
+        failing--;
+        throw new Error('the alert could not be kept');
+      }
+      alerts.push(text);
+    },
     writer,
     sorter: {
       sort: async (input) => {
@@ -467,5 +478,76 @@ describe('ENG-08 a message reply shows when its window ends, with a reminder bef
     moved.at('2026-11-29T06:50:00Z');
     await moved.messages.check();
     expect(moved.alerts).toEqual([toApprove.replace('2026-11-28 12:50', '2026-11-29 10:50')]);
+  });
+
+  // Another person's message, whose reply's approval message goes out in the same round.
+  const other = (at: string) => ({ ...messenger(said('m_9', 'الكراسة بكام؟', at, { id: '9002', name: 'أحمد علي' })), id: 't_2' });
+  const lateNotice = `الرد على رسالة من سارة محمد على فيسبوك مش هيتبعت: فيسبوك بتسمح بالرد على الرسايل لحد 24 ساعة بس من آخر رسالة من سارة محمد. رد بنفسك من المحادثة (${LINK})`;
+
+  it('ENG-08: a window that closes while the round waits for Telegram gets the late notice, not a reminder (RV116-01)', async () => {
+    const s = setup({ instagram: false });
+    s.meta.conversations.messenger = [question()];
+    await s.messages.check();
+    s.at('2026-11-28T10:49:00Z');
+    s.meta.conversations.messenger = [question(), other('2026-11-28T10:40:00.000Z')];
+    s.tg.hooks.before = (method) => void (method === 'sendMessage' && s.at('2026-11-28T10:51:00Z'));
+    await s.messages.check();
+
+    expect(s.alerts).toEqual([lateNotice]);
+    expect(s.reply(1)!.state).toBe('late');
+    expect(reminded(s).reminded_at).toBeNull();
+  });
+
+  it('ENG-08: a reminder whose alert could not be kept is not marked, and comes at the next check (RV116-02)', async () => {
+    const s = setup({ instagram: false, failAlerts: 1 });
+    s.meta.conversations.messenger = [question()];
+    await s.messages.check();
+    s.at('2026-11-28T08:50:00Z');
+    await s.messages.check();
+    expect(s.alerts).toEqual([]);
+    expect(reminded(s).reminded_at).toBeNull();
+    s.at('2026-11-28T08:55:00Z');
+    await s.messages.check();
+
+    expect(s.alerts).toEqual([toApprove]);
+    expect(reminded(s).reminded_at).toBe('2026-11-28T08:55:00.000Z');
+  });
+
+  it("ENG-08: Telegram failing like the network for another reply's message still leaves the reminder (RV116-03)", async () => {
+    const s = setup({ instagram: false });
+    s.meta.conversations.messenger = [question()];
+    await s.messages.check();
+    s.at('2026-11-28T08:50:00Z');
+    s.meta.conversations.messenger = [question(), other('2026-11-28T08:40:00.000Z')];
+    s.tg.hooks.before = (method) => {
+      if (method === 'sendMessage') throw new Error('fetch failed');
+    };
+    await s.messages.check();
+
+    expect(s.alerts).toEqual([toApprove]);
+    expect(s.logs.some((l) => l.includes('a round could not finish') && l.includes('fetch failed'))).toBe(true);
+  });
+
+  it('ENG-08: after a restart on the same database, or a newer message after the reminder, it does not come again (RV116-04)', async () => {
+    const first = setup({ instagram: false, sort: async (text) => (text === 'تمام' ? 'other' : 'question') });
+    first.meta.conversations.messenger = [question()];
+    await first.messages.check();
+    first.at('2026-11-28T08:50:00Z');
+    await first.messages.check();
+    expect(first.alerts).toEqual([toApprove]);
+    await first.messages.stop();
+
+    // Started again on the same database; the person wrote again after the reminder, moving the window a day later.
+    const again = setup({ instagram: false, db: first.db, now: new Date('2026-11-28T09:30:00Z'), sort: async (text) => (text === 'تمام' ? 'other' : 'question') });
+    again.meta.conversations.messenger = [messenger(said('m_2', 'تمام', '2026-11-28T09:00:00.000Z'), said('m_1', 'آخر ميعاد إمتى؟', '2026-11-27T11:00:00.000Z'))];
+    await again.messages.check();
+    again.at('2026-11-29T06:50:00Z');
+    await again.messages.check();
+    again.at('2026-11-29T08:30:00Z');
+    await again.messages.check();
+
+    expect(again.alerts).toEqual([]);
+    expect(again.reply(1)!.state).toBe('waiting');
+    expect(reminded(again).reminded_at).toBe('2026-11-28T08:50:00.000Z');
   });
 });

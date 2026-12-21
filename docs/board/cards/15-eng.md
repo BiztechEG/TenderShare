@@ -168,6 +168,7 @@ Found in the look at the live program on 2026-12-21 (S29). Meta lets the page an
 - 2026-12-21 [start] Branch `ENG-08-message-window-shown`, worktree `../TenderShare-ENG-08`
 - 2026-12-21 [decision] ADR-097: the time shown is 10 minutes before 24 hours from the person's newest message (when the reply goes no more); one reminder 2 hours before it, kept in `message_replies.reminded_at` (engine step 13)
 - 2026-12-21 [done] `until` in the reply source, `remindAll` and the line in `messageText` (`src/engine/comments/replies.ts`), `src/engine/comments/messages.ts`, step 13 in `src/engine/db/steps.ts`; docs: ADR-097, `docs/architecture/overview.md`. Test: `npx vitest run test/messages.test.ts test/database.test.ts -t ENG-08`
+- 2026-12-21 [fix] RV116-01 to RV116-03: a window that closed during the round gets the late notice, not a reminder; the reminder's mark and alert are kept in one transaction; a network error in the admin's messages no longer skips the reminders. RV116-04: a test of no second reminder after a restart and a newer message
 
 ## ENG-09 · LinkedIn's comments read once or twice a day, at random times
 > status: done | priority: P1 | layer: core | size: S | phase: 6 | depends: ENG-04

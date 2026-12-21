@@ -1,0 +1,9 @@
+Batch 116: ENG-08, a message reply shows when Meta's 24 hours end, and the bot reminds 2 hours before (PR #112).
+Read the diff main...ENG-08-message-window-shown, saved in tools/review/logs/batch-116.diff.
+Files: src/engine/comments/replies.ts (until, remindAll, messageText, shownTime), src/engine/comments/messages.ts
+(until, late), src/engine/db/steps.ts (step 13 message_replies.reminded_at), test/messages.test.ts,
+test/database.test.ts, test/program.test.ts, docs/adr/097-*.md, docs/architecture/overview.md, docs/board/cards/15-eng.md.
+Look for: a reminder sent twice or never (a restart, a newer message moving the window, a reply sent or dropped
+between the read and the update), a reminder after the window closed, the comments' replies changed by mistake,
+the shown time not Cairo time or off by the late margin, the migration breaking an existing database, tests that do
+not prove what they claim, ADR-097 disagreeing with the code. Skip style. Run no builds or tests.

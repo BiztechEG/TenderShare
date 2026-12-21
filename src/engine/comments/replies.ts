@@ -426,21 +426,27 @@ export function createReplyFlow<T extends DraftRow>(options: FlowOptions, source
   }
 
   /**
-   * A reply still waiting for the admin 2 hours before its window ends gets one reminder (ENG-08, ADR-097), after the
-   * late ones were marked: a window that closed while the program was off gets only the late notice
+   * A reply still waiting for the admin 2 hours before its window ends gets one reminder (ENG-08, ADR-097). A window
+   * that closed, while the program was off or while the round waited for Telegram, gets only the late notice
+   * (RV116-01). The mark and the alert are kept together, so a stop between them loses no reminder (RV116-02).
    */
   function remindAll(): void {
     if (!source.until || !toRemind || !markReminded) return;
     for (const r of toRemind.all() as ReplyRow[]) {
       const until = source.until(r);
       if (until === null || now().getTime() < until.getTime() - REMIND_BEFORE_MS) continue;
-      if (markReminded.run(stamp(), r.id).changes !== 1) continue;
+      if (lapse(r)) continue;
       const ends = shownTime(until);
-      log.info(`${logName}: reply ${r.id}${words.on(r)} reminded, its window ends ${ends}`);
       const left = r.state === 'waiting'
         ? 'والرد لسه مستني موافقتك: دوس "انشر الرد ✅" أو ابعت ردك على رسالة البوت قبل كده'
         : `و${words.label} لسه محتاجة ردك: ابعت ردك على رسالة البوت قبل كده`;
-      alert(`ميعاد الرد على ${words.what(r)} بيقفل ${ends}، ${left}`);
+      // The alert keeps its text in the same database first, before any network (APR-11).
+      const reminded = db.transaction(() => {
+        if (markReminded.run(stamp(), r.id).changes !== 1) return false;
+        alert(`ميعاد الرد على ${words.what(r)} بيقفل ${ends}، ${left}`);
+        return true;
+      })();
+      if (reminded) log.info(`${logName}: reply ${r.id}${words.on(r)} reminded, its window ends ${ends}`);
     }
   }
 
@@ -580,8 +586,12 @@ export function createReplyFlow<T extends DraftRow>(options: FlowOptions, source
       settleCutOff();
       lapseAll();
       await sendApproved();
-      await sync();
-      remindAll();
+      // A message Telegram does not take now holds no reminder back (RV116-03).
+      try {
+        await sync();
+      } finally {
+        remindAll();
+      }
       told.delete('round');
     } catch (err) {
       once('round', `${logName}: a round could not finish; trying again at the next one: ${reason(err)}`);
