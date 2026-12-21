@@ -153,6 +153,7 @@ Found on 2026-12-17 while recording ENG-05's Meta App Review screencast. The AI 
 - 2026-12-17 [created] From the supervisor's request to record it (S28), after the screencast attempt: messages 18 and 19 re-sorted to `question` by hand in the database, and a temporary `sort.ts` edit used for the recording, reverted
 - 2026-12-21 [start] The site's tender links made plain before the sort
 - 2026-12-21 [done] `ownTenderLinks` (`src/tenders/replies.ts`) turns each link to a tender page of the site (host of the newest tender's `public_url`) into `OWN_TENDER_LINK`, which `aiSorter`'s instructions call never spam; the program builds one sorter from the database for the comments and the messages. Files: `src/engine/comments/sort.ts`, `src/tenders/replies.ts`, `src/program.ts`, `src/main.ts`, `test/tender-replies.test.ts`, `test/comments.test.ts`, ADR-096, overview. Test: `npx vitest run test/tender-replies.test.ts test/comments.test.ts -t ENG-07`; the live check waits for the merge and a restart
+- 2026-12-21 [fix] RV115-01, RV115-02: a tender link is matched as whole path segments from where a host can start, so a link of another place joined by a comma or ending in the site's name is kept; RV115-03: a program test for the one sorter of the comments and the messages
 
 ## ENG-08 · A message reply shows when Meta's 24 hours end, with a reminder before
 > status: todo | priority: P2 | layer: core | size: S | phase: 6 | depends: ENG-05

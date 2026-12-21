@@ -118,6 +118,7 @@
 | 110 | FIX-23 a LinkedIn post page shown as to a visitor read as a logout (PR #107, commit `73ba1a7`), the diff given in a file | Codex (`gpt-6-astra`, `~/.codex-work`) | triaged: 1 accepted and fixed |
 | 111 | ENG-09 LinkedIn comments read once or twice a Cairo day at random times (PR #108, commit `1c2cc0d`), the diff given in a file | Codex (`gpt-6-astra`, `~/.codex-work`) | triaged: 4 accepted and fixed, 1 supervisor decision (ADR-093) and fixed, 1 rejected |
 | 112 | ENG-09 re-review of the batch 111 fixes (PR #108, `1c2cc0d..c384712`), the diff given in a file | Codex (`gpt-6-astra`, `~/.codex-work`) | triaged: 3 accepted and fixed (ADR-094) |
+| 115 | ENG-07 a tender link of the company's own site is not spam (PR #111, commit `0e2580a`), the diff given in a file | Codex (`gpt-6-astra`, `~/.codex-work`) | triaged: 3 accepted and fixed |
 
 <!-- One section per batch:
 
@@ -1185,3 +1186,11 @@ No findings: the reviewer checked the 1.1.0 section against the cards and ADRs, 
 | RV112-01 | accepted and fixed | True: `last` was the minute the read was taken, before its turn at the browser, so a read held from 10:00 to 10:10 let the next open at 13:05. The read now writes `last` again when its turn comes and it opens its pages (ADR-094). Test first (`RV112-01`, the browser held until 10:10): 13:05 read before, now nothing until 13:10. |
 | RV112-02 | accepted and fixed | True: a day first asked at 21:55 with checks every 5 minutes planned no time, as the last one a check reaches was that minute. The plan now goes up to this check when it is past 22:00 less one check (ADR-094). Test first (`RV112-02`): the 21:55 check reads; at 22:00 none is picked. |
 | RV112-03 | accepted and fixed | True: the RV111-05 test showed only that a comment written 30 hours ago and read now is answered. Added (`RV112-03`): one read 24 hours and a minute ago gets nothing and one read exactly 24 hours ago is answered; reading it again (`keepRead`) keeps its first `kept_at`, and it still gets nothing, after a restart too. It passed at once: the limit was already right. |
+
+## Batch 115: ENG-07, a tender link of the company's own site is not spam
+
+| Finding | Verdict | Notes |
+|---|---|---|
+| RV115-01 | accepted and fixed | True: the path part `(?:[^\s?#]*\/)?` took any character but a space, so `example.test/s/501،https://other.test/s/9` was one match and the other place's link went with the site's. `TENDER_LINK` now takes the path as whole segments (letters, digits, `%~._-`), so a comma ends the link. Test first (`RV115-01`, an Arabic and a Latin comma): the other link was gone before, kept now. The same pattern finds the tenders of a message (ENG-05); its tests still pass. |
+| RV115-02 | accepted and fixed | True: a match could start inside a longer host (`éexample.test/s/501`) or after a user name or another link's path. A match now starts only where no letter, digit, mark, `_.@:/-` comes before it; a Unicode host is compared after `URL` makes it punycode, which is not the site's. Test first (`RV115-02`: a Unicode and a punycode host, a subdomain of another host, a user name, a link inside another link's path): the first was turned before; all are kept now. |
+| RV115-03 | accepted and fixed | True: no test went through `program.ts`, so dropping the sorter from the comments or the messages would pass. Added (`RV115-03`): the program with the bot, a Telegram group comment and a Messenger message; the sorter's maker is called once with the program's database and sorts both. Taking the sorter from the comments in `program.ts` makes it fail. The original text kept for the replies and the admin is already tested in `test/comments.test.ts` (ENG-07). |

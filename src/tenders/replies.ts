@@ -209,8 +209,12 @@ function linkKey(link: string): string | null {
   }
 }
 
-/** The tender pages a message links to, as `/s/{id}` links, with or without the scheme */
-const TENDER_LINK = /(?:https?:\/\/)?[\w.-]+\.[a-z]{2,}\/(?:[^\s?#]*\/)?s\/(\d+)\/?(?=[\s?#.,،؛!؟)\]»"']|$)/giu;
+/**
+ * The tender pages a message links to, as `/s/{id}` links, with or without the scheme. A match starts only where a host
+ * can start (not inside another host, a user name or a path) and its path is made of whole segments, so two links joined
+ * by a comma stay two (RV115-01, RV115-02).
+ */
+const TENDER_LINK = /(?<![\p{L}\p{N}\p{M}_.@:/-])(?:https?:\/\/)?[\p{L}\p{N}.-]+\.[a-z]{2,}\/(?:[\p{L}\p{N}%~._-]+\/)*s\/(\d+)\/?(?=[\s?#.,،؛!؟)\]»"']|$)/giu;
 
 /**
  * Makes a comment or a message plain for the sorter (ENG-07): each link to a tender page of the site, any tender, becomes

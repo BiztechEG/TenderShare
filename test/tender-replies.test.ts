@@ -267,4 +267,18 @@ describe('ENG-07 a tender link of the company\'s own site is not spam', () => {
     expect(ownTenderLinks(store(FULL))('شوف https://example.test/s/501?s=facebook و https://other.test/s/1')).toBe(`شوف ${OWN_TENDER_LINK}?s=facebook و https://other.test/s/1`);
     expect(ownTenderLinks(store())('شوف https://example.test/s/501')).toBe('شوف https://example.test/s/501');
   });
+
+  it('ENG-07: a link of another place joined to the site\'s by a comma, no space, stays whole (RV115-01)', () => {
+    const plain = ownTenderLinks(store(FULL));
+    for (const comma of ['،', ',']) {
+      expect(plain(`شوف example.test/s/501${comma}https://other.test/s/9`)).toBe(`شوف ${OWN_TENDER_LINK}${comma}https://other.test/s/9`);
+    }
+  });
+
+  it("ENG-07: a link whose host only ends in the site's name is not the site's (RV115-02)", () => {
+    const plain = ownTenderLinks(store(FULL));
+    for (const link of ['éexample.test/s/501', 'https://xn--example-9ua.test/s/501', 'example.test.evil.com/s/1', 'https://evil.com@example.test/s/1', 'https://evil.com/https://example.test/s/1']) {
+      expect(plain(`شوف ${link}`), link).toBe(`شوف ${link}`);
+    }
+  });
 });

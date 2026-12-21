@@ -691,6 +691,69 @@ describe('ENG-02 the replies in the program', () => {
   });
 });
 
+describe('ENG-07 one sorter in the program', () => {
+  it("is made once with the program's database, and sorts both the comments and the messages (RV115-03)", async () => {
+    const dir = tempDir();
+    const db = openDatabase(dir);
+    runSchemaSteps(db, [ENGINE_SCHEMA]);
+    const maker = createPosts(db, { kinds: TEST_KINDS, now: () => new Date('2026-01-01T08:00') });
+    const id = maker.create(ready({ endsAt: null, targets: [{ platform: 'telegram', at: '2026-01-01T10:00' }] }));
+    publishedAt(db, maker.get(id)!.targets[0]!.id, new Date().toISOString(), 'https://t.me/TenderEgyptTest/42');
+    db.close();
+
+    const telegram = fakeTelegram();
+    const channel = { id: -1001400, type: 'channel', title: 'قناة', username: 'TenderEgyptTest' };
+    const group = { id: -1001500, type: 'supergroup', title: 'نقاش' };
+    const fetch = (async (url: string, init: { body?: unknown; signal?: AbortSignal }) => {
+      const method = String(url).split('/').pop()!;
+      if (method === 'getChat') return new Response(JSON.stringify({ ok: true, result: { ...channel, linked_chat_id: group.id } }));
+      if (method === 'getChatMember') return new Response(JSON.stringify({ ok: true, result: { status: 'administrator', user: BOT_INFO } }));
+      return telegram.fetch(url, init as RequestInit);
+    }) as unknown as typeof globalThis.fetch;
+    // The page's Messenger has one new message; nothing else is there.
+    const now = new Date().toISOString();
+    const meta = (async (url: string) => {
+      const asked = new URL(String(url));
+      const messenger = asked.pathname.endsWith('/conversations') && asked.searchParams.get('platform') === 'messenger';
+      const message = { id: 'm_1', message: 'رسالة فيها سؤال', created_time: now, from: { id: '9001', name: 'سارة' } };
+      return new Response(JSON.stringify(messenger ? { data: [{ id: 't_1', updated_time: now, messages: { data: [message] } }] } : { data: [] }));
+    }) as unknown as typeof globalThis.fetch;
+    const made: unknown[] = [];
+    const sorted: string[] = [];
+    const sorter = { sort: async (input: { comment: string }) => (sorted.push(input.comment), 'question' as const) };
+    const writer = { unanswerable: () => 'لا', thanks: () => 'شكرًا ليك', question: async () => ({ text: 'رد' }) };
+    const program = await startProgram({
+      dataDir: dir,
+      boardPort: await freePort(),
+      version: 't',
+      log: quiet,
+      kinds: TEST_KINDS,
+      telegram: { token: TOKEN, chatIds: ['111'], config: { botInfo: BOT_INFO, client: { fetch } } },
+      comments: {
+        everyMinutes: 5,
+        telegramChannel: '@TenderEgyptTest',
+        facebook: { token: 'page-token-test', version: 'v26.0', fetch: meta, pageId: '1500' },
+        sorter: (made_) => (made.push(made_), sorter),
+        replies: { writer: () => writer, approval: true, perDay: 10, messages: () => writer },
+      },
+    });
+    cleanup.push(() => program.board.server.listening && program.stop());
+    expect(made).toEqual([program.db]);
+
+    const forward = { message_id: 10, date: 1, chat: group, from: { id: 777000, is_bot: false, first_name: 'Telegram' }, sender_chat: channel, is_automatic_forward: true, forward_origin: { type: 'channel', chat: channel, message_id: 42, date: 1 }, text: 'كابشن' };
+    await program.bot!.bot.handleUpdate({ update_id: 1, message: forward } as unknown as Update);
+    await program.bot!.bot.handleUpdate({ update_id: 2, message: { message_id: 11, date: 1, chat: group, from: { id: 9001, is_bot: false, first_name: 'سارة' }, message_thread_id: 10, reply_to_message: forward, text: 'بكام الكراسة؟' } } as unknown as Update);
+    // The start's run may still be going and skip this one: run again until both were sorted.
+    for (let i = 0; i < 100 && sorted.length < 2; i++) {
+      await program.scheduler.runNow(COMMENTS_JOB);
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    expect(sorted).toContain('بكام الكراسة؟');
+    expect(sorted).toContain('رسالة فيها سؤال');
+    expect(made).toHaveLength(1);
+  });
+});
+
 describe('APR-04 the kill switch in the program', () => {
   it('passes KILL_SWITCH to the posts, and says at start that publishing is stopped, by the setting or the board', async () => {
     const dir = tempDir();
