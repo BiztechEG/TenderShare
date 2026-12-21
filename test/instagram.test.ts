@@ -235,6 +235,28 @@ describe('FIX-19 FIX-20 a media_publish refused but published all the same', () 
     expect(steps().filter((s) => s === 'publish')).toHaveLength(1);
   });
 
+  it('FIX-22 the account gives the caption back with CRLF line breaks (as for posts 84 to 99): the post is still found by it', async () => {
+    const caption = 'عملية نقل 100000 طن سكر\n📅 آخر موعد: السبت 9 يناير 2027\nhttps://tenderegypt.com/s/476854?s=instagram';
+    const post = withCaptions(claimed(), { instagram: caption });
+    for (const back of [caption.replace(/\n/g, '\r\n'), caption.replace(/\n/g, '\r'), `${caption.replace(/\n/g, '\r\n')} \r\n`]) {
+      const { fetch, steps } = meta({ publish: BLOCKED, latest: latest(back) });
+      expect(await publisher(fetch).publish(post), JSON.stringify(back)).toBe('https://www.instagram.com/p/SAME/');
+      expect(steps().filter((s) => s === 'publish')).toHaveLength(1);
+    }
+  });
+
+  it('FIX-22 a post whose caption differs by more than its line breaks is still not taken; two that match leave it unknown', async () => {
+    const caption = 'عملية نقل 100000 طن سكر\n📅 آخر موعد: السبت 9 يناير 2027';
+    const post = withCaptions(claimed(), { instagram: caption });
+    const other = meta({ publish: BLOCKED, latest: latest('عملية نقل 200000 طن سكر\r\n📅 آخر موعد: السبت 9 يناير 2027') });
+    expect((await failure(publisher(other.fetch).publish(post))).message).toContain('مالقيتش البوست');
+    // The line breaks alone do not make two posts one: the same caption with and without CRLF is two candidates.
+    const stamp = new Date().toISOString().replace(/\.\d{3}Z$/, '+0000');
+    const two = { status: 200, body: { data: [caption, caption.replace(/\n/g, '\r\n')].map((c, n) => ({ id: `1799999${n}`, permalink: `https://www.instagram.com/p/SAME${n}/`, caption: c, timestamp: stamp })) } };
+    const both = meta({ publish: BLOCKED, latest: two });
+    expect((await failure(publisher(both.fetch).publish(post))).message).toContain('أكتر من بوست');
+  });
+
   it('FIX-20 the container is not read after the refusal: on 2026-12-11 it was not PUBLISHED yet while the post was out', async () => {
     const post = claimed();
     const { fetch, steps } = meta({ publish: BLOCKED, latest: latest(post.post.captions.instagram!) });

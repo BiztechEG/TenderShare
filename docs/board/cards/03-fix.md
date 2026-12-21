@@ -463,3 +463,24 @@ not an admin.
 - 2026-12-13 [done] `WHATSAPP_UI.composer` is now the start of the box's name (`/^Type a message to /`), looked for inside the channel's pane (`#main`); none there is still NothingPublished, the alert now "مالقيتش خانة الكتابة في القناة …: غالباً الحساب ده مش أدمن عليها، أو واتساب غيّر شكل الصفحة (شوف الصورة)". Checked on the real channel with the program's profile, nothing typed or sent: one box in `#main`, "Type a message to Test Chanel", and Attach. ADR-090 (replaces only ADR-043's step 3 box lookup), `docs/architecture/overview.md`. Files: `src/engine/publish/whatsapp.ts`, `test/whatsapp.test.ts` (the fake page takes the channel's name, the box's old name and a box outside the pane; 2 FIX-21 tests failed first, then 33 passed). Test: `npx vitest run test/whatsapp.test.ts`, `node tools/checks/run-checks.mjs`; live, the next approved post with WhatsApp shows on the channel
 - 2026-12-13 [fix] RV106-01: a test gives the box in the channel's pane another name (the fake page takes the box's whole name): nothing is published; it fails if the name rule is removed. 34 tests pass
 - 2026-12-13 [approved] The supervisor, in the session: work card after card, open, review and merge until needed
+
+## FIX-22 · An Instagram post refused at media_publish is found on the account: its caption comes back with CRLF line breaks
+> status: review | priority: P1 | layer: core | size: S | phase: 6 | depends: FIX-20
+
+Found from the supervisor's report on 2026-12-21 that the program fails every day to tell whether an Instagram post went
+out. Since 2026-12-18 20:00 Meta answers every feed `media_publish` with "Application request limit reached (subcode
+2207051)" and publishes the post all the same: posts 84, 85, 86, 87, 88, 90, 91, 92, 94, 95 and 99 are all on the
+account (read on 2026-12-21 with the page token, read only; the Business Use Case usage was 1%). FIX-20's look reads
+the account's latest posts and keeps the one whose caption equals the post's, but Instagram gives the caption back with
+`\r\n` where the program sent `\n`: no post ever matches, so every target is `unknown` and the admin marks it by hand.
+With the line breaks made the same, each of the 10 latest posts matches its own post and no other.
+
+- [x] After a refused `media_publish`, a post on the account whose caption differs from the post's only by its line breaks (`\r\n` or `\r` for `\n`) or by spaces at its ends is the post
+- [x] A post with another caption is still not taken; two candidates still leave it `unknown`
+- [ ] Tests with the ID FIX-22, the first failing before the fix; `run-checks.mjs` passes, the PR's CI passes
+- Assumption: only the comparison changes; Meta's false refusal itself is Meta's (FIX-19, FIX-20, ADR-087) and is not worked around here
+
+#### Log
+- 2026-12-21 [created] From the supervisor's report that Instagram fails daily to know if a post went out; the cause read from the log, the database and the account's latest posts (read only), nothing sent
+- 2026-12-21 [start] Branch `FIX-22-instagram-caption-line-breaks` in the worktree `../TenderShare-FIX-22`
+- 2026-12-21 [done] `instagram.ts`: `afterRefusal` compares the account's caption with the post's through `sameCaption` (`\r\n` and `\r` made `\n`, the ends trimmed); the rest of FIX-20's look is unchanged. `docs/architecture/overview.md`. Tests: two `FIX-22` tests in `test/instagram.test.ts` (failing first: 2 failed, then 36 passed). Test: `npx vitest run test/instagram.test.ts -t FIX-22`, `node tools/checks/run-checks.mjs` (all passed, `npm test` 95 s); live: the next feed post refused by Meta is saved published with its link, no alert

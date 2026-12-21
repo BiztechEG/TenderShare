@@ -120,7 +120,9 @@ async function afterRefusal(
     } catch {
       // Looked at again after the next wait.
     }
-    found = latest.filter((m) => typeof m.timestamp === 'string' && Date.parse(m.timestamp) >= since && (story || m.caption === caption) && !(typeof m.id === 'string' && mine.has(m.id)));
+    found = latest.filter(
+      (m) => typeof m.timestamp === 'string' && Date.parse(m.timestamp) >= since && (story || sameCaption(m.caption, caption)) && !(typeof m.id === 'string' && mine.has(m.id)),
+    );
     // Only one candidate is taken as it: two leave the link to the admin (RV102-01).
     if (found.length > 1) break;
     const link = found[0]?.permalink;
@@ -128,6 +130,15 @@ async function afterRefusal(
   }
   const why = found.length > 1 ? 'لقيت أكتر من بوست ممكن يكون هو' : 'مالقيتش البوست في آخر بوستات الحساب';
   throw new Error(`${refusal.message}، بس يمكن يكون اتنشر (container ${container}): ${why}. شوف الحساب: لو اتنشر علّمه منشور من البورد، ولو لأ اديله ميعاد جديد`);
+}
+
+/**
+ * Whether the account's caption is the one sent: Instagram gives it back with `\r\n` where `\n` was sent (posts 84 to
+ * 99, FIX-22), so line breaks and the spaces at the ends are made the same first.
+ */
+function sameCaption(theirs: unknown, sent: string): boolean {
+  const plain = (text: string) => text.replace(/\r\n?/g, '\n').trim();
+  return typeof theirs === 'string' && plain(theirs) === plain(sent);
 }
 
 /** The ID of the account's post or story with this link, among its latest 50; undefined when none has it */
