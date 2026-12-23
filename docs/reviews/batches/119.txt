@@ -1,0 +1,10 @@
+Batch 119: APR-19, an archive post whose approval passed takes a new time on another day, or is removed (ADR-099, PR #115).
+Read the diff main...APR-19-expired-post-new-time, saved in tools/review/logs/batch-119.diff.
+Files: src/engine/posts/posts.ts (timeRange, movable, moveEnd, setTime/setTimes/setTimesAgain with content, reject, list),
+src/engine/board/{page,server,history}.ts, src/tenders/archive-post.ts (endMoved), src/tenders/content/caption.ts
+(archiveWhen, dayAndMonth), src/tenders/render/archive.ts, the tests, ADR-099, docs/architecture/overview.md, the APR-19 card.
+Look for: a post that can be moved though a platform is already out (publishing, published, unknown); a post of another kind
+(free, paid, digest, lesson) whose rules changed by accident; the end not moved, or moved to the wrong day; a rewording that
+loses the admin's caption edits or image, or keeps "النهارده" on another day; a wrong weekday or month in Cairo time; posts
+stuck on the board or hidden from it; "شيله" missing or wrongly offered; the engine rule (src/engine imports nothing outside it).
+Skip style. Run no builds or tests.

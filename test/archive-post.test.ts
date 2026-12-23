@@ -12,7 +12,7 @@ import { buildBoardServer } from '../src/engine/board/server.ts';
 import { adminActions } from '../src/engine/posts/actions.ts';
 import { createPosts, type Post, PostRefused, type Posts, type ReadyPost } from '../src/engine/posts/posts.ts';
 import { actionsByKind, ARCHIVE_PATTERN, createArchivePost } from '../src/tenders/archive-post.ts';
-import { ARCHIVE_CTA, ARCHIVE_QUESTION, archiveWhen, buildArchiveAltText, buildArchiveCaption, captionFor, dayAndMonth, followLine, opportunities, otherSectors, trackedUrl, WHATSAPP_LINE } from '../src/tenders/content/caption.ts';
+import { ALT_TEXT_MAX, ARCHIVE_CTA, ARCHIVE_QUESTION, archiveWhen, buildArchiveAltText, buildArchiveCaption, captionFor, dayAndMonth, followLine, opportunities, otherSectors, trackedUrl, WHATSAPP_LINE } from '../src/tenders/content/caption.ts';
 import { TENDERS_SCHEMA } from '../src/tenders/db/steps.ts';
 import { TENDER_KINDS } from '../src/tenders/kinds.ts';
 import { archiveHtml, archiveStoryHtml, archiveText } from '../src/tenders/render/archive.ts';
@@ -783,6 +783,46 @@ describe('APR-19 the archive post given another day says its day by name (ADR-09
     expect(s.posts.due()).toEqual([]);
     s.posts.approve(id, 2, 'board', 'admin');
     expect(s.posts.due().map((d) => d.platform)).toContain('telegram');
+  });
+
+  it('APR-19 the admin having reworded its count, its day alone is said by name; said twice, the caption is left as it is (RV120-01)', async () => {
+    const { archive, posts } = setup();
+    await archive.check();
+    const post = posts.list()[0]!;
+    expect(post.captions.telegram!.split('النهارده')).toHaveLength(2);
+    const telegram = post.captions.telegram!.replace('فرصة جديدة النهارده', 'فرصة متاحة النهارده');
+    const facebook = `${post.captions.facebook!.replace('فرصة جديدة النهارده', 'فرصة متاحة النهارده')}\nقدّم النهارده`;
+    const moved = await archive.actions.endMoved!({ ...post, captions: { ...post.captions, telegram, facebook } }, `${NEXT}T23:59`);
+    expect(moved?.captions).toEqual({ ...said(post.captions, LATE), telegram: telegram.replace('النهارده', LATE), facebook });
+    expect(moved?.captions?.telegram).toContain(`📋 1,237 فرصة متاحة ${LATE}\n`);
+  });
+
+  it('APR-19 a caption that says its new wording already is left as it is, an "النهارده" the admin wrote too', async () => {
+    const { archive, posts } = setup();
+    await archive.check();
+    const post = posts.list()[0]!;
+    const late = said(post.captions, LATE);
+    const moved = { ...post, endsAt: `${NEXT}T23:59`, captions: { ...late, telegram: `${late.telegram}\nقدّم النهارده` }, altText: buildArchiveAltText(ARCHIVE, NEXT) };
+    expect(await archive.actions.endMoved!(moved, `${SAT}T23:59`)).toBeNull();
+  });
+
+  it('APR-19 its alt text said with its day by name stays within ALT_TEXT_MAX: the program builds it again (RV120-04)', async () => {
+    // The first sector's name made as long as the alt text can take on its own day, with every sector named.
+    const grow = ALT_TEXT_MAX - buildArchiveAltText(ARCHIVE).length;
+    const long: Archive = { ...ARCHIVE, sectors: ARCHIVE.sectors.map((s, i) => (i === 0 ? { ...s, name: `${s.name} ${'م'.repeat(grow - 1)}` } : s)) };
+    expect(buildArchiveAltText(long)).toHaveLength(ALT_TEXT_MAX);
+    expect(buildArchiveAltText(long).replace('النهارده', LATE).length).toBeGreaterThan(ALT_TEXT_MAX);
+    const { archive, posts } = setup({ answers: [long] });
+    await archive.check();
+    const post = posts.list()[0]!;
+    expect(post.altText).toBe(buildArchiveAltText(long));
+    const moved = await archive.actions.endMoved!(post, `${NEXT}T23:59`);
+    expect(moved?.altText).toBe(buildArchiveAltText(long, NEXT));
+    expect(moved!.altText!.length).toBeLessThanOrEqual(ALT_TEXT_MAX);
+    expect(moved!.altText).toContain(LATE);
+    // Moved back to its day, it says it as it did.
+    const back = await archive.actions.endMoved!({ ...post, ...moved, endsAt: `${NEXT}T23:59` }, `${DAY}T23:59`);
+    expect(back?.altText).toBe(post.altText);
   });
 });
 

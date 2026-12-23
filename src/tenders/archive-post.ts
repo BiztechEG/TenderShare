@@ -310,10 +310,20 @@ export function createArchivePost(options: ArchivePostOptions): ArchivePost {
     const on = endsAt.slice(0, 10);
     const to = archiveCount(archive, on);
     // The other wording, whichever the post says now: one made before APR-19 says "النهارده" whatever its day.
-    const from = archiveCount(archive, on > archive.date ? archive.date : addDays(archive.date, 1));
-    const reword = (text: string) => text.replace(from, () => to);
+    const other = on > archive.date ? archive.date : addDays(archive.date, 1);
+    const from = archiveCount(archive, other);
+    const [fromWhen, toWhen] = [archiveWhen(archive, other), archiveWhen(archive, on)];
+    // The count as the post says it, else, the admin having reworded it, its day alone when said once (RV120-01).
+    // A text saying the new count already is right as it is.
+    const reword = (text: string) => {
+      if (text.includes(to)) return text;
+      if (text.includes(from)) return text.replace(from, () => to);
+      const parts = text.split(fromWhen);
+      return parts.length === 2 ? parts.join(toWhen) : text;
+    };
     const captions = Object.fromEntries(Object.entries(post.captions).map(([p, text]) => [p, reword(text)]));
-    const altText = post.altText === null ? undefined : reword(post.altText);
+    // The program's own alt text is built again, so it stays within ALT_TEXT_MAX (RV120-04); the admin's is reworded.
+    const altText = post.altText === null ? undefined : post.altText === buildArchiveAltText(archive, other) ? buildArchiveAltText(archive, on) : reword(post.altText);
     const sameText = (altText === undefined || altText === post.altText) && Object.entries(captions).every(([p, text]) => text === post.captions[p as keyof typeof post.captions]);
     // Redrawn when its day reads otherwise now, or its caption did not say it yet (one made before APR-19).
     const design = designs.of(post.image);

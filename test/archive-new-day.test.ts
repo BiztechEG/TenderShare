@@ -156,6 +156,20 @@ describe('APR-19 an archive post not approved by the end of its day (ADR-099)', 
     expect(posts.timeRange(posts.get(id)!, { save: 'time', platform: 'facebook', format: 'feed' })).toBeNull();
   });
 
+  it.each([
+    ['publishing', 'feed'],
+    ['unknown', 'feed'],
+    ['publishing', 'story'],
+    ['unknown', 'story'],
+  ])('APR-19 Facebook %s on its %s keeps its day too: another day is refused, all again or one platform (RV120-03)', (state, format) => {
+    const { db, posts, id } = expiredArchive();
+    db.prepare("UPDATE post_targets SET state = ? WHERE post_id = ? AND platform = 'facebook' AND format = ?").run(state, id, format);
+    const kept = /بدأ يتنشر على [^:]*فيسبوك[^:]*: يومه مبقاش ينفع يتغيّر/;
+    expect(() => posts.setTimesAgain(id, 1, '2026-11-30T18:00', 'board')).toThrow(kept);
+    expect(() => posts.setTime(id, 1, 'telegram', '2026-11-30T18:00', 'board')).toThrow(kept);
+    expect(posts.get(id)).toMatchObject({ revision: 1, endsAt: '2026-11-27T23:59' });
+  });
+
   it('APR-19 a tender post keeps its end: a time after it is refused', () => {
     const { posts } = setup();
     const id = posts.create(ready({ targets: [{ platform: 'telegram', at: '2026-11-27T14:00' }] }));
@@ -241,6 +255,21 @@ describe('APR-19 the board asks the idea for the wording of the new day, saved w
     expect(calls).toEqual(['2026-11-29T23:59']);
     expect(posts.get(id)).toMatchObject({ revision: 2, captions: before.captions, image: before.image, altText: before.altText });
     expect(events(id).at(-1)!.detail).not.toHaveProperty('reworded');
+  });
+
+  it('APR-19 a platform starting to go out while the new wording is made: the save is refused, and nothing changes (RV120-03)', async () => {
+    let setState: ((id: number, platform: string, state: string) => unknown) | undefined;
+    const b = board(async (post, endsAt) => {
+      setState!(post.id, 'facebook', 'publishing');
+      return said(post, endsAt);
+    });
+    setState = b.setState;
+    const before = b.posts.get(b.id)!;
+    const body = await b.send(`/posts/${b.id}/times-again`, { revision: '1', day: '2026-11-30', time: '18:00' });
+    expect(body).toContain('class="flash err"');
+    expect(body).toContain('بدأ يتنشر');
+    expect(b.calls).toEqual(['2026-11-30T23:59']);
+    expect(b.posts.get(b.id)).toMatchObject({ revision: 1, endsAt: '2026-11-27T23:59', captions: before.captions, altText: before.altText });
   });
 
   it('APR-19 a time that keeps the day asks nothing; without the idea the time is saved as it is', async () => {
