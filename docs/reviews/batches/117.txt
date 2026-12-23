@@ -1,0 +1,8 @@
+Batch 117: FIX-24, the flaky ENG-04 security check test: its fake LinkedIn redirected to the real site (PR #113).
+Read the diff main...FIX-24-linkedin-check-test-under-load, saved in tools/review/logs/batch-117.diff.
+Files: test/linkedin-comments.test.ts (CHECKPOINT_HTML, watchLeaks, the afterEach), test/linkedin.test.ts (watchLeaks),
+docs/testing.md, docs/board/cards/03-fix.md (FIX-24 and its log).
+Look for: a request still reaching the real site that the guard misses (requests with no response, popups, other
+contexts), the guard failing a test that does not leak (routed aborts, data URLs, late events after a context closes),
+the ENG-04 test no longer proving that LinkedIn's own address of a check turns LinkedIn off, other browser fakes in
+test/ with the same redirect. Skip style. Run no builds or tests.
