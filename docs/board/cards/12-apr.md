@@ -412,7 +412,7 @@ Found in the look at the live program on 2026-12-21 (S29). The archive post is m
 - 2026-12-23 [approved] The supervisor approved the merge of PR #110 and the program's restart
 
 ## APR-19 · A post whose approval passed: a new time, even after its day, or removed
-> status: review | priority: P2 | layer: core | size: M | phase: 6 | depends: APR-10, APR-18
+> status: done | priority: P2 | layer: core | size: M | phase: 6 | depends: APR-10, APR-18
 
 Found on 2026-12-23 (S31). The archive post of 2026-12-22 (post 105) was not approved that day and closed at its end (ADR-008, `expired`, reason `approval`). On the board it stays under "محتاج تدخلك" with no way out: each platform's time picker is empty, since every time is bounded by the post's end (2026-12-22 23:59); "غيّر الميعاد لكل المنصات" offers today but `checkTime` refuses it ("بعد آخر البوست"); and "شيله" shows only beside a missed, held back, failed or unknown target (`stuck` in `src/engine/board/page.ts`), not one whose approval passed. ADR-098, ADR-099.
 
@@ -437,3 +437,4 @@ Found on 2026-12-23 (S31). The archive post of 2026-12-22 (post 105) was not app
 - 2026-12-23 [note] The daily limit (`dayCount`, ADR-039) counts a target on the day of its time, so an archive post given a later day and approved today goes out today but counts on that later day; left as it is (an archive post is one a day)
 - 2026-12-23 [done] An archive post with nothing out takes another day on the board, approval passed or not, its end moved with it (`timeRange`, `moveEnd`), and the idea rewords its caption, alt text, image and story to "يوم الخميس 26 نوفمبر" (`endMoved`); "شيله" for any expired post; history and the save's answer say it. Files: `src/engine/posts/`, `src/engine/board/`, `src/tenders/archive-post.ts`, `src/tenders/content/caption.ts`, `src/tenders/render/archive.ts`, tests, overview, ADR-099. Test: `npx vitest run test/archive-new-day.test.ts test/archive-post.test.ts`
 - 2026-12-23 [fix] RV120-01, RV120-04: an admin's reworded count still gets its day by name; the program's own alt text is built again for the new day, within 400 characters. Batch 119 was blocked (the reviewer could not read), batch 120 triaged: 4 fixed, 1 rejected
+- 2026-12-23 [approved] The supervisor approved the merge of PR #115 and the program's restart
