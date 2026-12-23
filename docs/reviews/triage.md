@@ -120,6 +120,7 @@
 | 112 | ENG-09 re-review of the batch 111 fixes (PR #108, `1c2cc0d..c384712`), the diff given in a file | Codex (`gpt-6-astra`, `~/.codex-work`) | triaged: 3 accepted and fixed (ADR-094) |
 | 113 | APR-17 one alert per post, not one per platform (PR #109, commit `b12a733`), the diff given in a file | Codex (`gpt-6-astra`, `~/.codex-work`) | triaged: 2 accepted and fixed |
 | 114 | APR-18 a reminder for an archive post still waiting (PR #110, commit `eee933d`), the diff given in a file | Codex (`gpt-6-astra`, `~/.codex-work`) | triaged: no findings |
+| 115 | ENG-07 a tender link of the company's own site is not spam (PR #111, commit `0e2580a`), the diff given in a file | Codex (`gpt-6-astra`, `~/.codex-work`) | triaged: 3 accepted and fixed |
 | 117 | FIX-24 the LinkedIn checkpoint test kept from the real site (PR #113, commit `24349ac`), the diff given in a file | Codex (`gpt-6-astra`, `~/.codex-work`) | triaged: 2 accepted and fixed |
 
 <!-- One section per batch:
@@ -1199,6 +1200,14 @@ No findings: the reviewer checked the 1.1.0 section against the cards and ADRs, 
 ## Batch 114: APR-18, a reminder for an archive post still waiting
 
 No findings: the reviewer found the 30 minutes after `createdAt`, the check window, the start before and after the moment and the post's end as the card says.
+
+## Batch 115: ENG-07, a tender link of the company's own site is not spam
+
+| Finding | Verdict | Notes |
+|---|---|---|
+| RV115-01 | accepted and fixed | True: the path part `(?:[^\s?#]*\/)?` took any character but a space, so `example.test/s/501،https://other.test/s/9` was one match and the other place's link went with the site's. `TENDER_LINK` now takes the path as whole segments (letters, digits, `%~._-`), so a comma ends the link. Test first (`RV115-01`, an Arabic and a Latin comma): the other link was gone before, kept now. The same pattern finds the tenders of a message (ENG-05); its tests still pass. |
+| RV115-02 | accepted and fixed | True: a match could start inside a longer host (`éexample.test/s/501`) or after a user name or another link's path. A match now starts only where no letter, digit, mark, `_.@:/-` comes before it; a Unicode host is compared after `URL` makes it punycode, which is not the site's. Test first (`RV115-02`: a Unicode and a punycode host, a subdomain of another host, a user name, a link inside another link's path): the first was turned before; all are kept now. |
+| RV115-03 | accepted and fixed | True: no test went through `program.ts`, so dropping the sorter from the comments or the messages would pass. Added (`RV115-03`): the program with the bot, a Telegram group comment and a Messenger message; the sorter's maker is called once with the program's database and sorts both. Taking the sorter from the comments in `program.ts` makes it fail. The original text kept for the replies and the admin is already tested in `test/comments.test.ts` (ENG-07). |
 
 ## Batch 117: FIX-24, the LinkedIn checkpoint test kept from the real site
 

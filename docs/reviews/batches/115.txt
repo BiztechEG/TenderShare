@@ -1,0 +1,9 @@
+Batch 115: ENG-07, a link to a tender page of the company's own site is not spam for the AI sorter (PR #111).
+Read the diff main...ENG-07-own-tender-link-not-spam, saved in tools/review/logs/batch-115.diff.
+Files: src/tenders/replies.ts (ownTenderLinks), src/engine/comments/sort.ts (OWN_TENDER_LINK, aiSorter),
+src/program.ts and src/main.ts (the sorter built from the database), test/tender-replies.test.ts,
+test/comments.test.ts, docs/adr/096-*.md, docs/architecture/overview.md, docs/board/cards/15-eng.md (ENG-07).
+Look for: a foreign or look-alike host taken as ours (subdomains, userinfo, punycode, http/https), our link missed
+(no scheme, trailing text, Arabic punctuation), an empty database, the engine importing outside src/engine (ADR-017),
+the replaced text reaching the reply drafts or the admin instead of the original, tests that do not prove what they
+claim, ADR-096 disagreeing with the code. Skip style. Run no builds or tests.
