@@ -1,0 +1,7 @@
+Batch 114: APR-18, a reminder 30 minutes after an archive-like post (a kind that does not wait for its time) is made (PR #110).
+Read the diff main...APR-18-archive-reminder, saved in tools/review/logs/batch-114.diff.
+Files: src/engine/schedule/reminders.ts (reminderTexts, REMINDER_AFTER_MADE_MINUTES), test/reminders.test.ts,
+docs/architecture/overview.md, docs/board/cards/12-apr.md (APR-18). Context: APR-12 and its archive reminder.
+Look for: a reminder sent twice (a restart, two checks), never sent, sent after the post's end or for targets no
+longer prepared, timed posts changed by mistake, Cairo time errors, tests that do not prove what they claim.
+Skip style. Run no builds or tests.

@@ -11,7 +11,7 @@ import { createBackup } from './engine/db/backup.ts';
 import { type Db, openDatabase, runSchemaSteps, type SchemaOwner } from './engine/db/database.ts';
 import { ENGINE_SCHEMA } from './engine/db/steps.ts';
 import type { Logger } from './engine/logger.ts';
-import { PLATFORM_NAMES, type Platform, targetName } from './engine/platforms.ts';
+import { PLATFORM_NAMES, type Platform, targetName, targetNames } from './engine/platforms.ts';
 import type { GraphOptions } from './engine/publish/graph.ts';
 import type { IdeaActions } from './engine/posts/actions.ts';
 import { createPosts, type Expired, type Interrupted, type KindRule, type Post, type Posts } from './engine/posts/posts.ts';
@@ -143,11 +143,12 @@ export async function startProgram(options: ProgramOptions): Promise<Program> {
   }
 
   const scheduler = createScheduler(log);
-  // Every expired target is alerted once, whether the expiry job or a late approval on the board closed it (RV18-03).
+  // Every expired target is alerted once, whether the expiry job or a late approval on the board closed it (RV18-03);
+  // the targets of one post closed for one reason in the same call are one alert (APR-17).
   const onExpired = (expired: Expired[]) => {
-    for (const late of expired) {
+    for (const text of expiredTexts(expired)) {
       try {
-        alert(expiredText(late));
+        alert(text);
       } catch (err) {
         log.error(`An expiry alert could not be sent: ${reason(err)}`);
       }
@@ -462,15 +463,51 @@ export function interruptedText({ post, target }: Interrupted): string {
 }
 
 /** The admin's alert for a target that will not go out */
-export function expiredText({ post, target, closedAt, reason }: Expired): string {
-  const where = `البوست ${post.id} على ${targetName(target)} (ميعاده ${target.at.replace('T', ' ')})`;
-  if (reason === 'limit')
-    return `${where} ماتنشرش: ${PLATFORM_NAMES[target.platform]} وصل لحده في اليوم ده (DAILY_LIMIT_${target.platform.toUpperCase()}). اديله ميعاد في يوم تاني من البورد ووافق عليه تاني، أو شيله`;
+export function expiredText(late: Expired): string {
+  return expiredTexts([late])[0]!;
+}
+
+/**
+ * The admin's alerts for targets that will not go out: one per post and reason, in the order they came, naming all its
+ * platforms with their times (APR-17)
+ */
+export function expiredTexts(expired: readonly Expired[]): string[] {
+  const groups = new Map<string, Expired[]>();
+  for (const late of expired) {
+    const key = `${late.post.id} ${late.reason}`;
+    groups.set(key, [...(groups.get(key) ?? []), late]);
+  }
+  return [...groups.values()].map(oneAlert);
+}
+
+function oneAlert(group: Expired[]): string {
+  const { post, closedAt, reason } = group[0]!;
+  const time = (at: string) => at.replace('T', ' ');
+  // Approvals that closed at different moments name each moment beside its time, so targets are put together only
+  // when both their time and their close are the same: a story's close can differ from its feed's at one time (RV113-01).
+  const eachClose = reason === 'approval' && !group.every((late) => late.closedAt === closedAt);
+  const byTime = new Map<string, Expired[]>();
+  for (const late of group) {
+    const key = eachClose ? `${late.target.at} ${late.closedAt}` : late.target.at;
+    byTime.set(key, [...(byTime.get(key) ?? []), late]);
+  }
+  const parts = [...byTime.values()].map((same) => {
+    const closed = eachClose ? `، الموافقة قفلت ${time(same[0]!.closedAt)}` : '';
+    return `${targetNames(same.map((late) => late.target))} (ميعاده ${time(same[0]!.target.at)}${closed})`;
+  });
+  const where = `البوست ${post.id} على ${parts.join(' و')}`;
+  if (reason === 'limit') {
+    const platforms = [...new Set(group.map((late) => late.target.platform))];
+    const names = platforms.map((p) => PLATFORM_NAMES[p]).join(' و');
+    const settings = platforms.map((p) => `DAILY_LIMIT_${p.toUpperCase()}`).join(' و ');
+    const reached = platforms.length === 1 ? 'وصل لحده' : 'وصلوا لحدهم';
+    return `${where} ماتنشرش: ${names} ${reached} في اليوم ده (${settings}). اديله ميعاد في يوم تاني من البورد ووافق عليه تاني، أو شيله`;
+  }
   if (reason === 'missed')
     return `${where} اتوافق عليه بس ماتنشرش، وعدّى على ميعاده أكتر من ساعة (الجهاز كان مقفول، أو النشر كان واقف، أو المنصة كانت مقفولة من البورد): مش هيتنشر متأخر. اديله ميعاد جديد من البورد ووافق عليه تاني`;
-  return reason === 'ended'
-    ? `${where} اتوافق عليه بس ماتنشرش قبل آخره ${closedAt.replace('T', ' ')}: اتشال ومش هيتنشر`
-    : `${where} ماتوافقش عليه قبل ${closedAt.replace('T', ' ')}: مش هيتنشر. تقدر تديله ميعاد جديد من البورد`;
+  if (reason === 'ended') return `${where} اتوافق عليه بس ماتنشرش قبل آخره ${time(closedAt)}: اتشال ومش هيتنشر`;
+  const before = eachClose ? 'قبل ما الموافقة تقفل' : `قبل ${time(closedAt)}`;
+  return `${where} ماتوافقش عليه ${before}: مش هيتنشر. تقدر تديله ميعاد جديد من البورد`;
 }
 
 function reason(err: unknown): string {

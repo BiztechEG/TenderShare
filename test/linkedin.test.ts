@@ -1,8 +1,9 @@
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { type Browser as Chromium, type BrowserContext, chromium, type Route } from 'playwright';
+import { type Browser as Chromium, type BrowserContext, chromium, type Request, type Route } from 'playwright';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { watchLeaks } from './fixtures/browser-leaks.ts';
 import { type Claimed, createPosts } from '../src/engine/posts/posts.ts';
 import { createBrowser } from '../src/engine/publish/browser.ts';
 import { CAPTION_LIMITS } from '../src/engine/caption-limits.ts';
@@ -25,6 +26,12 @@ afterAll(async () => {
 const dirs: string[] = [];
 afterEach(() => {
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+
+/** The requests the fake did not answer, which reached the real LinkedIn (FIX-24): every test ends with none */
+const leaked: string[] = [];
+afterEach(() => {
+  expect(leaked.splice(0), 'requests that reached the real LinkedIn').toEqual([]);
 });
 function tempDir(): string {
   const dir = mkdtempSync(path.join(tmpdir(), 'tendershare-linkedin-'));
@@ -157,7 +164,9 @@ document.getElementById('start').onclick = () => {
 </script></body></html>`;
 
   let failed = 0;
+  const answered = new WeakSet<Request>();
   const handle = async (route: Route) => {
+    answered.add(route.request());
     const url = new URL(route.request().url());
     if (url.pathname === '/__uncovered') {
       uncovered = true;
@@ -189,6 +198,7 @@ document.getElementById('start').onclick = () => {
     opens++;
     const context = await chromiumBrowser.newContext();
     await context.route('https://www.linkedin.com/**', handle);
+    watchLeaks(context, 'https://www.linkedin.com', answered, leaked);
     return context;
   });
   return { browser, posted, opens: () => opens, uncovered: () => uncovered };

@@ -135,11 +135,14 @@ describe('APR-12 a reminder 30 minutes before a post\'s time', () => {
     expect(sent).toHaveLength(1);
   });
 
-  it('APR-12: an archive post (no time, published on approval, ADR-008) gets no reminder', () => {
+  it('APR-12: an archive post (no time, published on approval, ADR-008) gets no reminder before its time, only APR-18\'s', () => {
     const { posts, sent, tick } = setup();
-    posts.create(ready({ kind: 'archive', endsAt: '2026-11-27T23:59', items: [{ kind: 'archive_day', id: '2026-11-27' }], targets: [{ platform: 'telegram', at: '2026-11-27T10:00' }] }));
-    tick('2026-11-27T09:30');
+    posts.create(archive());
+    tick('2026-11-27T07:30');
     expect(sent).toEqual([]);
+    tick('2026-11-27T09:30');
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toContain('اتعملت 2026-11-27 07:01');
   });
 
   it('APR-12: a post and its stories are one entry under the post\'s time (ADR-051)', () => {
@@ -231,5 +234,66 @@ describe('APR-12 the review of batch 83', () => {
     restore();
     tick('2026-11-27T09:32');
     expect(sent).toHaveLength(1);
+  });
+});
+
+/** The day's archive post, made at the clock's time (ADR-008): it goes out once approved */
+const archive = (platforms: ('telegram' | 'facebook')[] = ['telegram']) =>
+  ready({ kind: 'archive', endsAt: '2026-11-27T23:59', items: [{ kind: 'archive_day', id: '2026-11-27' }], targets: platforms.map((platform) => ({ platform, at: '2026-11-27T10:00' })) });
+
+describe('APR-18 a reminder for an archive post still waiting', () => {
+  it('APR-18: one waiting 30 minutes after it was made is told once, in the form of APR-12', () => {
+    const { posts, sent, tick } = setup();
+    const id = posts.create(archive(['telegram', 'facebook']));
+    tick('2026-11-27T07:30');
+    expect(sent).toEqual([]);
+    tick('2026-11-27T07:31');
+    expect(sent).toEqual([`البوستات دي اتعملت 2026-11-27 07:01 ولسه مستنية موافقتك، وبتتنشر أول ما توافق عليها:\n• بوست ${id} · archive 2026-11-27 · تليجرام وفيسبوك\nوافق أو ارفض من البورد أو من رسايل البوت.`]);
+    tick('2026-11-27T07:32');
+    tick('2026-11-27T12:00');
+    expect(sent).toHaveLength(1);
+  });
+
+  it('APR-18: none when it was approved or rejected before then', () => {
+    const { posts, sent, tick, at } = setup();
+    const approved = posts.create(archive());
+    const rejected = posts.create(archive());
+    at('2026-11-27T07:20');
+    posts.approve(approved, 1, 'board', 'board');
+    posts.reject(rejected, 1, 'bot');
+    tick('2026-11-27T07:31');
+    expect(sent).toEqual([]);
+  });
+
+  it('APR-18: the program started after the moment sends nothing for it; one started before it does', () => {
+    const late = setup('2026-11-27T07:40');
+    late.at('2026-11-27T07:01');
+    late.posts.create(archive());
+    late.tick('2026-11-27T07:41');
+    expect(late.sent).toEqual([]);
+
+    const early = setup('2026-11-27T07:10');
+    early.at('2026-11-27T07:01');
+    early.posts.create(archive());
+    early.tick('2026-11-27T07:31');
+    expect(early.sent).toHaveLength(1);
+  });
+
+  it('APR-18: it still goes out as soon as it is approved, before or after the reminder (ADR-008)', () => {
+    const { posts, sent, tick, at } = setup();
+    const id = posts.create(archive());
+    tick('2026-11-27T07:31');
+    expect(sent).toHaveLength(1);
+    at('2026-11-27T07:40');
+    posts.approve(id, 1, 'board', 'board');
+    expect(posts.due().map((d) => d.postId)).toEqual([id]);
+  });
+
+  it('APR-18: none once its end has passed', () => {
+    const { posts, sent, tick, at } = setup('2026-11-27T23:00');
+    at('2026-11-27T23:40');
+    posts.create(archive());
+    tick('2026-11-28T00:10');
+    expect(sent).toEqual([]);
   });
 });

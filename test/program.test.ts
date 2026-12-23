@@ -255,6 +255,24 @@ describe('APR-03 expiry at start', () => {
     expect(program.scheduler.nextRun(EXPIRY_JOB)!.getTime() - Date.now()).toBeLessThanOrEqual(60_000);
   });
 
+  it('a post whose platforms all closed while the program was off is one alert naming them, not one per platform (APR-17)', async () => {
+    const dir = tempDir();
+    const db = openDatabase(dir);
+    runSchemaSteps(db, [ENGINE_SCHEMA]);
+    const yesterday = new Date(Date.now() - 24 * 3600_000);
+    const day = `${yesterday.getFullYear()}-${String(yesterday.getMonth() + 1).padStart(2, '0')}-${String(yesterday.getDate()).padStart(2, '0')}`;
+    const targets = [{ platform: 'telegram' as const, at: `${day}T10:00` }, { platform: 'facebook' as const, at: `${day}T10:00` }, { platform: 'instagram' as const, at: `${day}T10:00` }];
+    createPosts(db, { kinds: TEST_KINDS, now: () => new Date(`${day}T08:00`) }).create(ready({ endsAt: null, targets }));
+    db.close();
+
+    const alerts: string[] = [];
+    const port = await freePort();
+    const program = await startProgram({ dataDir: dir, boardPort: port, version: 't', log: quiet, kinds: TEST_KINDS, alert: (text) => alerts.push(text) });
+    cleanup.push(() => program.board.server.listening && program.stop());
+    expect(alerts).toEqual([`البوست 1 على تليجرام وفيسبوك وإنستجرام (ميعاده ${day} 10:00) ماتوافقش عليه قبل ${day} 09:30: مش هيتنشر. تقدر تديله ميعاد جديد من البورد`]);
+    expect(program.posts.get(1)!.targets.map((t) => t.state)).toEqual(['expired', 'expired', 'expired']);
+  });
+
   it('a late approval before the job ticks is alerted once, like the job would; an alert that fails is logged, the approval kept (RV18-03)', async () => {
     const alerts: string[] = [];
     const errors: string[] = [];
