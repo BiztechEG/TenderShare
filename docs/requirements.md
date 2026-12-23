@@ -40,6 +40,7 @@ Every requirement of TenderShare with a stable ID. Format: [conventions.md](conv
 | S28 | Conversation with the supervisor while recording ENG-05's Meta App Review screencast: a Messenger and an Instagram message with a question and a link to a tender of the site were sorted spam and dropped with no notice; the supervisor asked to record the fix | 2026-12-17 |
 | S29 | Conversation with the supervisor: a look at how the live program ran from 2026-12-07 to 2026-12-21 (its database, log and alerts); the supervisor asked to record the improvements found as cards | 2026-12-21 |
 | S30 | The supervisor's message: LinkedIn sent the account a warning; stop reading the LinkedIn comments, once or twice a day is enough, and not at fixed times | 2026-12-21 |
+| S31 | Conversation with the supervisor: the archive post of Tuesday 2026-12-22 (post 105) closed unapproved at the end of its day and the board offered no way to give it a new time or remove it | 2026-12-23 |
 
 ## SRC · Site data API
 
@@ -104,6 +105,7 @@ Every requirement of TenderShare with a stable ID. Format: [conventions.md](conv
 | APR-16 | The history page links the screenshot of a failed or unknown target, and the board shows it, from the program's screenshots folder only | feature | S27 | agreed |
 | APR-17 | The alerts the program sends at the same moment about the same post for the same reason (approval closed, missed, the day's limit) are one message per admin naming all its platforms, not one per platform | change | S29 | agreed |
 | APR-18 | An archive post still waiting for approval 30 minutes after it was made gets one reminder on Telegram; it is still published as soon as it is approved (ADR-008) | feature | S29 | agreed |
+| APR-19 | A post whose approval passed can be given a new time on the board or removed from it; an archive post can be given a time after its own day, and one going out after its day says the day's date instead of "النهارده" in its caption and image; ADR-098 | change | S31 | agreed |
 
 ## PUB · Publishing
 
