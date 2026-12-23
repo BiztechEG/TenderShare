@@ -524,3 +524,15 @@ Found on 2026-12-21 (S29) while doing FIX-22, FIX-23 and ENG-09. `test/linkedin-
 - 2026-12-21 [note] The failing assertion is `expect(err).toBeInstanceOf(PlatformBlocked)` (the error was "صفحة البوست على لينكدإن مافتحتش", NotReached): the post page's `page.goto` in `open()` ran out of its 5 s `step`. Not reproduced with 24 or 48 busy loops, nor in 4 full runs. The cause: the fake sends the post page as a 302 to `/checkpoint/challenge/test`, and Playwright does not route the request after a redirect, so the browser asked the real linkedin.com (it answered 400 with an empty page, and the address alone made it a security check); with a slow network that took over 5 s
 - 2026-12-21 [done] The fake's security check moves its own address with `history.replaceState` instead of a redirect, and both LinkedIn test files fail on any request their fake did not answer (`watchLeaks`); no other LinkedIn fake sends a redirect; `test/linkedin-comments.test.ts`, `test/linkedin.test.ts`, `docs/testing.md`; test: `npx vitest run test/linkedin-comments.test.ts test/linkedin.test.ts` (putting the 302 back fails the ENG-04 test on its request to the real site); 10 runs in a row under 24 busy loops passed
 - 2026-12-23 [approved] The supervisor approved the merge of PR #113 and the program's restart
+
+## FIX-25 · The start log names LinkedIn among the comments read every few minutes
+> status: todo | priority: P3 | layer: core | size: S | phase: 6 | depends: ENG-09
+
+Found on 2026-12-23 after the restart with APR-17, APR-18, ENG-07, ENG-08 and FIX-24. With `LINKEDIN_COMMENT_READS_PER_DAY=0` the start log says "Comments read every 5 minutes on Telegram, Facebook, Instagram, LinkedIn", then "LinkedIn's comments are not read". `src/main.ts` puts LinkedIn in that list whenever LinkedIn is set up, but since ENG-09 (ADR-092) LinkedIn's comments are read only once or twice a day at random times, or not at all with 0. The log is the only fault: the reading itself follows the setting.
+
+- [ ] The "every N minutes" line names only the platforms read on that schedule (Telegram, Facebook, Instagram), never LinkedIn; LinkedIn's own line keeps saying how often it is read (0, 1 or 2 times a day)
+- [ ] With LinkedIn the only platform set up, no "every N minutes" line with an empty list: only LinkedIn's line
+- [ ] Tests with `FIX-25` in their names, failing first on the old line; `node tools/checks/run-checks.mjs` passes
+
+#### Log
+- 2026-12-23 [created] From the supervisor's request, after the 2026-12-23 restart showed LinkedIn among the comments read every 5 minutes while `LINKEDIN_COMMENT_READS_PER_DAY` is 0
