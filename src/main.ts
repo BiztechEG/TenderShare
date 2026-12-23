@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { backupWarning, ConfigError, TIMEZONE, loadConfig } from './config.ts';
+import { backupWarning, commentsStartLines, ConfigError, TIMEZONE, loadConfig } from './config.ts';
 import { createLogger, type Logger } from './log.ts';
 import { BOARD_HOST } from './engine/board/server.ts';
 import { ENGINE_SCHEMA } from './engine/db/steps.ts';
@@ -248,13 +248,7 @@ else if (config.captionMode === 'ai') log.info(`Tender captions written by OpenA
 const commentPlatforms = [config.telegram?.channel && 'Telegram', config.facebook && 'Facebook', config.facebook && config.instagram && 'Instagram', config.linkedin && 'LinkedIn'].filter(Boolean);
 if (config.comments.everyMinutes === 0) log.info('COMMENTS_EVERY_MINUTES is 0: no comments are read');
 else if (commentPlatforms.length > 0) {
-  log.info(`Comments read every ${config.comments.everyMinutes} minutes on ${commentPlatforms.join(', ')}`);
-  if (config.linkedin) {
-    const cap = config.comments.linkedinPerDay;
-    const reads = config.comments.linkedinReadsPerDay;
-    // LinkedIn's in the browser (ENG-04, ADR-083): a few reads a day at random times (ENG-09, ADR-092), and the actions there capped.
-    log.info(`${reads === 0 ? "LinkedIn's comments are not read (LINKEDIN_COMMENT_READS_PER_DAY is 0)" : `LinkedIn's comments read in the program's browser ${reads === 1 ? 'once' : `${reads} times`} a day, at random times from 10:00 to 22:00 (LINKEDIN_COMMENT_READS_PER_DAY)`}; ${cap === 0 ? 'no replies or deletes there (LINKEDIN_ACTIONS_PER_DAY is 0)' : `at most ${cap} replies and deletes there a day (LINKEDIN_ACTIONS_PER_DAY)`}`);
-  }
+  for (const line of commentsStartLines(config)) log.info(line);
   if (!config.comments.sort) log.warn('OPENAI_API_KEY is not set: the comments are kept unsorted and get no replies');
   else {
     log.info(`Comments sorted by OpenAI: ${config.comments.sort.model}`);

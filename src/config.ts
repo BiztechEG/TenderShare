@@ -412,6 +412,24 @@ export function backupWarning(config: Pick<Config, 'dataDir' | 'backup'>): strin
   return `The database copies go to ${config.backup.dir}, on this PC with the database: set BACKUP_DIR in .env to a OneDrive folder or another drive`;
 }
 
+/**
+ * The start log's lines on how often each platform's comments are read: LinkedIn's are read a few times a day at random
+ * times, or not at all (ENG-09, ADR-092), so it has its own line and is never named among the platforms read every few
+ * minutes (FIX-25).
+ */
+export function commentsStartLines(config: Pick<Config, 'telegram' | 'facebook' | 'instagram' | 'linkedin' | 'comments'>): string[] {
+  const lines: string[] = [];
+  const often = [config.telegram?.channel && 'Telegram', config.facebook && 'Facebook', config.facebook && config.instagram && 'Instagram'].filter(Boolean);
+  if (often.length > 0) lines.push(`Comments read every ${config.comments.everyMinutes} minutes on ${often.join(', ')}`);
+  if (config.linkedin) {
+    const reads = config.comments.linkedinReadsPerDay;
+    const cap = config.comments.linkedinPerDay;
+    const read = reads === 0 ? "LinkedIn's comments are not read (LINKEDIN_COMMENT_READS_PER_DAY is 0)" : `LinkedIn's comments read in the program's browser ${reads === 1 ? 'once' : `${reads} times`} a day, at random times from 10:00 to 22:00 (LINKEDIN_COMMENT_READS_PER_DAY)`;
+    lines.push(`${read}; ${cap === 0 ? 'no replies or deletes there (LINKEDIN_ACTIONS_PER_DAY is 0)' : `at most ${cap} replies and deletes there a day (LINKEDIN_ACTIONS_PER_DAY)`}`);
+  }
+  return lines;
+}
+
 /** The two systems `npm run contract:check` compares (SRC-03); not used by the program itself. */
 export interface CheckConfig {
   /** `site`: where that system's pages are opened, in place of the links' own host (RV15-03); null opens the links as sent */

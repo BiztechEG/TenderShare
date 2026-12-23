@@ -526,13 +526,15 @@ Found on 2026-12-21 (S29) while doing FIX-22, FIX-23 and ENG-09. `test/linkedin-
 - 2026-12-23 [approved] The supervisor approved the merge of PR #113 and the program's restart
 
 ## FIX-25 · The start log names LinkedIn among the comments read every few minutes
-> status: todo | priority: P3 | layer: core | size: S | phase: 6 | depends: ENG-09
+> status: review | priority: P3 | layer: core | size: S | phase: 6 | depends: ENG-09
 
 Found on 2026-12-23 after the restart with APR-17, APR-18, ENG-07, ENG-08 and FIX-24. With `LINKEDIN_COMMENT_READS_PER_DAY=0` the start log says "Comments read every 5 minutes on Telegram, Facebook, Instagram, LinkedIn", then "LinkedIn's comments are not read". `src/main.ts` puts LinkedIn in that list whenever LinkedIn is set up, but since ENG-09 (ADR-092) LinkedIn's comments are read only once or twice a day at random times, or not at all with 0. The log is the only fault: the reading itself follows the setting.
 
-- [ ] The "every N minutes" line names only the platforms read on that schedule (Telegram, Facebook, Instagram), never LinkedIn; LinkedIn's own line keeps saying how often it is read (0, 1 or 2 times a day)
-- [ ] With LinkedIn the only platform set up, no "every N minutes" line with an empty list: only LinkedIn's line
-- [ ] Tests with `FIX-25` in their names, failing first on the old line; `node tools/checks/run-checks.mjs` passes
+- [x] The "every N minutes" line names only the platforms read on that schedule (Telegram, Facebook, Instagram), never LinkedIn; LinkedIn's own line keeps saying how often it is read (0, 1 or 2 times a day)
+- [x] With LinkedIn the only platform set up, no "every N minutes" line with an empty list: only LinkedIn's line
+- [x] Tests with `FIX-25` in their names, failing first on the old line; `node tools/checks/run-checks.mjs` passes
 
 #### Log
 - 2026-12-23 [created] From the supervisor's request, after the 2026-12-23 restart showed LinkedIn among the comments read every 5 minutes while `LINKEDIN_COMMENT_READS_PER_DAY` is 0
+- 2026-12-23 [start] Moving the start log's comments lines to a function the tests can call
+- 2026-12-23 [done] `commentsStartLines` in `src/config.ts` gives the "every N minutes" line for Telegram, Facebook and Instagram only, and LinkedIn's own line; `src/main.ts` logs them; `test/config.test.ts`; test: `npx vitest run test/config.test.ts -t FIX-25` (both failed before the function)

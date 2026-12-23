@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { backupWarning, ConfigError, loadCheckConfig, loadConfig } from '../src/config.ts';
+import { backupWarning, commentsStartLines, ConfigError, loadCheckConfig, loadConfig } from '../src/config.ts';
 
 const root = path.resolve('/tendershare');
 const valid = { SITE_API_URL: 'https://example.test/', SOCIAL_API_SECRET: 'test-secret' };
@@ -712,5 +712,36 @@ describe('CNT-11 the links and names to follow', () => {
       expect(() => loadConfig({ ...valid, FOLLOW_HUB: bad }, root), bad).toThrow('FOLLOW_HUB must be a whole http:// or https:// address');
     }
     expect(loadConfig({ ...valid, FOLLOW_HUB: 'http://linktr.ee/tenderegypt?utm=x#top' }, root).follow.hub).toBe('http://linktr.ee/tenderegypt?utm=x#top');
+  });
+});
+
+describe('FIX-25 the comments lines of the start log', () => {
+  type Settings = Parameters<typeof commentsStartLines>[0];
+  const settings = (platforms: { telegram?: boolean; facebook?: boolean; instagram?: boolean; linkedin?: boolean }, reads: number, cap = 5): Settings =>
+    ({
+      telegram: platforms.telegram ? { channel: '@channel' } : null,
+      facebook: platforms.facebook ? {} : null,
+      instagram: platforms.instagram ? {} : null,
+      linkedin: platforms.linkedin ? {} : null,
+      comments: { everyMinutes: 5, linkedinReadsPerDay: reads, linkedinPerDay: cap },
+    }) as unknown as Settings;
+
+  it('names LinkedIn only in its own line, whatever its reads a day (FIX-25)', () => {
+    const all = { telegram: true, facebook: true, instagram: true, linkedin: true };
+    expect(commentsStartLines(settings(all, 0))).toEqual([
+      'Comments read every 5 minutes on Telegram, Facebook, Instagram',
+      "LinkedIn's comments are not read (LINKEDIN_COMMENT_READS_PER_DAY is 0); at most 5 replies and deletes there a day (LINKEDIN_ACTIONS_PER_DAY)",
+    ]);
+    expect(commentsStartLines(settings(all, 2, 0))).toEqual([
+      'Comments read every 5 minutes on Telegram, Facebook, Instagram',
+      "LinkedIn's comments read in the program's browser 2 times a day, at random times from 10:00 to 22:00 (LINKEDIN_COMMENT_READS_PER_DAY); no replies or deletes there (LINKEDIN_ACTIONS_PER_DAY is 0)",
+    ]);
+  });
+
+  it('gives no "every N minutes" line when LinkedIn is the only platform (FIX-25)', () => {
+    expect(commentsStartLines(settings({ linkedin: true }, 1))).toEqual([
+      "LinkedIn's comments read in the program's browser once a day, at random times from 10:00 to 22:00 (LINKEDIN_COMMENT_READS_PER_DAY); at most 5 replies and deletes there a day (LINKEDIN_ACTIONS_PER_DAY)",
+    ]);
+    expect(commentsStartLines(settings({ telegram: true }, 1))).toEqual(['Comments read every 5 minutes on Telegram']);
   });
 });
