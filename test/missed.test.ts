@@ -105,17 +105,20 @@ describe('PUB-07 review batch 28', () => {
     expect(posts.list()).toEqual([]);
   });
 
-  it('a post expired for its approval still shows only the day it expired, with no button to take it off', () => {
+  it('APR-19 a tender post expired for its approval can be taken off the day it expired, and leaves the board the day after', () => {
     const db = postsDb();
     let clock = new Date('2026-11-27T08:00');
     const posts = createPosts(db, { kinds: TEST_KINDS, now: () => clock });
     const id = posts.create(ready());
+    const other = posts.create(ready({ items: [{ kind: 'tender', id: '502' }] }));
     clock = new Date('2026-11-27T09:45');
-    expect(posts.expire().map((e) => e.reason)).toEqual(['approval', 'approval']);
+    expect(posts.expire().map((e) => e.reason)).toEqual(['approval', 'approval', 'approval', 'approval']);
     expect(posts.get(id)!.targets.some(waitsForNewTime)).toBe(false);
-    expect(page(posts.list(), { canRegenerate: false, canSwap: false })).not.toContain('شيله');
+    expect(page(posts.list(), { canRegenerate: false, canSwap: false })).toContain('شيله');
+    posts.reject(id, 1, 'board');
+    expect(posts.get(id)!.targets.map((t) => t.state)).toEqual(['rejected', 'rejected']);
     clock = new Date('2026-11-28T09:00');
-    expect(posts.list()).toEqual([]);
+    expect(posts.list().map((p) => p.id)).not.toContain(other);
   });
 
   it('a missed platform put back on the post with a new time loses the missed note (RV28-03)', () => {

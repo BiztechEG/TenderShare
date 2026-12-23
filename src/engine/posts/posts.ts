@@ -41,7 +41,10 @@ export interface Item {
 /** What the idea hands the engine for a new post (overview §2). Times are local, "YYYY-MM-DDTHH:MM". */
 export interface ReadyPost {
   kind: string;
-  /** A time after which none of its targets is approved or published; never moves */
+  /**
+   * A time after which none of its targets is approved or published. It never moves, except for a kind that goes out
+   * once approved with nothing of it out yet: given a time on another day, it ends with that day (ADR-099).
+   */
   endsAt?: string | null;
   captions: Partial<Record<Platform, string>>;
   /** The image file's full path */
@@ -129,6 +132,21 @@ export interface NewContent {
   items?: Item[];
 }
 
+/**
+ * The idea's new wording of a post whose day moved (ADR-099), saved with the new time in the same revision; what is
+ * left out stays
+ */
+export type Reworded = Omit<NewContent, 'items'>;
+
+/**
+ * The times the board offers a save (APR-13, APR-19): from `first` (null: any time of today) to the end of `lastDay`
+ * (null: no last day of its own)
+ */
+export interface TimeRange {
+  first: string | null;
+  lastDay: string | null;
+}
+
 /** An action refused by a rule; its message, in Arabic, is shown to the admin as it is */
 export class PostRefused extends Error {
   constructor(message: string) {
@@ -140,6 +158,7 @@ export class PostRefused extends Error {
 const LOCAL_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/;
 /** Once a target has started publishing (or may have), the post's items, captions and image are fixed (overview §2). */
 const STARTED: readonly TargetState[] = ['publishing', 'published', 'unknown'];
+const STARTED_SQL = STARTED.map((s) => `'${s}'`).join(', ');
 /** Targets that can still be approved again after a change */
 const OPEN: readonly TargetState[] = ['prepared', 'approved'];
 /** Targets that did not go out (or may not have) and go back to `prepared` with a new time: a new revision, approved again (ADR-016) */
@@ -186,7 +205,8 @@ interface TargetRow {
 
 /**
  * How a kind of post goes out (overview §2, APR-03), given by the idea: one that waits for its time closes for
- * approval `closesBefore` minutes before it; one that does not goes out as soon as it is approved, until its end.
+ * approval `closesBefore` minutes before it; one that does not goes out as soon as it is approved, until its end, and
+ * its time picks its day: while nothing of it is out, a time on another day moves its end there (ADR-099).
  */
 export type KindRule = { waitsForTime: true; closesBefore: number } | { waitsForTime: false };
 
@@ -354,6 +374,8 @@ export type Posts = ReturnType<typeof createPosts>;
 export function createPosts(db: Db, options: PostsOptions) {
   const { kinds, now = () => new Date(), onExpired = () => {}, killSwitch: bySetting = false, dailyLimits = {} } = options;
   const stamp = () => now().toISOString();
+  /** The kinds whose end moves with their time while nothing of them is out (ADR-099): those that go out once approved */
+  const movable = Object.keys(kinds).filter((k) => kinds[k]?.waitsForTime === false);
   const readSwitch = db.prepare('SELECT value, changed_at FROM settings_state WHERE key = ?');
   const writeSwitch = db.prepare(
     'INSERT INTO settings_state (key, value, changed_at) VALUES (?, ?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value, changed_at = excluded.changed_at',
@@ -518,6 +540,91 @@ export function createPosts(db: Db, options: PostsOptions) {
     if (!isLocalTime(at)) throw new PostRefused(`"${at}" مش ميعاد صحيح`);
     if (post.endsAt !== null && instant(at) > instant(post.endsAt)) throw new PostRefused(`الميعاد ${at.replace('T', ' ')} بعد آخر البوست (${post.endsAt.replace('T', ' ')})`);
     if (closed(post, at, format)) throw new PostRefused(`ميعاد الموافقة على الميعاد ${at.replace('T', ' ')} فات (كان ${closesAt(post, at, format).replace('T', ' ')})`);
+  };
+  /**
+   * A post whose end moves with its time (ADR-099): of a kind that goes out once approved, with an end, and nothing of
+   * it publishing, published or unknown
+   */
+  const movesEnd = (post: Pick<Post, 'kind' | 'endsAt' | 'targets'>) => !ruleOf(post.kind).waitsForTime && post.endsAt !== null && !post.targets.some((t) => STARTED.includes(t.state));
+  /**
+   * The post as a time on `at` is checked against (ADR-099): one whose end moves ends with that time's day, so a day
+   * already over is refused as closed and any time of today is taken; one of that kind out somewhere keeps its day,
+   * and is told why
+   */
+  const boundTo = <P extends Pick<Post, 'id' | 'kind' | 'endsAt' | 'targets'>>(post: P, at: string): P => {
+    if (movesEnd(post)) return { ...post, endsAt: dayEnd(at) };
+    if (!ruleOf(post.kind).waitsForTime && post.endsAt !== null && isLocalTime(at) && instant(at) > instant(post.endsAt)) {
+      const started = post.targets.filter((t) => STARTED.includes(t.state));
+      throw new PostRefused(`البوست ${post.id} بدأ يتنشر على ${started.map(targetName).join('، ')}: يومه مبقاش ينفع يتغيّر (آخره ${post.endsAt.replace('T', ' ')})`);
+    }
+    return post;
+  };
+  /**
+   * The post's end once the targets `moving` take `at`'s day (ADR-099): for one whose end moves, the end of the latest
+   * day of its waiting and approved times; any other keeps its own
+   */
+  const endWith = (post: Pick<Post, 'kind' | 'endsAt' | 'targets'>, moving: readonly Target[], at: string): string | null => {
+    if (!movesEnd(post)) return post.endsAt;
+    const times = [at, ...post.targets.filter((t) => OPEN.includes(t.state) && !moving.includes(t)).map((t) => t.at)].sort();
+    return dayEnd(times[times.length - 1]!);
+  };
+  /** The targets a save moves, as the saves themselves pick them */
+  const movedBy = (post: Pick<Post, 'targets'>, save: TimeSave): Target[] => {
+    if (save.save === 'times') return post.targets.filter((t) => OPEN.includes(t.state));
+    if (save.save === 'again') {
+      const plan = timesAgainOf(post);
+      return [...plan.feeds, ...plan.stories];
+    }
+    const target = post.targets.find((t) => t.platform === save.platform && t.format === save.format);
+    const story = save.format === 'feed' ? movingStory(post, save.platform) : undefined;
+    return [...(target ? [target] : []), ...(story ? [story] : [])];
+  };
+  /** A new end saved with the save that moved it; what its event records (ADR-099) */
+  const moveEnd = (post: Post, endsAt: string | null): { ends?: { from: string | null; to: string | null } } => {
+    if (endsAt === post.endsAt) return {};
+    db.prepare('UPDATE posts SET ends_at = ? WHERE id = ?').run(endsAt, post.id);
+    return { ends: { from: post.endsAt, to: endsAt } };
+  };
+  /**
+   * The post with new content, not saved yet: what is left out stays; a post with a story takes its new story image,
+   * or the new image itself (the admin's own: ADR-051); one whose stories were taken away gets none back
+   */
+  const withContent = (post: Post, content: Reworded): Post => ({
+    ...post,
+    captions: content.captions ?? post.captions,
+    image: content.image ?? post.image,
+    storyImage: post.storyImage === null ? null : (content.storyImage ?? content.image ?? post.storyImage),
+    altText: content.altText === undefined ? post.altText : altTextOf(content.altText),
+  });
+  const saveContent = (post: Post) =>
+    db.prepare('UPDATE posts SET captions = ?, image = ?, story_image = ?, alt_text = ? WHERE id = ?').run(JSON.stringify(post.captions), post.image, post.storyImage, post.altText, post.id);
+  /** Every platform still waiting or approved has a caption that fits (FIX-01) */
+  const checkOpenCaptions = (post: Post) => {
+    for (const t of post.targets) if (OPEN.includes(t.state) && t.format === 'feed') checkCaption(t.platform, post.captions[t.platform], post.image);
+  };
+  /** The first minute a save can be given (the `firstTime` the posts give, documented there) */
+  const firstTime = (post: Pick<Post, 'kind' | 'endsAt' | 'targets'>, save: TimeSave = { save: 'times' }): string | null => {
+    if (!ruleOf(post.kind).waitsForTime) return null;
+    let format: Format = 'feed';
+    let withStory: boolean;
+    if (save.save === 'time') {
+      format = save.format;
+      withStory = format === 'feed' && movingStory(post, save.platform) !== undefined;
+    } else if (save.save === 'times') {
+      withStory = post.targets.some((t) => t.format === 'story' && OPEN.includes(t.state));
+    } else {
+      const plan = timesAgainOf(post);
+      if (plan.feeds.length === 0) format = 'story';
+      withStory = plan.feeds.length > 0 && plan.stories.length > 0;
+    }
+    const end = post.endsAt === null ? null : instant(post.endsAt);
+    // Two hours of minutes is more than the repeated hour and any closing a kind has.
+    for (let minute = Math.floor(now().getTime() / 60_000) + 1, last = minute + 180; minute <= last; minute++) {
+      const at = localTime(new Date(minute * 60_000));
+      if (end !== null && instant(at) > end) return null;
+      if (!closed(post, at, format) && !(withStory && closed(post, storyAt(post, at), 'story'))) return at;
+    }
+    return null;
   };
   /** A story being added or brought back needs the post's story image (ADR-051) */
   const storyImageOf = (post: Pick<Post, 'id' | 'storyImage'>): string => {
@@ -696,12 +803,18 @@ export function createPosts(db: Db, options: PostsOptions) {
     /**
      * The board's posts, by their first time: those with a target still to see or to go out, whatever its day; one
      * published today (by its time: APR-05, older ones are history); one expired today (by when it expired, not its
-     * time: RV18-04) so the admin can give it a new time (APR-03); and a missed one until the admin gives it a new time
-     * or rejects it, whatever day it closed (ADR-031)
+     * time: RV18-04) so the admin can give it a new time (APR-03); a missed one until the admin gives it a new time
+     * or rejects it, whatever day it closed (ADR-031); and one of a kind that goes out once approved, expired with
+     * nothing of it out, until it is given another day or removed (APR-19, ADR-099)
      */
     list(): Post[] {
       const d = now();
       const today = new Date(d.getFullYear(), d.getMonth(), d.getDate()).toISOString();
+      const stuck =
+        movable.length === 0
+          ? ''
+          : `OR (t.state = 'expired' AND p.ends_at IS NOT NULL AND p.kind IN (${movable.map(() => '?').join(', ')})
+                 AND NOT EXISTS (SELECT 1 FROM post_targets s WHERE s.post_id = p.id AND s.state IN (${STARTED_SQL})))`;
       const rows = db
         .prepare(
           `SELECT p.* FROM posts p
@@ -709,10 +822,11 @@ export function createPosts(db: Db, options: PostsOptions) {
                          AND (t.state NOT IN ('rejected', 'expired', 'published')
                               OR (t.state = 'published' AND EXISTS (SELECT 1 FROM events e WHERE e.target_id = t.id AND e.action IN (${PUBLISHED_SQL}) AND e.at >= ?))
                               OR (t.state = 'expired' AND t.last_error IN (?, ?))
-                              OR (t.state = 'expired' AND EXISTS (SELECT 1 FROM events e WHERE e.target_id = t.id AND e.action = 'expired' AND e.at >= ?))))
+                              OR (t.state = 'expired' AND EXISTS (SELECT 1 FROM events e WHERE e.target_id = t.id AND e.action = 'expired' AND e.at >= ?))
+                              ${stuck}))
            ORDER BY (SELECT MIN(planned_at) FROM post_targets t WHERE t.post_id = p.id), p.id`,
         )
-        .all(today, MISSED_NOTE, LIMIT_NOTE, today) as PostRow[];
+        .all(today, MISSED_NOTE, LIMIT_NOTE, today, ...movable) as PostRow[];
       return rows.map(toPost);
     },
 
@@ -771,28 +885,32 @@ export function createPosts(db: Db, options: PostsOptions) {
      * repeats in autumn the first is the one after it (RV78-02). Null for a kind that does not wait for its time, or
      * when no minute is left before the end.
      */
-    firstTime(post: Pick<Post, 'kind' | 'endsAt' | 'targets'>, save: TimeSave = { save: 'times' }): string | null {
-      if (!ruleOf(post.kind).waitsForTime) return null;
-      let format: Format = 'feed';
-      let withStory: boolean;
-      if (save.save === 'time') {
-        format = save.format;
-        withStory = format === 'feed' && movingStory(post, save.platform) !== undefined;
-      } else if (save.save === 'times') {
-        withStory = post.targets.some((t) => t.format === 'story' && OPEN.includes(t.state));
-      } else {
-        const plan = timesAgainOf(post);
-        if (plan.feeds.length === 0) format = 'story';
-        withStory = plan.feeds.length > 0 && plan.stories.length > 0;
+    firstTime,
+
+    /**
+     * The times the board offers a save (APR-13, APR-19), by the checks the save makes; null when it can take none.
+     * A kind that waits for its time: from its first time to its end's day. One that goes out once approved: any time
+     * of today on, to any day while nothing of it is out (ADR-099), else to its end's day while it lasts.
+     */
+    timeRange(post: Post, save: TimeSave = { save: 'times' }): TimeRange | null {
+      if (!ruleOf(post.kind).waitsForTime) {
+        if (post.endsAt === null || movesEnd(post)) return { first: null, lastDay: null };
+        return ended(post) ? null : { first: null, lastDay: post.endsAt.slice(0, 10) };
       }
-      const end = post.endsAt === null ? null : instant(post.endsAt);
-      // Two hours of minutes is more than the repeated hour and any closing a kind has.
-      for (let minute = Math.floor(now().getTime() / 60_000) + 1, last = minute + 180; minute <= last; minute++) {
-        const at = localTime(new Date(minute * 60_000));
-        if (end !== null && instant(at) > end) return null;
-        if (!closed(post, at, format) && !(withStory && closed(post, storyAt(post, at), 'story'))) return at;
-      }
-      return null;
+      const first = firstTime(post, save);
+      return first === null ? null : { first, lastDay: post.endsAt?.slice(0, 10) ?? null };
+    },
+
+    /**
+     * The end the post would take with this save at `at` (ADR-099), when it would move: a kind that goes out once
+     * approved, nothing of it out, given a time on another day. Null when the end stays, or when the time cannot be
+     * saved (not a time, or its day over); the save checks the rest. The board asks the idea for the post's new wording
+     * with it, saved with the time (`IdeaActions.endMoved`).
+     */
+    endAfter(post: Post, save: TimeSave, at: string): string | null {
+      if (!isLocalTime(at) || !movesEnd(post)) return null;
+      const end = endWith(post, movedBy(post, save), at);
+      return end === null || end === post.endsAt || now().getTime() >= instant(end) ? null : end;
     },
 
     /**
@@ -1252,13 +1370,13 @@ export function createPosts(db: Db, options: PostsOptions) {
     },
 
     /**
-     * Rejects every target of the post not published or publishing yet, and takes its missed (ADR-031), failed and
-     * unknown ones off the board (PUB-06)
+     * Rejects every target of the post not published or publishing yet, and takes its expired (missed: ADR-031; not
+     * approved in time: APR-19), failed and unknown ones off the board (PUB-06)
      */
     reject: db.transaction((postId: number, revision: number, source: Source, who?: Who): void => {
       const post = load(postId);
       sameRevision(post, revision);
-      const open = post.targets.filter((t) => OPEN.includes(t.state) || waitsForNewTime(t) || t.state === 'failed' || t.state === 'unknown');
+      const open = post.targets.filter((t) => OPEN.includes(t.state) || AGAIN.includes(t.state));
       if (open.length === 0) throw new PostRefused(`البوست ${postId} مفيهوش حاجة لسه ينفع تترفض`);
       for (const t of open) {
         db.prepare("UPDATE post_targets SET state = 'rejected', last_error = NULL WHERE id = ?").run(t.id);
@@ -1284,19 +1402,24 @@ export function createPosts(db: Db, options: PostsOptions) {
     /**
      * A platform's time, changed; only a target not published or publishing yet. An expired, failed or unknown target
      * given a time whose approval is still open is sent again: it waits for approval again (ADR-016, ADR-030); never
-     * past the post's end (APR-03), so an archive post only until the end of its day (ADR-008). A post's new time moves
-     * its story on that platform too, a minute after it, and sends it again when it expired or failed (ADR-052); a
-     * story given its own time moves alone. A story is not sent again alone while its post there expired or failed
-     * too: that post is given its time first, and takes the story with it (RV58-01).
+     * past the post's end (APR-03). An archive post with nothing out takes any day from today, its end moved to the
+     * latest day of its waiting and approved times, and `content`, the idea's wording for that day, saved in the same
+     * revision; one out somewhere keeps its day (ADR-099). A post's new time moves its story on that platform too, a
+     * minute after it, and sends it again when it expired or failed (ADR-052); a story given its own time moves alone.
+     * A story is not sent again alone while its post there expired or failed too: that post is given its time first,
+     * and takes the story with it (RV58-01).
      */
-    setTime: db.transaction((postId: number, revision: number, platform: Platform, at: string, source: Source, format: Format = 'feed'): void => {
-      const post = load(postId);
-      sameRevision(post, revision);
+    setTime: db.transaction((postId: number, revision: number, platform: Platform, at: string, source: Source, format: Format = 'feed', content?: Reworded): void => {
+      const loaded = load(postId);
+      sameRevision(loaded, revision);
+      if (content) notStarted(loaded);
+      const post = content ? withContent(loaded, content) : loaded;
       const target = post.targets.find((t) => t.platform === platform && t.format === format);
       if (!target || !(OPEN.includes(target.state) || AGAIN.includes(target.state))) {
         throw new PostRefused(`البوست ${postId} مالوش ${targetName({ platform, format })} ينفع ميعاده يتغيّر`);
       }
-      checkTime(post, at, format);
+      const bound = boundTo(post, at);
+      checkTime(bound, at, format);
       const again = AGAIN.includes(target.state);
       if (again && format === 'story' && post.targets.some((t) => t.platform === platform && t.format === 'feed' && (t.state === 'expired' || t.state === 'failed'))) {
         throw new PostRefused(`${targetName(target)} بتتبعت مع البوست: اديه ميعاد على ${PLATFORM_NAMES[platform]} الأول، والستوري هتتحرك معاه`);
@@ -1304,13 +1427,14 @@ export function createPosts(db: Db, options: PostsOptions) {
       // Sent again, it waits for approval: its caption must fit (RV40-01), or a story its image.
       if (again && format === 'story') storyImageOf(post);
       else if (again) checkCaption(platform, post.captions[platform], post.image);
+      if (content) checkOpenCaptions(post);
       // An unknown story may have gone out: only the admin sends it again, by its own time.
       const story = format === 'feed' ? movingStory(post, platform) : undefined;
-      const storyTo = story ? storyAt(post, at) : null;
+      const storyTo = story ? storyAt(bound, at) : null;
       const storyAgain = story !== undefined && AGAIN.includes(story.state);
       if (target.at === at && !again && (!story || (story.at === storyTo && !storyAgain))) return;
       // Held at the post's end, the story closes a minute before its post (FIX-10, as RV60-01).
-      if (story) checkTime(post, storyTo!, 'story');
+      if (story) checkTime(bound, storyTo!, 'story');
       // Sent again, a target waits for a new approval: its old one is cleared (FIX-10, as RV60-02).
       const move = (t: Target, to: string) =>
         AGAIN.includes(t.state)
@@ -1318,6 +1442,8 @@ export function createPosts(db: Db, options: PostsOptions) {
           : db.prepare('UPDATE post_targets SET planned_at = ? WHERE id = ?').run(to, t.id);
       move(target, at);
       if (story) move(story, storyTo!);
+      const ends = moveEnd(post, endWith(post, story ? [target, story] : [target], at));
+      if (content) saveContent(post);
       newRevision(post, source, 'time changed', {
         platform,
         ...(format === 'story' ? { format } : {}),
@@ -1325,25 +1451,33 @@ export function createPosts(db: Db, options: PostsOptions) {
         to: at,
         ...(again ? { was: target.state } : {}),
         ...(story ? { story: true, ...(storyAgain ? { storyWas: story.state } : {}) } : {}),
+        ...ends,
+        ...(content ? { reworded: true } : {}),
       });
     }),
 
     /**
      * One time for every platform of the post still waiting or approved (APR-05): one new revision, as `setTime` makes
      * for one platform; its stories a minute after it (ADR-052). Targets that failed, expired or went out keep theirs;
-     * they are given a time one by one.
+     * they are given a time one by one. An archive post with nothing out moves its end, as `setTime` (ADR-099).
      */
-    setTimes: db.transaction((postId: number, revision: number, at: string, source: Source): void => {
-      const post = load(postId);
-      sameRevision(post, revision);
+    setTimes: db.transaction((postId: number, revision: number, at: string, source: Source, content?: Reworded): void => {
+      const loaded = load(postId);
+      sameRevision(loaded, revision);
+      if (content) notStarted(loaded);
+      const post = content ? withContent(loaded, content) : loaded;
       const open = post.targets.filter((t) => OPEN.includes(t.state));
       if (open.length === 0) throw new PostRefused(`البوست ${postId} مالوش منصة ينفع ميعادها يتغيّر`);
-      checkTime(post, at);
-      const to = (t: Target) => (t.format === 'story' ? storyAt(post, at) : at);
+      const bound = boundTo(post, at);
+      checkTime(bound, at);
+      if (content) checkOpenCaptions(post);
+      const to = (t: Target) => (t.format === 'story' ? storyAt(bound, at) : at);
       const moved = open.filter((t) => t.at !== to(t));
       if (moved.length === 0) return;
-      if (moved.some((t) => t.format === 'story')) checkTime(post, storyAt(post, at), 'story');
+      if (moved.some((t) => t.format === 'story')) checkTime(bound, storyAt(bound, at), 'story');
       for (const t of moved) db.prepare('UPDATE post_targets SET planned_at = ? WHERE id = ?').run(to(t), t.id);
+      const ends = moveEnd(post, endWith(post, open, at));
+      if (content) saveContent(post);
       const feeds = moved.filter((t) => t.format === 'feed');
       const stories = moved.filter((t) => t.format === 'story');
       newRevision(post, source, 'time changed', {
@@ -1351,6 +1485,8 @@ export function createPosts(db: Db, options: PostsOptions) {
         ...(stories.length > 0 ? { stories: stories.map((t) => t.platform) } : {}),
         from: feeds.map((t) => t.at),
         to: at,
+        ...ends,
+        ...(content ? { reworded: true } : {}),
       });
     }),
 
@@ -1360,27 +1496,34 @@ export function createPosts(db: Db, options: PostsOptions) {
      * minute after it (ADR-052), as `setTime` does for one; a story whose post went out there already goes alone. An
      * unknown target may be out already and is left out: the admin sends it again by its own time. Stories alone, their
      * posts out already, take the time as given, as a story's own time does. As after any change, a platform approved
-     * and not moved waits for approval again too (ADR-016). A refused time changes nothing.
+     * and not moved waits for approval again too (ADR-016). An archive post with nothing out moves its end, as
+     * `setTime` (ADR-099). A refused time changes nothing.
      */
-    setTimesAgain: db.transaction((postId: number, revision: number, at: string, source: Source): TimesAgain => {
-      const post = load(postId);
-      sameRevision(post, revision);
+    setTimesAgain: db.transaction((postId: number, revision: number, at: string, source: Source, content?: Reworded): TimesAgain => {
+      const loaded = load(postId);
+      sameRevision(loaded, revision);
+      if (content) notStarted(loaded);
+      const post = content ? withContent(loaded, content) : loaded;
       const plan = timesAgainOf(post);
       const { feeds, stories } = plan;
       if (plan.lines.length === 0) throw new PostRefused(`البوست ${postId} مالوش منصة ميعادها فات`);
       const alone = feeds.length === 0;
+      const bound = boundTo(post, at);
       // With its post, a story goes a minute after it; alone, at the time given.
-      const storyTo = alone ? at : storyAt(post, at);
-      if (!alone) checkTime(post, at);
+      const storyTo = alone ? at : storyAt(bound, at);
+      if (!alone) checkTime(bound, at);
       // Every story moved: one held at the post's end closes a minute before its post (RV60-01).
-      if (stories.length > 0) checkTime(post, storyTo, 'story');
+      if (stories.length > 0) checkTime(bound, storyTo, 'story');
       for (const t of feeds) checkCaption(t.platform, post.captions[t.platform], post.image);
+      if (content) checkOpenCaptions(post);
       if (stories.some(passedTime)) storyImageOf(post);
       for (const t of feeds) db.prepare("UPDATE post_targets SET planned_at = ?, last_error = NULL, state = 'prepared', approved_revision = NULL, approved_by = NULL, approved_at = NULL WHERE id = ?").run(at, t.id);
       for (const t of stories) {
         if (passedTime(t)) db.prepare("UPDATE post_targets SET planned_at = ?, last_error = NULL, state = 'prepared', approved_revision = NULL, approved_by = NULL, approved_at = NULL WHERE id = ?").run(storyTo, t.id);
         else db.prepare('UPDATE post_targets SET planned_at = ? WHERE id = ?').run(storyTo, t.id);
       }
+      const ends = moveEnd(post, endWith(post, [...feeds, ...stories], at));
+      if (content) saveContent(post);
       // Several platforms in one record line. Stories alone are recorded as a story's own time, so the history page
       // does not read them as the posts sent again (its "who decided" column).
       newRevision(post, source, 'time changed', {
@@ -1390,6 +1533,8 @@ export function createPosts(db: Db, options: PostsOptions) {
         from: (alone ? stories : feeds).map((t) => t.at),
         to: alone ? storyTo : at,
         was: (alone ? stories : feeds).map((t) => t.state),
+        ...ends,
+        ...(content ? { reworded: true } : {}),
       });
       return plan;
     }),
@@ -1450,7 +1595,8 @@ export function createPosts(db: Db, options: PostsOptions) {
       const post = load(postId);
       sameRevision(post, revision);
       if (post.storyImage === null) throw new PostRefused(`البوست ${postId} مفيهوش ستوري`);
-      const drop = post.targets.filter((t) => t.format === 'story' && (OPEN.includes(t.state) || waitsForNewTime(t) || t.state === 'failed' || t.state === 'unknown'));
+      // Any expired story too, its approval passed or not (APR-19).
+      const drop = post.targets.filter((t) => t.format === 'story' && (OPEN.includes(t.state) || AGAIN.includes(t.state)));
       if (drop.length === 0) throw new PostRefused(`البوست ${postId} مفيهوش ستوري لسه ينفع يتشال`);
       for (const t of drop) {
         db.prepare("UPDATE post_targets SET state = 'rejected', approved_revision = NULL, approved_by = NULL, approved_at = NULL, last_error = NULL WHERE id = ?").run(t.id);
@@ -1475,14 +1621,9 @@ export function createPosts(db: Db, options: PostsOptions) {
           checkItems(content.items);
           for (const t of post.targets) if (OPEN.includes(t.state)) notRecorded(content.items, t.platform);
         }
-        const captions = content.captions ?? post.captions;
-        const image = content.image ?? post.image;
-        // A post with a story takes its new story image, or the new image itself (the admin's own: ADR-051); one whose
-        // stories were taken away gets none back.
-        const storyImage = post.storyImage === null ? null : (content.storyImage ?? content.image ?? post.storyImage);
-        const altText = content.altText === undefined ? post.altText : altTextOf(content.altText);
-        for (const t of post.targets) if (OPEN.includes(t.state) && t.format === 'feed') checkCaption(t.platform, captions[t.platform], image);
-        db.prepare('UPDATE posts SET captions = ?, image = ?, story_image = ?, alt_text = ? WHERE id = ?').run(JSON.stringify(captions), image, storyImage, altText, postId);
+        const next = withContent(post, content);
+        checkOpenCaptions(next);
+        saveContent(next);
         if (content.items) {
           db.prepare('DELETE FROM post_items WHERE post_id = ?').run(postId);
           const item = db.prepare('INSERT INTO post_items (post_id, item_kind, item_id) VALUES (?, ?, ?)');
@@ -1522,6 +1663,11 @@ function isLocalTime(at: string): boolean {
 /** A local "YYYY-MM-DDTHH:MM" as a moment; a minute of the hour repeated when the clock goes back is its first one (RV18-01) */
 function instant(at: string): number {
   return new Date(at).getTime();
+}
+
+/** The last minute of a local time's day: the end an archive post given a time on that day takes (ADR-099) */
+function dayEnd(at: string): string {
+  return `${at.slice(0, 10)}T23:59`;
 }
 
 /** A story's time: a minute after its post's on the same platform, never past the post's end (ADR-051) */

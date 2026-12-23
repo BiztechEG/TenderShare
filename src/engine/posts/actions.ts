@@ -1,5 +1,5 @@
 import { type Format, type Platform, targetName } from '../platforms.ts';
-import { type NewContent, type Post, PostRefused, type Posts, type Source, type Who } from './posts.ts';
+import { type NewContent, type Post, PostRefused, type Posts, type Reworded, type Source, type Who } from './posts.ts';
 
 /** What the idea does when the admin asks for it on the board or the bot (overview §2); null when it has nothing to give */
 export interface IdeaActions {
@@ -11,6 +11,11 @@ export interface IdeaActions {
   headline?(post: Post): Headline | null;
   /** What the idea shows in the board's status bar (APR-05), such as its last fetch */
   status?(): StatusNote[];
+  /**
+   * The post's wording for its new end (ADR-099), when a post that goes out once approved is given another day; saved
+   * with the new time. Null: its wording stays as it is.
+   */
+  endMoved?(post: Post, endsAt: string): Promise<Reworded | null>;
 }
 
 /** A post as the board heads it (FIX-07): short tags over the title */

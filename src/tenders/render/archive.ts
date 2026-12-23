@@ -1,4 +1,4 @@
-import { amount, ARCHIVE_SECTORS, longDate, opportunities, otherSectors } from '../content/caption.ts';
+import { amount, ARCHIVE_SECTORS, archiveWhen, longDate, opportunities, otherSectors } from '../content/caption.ts';
 import type { Archive } from '../site/contract.ts';
 import { type Design, templateFile } from './designs.ts';
 import { brandSlots, escapeHtml, fillTemplate, pageClasses } from './feed.ts';
@@ -10,7 +10,7 @@ import { brandSlots, escapeHtml, fillTemplate, pageClasses } from './feed.ts';
 export interface ArchiveText {
   date: string;
   count: string;
-  /** "فرصة جديدة النهارده", agreeing with the count */
+  /** "فرصة جديدة النهارده", agreeing with the count; "فرصة جديدة يوم الخميس 26 نوفمبر" out after its day (APR-19) */
   label: string;
   /** The top sectors' names, biggest first */
   sectors: string[];
@@ -19,11 +19,12 @@ export interface ArchiveText {
   site: string;
 }
 
-export function archiveText(archive: Archive): ArchiveText {
+/** `on`: the day the post goes out, as archiveWhen takes it */
+export function archiveText(archive: Archive, on: string = archive.date): ArchiveText {
   return {
     date: longDate(archive.date),
     count: amount(archive.tender_count),
-    label: `${opportunities(archive.tender_count)} النهارده`,
+    label: `${opportunities(archive.tender_count)} ${archiveWhen(archive, on)}`,
     sectors: archive.sectors.slice(0, ARCHIVE_SECTORS).map((s) => s.name),
     more: otherSectors(archive.sector_count - Math.min(archive.sectors.length, ARCHIVE_SECTORS)),
     site: new URL(archive.public_url).host,
@@ -31,19 +32,22 @@ export function archiveText(archive: Archive): ArchiveText {
 }
 
 /** The design's archive template filled for one day, ready to render with the feed's renderer (CNT-08) */
-export function archiveHtml(archive: Archive, design: Design): string {
-  return archiveTemplateHtml(false, archive, design);
+export function archiveHtml(archive: Archive, design: Design, on: string = archive.date): string {
+  return archiveTemplateHtml(false, archive, design, on);
 }
 
 /** The same design laid out tall for the archive's story (EXT-01), ready to render at STORY_SIZE */
-export function archiveStoryHtml(archive: Archive, design: Design): string {
-  return archiveTemplateHtml(true, archive, design);
+export function archiveStoryHtml(archive: Archive, design: Design, on: string = archive.date): string {
+  return archiveTemplateHtml(true, archive, design, on);
 }
 
-function archiveTemplateHtml(story: boolean, archive: Archive, design: Design): string {
-  const t = archiveText(archive);
+function archiveTemplateHtml(story: boolean, archive: Archive, design: Design, on: string): string {
+  const t = archiveText(archive, on);
   // A sector's name may be cut with "…" when no size shows it whole, so one name never costs the day's post (RV22-03).
   const chips = [...t.sectors.map((name) => `<span class="v cut">${escapeHtml(name)}</span>`), ...(t.more ? [`<span class="v more">${escapeHtml(t.more)}</span>`] : [])];
   const slots = { ...brandSlots(), classes: pageClasses(story), sectors: chips.length > 0 ? `<div class="secs">${chips.join('')}</div>` : '' };
-  return fillTemplate(templateFile(design, 'archive'), slots, { date: t.date, count: t.count, label: t.label, site: t.site });
+  // Out after its day, its day goes to the next line whole, never split from its month (APR-19).
+  const when = archiveWhen(archive, on);
+  const label = t.label.replace(when, () => when.replaceAll(' ', '\u00A0'));
+  return fillTemplate(templateFile(design, 'archive'), slots, { date: t.date, count: t.count, label, site: t.site });
 }

@@ -412,19 +412,29 @@ Found in the look at the live program on 2026-12-21 (S29). The archive post is m
 - 2026-12-23 [approved] The supervisor approved the merge of PR #110 and the program's restart
 
 ## APR-19 · A post whose approval passed: a new time, even after its day, or removed
-> status: todo | priority: P2 | layer: core | size: M | phase: 6 | depends: APR-10, APR-18
+> status: done | priority: P2 | layer: core | size: M | phase: 6 | depends: APR-10, APR-18
 
-Found on 2026-12-23 (S31). The archive post of 2026-12-22 (post 105) was not approved that day and closed at its end (ADR-008, `expired`, reason `approval`). On the board it stays under "محتاج تدخلك" with no way out: each platform's time picker is empty, since every time is bounded by the post's end (2026-12-22 23:59); "غيّر الميعاد لكل المنصات" offers today but `checkTime` refuses it ("بعد آخر البوست"); and "شيله" shows only beside a missed, held back, failed or unknown target (`stuck` in `src/engine/board/page.ts`), not one whose approval passed. ADR-098.
+Found on 2026-12-23 (S31). The archive post of 2026-12-22 (post 105) was not approved that day and closed at its end (ADR-008, `expired`, reason `approval`). On the board it stays under "محتاج تدخلك" with no way out: each platform's time picker is empty, since every time is bounded by the post's end (2026-12-22 23:59); "غيّر الميعاد لكل المنصات" offers today but `checkTime` refuses it ("بعد آخر البوست"); and "شيله" shows only beside a missed, held back, failed or unknown target (`stuck` in `src/engine/board/page.ts`), not one whose approval passed. ADR-098, ADR-099.
 
-- [ ] An archive post whose approval passed can be given a new time on the board, for all its platforms at once (APR-10) or one platform, any time the pickers offer from now on, its own day past or not; its end moves to the end of the new time's day, and it waits for approval again; a later new time can move it again
-- [ ] The pickers offer only times that can be saved: no empty picker, and no day or time the save refuses
-- [ ] A post of any kind with a platform whose approval passed shows "شيله" on the board, as a missed one does: it rejects what has not gone out, and the post leaves "محتاج تدخلك"
-- [ ] An archive post going out on a day after its archive's date says "يوم <the day's date>" instead of "النهارده" in its caption and its image (feed and story), rebuilt when the new time is saved, before the admin approves; its numbers and date are still the archive endpoint's (ADR-003)
-- [ ] Nothing goes out without the admin's approval of the new time (APR-03); with `APPROVAL=off` the new time goes out by itself, as any post (APR-15)
-- [ ] Tests with `APR-19` in their names, including post 105's case (expired at its end, a new time the next day); `node tools/checks/run-checks.mjs` passes
+- [x] An archive post with nothing publishing, published or unknown can be given a time on the board on any day from today, whether its approval passed or not, for all its platforms at once (APR-10, APR-05) or one platform; its end moves to the end of the latest day among its waiting or approved platforms' times, and it waits for approval again; a later new time can move it again (ADR-099)
+- [x] It still goes out as soon as it is approved (ADR-008): the time picks only the last day it can be approved; one with a platform out keeps its own day
+- [x] An archive post with nothing out and a platform whose approval passed stays on the board until it is given a time or removed, not only on the day it closed (post 105)
+- [x] The pickers offer only days that can be saved: a post that can take no time left shows no picker, only "شيله"; the first day's times stay as APR-13 left them (the first time that can be saved is the one selected; one before it is still listed, and refused when saved)
+- [x] A post of any kind with a platform whose approval passed shows "شيله" on the board, as a missed one does: it rejects what has not gone out, and the post leaves "محتاج تدخلك"
+- [x] An archive post going out on a day after its archive's date says "يوم <the day's date>" instead of "النهارده" in its caption and its image (feed and story), rebuilt when the new time is saved, before the admin approves; its numbers and date are still the archive endpoint's (ADR-003)
+- [x] Nothing goes out without the admin's approval of the new time (APR-03); with `APPROVAL=off` the new time goes out by itself, as any post (APR-15)
+- [x] Tests with `APR-19` in their names, including post 105's case (expired at its end, a new time the next day); `node tools/checks/run-checks.mjs` passes
 - Assumption: a post of another kind keeps its end (a tender's or teaser's deadline, ADR-008): only the archive post can go past its own day
 - Assumption: the date wording also covers yesterday's archive found today (ADR-088), which also goes out after its date
 - Assumption: the board only; the Telegram bot gives no new time to a post whose approval passed, as today
+- Assumption: a time earlier today is offered to an archive post moved to today, as on its own day: it goes out once approved anyway
 
 #### Log
 - 2026-12-23 [created] From the supervisor's request about the 2026-12-22 archive post (post 105), S31: a new time even after its day, chosen by the admin, or removal; the caption wording chosen by the supervisor
+- 2026-12-23 [start] Branch `APR-19-expired-post-new-time`, in the worktree `TenderShare-APR-19`
+- 2026-12-23 [decision] ADR-099: the archive still goes out as soon as it is approved, its time picking the day; any archive post with nothing out can take another day, approval passed or not, and stays on the board until decided
+- 2026-12-23 [note] Criterion 4 reworded, the supervisor told: on the first day a time picker still lists every quarter hour, as APR-13 left it, with the first time that can be saved selected and an earlier one refused when saved; only the days are bounded. On the image the day's words are joined by no-break spaces, so the label breaks before "يوم" and never between the day and its month
+- 2026-12-23 [note] The daily limit (`dayCount`, ADR-039) counts a target on the day of its time, so an archive post given a later day and approved today goes out today but counts on that later day; left as it is (an archive post is one a day)
+- 2026-12-23 [done] An archive post with nothing out takes another day on the board, approval passed or not, its end moved with it (`timeRange`, `moveEnd`), and the idea rewords its caption, alt text, image and story to "يوم الخميس 26 نوفمبر" (`endMoved`); "شيله" for any expired post; history and the save's answer say it. Files: `src/engine/posts/`, `src/engine/board/`, `src/tenders/archive-post.ts`, `src/tenders/content/caption.ts`, `src/tenders/render/archive.ts`, tests, overview, ADR-099. Test: `npx vitest run test/archive-new-day.test.ts test/archive-post.test.ts`
+- 2026-12-23 [fix] RV120-01, RV120-04: an admin's reworded count still gets its day by name; the program's own alt text is built again for the new day, within 400 characters. Batch 119 was blocked (the reviewer could not read), batch 120 triaged: 4 fixed, 1 rejected
+- 2026-12-23 [approved] The supervisor approved the merge of PR #115 and the program's restart

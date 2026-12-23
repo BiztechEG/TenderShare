@@ -269,10 +269,11 @@ describe('APR-03 the archive post goes out once approved, until the end of its d
     expect(states(id)).toEqual({ telegram: 'expired' });
   });
 
-  it('a new time on the next day is refused', () => {
+  it('APR-19 a new time on the next day moves its end to that day (ADR-099)', () => {
     const { posts } = setup('2026-11-27T12:00');
     const id = posts.create(archive());
-    expect(() => posts.setTime(id, 1, 'telegram', '2026-11-28T09:00', 'board')).toThrow(/بعد آخر البوست/);
+    posts.setTime(id, 1, 'telegram', '2026-11-28T09:00', 'board');
+    expect(posts.get(id)).toMatchObject({ revision: 2, endsAt: '2026-11-28T23:59', targets: [{ state: 'prepared', at: '2026-11-28T09:00' }] });
   });
 });
 

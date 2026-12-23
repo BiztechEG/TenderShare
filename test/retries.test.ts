@@ -345,7 +345,7 @@ describe('PUB-06 sending a failed or unknown target again needs a new time and a
     expect(again.target()).toMatchObject({ state: 'published', externalId: 'https://t.me/tenders/5' });
   });
 
-  it('an archive post is approved again and goes out at once, only until the end of its day (ADR-008)', async () => {
+  it('APR-19 an archive post is approved again and goes out at once; failed on its day, it takes a time the next day (ADR-008, ADR-099)', async () => {
     const db = postsDb();
     let clock = new Date('2026-11-27T13:05');
     const posts = createPosts(db, { kinds: TEST_KINDS, now: () => clock });
@@ -369,14 +369,19 @@ describe('PUB-06 sending a failed or unknown target again needs a new time and a
     await publishing.run();
     expect(posts.get(id)!.targets[0]).toMatchObject({ state: 'published', externalId: 'https://t.me/tenders/6' });
 
-    // A second archive post failed on its day can no longer be sent the next day.
+    // A second archive post failed on its day is sent the next day only with a time on that day, which moves its end.
     const late = posts.create(ready({ kind: 'archive', endsAt: '2026-11-27T23:59', targets: [{ platform: 'telegram', at: '2026-11-27T20:00' }] }));
     posts.approve(late, 1, 'board', 'admin');
     fail = true;
     await publishing.run();
     clock = new Date('2026-11-28T00:10');
-    expect(() => posts.setTime(late, 1, 'telegram', '2026-11-28T00:15', 'board')).toThrow(/بعد آخر البوست/);
     expect(() => posts.setTime(late, 1, 'telegram', '2026-11-27T23:00', 'board')).toThrow(/فات/);
+    posts.setTime(late, 1, 'telegram', '2026-11-28T00:15', 'board');
+    expect(posts.get(late)).toMatchObject({ revision: 2, endsAt: '2026-11-28T23:59' });
+    posts.approve(late, 2, 'board', 'admin');
+    fail = false;
+    await publishing.run();
+    expect(posts.get(late)!.targets[0]).toMatchObject({ state: 'published' });
   });
 });
 

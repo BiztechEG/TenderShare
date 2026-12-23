@@ -5,9 +5,9 @@ import type { Db } from '../engine/db/database.ts';
 import type { Logger } from '../engine/logger.ts';
 import { PLATFORMS } from '../engine/platforms.ts';
 import type { IdeaActions } from '../engine/posts/actions.ts';
-import { type Post, PostRefused, type Posts } from '../engine/posts/posts.ts';
+import { type Post, PostRefused, type Posts, type Reworded } from '../engine/posts/posts.ts';
 import type { Job } from '../engine/schedule/scheduler.ts';
-import { amount, buildArchiveAltText, buildArchiveCaption, captionFor, followLine, longDate, trackedUrl } from './content/caption.ts';
+import { amount, archiveCount, archiveWhen, buildArchiveAltText, buildArchiveCaption, captionFor, followLine, longDate, trackedUrl } from './content/caption.ts';
 import { addDays, inCairo } from './dates.ts';
 import { archiveHtml, archiveStoryHtml } from './render/archive.ts';
 import { createDesigns, type Design, DESIGN_NAMES, type Designs } from './render/designs.ts';
@@ -72,7 +72,8 @@ const LAST_HOUR = 23;
  * day's archive until it exists, that day and the next (CNT-21, ADR-088: Friday's comes on Saturday). With at least
  * ARCHIVE_MIN_TENDERS tenders it becomes one post on the archive platforms not switched off on the board (APR-07),
  * due as soon as it is approved and dropped at the end of the day it is made; a day gets one archive post at most,
- * whatever comes of it.
+ * whatever comes of it. Not approved in time, the admin may give it another day (ADR-099): it then says its day by
+ * name rather than "النهارده" (APR-19), as one posted the next day does.
  */
 export function createArchivePost(options: ArchivePostOptions): ArchivePost {
   const { db, posts, log, alert, dataDir, siteApiUrl, secret, rules, onPosted, renderer = createRenderer, fetchFn = fetch, timeoutMs = REQUEST_TIMEOUT_MS, now = () => new Date(), designs = createDesigns(db, 'rotate', now) } = options;
@@ -99,21 +100,8 @@ export function createArchivePost(options: ArchivePostOptions): ArchivePost {
   async function post(day: string, on: string, time: string, archive: Archive): Promise<number | null> {
     // Each archive post takes the next design (CNT-15, ADR-060).
     const design = designs.next('archive');
-    const browser = await renderer();
-    let png: Buffer;
-    let storyPng: Buffer;
-    try {
-      ({ png } = await browser.render(archiveHtml(archive, design)));
-      // Its story: the same design laid out tall (EXT-01, ADR-051).
-      ({ png: storyPng } = await browser.render(archiveStoryHtml(archive, design), STORY_SIZE));
-    } finally {
-      await browser.close();
-    }
-    const dir = path.join(dataDir, 'images', day);
-    mkdirSync(dir, { recursive: true });
-    let file = path.join(dir, 'archive.png');
-    for (let n = 2; existsSync(file); n++) file = path.join(dir, `archive-${n}.png`);
-    const story = file.replace(/\.png$/, '-story.png');
+    const { png, storyPng } = await images(archive, design, on, true);
+    const { file, story } = freeFiles(day);
     const drop = () => {
       rmSync(file, { force: true });
       rmSync(story, { force: true });
@@ -122,7 +110,7 @@ export function createArchivePost(options: ArchivePostOptions): ArchivePost {
     let id: number | null;
     try {
       writeFileSync(file, png);
-      writeFileSync(story, storyPng);
+      writeFileSync(story, storyPng!);
       id = save(day, on, time, archive, file, story, design);
     } catch (err) {
       drop();
@@ -130,6 +118,28 @@ export function createArchivePost(options: ArchivePostOptions): ArchivePost {
     }
     if (id === null) drop();
     return id;
+  }
+
+  /** The archive's post image in `design`, as it says on `on`, and its story's (EXT-01, ADR-051) when `withStory` */
+  async function images(archive: Archive, design: Design, on: string, withStory: boolean): Promise<{ png: Buffer; storyPng: Buffer | null }> {
+    const browser = await renderer();
+    try {
+      const { png } = await browser.render(archiveHtml(archive, design, on));
+      // Its story: the same design laid out tall.
+      const storyPng = withStory ? (await browser.render(archiveStoryHtml(archive, design, on), STORY_SIZE)).png : null;
+      return { png, storyPng };
+    } finally {
+      await browser.close();
+    }
+  }
+
+  /** The next names for an archive's images in the day's folder, so none an older revision shows is overwritten */
+  function freeFiles(day: string): { file: string; story: string } {
+    const dir = path.join(dataDir, 'images', day);
+    mkdirSync(dir, { recursive: true });
+    let file = path.join(dir, 'archive.png');
+    for (let n = 2; existsSync(file); n++) file = path.join(dir, `archive-${n}.png`);
+    return { file, story: file.replace(/\.png$/, '-story.png') };
   }
 
   function save(day: string, on: string, time: string, archive: Archive, file: string, story: string, design: Design): number | null {
@@ -143,13 +153,13 @@ export function createArchivePost(options: ArchivePostOptions): ArchivePost {
           captions: Object.fromEntries(
             platforms.map((p) => {
               // The short link with its platform, so the site counts the click (EXT-05, ADR-065).
-              const caption = buildArchiveCaption({ ...archive, public_url: trackedUrl(archive.public_url, p) }, followLine(p, options.follow));
+              const caption = buildArchiveCaption({ ...archive, public_url: trackedUrl(archive.public_url, p) }, followLine(p, options.follow), on);
               return [p, captionFor(caption, p)];
             }),
           ),
           image: file,
           storyImage: story,
-          altText: buildArchiveAltText(archive),
+          altText: buildArchiveAltText(archive, on),
           items: [{ kind: ITEM, id: day }],
           // Due at once: an archive post waits for its approval, not for a time (ADR-008).
           targets: platforms.map((platform) => ({ platform, at: `${on}T${time}` })),
@@ -288,6 +298,48 @@ export function createArchivePost(options: ArchivePostOptions): ArchivePost {
     return row ? (JSON.parse(row.record) as Archive) : null;
   };
 
+  /**
+   * The post's wording once it ends on `endsAt` (APR-19, ADR-099): "النهارده" on its archive's day, else that day by
+   * name, in its captions and alt text, the admin's own edits kept around it, and in a new image of its design (its
+   * story's too, while it has one). The admin's own image (APR-08) stays. Null when nothing changes.
+   */
+  async function endMoved(post: Post, endsAt: string): Promise<Reworded | null> {
+    const archive = archiveOf(post);
+    if (!archive || post.endsAt === null) return null;
+    const was = post.endsAt.slice(0, 10);
+    const on = endsAt.slice(0, 10);
+    const to = archiveCount(archive, on);
+    // The other wording, whichever the post says now: one made before APR-19 says "النهارده" whatever its day.
+    const other = on > archive.date ? archive.date : addDays(archive.date, 1);
+    const from = archiveCount(archive, other);
+    const [fromWhen, toWhen] = [archiveWhen(archive, other), archiveWhen(archive, on)];
+    // The count as the post says it, else, the admin having reworded it, its day alone when said once (RV120-01).
+    // A text saying the new count already is right as it is.
+    const reword = (text: string) => {
+      if (text.includes(to)) return text;
+      if (text.includes(from)) return text.replace(from, () => to);
+      const parts = text.split(fromWhen);
+      return parts.length === 2 ? parts.join(toWhen) : text;
+    };
+    const captions = Object.fromEntries(Object.entries(post.captions).map(([p, text]) => [p, reword(text)]));
+    // The program's own alt text is built again, so it stays within ALT_TEXT_MAX (RV120-04); the admin's is reworded.
+    const altText = post.altText === null ? undefined : post.altText === buildArchiveAltText(archive, other) ? buildArchiveAltText(archive, on) : reword(post.altText);
+    const sameText = (altText === undefined || altText === post.altText) && Object.entries(captions).every(([p, text]) => text === post.captions[p as keyof typeof post.captions]);
+    // Redrawn when its day reads otherwise now, or its caption did not say it yet (one made before APR-19).
+    const design = designs.of(post.image);
+    const redraw = design !== null && (!sameText || archiveWhen(archive, was) !== archiveWhen(archive, on));
+    if (!redraw && sameText) return null;
+    const text = { captions, ...(altText === undefined ? {} : { altText }) };
+    if (!redraw) return text;
+    const withStory = post.storyImage !== null;
+    const { png, storyPng } = await images(archive, design, on, withStory);
+    const { file, story } = freeFiles(archive.date);
+    writeFileSync(file, png);
+    if (storyPng) writeFileSync(story, storyPng);
+    designs.record(file, design, 'archive', false, post.id);
+    return { ...text, image: file, ...(storyPng ? { storyImage: story } : {}) };
+  }
+
   return {
     job: {
       name: ARCHIVE_JOB,
@@ -317,6 +369,7 @@ export function createArchivePost(options: ArchivePostOptions): ArchivePost {
       regenerate: async () => {
         throw new PostRefused('بوست الأرشيف تصميمه ثابت، مفيش صورة تانية ليه');
       },
+      endMoved,
     },
     stop() {
       stopping.abort();
@@ -343,5 +396,7 @@ export function actionsByKind(byKind: Record<string, IdeaActions>, others: IdeaA
       if (!regenerate) throw new PostRefused('مينفعش تتعمل صورة جديدة للبوست ده');
       return regenerate.call(of(post), post);
     },
+    // A kind without it keeps its wording when given another day (ADR-099).
+    endMoved: async (post, endsAt) => (await of(post).endMoved?.call(of(post), post, endsAt)) ?? null,
   };
 }

@@ -124,6 +124,8 @@
 | 116 | ENG-08 a message reply shows when its window ends, with a reminder before (PR #112, commit `4e47032`), the diff given in a file | Codex (`gpt-6-astra`, `~/.codex-work`) | triaged: 4 accepted and fixed |
 | 117 | FIX-24 the LinkedIn checkpoint test kept from the real site (PR #113, commit `24349ac`), the diff given in a file | Codex (`gpt-6-astra`, `~/.codex-work`) | triaged: 2 accepted and fixed |
 | 118 | FIX-25 the start log named LinkedIn among the comments read every few minutes (PR #114, commit `a5f0c9c`), the diff given in a file | Codex (`gpt-6-astra`, `~/.codex-work`) | triaged: no findings |
+| 119 | APR-19 a post whose approval passed takes a new time, even after its day, or is removed (PR #115, commit `5cab738`), the diff given in a file | Codex (`gpt-6-astra`, `~/.codex-work2`) | blocked: the account had no sandbox settings, so every read was refused; no findings, run again as 120 |
+| 120 | APR-19, the same scope as 119 | Codex (`gpt-6-astra`, `~/.codex-work2`) | triaged: 4 accepted and fixed, 1 rejected |
 
 <!-- One section per batch:
 
@@ -1230,3 +1232,17 @@ No findings: the reviewer found the 30 minutes after `createdAt`, the check wind
 ## Batch 118: FIX-25, the start log named LinkedIn among the comments read every few minutes
 
 No findings: the reviewer found the three platforms read every few minutes (Instagram only with Facebook), LinkedIn's own line for 0, 1 and 2 reads, no empty list with LinkedIn alone, the `COMMENTS_EVERY_MINUTES` 0 case and the lines after it unchanged, and no engine import outside `src/engine`.
+
+## Batch 119: APR-19, blocked
+
+No review: `~/.codex-work2` had no `config.toml` yet, so its sandbox refused every read (`blocked by policy`) and the report has no findings. The account was given the same settings as the others (the model, the reasoning effort and `[windows] sandbox = "elevated"`) and the same scope was sent again as batch 120.
+
+## Batch 120: APR-19, a post whose approval passed takes a new time, even after its day, or is removed
+
+| Finding | Verdict | Notes |
+|---|---|---|
+| RV120-01 | accepted and fixed | True: the caption was reworded only by its whole count phrase, so an admin who changed "فرصة جديدة" kept "النهارده" on another day. `endMoved` now rewords the count phrase when the text has it, else the day word alone when the text says it exactly once; said twice, the text is left as it is, the image still drawn again. A text that says the new count already is left as it is, so an "النهارده" the admin wrote elsewhere stays when the post moves between two later days. Tests (`RV120-01`, and the text already said by name): the reworded count failed before; the second passed before and fails without the new check. |
+| RV120-02 | rejected | No archive image made before CNT-15 says "النهارده": that template (`templates/archive.html` before CNT-15) showed the date, the count and "كل مناقصات اليوم على موقعنا", so it reads right on any day. The only archive post with nothing out in the live database is post 105, and its image has its design recorded (`post_designs`, design `a`), so it is drawn again. Drawing an image with no design record would also replace the admin's own image (APR-08), which the rule keeps. |
+| RV120-03 | accepted and fixed | True: only a published target was tested. Added (`RV120-03`): Facebook `publishing` or `unknown`, on its feed or on its story, refuses another day for all again and for one platform, nothing changed; and on the board, a platform starting to go out while `endMoved` makes the new wording: the save is refused with the reason, the revision, the end, the captions and the alt text unchanged (the save checks the post again in its transaction). Both passed at once. |
+| RV120-04 | accepted and fixed | True: rewording the alt text could pass `ALT_TEXT_MAX`, as the day by name is longer than "النهارده". The program's own alt text is now built again for the new day by `buildArchiveAltText`, which leaves out its last sectors to fit; an alt text the admin wrote is reworded as the captions are. Test (`RV120-04`, a sector name long enough for 400 characters on its own day): over 400 before, within it now, and the same as before once moved back. |
+| RV120-05 | accepted and fixed | True: `docs/architecture/overview.md` still said the end never moves. The sentence now gives the ADR-099 exception (nothing publishing, published or unknown), the end of the latest waiting or approved day, and the `endMoved` wording in the same save; one with a platform out keeps its day. |
