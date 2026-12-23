@@ -183,6 +183,8 @@ export function createMessages(options: MessagesOptions) {
   for (const [platform, graph] of Object.entries(graphs) as [MessagePlatform, Graph][]) clients[platform] = messageClient(graph, pageId);
   const name = (r: ReplyRow) => PLATFORM_NAMES[r.platform];
   const sender = (r: ReplyRow) => r.author_name ?? 'حد';
+  /** The last moment a reply goes: 10 minutes before 24 hours from the sender's newest message (ADR-081, ENG-08) */
+  const until = (r: ReplyRow): Date | null => (r.last_at === null ? null : new Date(Date.parse(r.last_at) + REPLY_WITHIN_MS - LATE_MARGIN_MS));
 
   const source: ReplySource<MessageRow> = {
     logName: 'Message replies',
@@ -208,10 +210,10 @@ export function createMessages(options: MessagesOptions) {
     },
     describe: (m) => `message ${m.id} (${m.platform})`,
     clients,
+    until,
     late(r) {
-      if (r.last_at === null) return null;
-      const closes = Date.parse(r.last_at) + REPLY_WITHIN_MS;
-      if (now().getTime() < closes - LATE_MARGIN_MS) return null;
+      const end = until(r);
+      if (end === null || now().getTime() < end.getTime()) return null;
       return `${PLATFORM_NAMES[r.platform]} بتسمح بالرد على الرسايل لحد 24 ساعة بس من آخر رسالة من ${sender(r)}`;
     },
     words: {

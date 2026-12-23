@@ -121,6 +121,7 @@
 | 113 | APR-17 one alert per post, not one per platform (PR #109, commit `b12a733`), the diff given in a file | Codex (`gpt-6-astra`, `~/.codex-work`) | triaged: 2 accepted and fixed |
 | 114 | APR-18 a reminder for an archive post still waiting (PR #110, commit `eee933d`), the diff given in a file | Codex (`gpt-6-astra`, `~/.codex-work`) | triaged: no findings |
 | 115 | ENG-07 a tender link of the company's own site is not spam (PR #111, commit `0e2580a`), the diff given in a file | Codex (`gpt-6-astra`, `~/.codex-work`) | triaged: 3 accepted and fixed |
+| 116 | ENG-08 a message reply shows when its window ends, with a reminder before (PR #112, commit `4e47032`), the diff given in a file | Codex (`gpt-6-astra`, `~/.codex-work`) | triaged: 4 accepted and fixed |
 | 117 | FIX-24 the LinkedIn checkpoint test kept from the real site (PR #113, commit `24349ac`), the diff given in a file | Codex (`gpt-6-astra`, `~/.codex-work`) | triaged: 2 accepted and fixed |
 
 <!-- One section per batch:
@@ -1208,6 +1209,15 @@ No findings: the reviewer found the 30 minutes after `createdAt`, the check wind
 | RV115-01 | accepted and fixed | True: the path part `(?:[^\s?#]*\/)?` took any character but a space, so `example.test/s/501،https://other.test/s/9` was one match and the other place's link went with the site's. `TENDER_LINK` now takes the path as whole segments (letters, digits, `%~._-`), so a comma ends the link. Test first (`RV115-01`, an Arabic and a Latin comma): the other link was gone before, kept now. The same pattern finds the tenders of a message (ENG-05); its tests still pass. |
 | RV115-02 | accepted and fixed | True: a match could start inside a longer host (`éexample.test/s/501`) or after a user name or another link's path. A match now starts only where no letter, digit, mark, `_.@:/-` comes before it; a Unicode host is compared after `URL` makes it punycode, which is not the site's. Test first (`RV115-02`: a Unicode and a punycode host, a subdomain of another host, a user name, a link inside another link's path): the first was turned before; all are kept now. |
 | RV115-03 | accepted and fixed | True: no test went through `program.ts`, so dropping the sorter from the comments or the messages would pass. Added (`RV115-03`): the program with the bot, a Telegram group comment and a Messenger message; the sorter's maker is called once with the program's database and sorts both. Taking the sorter from the comments in `program.ts` makes it fail. The original text kept for the replies and the admin is already tested in `test/comments.test.ts` (ENG-07). |
+
+## Batch 116: ENG-08, a message reply shows when its window ends, with a reminder before
+
+| Finding | Verdict | Notes |
+|---|---|---|
+| RV116-01 | accepted and fixed | True: the late replies were marked before the round awaited the sends and Telegram, and `remindAll` had no upper bound, so a window that closed meanwhile got a reminder of a passed time. `remindAll` now asks `lapse` first: a closed window gets the late notice. Test first (`RV116-01`, the clock passing the end while another reply's message goes to Telegram): a reminder before, the late notice now. |
+| RV116-02 | accepted and fixed | True in part: in the program the alert keeps its rows in the same database at once (`bot.alert`, APR-11), but the mark and the alert were two writes. They are now one transaction: an alert that cannot be kept leaves the reply unmarked. Test first (`RV116-02`, the first alert failing): marked and never reminded before; reminded at the next check now. |
+| RV116-03 | accepted and fixed | True: an error of `sync()` that is not Telegram's refusal (no network) left the round before `remindAll`. The reminders now run after `sync()` whatever it ends with (`finally`); the error still ends the round, logged once. Test first (`RV116-03`, Telegram failing as the network for another reply's message): no reminder before, the reminder now. |
+| RV116-04 | accepted and fixed | True: no test rebuilt the component on the same database or moved a window after its reminder. Added (`RV116-04`): reminded, stopped, started again on the same database, then the person writes again and the new reminder moment passes: no second reminder (ADR-097's consequence). It passed at once. |
 
 ## Batch 117: FIX-24, the LinkedIn checkpoint test kept from the real site
 

@@ -157,18 +157,23 @@ Found on 2026-12-17 while recording ENG-05's Meta App Review screencast. The AI 
 - 2026-12-23 [approved] The supervisor approved the merge of PR #111 and the program's restart
 
 ## ENG-08 · A message reply shows when Meta's 24 hours end, with a reminder before
-> status: todo | priority: P2 | layer: core | size: S | phase: 6 | depends: ENG-05
+> status: done | priority: P2 | layer: core | size: S | phase: 6 | depends: ENG-05
 
 Found in the look at the live program on 2026-12-21 (S29). Meta lets the page answer a message only within 24 hours of the person's last message (ENG-05). Replies 3 to 7 (to three people, 2026-12-16 to 2026-12-18) were pressed after that and were not sent ("is late and is not sent"); the admin had no sign of the time left.
 
-- [ ] The bot's message of a reply waiting for the admin says until when it can be sent (Cairo time), from the person's last message
-- [ ] 2 hours before that, a reply still waiting gets one reminder on Telegram to each admin, with the person's name and the platform
-- [ ] None for a reply already decided, and none a second time; a window that closed while the program was off gets none
-- [ ] Tests with `ENG-08` in their names; `node tools/checks/run-checks.mjs` passes
+- [x] The bot's message of a reply waiting for the admin says until when it can be sent (Cairo time), from the person's last message
+- [x] 2 hours before that, a reply still waiting gets one reminder on Telegram to each admin, with the person's name and the platform
+- [x] None for a reply already decided, and none a second time; a window that closed while the program was off gets none
+- [x] Tests with `ENG-08` in their names; `node tools/checks/run-checks.mjs` passes
 - Assumption: 2 hours before; the window closing still tells the admin as now
 
 #### Log
 - 2026-12-21 [created] From the supervisor's request to record the improvements found in the live program's 2026-12-07 to 2026-12-21 run (S29)
+- 2026-12-21 [start] Branch `ENG-08-message-window-shown`, worktree `../TenderShare-ENG-08`
+- 2026-12-21 [decision] ADR-097: the time shown is 10 minutes before 24 hours from the person's newest message (when the reply goes no more); one reminder 2 hours before it, kept in `message_replies.reminded_at` (engine step 13)
+- 2026-12-21 [done] `until` in the reply source, `remindAll` and the line in `messageText` (`src/engine/comments/replies.ts`), `src/engine/comments/messages.ts`, step 13 in `src/engine/db/steps.ts`; docs: ADR-097, `docs/architecture/overview.md`. Test: `npx vitest run test/messages.test.ts test/database.test.ts -t ENG-08`
+- 2026-12-21 [fix] RV116-01 to RV116-03: a window that closed during the round gets the late notice, not a reminder; the reminder's mark and alert are kept in one transaction; a network error in the admin's messages no longer skips the reminders. RV116-04: a test of no second reminder after a restart and a newer message
+- 2026-12-23 [approved] The supervisor approved the merge of PR #112 and the program's restart
 
 ## ENG-09 · LinkedIn's comments read once or twice a day, at random times
 > status: done | priority: P1 | layer: core | size: S | phase: 6 | depends: ENG-04
