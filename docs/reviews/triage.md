@@ -123,6 +123,7 @@
 | 115 | ENG-07 a tender link of the company's own site is not spam (PR #111, commit `0e2580a`), the diff given in a file | Codex (`gpt-6-astra`, `~/.codex-work`) | triaged: 3 accepted and fixed |
 | 116 | ENG-08 a message reply shows when its window ends, with a reminder before (PR #112, commit `4e47032`), the diff given in a file | Codex (`gpt-6-astra`, `~/.codex-work`) | triaged: 4 accepted and fixed |
 | 117 | FIX-24 the LinkedIn checkpoint test kept from the real site (PR #113, commit `24349ac`), the diff given in a file | Codex (`gpt-6-astra`, `~/.codex-work`) | triaged: 2 accepted and fixed |
+| 118 | FIX-25 the start log named LinkedIn among the comments read every few minutes (PR #114, commit `a5f0c9c`), the diff given in a file | Codex (`gpt-6-astra`, `~/.codex-work`) | triaged: no findings |
 
 <!-- One section per batch:
 
@@ -1225,3 +1226,7 @@ No findings: the reviewer found the 30 minutes after `createdAt`, the check wind
 |---|---|---|
 | RV117-01 | accepted and fixed | True: the guard saw a request only when it ended (`response`, `requestfailed`), so one still waiting when the test ended was missed. The guard is now one file for both tests (`test/fixtures/browser-leaks.ts`): a request to another host or after a redirect, which Playwright never routes, is caught when it starts (`request`, `redirectedFrom()`); any other when it ends without the fake. Test first (`test/browser-leaks.test.ts`, `RV117-01`: a redirect to a local server that never answers, and an aborted request): the waiting one was missed before and is caught now; the aborted one is not counted. |
 | RV117-02 | accepted and fixed | True: the fake check page had both the `/checkpoint/` address and the check's heading, so the ENG-04 test passed by either. Its heading is now neutral (`LinkedIn`): with the address check taken out of `linkedInBlock` the test fails; the heading alone stays tested in `test/linkedin.test.ts`. |
+
+## Batch 118: FIX-25, the start log named LinkedIn among the comments read every few minutes
+
+No findings: the reviewer found the three platforms read every few minutes (Instagram only with Facebook), LinkedIn's own line for 0, 1 and 2 reads, no empty list with LinkedIn alone, the `COMMENTS_EVERY_MINUTES` 0 case and the lines after it unchanged, and no engine import outside `src/engine`.
