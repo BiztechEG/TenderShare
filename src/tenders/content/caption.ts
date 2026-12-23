@@ -170,22 +170,32 @@ export function otherSectors(count: number): string | null {
   return count <= 10 ? `و${amount(count)} قطاعات تانية` : `و${amount(count)} قطاع تاني`;
 }
 
-/** The day's count as the archive post says it: "1,237 فرصة جديدة النهارده" (CNT-15) */
-export function archiveCount(archive: Archive): string {
-  return `${amount(archive.tender_count)} ${opportunities(archive.tender_count)} النهارده`;
+/**
+ * When the archive post says its tenders came (CNT-15, APR-19): "النهارده" when it goes out on the archive's own day
+ * (`on`, the day it ends), else "يوم الخميس 26 نوفمبر", that day named, as one posted the next day (ADR-088) or given
+ * another day (ADR-099) says it
+ */
+export function archiveWhen(archive: Pick<Archive, 'date'>, on: string = archive.date): string {
+  return on > archive.date ? `يوم ${dayAndMonth(archive.date)}` : 'النهارده';
+}
+
+/** The day's count as the archive post says it: "1,237 فرصة جديدة النهارده" (CNT-15), or with its day (APR-19) */
+export function archiveCount(archive: Archive, on: string = archive.date): string {
+  return `${amount(archive.tender_count)} ${opportunities(archive.tender_count)} ${archiveWhen(archive, on)}`;
 }
 
 /**
  * The day's archive post caption (CNT-08, ADR-025, CNT-15): the count and the date, the top sectors by name and only a
  * count for the rest, a question, the call and the link; every number and the date from the archive endpoint. The
- * rest's count is of all the day's sectors (`sector_count`, SRC-09). `follow` as buildCaption's.
+ * rest's count is of all the day's sectors (`sector_count`, SRC-09). `follow` as buildCaption's. `on`: the day it goes
+ * out, as archiveWhen takes it.
  */
-export function buildArchiveCaption(archive: Archive, follow: string | null = null): Caption {
+export function buildArchiveCaption(archive: Archive, follow: string | null = null, on: string = archive.date): Caption {
   const sectors = archive.sectors.slice(0, ARCHIVE_SECTORS);
   const more = otherSectors(archive.sector_count - sectors.length);
   return composed(
     [
-      `📋 ${archiveCount(archive)}`,
+      `📋 ${archiveCount(archive, on)}`,
       `📅 ${longDate(archive.date)}`,
       ...(sectors.length > 0 ? ['أكتر القطاعات:', ...sectors.map((s) => `• ${s.name}: ${amount(s.count)}`), ...(more ? [`• ${more}`] : [])] : []),
     ],
@@ -283,15 +293,16 @@ export function buildAltText(tender: Tender, entityNameMode: EntityNameMode): st
  * The archive post's alt text (CNT-14, ADR-053, CNT-15): its day, count and biggest sectors, then a count of the rest
  * (SRC-09), from the archive endpoint. Longer than ALT_TEXT_MAX, its last sectors are left out and counted with the rest,
  * never the day, the count or the site's name (RV59-02); with every name left out, the day's sectors are only counted.
+ * `on` as buildArchiveCaption's.
  */
-export function buildArchiveAltText(archive: Archive): string {
+export function buildArchiveAltText(archive: Archive, on: string = archive.date): string {
   const sectors = archive.sectors.slice(0, ARCHIVE_SECTORS).map((s) => `${s.name} (${amount(s.count)})`);
   const write = (named: string[]) => {
     const more = otherSectors(archive.sector_count - named.length);
     const listed = [...named, ...(more ? [more] : [])].join('، ');
     // With no name left, the day's sectors are still counted (RV69-03).
     const sectorsPart = named.length > 0 ? `أكتر القطاعات: ${listed}` : inSectors(archive.sector_count);
-    return [`قائمة ${longDate(archive.date)}: ${archiveCount(archive)}`, sectorsPart, ALT_TEXT_END]
+    return [`قائمة ${longDate(archive.date)}: ${archiveCount(archive, on)}`, sectorsPart, ALT_TEXT_END]
       .filter((part): part is string => Boolean(part))
       .join('. ');
   };
@@ -325,9 +336,14 @@ function shorten(value: string, over: number, least = 12): string | null {
 
 /** YYYY-MM-DD as "الخميس 10 ديسمبر 2026", Western digits. */
 export function longDate(date: string): string {
+  return `${dayAndMonth(date)} ${date.slice(0, 4)}`;
+}
+
+/** YYYY-MM-DD as "الخميس 10 ديسمبر", Western digits, no year (APR-19) */
+export function dayAndMonth(date: string): string {
   const [year, month, day] = date.split('-').map(Number) as [number, number, number];
   const weekday = new Date(Date.UTC(year, month - 1, day)).getUTCDay();
-  return `${WEEKDAYS[weekday]} ${day} ${MONTHS[month - 1]} ${year}`;
+  return `${WEEKDAYS[weekday]} ${day} ${MONTHS[month - 1]}`;
 }
 
 /** Trimmed, spaces collapsed; empty or "غير محدد" is no value. */

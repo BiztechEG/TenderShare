@@ -9,7 +9,7 @@ import type { Logger } from '../logger.ts';
 import { type Format, FORMATS, PLATFORM_NAMES, PLATFORMS, type Platform, targetName, targetNames } from '../platforms.ts';
 import { adminActions, type IdeaActions } from '../posts/actions.ts';
 import { BROWSER_WINDOW_MS, type Browser } from '../publish/browser.ts';
-import { type Post, PostRefused, type Posts } from '../posts/posts.ts';
+import { type Post, PostRefused, type Posts, type Reworded, type TimeSave } from '../posts/posts.ts';
 import type { Db } from '../db/database.ts';
 import { BROWSER_TITLE, browserBody, browserPage, type BrowserView } from './browser-page.ts';
 import { commentsBody, commentsPage, commentsView } from './comments.ts';
@@ -136,7 +136,7 @@ export function buildBoardServer(options: BoardOptions): FastifyInstance {
     platformSwitches: posts.platformSwitches,
     setUp,
     closesAt: posts.approvalClosesAt,
-    firstTime: posts.firstTime,
+    timeRange: posts.timeRange,
     status: actions.status?.bind(actions),
     publishedToday: posts.publishedToday,
     now: posts.now,
@@ -234,23 +234,40 @@ export function buildBoardServer(options: BoardOptions): FastifyInstance {
     posts.setCaption(id, revision, p, form.get('caption') ?? '', 'board');
     return `البوست ${id}: كابشن ${PLATFORM_NAMES[p]} اتحفظ`;
   });
-  act('time', (id, revision, form) => {
+  /**
+   * The idea's new wording for a post a time on `at` gives another end (ADR-099), saved with the time; none when the
+   * end stays, the post changed since the page was opened, or the idea keeps its wording
+   */
+  const reworded = async (id: number, revision: number, save: TimeSave, at: string): Promise<Reworded | undefined> => {
+    const post = posts.get(id);
+    if (!post || post.revision !== revision || !actions.endMoved) return undefined;
+    const end = posts.endAfter(post, save, at);
+    return end === null ? undefined : ((await actions.endMoved(post, end)) ?? undefined);
+  };
+  const saidDay = (content: Reworded | undefined) => (!content ? '' : content.image ? '، والكابشن والصورة بقوا يقولوا يومه بالاسم' : '، والكابشن بقى يقول يومه بالاسم');
+  act('time', async (id, revision, form) => {
     const target = { platform: platform(form), format: format(form) };
-    posts.setTime(id, revision, target.platform, timeOf(form), 'board', target.format);
-    return `البوست ${id}: ميعاد ${targetName(target)} اتحفظ`;
+    const at = timeOf(form);
+    const content = await reworded(id, revision, { save: 'time', ...target }, at);
+    posts.setTime(id, revision, target.platform, at, 'board', target.format, content);
+    return `البوست ${id}: ميعاد ${targetName(target)} اتحفظ${saidDay(content)}`;
   });
   // One time for all the post's platforms still waiting or approved (APR-05)
-  act('times', (id, revision, form) => {
-    posts.setTimes(id, revision, timeOf(form), 'board');
-    return `البوست ${id}: الميعاد اتحفظ لكل المنصات`;
+  act('times', async (id, revision, form) => {
+    const at = timeOf(form);
+    const content = await reworded(id, revision, { save: 'times' }, at);
+    posts.setTimes(id, revision, at, 'board', content);
+    return `البوست ${id}: الميعاد اتحفظ لكل المنصات${saidDay(content)}`;
   });
   // One new time for all the post's platforms whose time passed, each waiting for approval again (APR-10); the answer
   // names what moved, what was left as it is, and what waits for approval again without moving.
-  act('times-again', (id, revision, form) => {
-    const done = posts.setTimesAgain(id, revision, timeOf(form), 'board');
+  act('times-again', async (id, revision, form) => {
+    const at = timeOf(form);
+    const content = await reworded(id, revision, { save: 'again' }, at);
+    const done = posts.setTimesAgain(id, revision, at, 'board', content);
     const left = done.unknown.length > 0 ? `. ${targetNames(done.unknown)} ماتغيّرش: ممكن يكون اتنشر، اديله ميعاده لوحده` : '';
     const again = done.reapproved.length > 0 ? `. ${targetNames(done.reapproved)} رجع يستنى موافقتك هو كمان عشان البوست اتغيّر` : '';
-    return `البوست ${id}: ميعاد ${targetNames(done.lines)} اتغيّر ومستني موافقتك تاني${left}${again}`;
+    return `البوست ${id}: ميعاد ${targetNames(done.lines)} اتغيّر ومستني موافقتك تاني${saidDay(content)}${left}${again}`;
   });
   // An unknown target the admin found on its platform (PUB-06, ADR-016)
   act('published', (id, revision, form) => {

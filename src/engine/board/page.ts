@@ -1,7 +1,6 @@
 import { type Format, FORMATS, PLATFORM_NAMES, PLATFORMS, type Platform, targetName, targetNames } from '../platforms.ts';
 import type { Headline, StatusNote } from '../posts/actions.ts';
 import {
-  waitsForNewTime,
   type KillSwitch,
   localTime,
   MISSED_AFTER_MINUTES,
@@ -13,6 +12,7 @@ import {
   type Target,
   timesAgainOf,
   type TargetState,
+  type TimeRange,
   type TimeSave,
   UNSETTLED,
 } from '../posts/posts.ts';
@@ -54,8 +54,11 @@ export interface PageOptions {
   setUp?: readonly Platform[] | undefined;
   /** When approval of a post closes, local time (APR-03); without it the board does not say */
   closesAt?: ((post: Post) => string | null) | undefined;
-  /** The first time a post can be given, local (APR-13); without it the times offered are the quarter hours only */
-  firstTime?: ((post: Post, save?: TimeSave) => string | null) | undefined;
+  /**
+   * The times a save can be given (APR-13, APR-19): its first time, local, and its last day; null when none. Without
+   * it the times offered are the quarter hours to the post's end.
+   */
+  timeRange?: ((post: Post, save?: TimeSave) => TimeRange | null) | undefined;
   /** What the idea shows in the status bar, such as its last fetch (APR-05) */
   status?: (() => StatusNote[]) | undefined;
   /** The targets that went out today (RV44-02); without it, those whose time is today */
@@ -340,15 +343,17 @@ const DAYS_AHEAD = 14;
 
 /**
  * A time picked in Arabic (FIX-07), in place of the browser's own field, which shows its own language: the day from
- * today to the post's last day, and the time every 15 minutes, the current one kept if it is between. The first time
- * the post can be given is offered too, and picked when the current one is before it (APR-13). The board puts the two
- * together (`day`, `time`, server.ts).
+ * today to the last day the save can take, and the time every 15 minutes, the current one kept if it is between. The
+ * first time the post can be given is offered too, and picked when the current one is before it (APR-13). The board
+ * puts the two together (`day`, `time`, server.ts). Null when the save can take no time (APR-19): no picker is shown.
  */
-function timeInput(post: Post, current: string, view: View, save: TimeSave): string {
+function timeInput(post: Post, current: string, view: View, save: TimeSave): string | null {
   const today = view.today;
-  const first = view.options.firstTime?.(post, save) ?? null;
+  const range = view.options.timeRange ? view.options.timeRange(post, save) : { first: null, lastDay: post.endsAt?.slice(0, 10) ?? null };
+  if (range === null) return null;
+  const first = range.first;
   const at = first !== null && current < first ? first : current;
-  const lastDay = post.endsAt && post.endsAt.slice(0, 10) < nextDay(today, DAYS_AHEAD) ? post.endsAt.slice(0, 10) : nextDay(today, DAYS_AHEAD);
+  const lastDay = range.lastDay !== null && range.lastDay < nextDay(today, DAYS_AHEAD) ? range.lastDay : nextDay(today, DAYS_AHEAD);
   const day = at.slice(0, 10) >= today ? at.slice(0, 10) : today;
   const days: string[] = [];
   for (let d = today; d <= lastDay || days.length === 0; d = nextDay(d, 1)) days.push(d);
@@ -381,11 +386,12 @@ export const image = (post: Post, cls: string, allCaptions = false) => {
 };
 const meta = (post: Post) => `<p class="meta">بوست ${post.id} · نسخة ${post.revision}${post.endsAt ? ` · آخره ${esc(post.endsAt.replace('T', ' '))}` : ''}</p>`;
 
-/** One target's own time; the button says what it does for a target that failed or expired */
+/** One target's own time; the button says what it does for a target that failed or expired. Empty when it can take none. */
 function timeForm(post: Post, t: Target, view: View, label = 'غيّر الميعاد'): string {
   // An unknown target may be out already: the admin is asked first (PUB-06, ADR-016).
   const confirm = t.state === 'unknown' ? ` hx-confirm="اتأكدت إنه مش على ${esc(targetName(t))}؟ لو كان اتنشر هيتنشر مرتين."` : '';
-  return `<form hx-post="/posts/${post.id}/time" class="inline"${confirm}>${hidden(post, t)}${timeInput(post, t.at, view, { save: 'time', platform: t.platform, format: t.format })}<button>${esc(label)}</button></form>`;
+  const input = timeInput(post, t.at, view, { save: 'time', platform: t.platform, format: t.format });
+  return input === null ? '' : `<form hx-post="/posts/${post.id}/time" class="inline"${confirm}>${hidden(post, t)}${input}<button>${esc(label)}</button></form>`;
 }
 
 /**
@@ -397,7 +403,8 @@ function editForms(post: Post, view: View): { times: string; captions: string } 
   const open = post.targets.filter((t) => t.state === 'prepared' || t.state === 'approved');
   const feeds = open.filter((t) => t.format === 'feed');
   const first = feeds.map((t) => t.at).sort()[0] ?? post.targets[0]?.at ?? '';
-  const own = (feeds.length > 0 ? feeds : open).map((t) => `<li>${targetLabel(t)}${timeForm(post, t, view)}</li>`).join('');
+  const own = (feeds.length > 0 ? feeds : open).map((t) => `<li>${targetLabel(t)}${timeForm(post, t, view) || NO_TIME}</li>`).join('');
+  const allInput = feeds.length > 0 ? timeInput(post, first, view, { save: 'times' }) : null;
   // The platforms as toggles in their colours (FIX-07); one the post has no caption for cannot be added here.
   const platforms = `<form hx-post="/posts/${post.id}/platforms" class="toggles">${hidden(post)}${PLATFORMS.map((p) => {
     const on = post.targets.some((t) => t.platform === p && live(t));
@@ -407,7 +414,11 @@ function editForms(post: Post, view: View): { times: string; captions: string } 
   const times = `<details class="change"><summary>✎ غيّر الميعاد أو المنصات</summary><div class="panel">
 ${
     feeds.length > 0
-      ? `<div class="row"><span class="rl">الميعاد</span><form hx-post="/posts/${post.id}/times" class="inline">${hidden(post)}${timeInput(post, first, view, { save: 'times' })}<button>${feeds.length > 1 ? 'غيّر لكل المنصات' : 'غيّر الميعاد'}</button></form></div>`
+      ? `<div class="row"><span class="rl">الميعاد</span>${
+          allInput === null
+            ? NO_TIME
+            : `<form hx-post="/posts/${post.id}/times" class="inline">${hidden(post)}${allInput}<button>${feeds.length > 1 ? 'غيّر لكل المنصات' : 'غيّر الميعاد'}</button></form>`
+        }</div>`
       : `<div class="row"><span class="rl">الميعاد</span><ul class="own">${own}</ul></div>`
   }
 <div class="row"><span class="rl">المنصات</span>${platforms}</div>
@@ -423,6 +434,9 @@ ${feeds.length > 1 ? `<details class="own-times"><summary>ميعاد مختلف 
     .join('')}${altLine(post)}</details>`;
   return { times, captions };
 }
+
+/** In place of a time picker when the save can take no time (APR-19) */
+const NO_TIME = `<span class="hint">${esc('مفيش ميعاد لسه ينفع يتحفظ')}</span>`;
 
 /** The image's alt text (CNT-14, ADR-053), read only: the idea writes it from the post's item; empty when it has none */
 const altLine = (post: Post) =>
@@ -575,7 +589,8 @@ function publishedItem(post: Post, targets: Target[], view: View): string {
  * Failed, unknown, expired or missed: why, and what the admin can do. An expired target can be given a new time whose
  * approval is still open (APR-03); a failed or unknown one is sent again that way (PUB-06, ADR-016), and an unknown
  * one may be out already: the admin is asked, and can record its link. A missed, failed or unknown target stays until
- * given a new time or taken off (ADR-031, PUB-06).
+ * given a new time or taken off (ADR-031, PUB-06), as an archive post not approved in time does (ADR-099). Any of them
+ * can be taken off; one that can take no time shows no picker (APR-19).
  */
 function attentionItem(post: Post, targets: Target[], view: View): string {
   const lines = targets.map((t) => {
@@ -589,9 +604,8 @@ function attentionItem(post: Post, targets: Target[], view: View): string {
     // A story whose post there expired or failed too goes again with that post's new time, never alone (RV58-01).
     const withPost =
       t.format === 'story' && t.state !== 'unknown' && post.targets.some((f) => f.platform === t.platform && f.format === 'feed' && (f.state === 'expired' || f.state === 'failed'));
-    const next = withPost
-      ? '<span class="hint">بتتبعت مع البوست لما تديله ميعاد</span>'
-      : `<details class="again"><summary>${label}</summary>${timeForm(post, t, view, again ? 'ابعته تاني في الميعاد ده' : 'غيّر الميعاد')}</details>`;
+    const form = withPost ? '' : timeForm(post, t, view, again ? 'ابعته تاني في الميعاد ده' : 'غيّر الميعاد');
+    const next = withPost ? '<span class="hint">بتتبعت مع البوست لما تديله ميعاد</span>' : form ? `<details class="again"><summary>${label}</summary>${form}</details>` : '';
     return `<li><b>${targetLabel(t)}</b> · ${esc(when(t.at, view.today))}<span class="state">${stateMark(t.state)} ${esc(STATE_NAMES[t.state])}${why}</span>${found}${next}</li>`;
   });
   // One new time for every platform whose time passed (APR-10), as the posts move them: a story going with its post
@@ -599,13 +613,14 @@ function attentionItem(post: Post, targets: Target[], view: View): string {
   // approval again too: the admin is told before.
   const plan = timesAgainOf(post);
   const reapproved = plan.reapproved.length > 0 ? `، و${esc(targetNames(plan.reapproved))} هيرجع يستنى موافقتك هو كمان عشان البوست هيتغيّر` : '';
+  const allInput = plan.lines.length > 1 ? timeInput(post, plan.lines.map((t) => t.at).sort()[0]!, view, { save: 'again' }) : null;
   const all =
-    plan.lines.length > 1
-      ? `<div class="all-again"><form hx-post="/posts/${post.id}/times-again" class="inline">${hidden(post)}${timeInput(post, plan.lines.map((t) => t.at).sort()[0]!, view, { save: 'again' })}<button>غيّر الميعاد لكل المنصات</button></form><span class="hint">${esc(
+    allInput !== null
+      ? `<div class="all-again"><form hx-post="/posts/${post.id}/times-again" class="inline">${hidden(post)}${allInput}<button>غيّر الميعاد لكل المنصات</button></form><span class="hint">${esc(
           targetNames(plan.lines),
         )}: كلهم يستنوا موافقتك تاني${reapproved}</span></div>`
       : '';
-  const stuck = (t: Target) => waitsForNewTime(t) || t.state === 'failed' || t.state === 'unknown';
+  const stuck = (t: Target) => t.state === 'expired' || t.state === 'failed' || t.state === 'unknown';
   const remove = targets.some(stuck)
     ? action(post, 'reject', 'شيله', ' class="reject small" hx-confirm="تشيل البوست ده من البورد؟ مش هيتنشر على أي منصة لسه مانشرتش."')
     : '';

@@ -346,9 +346,11 @@ function describeEvent(e: PostEvent, targets: Named[], view: HistoryView): { htm
       const stories = list(d.stories).map(story);
       const old = Array.isArray(d.from) ? [...new Set(d.from)].map(time).join('، ') : time(d.from);
       const withStory = d.story || (which.length > 0 && stories.length > 0) ? '، والستوري بعده بدقيقة' : '';
+      // An archive post given another day ends with it, and says its day by name (ADR-099, APR-19).
+      const ends = d.ends && typeof d.ends === 'object' ? `، وآخره بقى ${time((d.ends as { to?: unknown }).to)}` : '';
       html = `ميعاد ${esc(names(which.length > 0 ? which : stories))} اتغيّر${old ? ` من ${old}` : ''} لـ ${time(d.to)}${from}${d.was ? ' واتبعت تاني للموافقة' : ''}${withStory}${
         d.storyWas ? '، والستوري اتبعت تاني للموافقة' : ''
-      }`;
+      }${ends}${d.reworded ? '، وكلامه اتكتب تاني بيومه' : ''}`;
       break;
     }
     case 'platforms changed': {

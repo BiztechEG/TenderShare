@@ -105,7 +105,7 @@ Every requirement of TenderShare with a stable ID. Format: [conventions.md](conv
 | APR-16 | The history page links the screenshot of a failed or unknown target, and the board shows it, from the program's screenshots folder only | feature | S27 | agreed |
 | APR-17 | The alerts the program sends at the same moment about the same post for the same reason (approval closed, missed, the day's limit) are one message per admin naming all its platforms, not one per platform | change | S29 | agreed |
 | APR-18 | An archive post still waiting for approval 30 minutes after it was made gets one reminder on Telegram; it is still published as soon as it is approved (ADR-008) | feature | S29 | agreed |
-| APR-19 | A post whose approval passed can be given a new time on the board or removed from it; an archive post can be given a time after its own day, and one going out after its day says the day's date instead of "النهارده" in its caption and image; ADR-098 | change | S31 | agreed |
+| APR-19 | A post whose approval passed can be given a new time on the board or removed from it; an archive post with nothing out yet can be given a time after its own day, approval passed or not, and still goes out once approved; one going out after its day says the day's date instead of "النهارده" in its caption and image; ADR-098, ADR-099 | change | S31 | agreed |
 
 ## PUB · Publishing
 

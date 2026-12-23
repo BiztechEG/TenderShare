@@ -8,14 +8,15 @@ import { type Db, openDatabase, runSchemaSteps } from '../src/engine/db/database
 import { ENGINE_SCHEMA } from '../src/engine/db/steps.ts';
 import type { Logger } from '../src/engine/logger.ts';
 import type { Platform } from '../src/engine/platforms.ts';
+import { buildBoardServer } from '../src/engine/board/server.ts';
 import { adminActions } from '../src/engine/posts/actions.ts';
 import { createPosts, type Post, PostRefused, type Posts, type ReadyPost } from '../src/engine/posts/posts.ts';
 import { actionsByKind, ARCHIVE_PATTERN, createArchivePost } from '../src/tenders/archive-post.ts';
-import { ARCHIVE_CTA, ARCHIVE_QUESTION, buildArchiveAltText, buildArchiveCaption, captionFor, followLine, opportunities, otherSectors, trackedUrl, WHATSAPP_LINE } from '../src/tenders/content/caption.ts';
+import { ARCHIVE_CTA, ARCHIVE_QUESTION, archiveWhen, buildArchiveAltText, buildArchiveCaption, captionFor, dayAndMonth, followLine, opportunities, otherSectors, trackedUrl, WHATSAPP_LINE } from '../src/tenders/content/caption.ts';
 import { TENDERS_SCHEMA } from '../src/tenders/db/steps.ts';
 import { TENDER_KINDS } from '../src/tenders/kinds.ts';
 import { archiveHtml, archiveStoryHtml, archiveText } from '../src/tenders/render/archive.ts';
-import { DESIGNS } from '../src/tenders/render/designs.ts';
+import { createDesigns, DESIGNS } from '../src/tenders/render/designs.ts';
 import { createRenderer, type Renderer, STORY_SIZE, WHATSAPP_NUMBER } from '../src/tenders/render/feed.ts';
 import type { Archive } from '../src/tenders/site/contract.ts';
 
@@ -42,8 +43,12 @@ const ARCHIVE: Archive = {
   sector_count: 21,
   public_url: `https://www.tenderegypt.test/s/a/${DAY}`,
 };
-/** The archive caption a platform's post carries: the short link with its platform (EXT-05, ADR-065) */
-const on = (platform: Platform, follow: string | null = null) => buildArchiveCaption({ ...ARCHIVE, public_url: trackedUrl(ARCHIVE.public_url, platform) }, follow);
+/** The archive caption a platform's post carries: the short link with its platform (EXT-05, ADR-065); out on `day` */
+const on = (platform: Platform, follow: string | null = null, day = DAY) => buildArchiveCaption({ ...ARCHIVE, public_url: trackedUrl(ARCHIVE.public_url, platform) }, follow, day);
+/** What the archive post says of its day when it goes out after it (APR-19) */
+const LATE = 'يوم الخميس 26 نوفمبر';
+/** The same on the image: one piece, so a line breaks before it, never inside it */
+const LATE_IMAGE = LATE.replaceAll(' ', '\u00A0');
 /** Another day's archive: the site answers only with the day asked */
 const archiveOf = (day: string): Archive => ({ ...ARCHIVE, date: day, public_url: `https://www.tenderegypt.test/s/a/${day}` });
 
@@ -178,6 +183,17 @@ describe('CNT-08 CNT-15 the archive caption (ADR-025, ADR-058)', () => {
     expect(ARCHIVE_CTA).toBe('القائمة كاملة متاحة دلوقتي على موقعنا 👇');
   });
 
+  it('APR-19 says its day by name when it goes out after it, in the caption and the alt text', () => {
+    expect(dayAndMonth(DAY)).toBe('الخميس 26 نوفمبر');
+    expect([archiveWhen(ARCHIVE), archiveWhen(ARCHIVE, DAY), archiveWhen(ARCHIVE, NEXT), archiveWhen(ARCHIVE, '2026-12-03')]).toEqual(['النهارده', 'النهارده', LATE, LATE]);
+    const late = buildArchiveCaption(ARCHIVE, null, SAT);
+    expect(late.telegram.split('\n').slice(0, 2)).toEqual([`📋 1,237 فرصة جديدة ${LATE}`, '📅 الخميس 26 نوفمبر 2026']);
+    expect(late.feed).toBe(buildArchiveCaption(ARCHIVE).feed.replace('النهارده', LATE));
+    expect(buildArchiveCaption(ARCHIVE, null, DAY)).toEqual(buildArchiveCaption(ARCHIVE));
+    expect(buildArchiveAltText(ARCHIVE, NEXT)).toBe(buildArchiveAltText(ARCHIVE).replace('النهارده', LATE));
+    expect(buildArchiveAltText(ARCHIVE)).toContain('1,237 فرصة جديدة النهارده');
+  });
+
   it('leaves the sectors out, with their heading, when the answer has none', () => {
     const caption = buildArchiveCaption({ ...ARCHIVE, sectors: [], sector_count: 0 });
     expect(caption.telegram.split('\n')).toEqual(['📋 1,237 فرصة جديدة النهارده', '📅 الخميس 26 نوفمبر 2026', ARCHIVE_CTA, ARCHIVE.public_url, WHATSAPP_LINE]);
@@ -248,6 +264,19 @@ describe('CNT-08 CNT-15 the archive design', () => {
     }
   });
 
+  it.each(DESIGNS)('APR-19 design %s, post and story: out after its day, it says the day by name, every number still the endpoint\'s', (design) => {
+    expect(archiveText(ARCHIVE, NEXT).label).toBe(`فرصة جديدة ${LATE}`);
+    for (const html of [archiveHtml(ARCHIVE, design, NEXT), archiveStoryHtml(ARCHIVE, design, NEXT)]) {
+      expect(html).toContain(`فرصة جديدة ${LATE_IMAGE}`);
+      expect(html).not.toContain('النهارده');
+      const shown = html
+        .replace(/<style>[\s\S]*?<\/style>|<script>[\s\S]*?<\/script>|<[^>]+>/g, ' ')
+        .match(/[\d,]+/g)!
+        .filter((n) => /\d/.test(n));
+      expect(new Set(shown)).toEqual(new Set(['26', '2026', '1,237', '18']));
+    }
+  });
+
   it('SRC-09 counts the rest from the day\'s sectors, and shows none at 3 or fewer', () => {
     expect(archiveText({ ...ARCHIVE, sector_count: 4 }).more).toBe('وقطاع تاني');
     expect(archiveText({ ...ARCHIVE, sectors: ARCHIVE.sectors.slice(0, 3), sector_count: 3 }).more).toBeNull();
@@ -278,6 +307,15 @@ describe('CNT-08 CNT-15 the archive design', () => {
       for (const archive of [ARCHIVE, long, word, { ...ARCHIVE, sectors: [], sector_count: 0 }]) {
         expect(size((await renderer.render(archiveHtml(archive, design))).png)).toEqual({ width: 1080, height: 1350 });
         expect(size((await renderer.render(archiveStoryHtml(archive, design), STORY_SIZE)).png)).toEqual(STORY_SIZE);
+      }
+    }, 60_000);
+
+    // The longest day name: a Wednesday in September (APR-19).
+    it.each(DESIGNS)('APR-19 design %s: out after its day, the day by name fits the post and the story', async (design) => {
+      const wide = { ...long, date: '2026-09-30', tender_count: 2 };
+      for (const archive of [{ ...ARCHIVE, tender_count: 2 }, wide]) {
+        expect(size((await renderer.render(archiveHtml(archive, design, '2026-12-31'))).png)).toEqual({ width: 1080, height: 1350 });
+        expect(size((await renderer.render(archiveStoryHtml(archive, design, '2026-12-31'), STORY_SIZE)).png)).toEqual(STORY_SIZE);
       }
     }, 60_000);
   });
@@ -419,14 +457,18 @@ describe('CNT-08 asking for the archive', () => {
 });
 
 describe("CNT-21 a day's archive that comes the next day (ADR-088)", () => {
-  it("makes yesterday's post first, with its own date, due at once and ending with today", async () => {
-    const { archive, posts, at, requests, dataDir, logged, offered } = setup({ answers: [404, ARCHIVE, 404] });
+  it("makes yesterday's post first, with its own date, due at once and ending with today, saying its day by name (APR-19)", async () => {
+    const { archive, posts, at, requests, dataDir, logged, offered, pages } = setup({ answers: [404, ARCHIVE, 404] });
     expect(await archive.check()).toEqual({ outcome: 'waiting' });
     at('09:00', NEXT);
     expect(await archive.check()).toEqual({ outcome: 'waiting' });
     expect(requests.map((r) => r.url.split('date=')[1])).toEqual([DAY, DAY, NEXT]);
     const [post] = posts.list();
-    expect(post).toMatchObject({ kind: 'archive', endsAt: `${NEXT}T23:59`, items: [{ kind: 'archive_day', id: DAY }], captions: { telegram: on('telegram').telegram } });
+    expect(post).toMatchObject({ kind: 'archive', endsAt: `${NEXT}T23:59`, items: [{ kind: 'archive_day', id: DAY }], captions: { telegram: on('telegram', null, NEXT).telegram } });
+    expect(post!.captions.telegram).toContain(`📋 1,237 فرصة جديدة ${LATE}\n`);
+    expect(post!.altText).toContain(`1,237 فرصة جديدة ${LATE}`);
+    expect(pages).toHaveLength(2);
+    for (const html of pages) expect(html).toContain(`فرصة جديدة ${LATE_IMAGE}`);
     expect(new Set(post!.targets.map((t) => t.at))).toEqual(new Set([`${NEXT}T09:00`, `${NEXT}T09:01`]));
     expect(post!.image).toBe(path.join(dataDir, 'images', DAY, 'archive.png'));
     expect(logged).toContain(`The archive post of ${DAY} made: post 1, 1237 tenders (its archive came the next day)`);
@@ -654,6 +696,93 @@ describe('CNT-08 the admin actions on the archive post', () => {
     await expect(actions.swap!(post('archive'))).rejects.toThrow('البوست ده مينفعش يتبدّل');
     await expect(actions.regenerate!(post('free'))).rejects.toThrow('مينفعش تتعمل صورة جديدة للبوست ده');
     expect(calls).toEqual(['swap paid']);
+  });
+});
+
+describe('APR-19 the archive post given another day says its day by name (ADR-099)', () => {
+  /** Each caption with its count said on `on`, the rest as it is */
+  const said = (captions: Post['captions'], on: string) => Object.fromEntries(Object.entries(captions).map(([p, text]) => [p, text!.replace('فرصة جديدة النهارده', `فرصة جديدة ${on}`)]));
+  /** The board on the archive post's own actions */
+  function board(s: ReturnType<typeof setup>) {
+    const app = buildBoardServer({ version: 't', posts: s.posts, actions: s.archive.actions });
+    cleanup.push(() => app.close());
+    return async (url: string, form: Record<string, string>) =>
+      (
+        await app.inject({
+          method: 'POST',
+          url,
+          headers: { 'content-type': 'application/x-www-form-urlencoded', 'hx-request': 'true', origin: 'http://127.0.0.1:4300' },
+          payload: new URLSearchParams(form).toString(),
+        })
+      ).body;
+  }
+
+  it("APR-19 rewords its captions and alt text, the admin's edits kept, and draws its image and story again in its design", async () => {
+    const { archive, posts, pages, dataDir, db } = setup();
+    await archive.check();
+    const post = posts.list()[0]!;
+    const edited = { ...post, captions: { ...post.captions, telegram: `${post.captions.telegram}\nسطر كتبه الأدمن` } };
+    const drawn = pages.length;
+    const moved = await archive.actions.endMoved!(edited, `${NEXT}T23:59`);
+    expect(moved).toEqual({
+      captions: said(edited.captions, LATE),
+      altText: post.altText!.replace('النهارده', LATE),
+      image: path.join(dataDir, 'images', DAY, 'archive-2.png'),
+      storyImage: path.join(dataDir, 'images', DAY, 'archive-2-story.png'),
+    });
+    expect(moved?.captions?.telegram).toContain('سطر كتبه الأدمن');
+    expect(moved?.captions?.telegram).toContain(`📋 1,237 فرصة جديدة ${LATE}\n`);
+    expect(pages.slice(drawn)).toHaveLength(2);
+    for (const html of pages.slice(drawn)) expect(html).toContain(`فرصة جديدة ${LATE_IMAGE}`);
+    const designs = createDesigns(db, 'rotate');
+    expect(designs.of(moved!.image!)).toBe(designs.of(post.image));
+    // The first images stay: the revision before shows them.
+    expect([existsSync(post.image), existsSync(post.storyImage!), existsSync(moved!.storyImage!)]).toEqual([true, true, true]);
+  });
+
+  it("APR-19 on its own day it changes nothing; with the admin's own image, only its words change", async () => {
+    const { archive, posts, pages } = setup();
+    await archive.check();
+    const post = posts.list()[0]!;
+    const drawn = pages.length;
+    expect(await archive.actions.endMoved!(post, `${DAY}T23:59`)).toBeNull();
+    const own = { ...post, image: 'C:/admin/own.png', storyImage: 'C:/admin/own.png' };
+    expect(await archive.actions.endMoved!(own, `${SAT}T23:59`)).toEqual({ captions: said(post.captions, LATE), altText: post.altText!.replace('النهارده', LATE) });
+    expect(pages).toHaveLength(drawn);
+  });
+
+  it('APR-19 on the board: moved to the next day it says its day by name, moved back it says النهارده again', async () => {
+    const s = setup({ at: '10:00' });
+    await s.archive.check();
+    const id = s.posts.list()[0]!.id;
+    const first = s.posts.get(id)!;
+    const send = board(s);
+    expect(await send(`/posts/${id}/times`, { revision: '1', day: NEXT, time: '10:00' })).toContain('والكابشن والصورة بقوا يقولوا يومه بالاسم');
+    const moved = s.posts.get(id)!;
+    expect(moved).toMatchObject({ revision: 2, endsAt: `${NEXT}T23:59`, captions: said(first.captions, LATE), image: path.join(s.dataDir, 'images', DAY, 'archive-2.png') });
+    expect(await send(`/posts/${id}/times`, { revision: '2', day: DAY, time: '12:00' })).toContain('والكابشن والصورة بقوا يقولوا يومه بالاسم');
+    const back = s.posts.get(id)!;
+    expect(back).toMatchObject({ revision: 3, endsAt: `${DAY}T23:59`, captions: first.captions, altText: first.altText, image: path.join(s.dataDir, 'images', DAY, 'archive-3.png') });
+    expect(s.pages.at(-2)).toContain('فرصة جديدة النهارده');
+  });
+
+  it('APR-19 on the board: not approved on its day, given a time two days after, it says its day by name and goes out once approved', async () => {
+    const s = setup({ at: '10:00' });
+    await s.archive.check();
+    const id = s.posts.list()[0]!.id;
+    s.at('23:59');
+    expect(s.posts.expire().length).toBeGreaterThan(0);
+    s.at('09:00', SAT);
+    expect(s.posts.list().map((p) => p.id)).toEqual([id]);
+    const send = board(s);
+    expect(await send(`/posts/${id}/times-again`, { revision: '1', day: SAT, time: '18:00' })).toContain('اتغيّر ومستني موافقتك تاني، والكابشن والصورة بقوا يقولوا يومه بالاسم');
+    const post = s.posts.get(id)!;
+    expect(post).toMatchObject({ revision: 2, endsAt: `${SAT}T23:59` });
+    expect(post.captions.telegram).toContain(`📋 1,237 فرصة جديدة ${LATE}\n`);
+    expect(post.altText).toContain(LATE);
+    expect(s.posts.due()).toEqual([]);
+    s.posts.approve(id, 2, 'board', 'admin');
+    expect(s.posts.due().map((d) => d.platform)).toContain('telegram');
   });
 });
 
