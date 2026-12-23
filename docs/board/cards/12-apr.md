@@ -395,15 +395,18 @@ Found in the look at the live program on 2026-12-21 (S29). An alert is made per 
 - 2026-12-23 [approved] The supervisor approved the merge of PR #109 and the program's restart
 
 ## APR-18 · A reminder for an archive post still waiting
-> status: todo | priority: P2 | layer: core | size: S | phase: 6 | depends: APR-12
+> status: done | priority: P2 | layer: core | size: S | phase: 6 | depends: APR-12
 
 Found in the look at the live program on 2026-12-21 (S29). The archive post is made when the day's archive comes on the site and goes out as soon as it is approved (ADR-008), so APR-12's reminder, made for posts that wait for a time, never covers it: post 99 went out 40 minutes after it was made, post 67 108 minutes and post 94 5.5 hours, all waiting for a press.
 
-- [ ] An archive post still waiting for approval 30 minutes after it was made gets one reminder on Telegram, in APR-12's words and form, to each admin
-- [ ] None when it was approved, rejected or swapped before then, and none a second time
-- [ ] It is still published as soon as it is approved; nothing else of ADR-008 changes
-- [ ] Tests with `APR-18` in their names; `node tools/checks/run-checks.mjs` passes
+- [x] An archive post still waiting for approval 30 minutes after it was made gets one reminder on Telegram, in APR-12's words and form, to each admin
+- [x] None when it was approved, rejected or swapped before then, and none a second time (an archive post cannot be swapped, ADR-008)
+- [x] It is still published as soon as it is approved; nothing else of ADR-008 changes
+- [x] Tests with `APR-18` in their names; `node tools/checks/run-checks.mjs` passes
 - Assumption: one reminder, 30 minutes after it was made (APR-12's `REMINDER_BEFORE_MINUTES`); a moment that passed while the program was off is not sent, as APR-12
 
 #### Log
 - 2026-12-21 [created] From the supervisor's request to record the improvements found in the live program's 2026-12-07 to 2026-12-21 run (S29)
+- 2026-12-21 [start] A reminder 30 minutes after an archive post is made, in the reminders' job
+- 2026-12-21 [done] `reminderTexts` reminds a post of a kind that does not wait for its time once, 30 minutes after `createdAt`, for its targets still `prepared` and before its end, counted from the program's start like APR-12, in APR-12's form ("اتعملت …"). Files: `src/engine/schedule/reminders.ts`, `test/reminders.test.ts`, overview. Test: `npx vitest run test/reminders.test.ts`
+- 2026-12-23 [approved] The supervisor approved the merge of PR #110 and the program's restart
