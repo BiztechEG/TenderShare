@@ -118,7 +118,11 @@
 | 110 | FIX-23 a LinkedIn post page shown as to a visitor read as a logout (PR #107, commit `73ba1a7`), the diff given in a file | Codex (`gpt-6-astra`, `~/.codex-work`) | triaged: 1 accepted and fixed |
 | 111 | ENG-09 LinkedIn comments read once or twice a Cairo day at random times (PR #108, commit `1c2cc0d`), the diff given in a file | Codex (`gpt-6-astra`, `~/.codex-work`) | triaged: 4 accepted and fixed, 1 supervisor decision (ADR-093) and fixed, 1 rejected |
 | 112 | ENG-09 re-review of the batch 111 fixes (PR #108, `1c2cc0d..c384712`), the diff given in a file | Codex (`gpt-6-astra`, `~/.codex-work`) | triaged: 3 accepted and fixed (ADR-094) |
+| 113 | APR-17 one alert per post, not one per platform (PR #109, commit `b12a733`), the diff given in a file | Codex (`gpt-6-astra`, `~/.codex-work`) | triaged: 2 accepted and fixed |
+| 114 | APR-18 a reminder for an archive post still waiting (PR #110, commit `eee933d`), the diff given in a file | Codex (`gpt-6-astra`, `~/.codex-work`) | triaged: no findings |
+| 115 | ENG-07 a tender link of the company's own site is not spam (PR #111, commit `0e2580a`), the diff given in a file | Codex (`gpt-6-astra`, `~/.codex-work`) | triaged: 3 accepted and fixed |
 | 116 | ENG-08 a message reply shows when its window ends, with a reminder before (PR #112, commit `4e47032`), the diff given in a file | Codex (`gpt-6-astra`, `~/.codex-work`) | triaged: 4 accepted and fixed |
+| 117 | FIX-24 the LinkedIn checkpoint test kept from the real site (PR #113, commit `24349ac`), the diff given in a file | Codex (`gpt-6-astra`, `~/.codex-work`) | triaged: 2 accepted and fixed |
 
 <!-- One section per batch:
 
@@ -1187,6 +1191,25 @@ No findings: the reviewer checked the 1.1.0 section against the cards and ADRs, 
 | RV112-02 | accepted and fixed | True: a day first asked at 21:55 with checks every 5 minutes planned no time, as the last one a check reaches was that minute. The plan now goes up to this check when it is past 22:00 less one check (ADR-094). Test first (`RV112-02`): the 21:55 check reads; at 22:00 none is picked. |
 | RV112-03 | accepted and fixed | True: the RV111-05 test showed only that a comment written 30 hours ago and read now is answered. Added (`RV112-03`): one read 24 hours and a minute ago gets nothing and one read exactly 24 hours ago is answered; reading it again (`keepRead`) keeps its first `kept_at`, and it still gets nothing, after a restart too. It passed at once: the limit was already right. |
 
+## Batch 113: APR-17, one alert per post, not one per platform
+
+| Finding | Verdict | Notes |
+|---|---|---|
+| RV113-01 | accepted and fixed | True: the targets were grouped by their time alone and the alert named the first one's approval close, so a feed and a story at one time whose approvals closed a minute apart showed one close for both. When the closes of an approval alert differ, `oneAlert` now groups by the time and the close, and each part names its own (`الموافقة قفلت …`); one close for all keeps the old short text. Test first (`RV113-01`, Telegram closing 09:30 and Facebook 09:31, both at 10:00): one close before, each its own now. |
+| RV113-02 | accepted and fixed | True: the test of one target alone compared `expiredTexts` with itself. It now holds the texts as they were before APR-17, written out (`RV113-02`): an approval, a story's approval closing before its time, the daily limit, a missed time and a post ended. |
+
+## Batch 114: APR-18, a reminder for an archive post still waiting
+
+No findings: the reviewer found the 30 minutes after `createdAt`, the check window, the start before and after the moment and the post's end as the card says.
+
+## Batch 115: ENG-07, a tender link of the company's own site is not spam
+
+| Finding | Verdict | Notes |
+|---|---|---|
+| RV115-01 | accepted and fixed | True: the path part `(?:[^\s?#]*\/)?` took any character but a space, so `example.test/s/501،https://other.test/s/9` was one match and the other place's link went with the site's. `TENDER_LINK` now takes the path as whole segments (letters, digits, `%~._-`), so a comma ends the link. Test first (`RV115-01`, an Arabic and a Latin comma): the other link was gone before, kept now. The same pattern finds the tenders of a message (ENG-05); its tests still pass. |
+| RV115-02 | accepted and fixed | True: a match could start inside a longer host (`éexample.test/s/501`) or after a user name or another link's path. A match now starts only where no letter, digit, mark, `_.@:/-` comes before it; a Unicode host is compared after `URL` makes it punycode, which is not the site's. Test first (`RV115-02`: a Unicode and a punycode host, a subdomain of another host, a user name, a link inside another link's path): the first was turned before; all are kept now. |
+| RV115-03 | accepted and fixed | True: no test went through `program.ts`, so dropping the sorter from the comments or the messages would pass. Added (`RV115-03`): the program with the bot, a Telegram group comment and a Messenger message; the sorter's maker is called once with the program's database and sorts both. Taking the sorter from the comments in `program.ts` makes it fail. The original text kept for the replies and the admin is already tested in `test/comments.test.ts` (ENG-07). |
+
 ## Batch 116: ENG-08, a message reply shows when its window ends, with a reminder before
 
 | Finding | Verdict | Notes |
@@ -1195,3 +1218,10 @@ No findings: the reviewer checked the 1.1.0 section against the cards and ADRs, 
 | RV116-02 | accepted and fixed | True in part: in the program the alert keeps its rows in the same database at once (`bot.alert`, APR-11), but the mark and the alert were two writes. They are now one transaction: an alert that cannot be kept leaves the reply unmarked. Test first (`RV116-02`, the first alert failing): marked and never reminded before; reminded at the next check now. |
 | RV116-03 | accepted and fixed | True: an error of `sync()` that is not Telegram's refusal (no network) left the round before `remindAll`. The reminders now run after `sync()` whatever it ends with (`finally`); the error still ends the round, logged once. Test first (`RV116-03`, Telegram failing as the network for another reply's message): no reminder before, the reminder now. |
 | RV116-04 | accepted and fixed | True: no test rebuilt the component on the same database or moved a window after its reminder. Added (`RV116-04`): reminded, stopped, started again on the same database, then the person writes again and the new reminder moment passes: no second reminder (ADR-097's consequence). It passed at once. |
+
+## Batch 117: FIX-24, the LinkedIn checkpoint test kept from the real site
+
+| Finding | Verdict | Notes |
+|---|---|---|
+| RV117-01 | accepted and fixed | True: the guard saw a request only when it ended (`response`, `requestfailed`), so one still waiting when the test ended was missed. The guard is now one file for both tests (`test/fixtures/browser-leaks.ts`): a request to another host or after a redirect, which Playwright never routes, is caught when it starts (`request`, `redirectedFrom()`); any other when it ends without the fake. Test first (`test/browser-leaks.test.ts`, `RV117-01`: a redirect to a local server that never answers, and an aborted request): the waiting one was missed before and is caught now; the aborted one is not counted. |
+| RV117-02 | accepted and fixed | True: the fake check page had both the `/checkpoint/` address and the check's heading, so the ENG-04 test passed by either. Its heading is now neutral (`LinkedIn`): with the address check taken out of `linkedInBlock` the test fails; the heading alone stays tested in `test/linkedin.test.ts`. |

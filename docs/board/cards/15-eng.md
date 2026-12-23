@@ -137,20 +137,24 @@ The program reads the comments on its own posts and sorts them, so the next card
 - 2026-12-11 [approved] The supervisor, in the session: work card after card, open, review and merge until needed
 
 ## ENG-07 · A tender link of the company's own site is not spam
-> status: todo | priority: P2 | layer: core | size: S | phase: 6 | depends: ENG-05
+> status: done | priority: P2 | layer: core | size: S | phase: 6 | depends: ENG-05
 
 Found on 2026-12-17 while recording ENG-05's Meta App Review screencast. The AI sorter's rule says a "link or a number to contact someone else" is spam (`src/engine/comments/sort.ts`). A Messenger and an Instagram message "هل التقديم متاح ؟" with `https://tenderegypt.com/s/<id>` were sorted spam (messages 18 and 19), so no reply was drafted and the admin got no Telegram notice: a customer's real question about a tender is dropped without a word. Two earlier messages with an Instagram link and no question were sorted question, so the sort on a link is also unstable. Meta's reviewers will send exactly this kind of message.
 
-- [ ] A comment or message that carries a link to a tender page of the company's own site is sorted by what it asks, not as spam: tested with a fake AI that answers `spam` to any text that still holds a link
-- [ ] A link to any other place can still make it spam
-- [ ] The comments and the messages share the rule (one sorter)
-- [ ] Tests with `ENG-07` in their names, the first failing before the fix; `node tools/checks/run-checks.mjs` passes
-- [ ] Checked live: a message with a question and a tender's link gets a reply drafted and the admin's Telegram notice, with no hand edit
+- [x] A comment or message that carries a link to a tender page of the company's own site is sorted by what it asks, not as spam: tested with a fake AI that answers `spam` to any text that still holds a link
+- [x] A link to any other place can still make it spam
+- [x] The comments and the messages share the rule (one sorter)
+- [x] Tests with `ENG-07` in their names, the first failing before the fix; `node tools/checks/run-checks.mjs` passes
+- [ ] Checked live: a message with a question and a tender's link gets a reply drafted and the admin's Telegram notice, with no hand edit (after the merge and a restart)
 - Assumption: the rule is in code, not only in the AI's instructions: the site's tender links are replaced by a neutral word before the AI reads the text (the same link pattern as `TENDER_LINK` in `src/tenders/replies.ts`); a rule in the prompt alone is not stable
 - Open, not in this card: a message sorted spam is never told to the admin (it is silent by design in ENG-03/ENG-05); the supervisor decides if it should be
 
 #### Log
 - 2026-12-17 [created] From the supervisor's request to record it (S28), after the screencast attempt: messages 18 and 19 re-sorted to `question` by hand in the database, and a temporary `sort.ts` edit used for the recording, reverted
+- 2026-12-21 [start] The site's tender links made plain before the sort
+- 2026-12-21 [done] `ownTenderLinks` (`src/tenders/replies.ts`) turns each link to a tender page of the site (host of the newest tender's `public_url`) into `OWN_TENDER_LINK`, which `aiSorter`'s instructions call never spam; the program builds one sorter from the database for the comments and the messages. Files: `src/engine/comments/sort.ts`, `src/tenders/replies.ts`, `src/program.ts`, `src/main.ts`, `test/tender-replies.test.ts`, `test/comments.test.ts`, ADR-096, overview. Test: `npx vitest run test/tender-replies.test.ts test/comments.test.ts -t ENG-07`; the live check waits for the merge and a restart
+- 2026-12-21 [fix] RV115-01, RV115-02: a tender link is matched as whole path segments from where a host can start, so a link of another place joined by a comma or ending in the site's name is kept; RV115-03: a program test for the one sorter of the comments and the messages
+- 2026-12-23 [approved] The supervisor approved the merge of PR #111 and the program's restart
 
 ## ENG-08 · A message reply shows when Meta's 24 hours end, with a reminder before
 > status: done | priority: P2 | layer: core | size: S | phase: 6 | depends: ENG-05

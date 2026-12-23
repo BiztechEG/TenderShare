@@ -1,6 +1,7 @@
 import type { EntityNameMode } from '../config.ts';
 import type { MessageInput, MessageWriter } from '../engine/comments/messages.ts';
 import { type Drafted, type ReplyInput, ReplyUnavailable, type ReplyWriter } from '../engine/comments/replies.ts';
+import { OWN_TENDER_LINK } from '../engine/comments/sort.ts';
 import type { Db } from '../engine/db/database.ts';
 import type { Platform } from '../engine/platforms.ts';
 import type { Post } from '../engine/posts/posts.ts';
@@ -208,8 +209,27 @@ function linkKey(link: string): string | null {
   }
 }
 
-/** The tender pages a message links to, as `/s/{id}` links, with or without the scheme */
-const TENDER_LINK = /(?:https?:\/\/)?[\w.-]+\.[a-z]{2,}\/(?:[^\s?#]*\/)?s\/(\d+)\/?(?=[\s?#.,،؛!؟)\]»"']|$)/giu;
+/**
+ * The tender pages a message links to, as `/s/{id}` links, with or without the scheme. A match starts only where a host
+ * can start (not inside another host, a user name or a path) and its path is made of whole segments, so two links joined
+ * by a comma stay two (RV115-01, RV115-02).
+ */
+const TENDER_LINK = /(?<![\p{L}\p{N}\p{M}_.@:/-])(?:https?:\/\/)?[\p{L}\p{N}.-]+\.[a-z]{2,}\/(?:[\p{L}\p{N}%~._-]+\/)*s\/(\d+)\/?(?=[\s?#.,،؛!؟)\]»"']|$)/giu;
+
+/**
+ * Makes a comment or a message plain for the sorter (ENG-07): each link to a tender page of the site, any tender, becomes
+ * OWN_TENDER_LINK. The site is the host of the newest tender's `public_url` (the API's, ADR-003); with no tender yet
+ * nothing is the site's.
+ */
+export function ownTenderLinks(db: Db): (text: string) => string {
+  const newest = db.prepare('SELECT record FROM tenders ORDER BY id DESC LIMIT 1');
+  const hostOf = (link: string) => linkKey(link)?.split('/')[0] ?? null;
+  return (text) => {
+    const row = newest.get() as { record: string } | undefined;
+    const site = row ? hostOf((JSON.parse(row.record) as Tender).public_url) : null;
+    return site === null ? text : text.replace(TENDER_LINK, (link) => (hostOf(link) === site ? OWN_TENDER_LINK : link));
+  };
+}
 
 /**
  * The tender idea's message replies (ENG-05, ADR-081): a thanks gets a fixed reply in turn; a question with links to

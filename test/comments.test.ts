@@ -2,7 +2,7 @@ import { GrammyError } from 'grammy';
 import type { Message, Update } from 'grammy/types';
 import { describe, expect, it } from 'vitest';
 import { type CommentsOptions, createComments, SORT_TRIES } from '../src/engine/comments/comments.ts';
-import { aiSorter, type CommentSorter, readSort, SortUnavailable, sortInstructions } from '../src/engine/comments/sort.ts';
+import { aiSorter, type CommentSorter, OWN_TENDER_LINK, readSort, SortUnavailable, sortInstructions } from '../src/engine/comments/sort.ts';
 import type { TelegramChats } from '../src/engine/comments/telegram.ts';
 import type { Db } from '../src/engine/db/database.ts';
 import type { Logger } from '../src/engine/logger.ts';
@@ -629,6 +629,14 @@ describe('ENG-01 sorting the comments', () => {
     const sorter = aiSorter(async (_i, input) => (inputs.push(input), 'other'), 'a test page');
     await sorter.sort({ comment: 'ك'.repeat(2000), post: 'ب'.repeat(1000) });
     expect(inputs[0]).toBe(`The post:\n${'ب'.repeat(600)}\n\nThe comment:\n${'ك'.repeat(1500)}`);
+  });
+
+  it("ENG-07: the comment is given as the idea makes it plain, its site's links one neutral word the AI is told is never spam", async () => {
+    const inputs: string[] = [];
+    const sorter = aiSorter(async (i, input) => (inputs.push(i, input), 'question'), 'a test page', (text) => text.replace('https://x.test/s/1', OWN_TENDER_LINK));
+    await sorter.sort({ comment: `متاح؟ https://x.test/s/1 ${'ك'.repeat(2000)}`, post: 'بوست' });
+    expect(inputs[0]).toContain(`${OWN_TENDER_LINK} stands for a link to a tender page of the page's own site: it is never spam by itself`);
+    expect(inputs[1]).toBe(`The post:\nبوست\n\nThe comment:\n${`متاح؟ ${OWN_TENDER_LINK} ${'ك'.repeat(2000)}`.slice(0, 1500)}`);
   });
 });
 
