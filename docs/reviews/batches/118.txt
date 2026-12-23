@@ -1,0 +1,8 @@
+Batch 118: FIX-25, the start log named LinkedIn among the comments read every few minutes (PR #114).
+Read the diff main...FIX-25-linkedin-start-log, saved in tools/review/logs/batch-118.diff.
+Files: src/config.ts (commentsStartLines), src/main.ts (where it is logged), test/config.test.ts (FIX-25 tests),
+docs/board/cards/03-fix.md (FIX-25 and its log).
+Look for: a start line changed by accident against the old code (texts, which platforms are named, Instagram only with
+Facebook, the COMMENTS_EVERY_MINUTES 0 case and the lines after it), LinkedIn still named where it is not read every few
+minutes, a case where no comments line is printed though comments are read, and the engine rule (src/engine imports
+nothing outside it). Skip style. Run no builds or tests.

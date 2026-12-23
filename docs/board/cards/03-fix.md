@@ -526,7 +526,7 @@ Found on 2026-12-21 (S29) while doing FIX-22, FIX-23 and ENG-09. `test/linkedin-
 - 2026-12-23 [approved] The supervisor approved the merge of PR #113 and the program's restart
 
 ## FIX-25 · The start log names LinkedIn among the comments read every few minutes
-> status: review | priority: P3 | layer: core | size: S | phase: 6 | depends: ENG-09
+> status: done | priority: P3 | layer: core | size: S | phase: 6 | depends: ENG-09
 
 Found on 2026-12-23 after the restart with APR-17, APR-18, ENG-07, ENG-08 and FIX-24. With `LINKEDIN_COMMENT_READS_PER_DAY=0` the start log says "Comments read every 5 minutes on Telegram, Facebook, Instagram, LinkedIn", then "LinkedIn's comments are not read". `src/main.ts` puts LinkedIn in that list whenever LinkedIn is set up, but since ENG-09 (ADR-092) LinkedIn's comments are read only once or twice a day at random times, or not at all with 0. The log is the only fault: the reading itself follows the setting.
 
@@ -538,3 +538,4 @@ Found on 2026-12-23 after the restart with APR-17, APR-18, ENG-07, ENG-08 and FI
 - 2026-12-23 [created] From the supervisor's request, after the 2026-12-23 restart showed LinkedIn among the comments read every 5 minutes while `LINKEDIN_COMMENT_READS_PER_DAY` is 0
 - 2026-12-23 [start] Moving the start log's comments lines to a function the tests can call
 - 2026-12-23 [done] `commentsStartLines` in `src/config.ts` gives the "every N minutes" line for Telegram, Facebook and Instagram only, and LinkedIn's own line; `src/main.ts` logs them; `test/config.test.ts`; test: `npx vitest run test/config.test.ts -t FIX-25` (both failed before the function)
+- 2026-12-23 [approved] The supervisor approved the merge of PR #114 and the program's restart
