@@ -1,0 +1,7 @@
+Batch 113: APR-17, one Telegram alert per post and reason when approvals close or daily limits hold targets (PR #109).
+Read the diff main...APR-17-one-alert-per-post, saved in tools/review/logs/batch-113.diff.
+Files: src/program.ts (expiredTexts, expiredText, onExpired), test/one-alert-per-post.test.ts, test/program.test.ts,
+docs/adr/095-*.md, docs/architecture/overview.md, docs/board/cards/12-apr.md (APR-17).
+Look for: a target that loses its alert or gets two, posts or reasons mixed in one alert, the wrong time or limit named
+for a platform, an alert per admin sent more or less often than before, tests that do not prove what they claim,
+ADR-095 disagreeing with the code. Skip style. Run no builds or tests.

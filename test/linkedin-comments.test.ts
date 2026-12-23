@@ -2,8 +2,9 @@ import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { Api } from 'grammy';
-import { type Browser as Chromium, type BrowserContext, chromium, type Route } from 'playwright';
+import { type Browser as Chromium, type BrowserContext, chromium, type Request, type Route } from 'playwright';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { watchLeaks } from './fixtures/browser-leaks.ts';
 import { NotReached, Refused } from '../src/engine/comments/calls.ts';
 import { createComments } from '../src/engine/comments/comments.ts';
 import { createHides, type Hide } from '../src/engine/comments/hides.ts';
@@ -60,6 +61,12 @@ const dirs: string[] = [];
 afterEach(() => {
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
+
+/** The requests the fake did not answer, which reached the real LinkedIn (FIX-24): every test ends with none */
+const leaked: string[] = [];
+afterEach(() => {
+  expect(leaked.splice(0), 'requests that reached the real LinkedIn').toEqual([]);
+});
 function tempDir(): string {
   const dir = mkdtempSync(path.join(tmpdir(), 'tendershare-linkedin-comments-'));
   dirs.push(dir);
@@ -100,6 +107,10 @@ const people = {
   pageComment: { id: PAGE_COMMENT, author: `${SITE}/company/${PAGE_ID}/`, name: PAGE_NAME, text: 'تابعونا' },
   member: { id: MEMBER_COMMENT, author: `${SITE}${MEMBER.path}/`, name: MEMBER.name, text: 'تعليق من حساب الأدمن' },
 } satisfies Record<string, FakeComment>;
+
+/** LinkedIn's security check, known by its address alone: its heading is tested in test/linkedin.test.ts (RV117-02) */
+const CHECKPOINT_HTML = `<!doctype html><html lang="en"><head><script>history.replaceState(null, '', '/checkpoint/challenge/test');</script></head>
+<body><h1>LinkedIn</h1></body></html>`;
 
 interface Site {
   /** The page's language; `en` by default */
@@ -264,7 +275,9 @@ ${later.length > 0 ? `<button id="more">Load more comments</button><template id=
   };
 
   const page = (body: string) => ({ contentType: 'text/html; charset=utf-8', body });
+  const answered = new WeakSet<Request>();
   const handle = async (route: Route) => {
+    answered.add(route.request());
     const request = route.request();
     const url = new URL(request.url());
     const body = request.postData() ?? '';
@@ -295,10 +308,10 @@ ${later.length > 0 ? `<button id="more">Load more comments</button><template id=
       comments.push(c);
       return route.fulfill(page(commentHtml(c)));
     }
-    if (url.pathname === '/checkpoint/challenge/test') return route.fulfill(page('<!doctype html><html lang="en"><body><h1>Let’s do a quick security check</h1></body></html>'));
     if (url.pathname === `/feed/update/urn:li:share:${SHARE}/` || url.pathname === `/feed/update/urn:li:activity:${ACTIVITY}/`) {
-      // LinkedIn sends a browser it doubts to its security check.
-      if (site.checkpoint) return route.fulfill({ status: 302, headers: { location: `${SITE}/checkpoint/challenge/test` } });
+      // LinkedIn sends a browser it doubts to its security check. The request after a redirect is not routed but goes
+      // to the real site (FIX-24), so the page moves to the check's address itself.
+      if (site.checkpoint) return route.fulfill(page(CHECKPOINT_HTML));
       if (site.visitor) return route.fulfill(page(visitorHtml()));
       if (!site.noPost) return route.fulfill(page(postHtml()));
     }
@@ -310,6 +323,7 @@ ${later.length > 0 ? `<button id="more">Load more comments</button><template id=
     opens++;
     const context = await chromiumBrowser.newContext();
     await context.route(`${SITE}/**`, handle);
+    watchLeaks(context, SITE, answered, leaked);
     return context;
   });
   return { browser, comments, replies, deletes, saves: () => saves, opens: () => opens, as: () => as };

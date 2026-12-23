@@ -377,18 +377,22 @@ alerts give a file path, so the admin cannot see it (S27).
 - 2026-12-13 [approved] The supervisor, in the session: commit, push, and merge once the CI passes
 
 ## APR-17 · One alert per post, not one per platform
-> status: todo | priority: P2 | layer: core | size: S | phase: 6 | depends: APR-03, APR-11
+> status: done | priority: P2 | layer: core | size: S | phase: 6 | depends: APR-03, APR-11
 
 Found in the look at the live program on 2026-12-21 (S29). An alert is made per target and sent to each admin: when post 95's approval closed at 09:59 on 2026-12-21, each of the two admins got 6 messages (Telegram, Facebook, its story, Instagram, its story, WhatsApp), 12 in all, and 24 alerts went out that day. `expiredText` in `src/program.ts` writes one per target.
 
-- [ ] The alerts made at the same moment about the same post for the same reason (approval closed, missed, the day's limit, ended) are one message per admin that names all its platforms, each with its time when the times differ
-- [ ] Different posts, or different reasons, stay separate messages
-- [ ] A message Telegram does not take is still kept and sent later, once (APR-11)
-- [ ] Tests with `APR-17` in their names; `node tools/checks/run-checks.mjs` passes
+- [x] The alerts made at the same moment about the same post for the same reason (approval closed, missed, the day's limit, ended) are one message per admin that names all its platforms, each with its time when the times differ
+- [x] Different posts, or different reasons, stay separate messages
+- [x] A message Telegram does not take is still kept and sent later, once (APR-11): each grouped alert still goes through `bot.alert`, unchanged
+- [x] Tests with `APR-17` in their names; `node tools/checks/run-checks.mjs` passes
 - Assumption: "the same moment" is the same run of the job that finds them (the one-minute check); alerts of other kinds (failed, unknown, comments) are left as they are
 
 #### Log
 - 2026-12-21 [created] From the supervisor's request to record the improvements found in the live program's 2026-12-07 to 2026-12-21 run (S29)
+- 2026-12-21 [start] Grouping the expiry alerts of one call by post and reason
+- 2026-12-21 [done] `expiredTexts` groups the targets of one `onExpired` call by post and reason into one alert naming its platforms by time (each approval's close when they differ, each `DAILY_LIMIT_*`); `expiredText` is its one-target case. Files: `src/program.ts`, `test/one-alert-per-post.test.ts`, `test/program.test.ts`, ADR-095, overview. Test: `npx vitest run test/one-alert-per-post.test.ts test/program.test.ts`
+- 2026-12-21 [fix] RV113-01: an approval alert whose targets' closes differ names each one's close; RV113-02: the one-target texts are checked against the old texts written out
+- 2026-12-23 [approved] The supervisor approved the merge of PR #109 and the program's restart
 
 ## APR-18 · A reminder for an archive post still waiting
 > status: done | priority: P2 | layer: core | size: S | phase: 6 | depends: APR-12
